@@ -3,6 +3,7 @@ import {admitParentRead, prepareParentReaders, recordParentRead} from '../runtim
 import React, {useEffect, useState} from "react";
 import {recordWindowPerfPhase} from '../runtime/windowPerfPhases.js';
 import {getLogger} from "../utils/logger.js";
+import {batch} from '@preact/signals-react';
 import {useSignals} from '@preact/signals-react/runtime';
 import { extractData, isDeferredCacheHitEnvelope } from "./dataSourceExtract.js";
 import {collectPagedCollection} from "./pagedCollectionAggregate.js";
@@ -102,6 +103,7 @@ export default function DataSource({context, hasScheduledFetch}) {
     const resourceModelRef = resourceModelRefForDataSource(context, dataSource.resourceModelRef);
     const parentReader = prepareParentReaders(context.metadata)?.has(identity.dataSourceRef);
     const selectionMode = dataSource.selectionMode || 'single';
+    const keyedSingleSelection = selectionMode === 'single' && !dataSource.selfReference && !!dataSource.uniqueKey?.length;
     useEffect(() => {
         recordWindowPerfPhase('datasource-mounted',context?.identity?.windowId);
         mountedRef.current = true;
@@ -757,6 +759,28 @@ export default function DataSource({context, hasScheduledFetch}) {
                 if (stableSnapshotSignature(currentSelection?.selection) !== stableSnapshotSignature(reconciledSelection.selection)) {
                     setSelected(reconciledSelection);
                 }
+            } else if (keyedSingleSelection) {
+                const liveSelection = selection.peek() || {};
+                const formDirty = signals.formStatus?.peek?.()?.dirty === true;
+                const autoSelect = dataSource.autoSelect !== false && records.length > 0;
+                if (liveSelection.selected) {
+                    const reconciled = reconcileSingleSelection(liveSelection, records, getUniqueKeyValue);
+                    const nextSelection = reconciled.selected || !autoSelect
+                        ? reconciled : {selected: records[0], rowIndex: 0};
+                    const synchronization = inputVal.formSynchronization;
+                    const acceptSavedForm = reconciled.selected && synchronization
+                        && stableSnapshotSignature(form.peek()) === stableSnapshotSignature(synchronization.expectedForm);
+                    if (acceptSavedForm || liveSelection.rowIndex !== nextSelection.rowIndex
+                        || stableSnapshotSignature(liveSelection.selected) !== stableSnapshotSignature(nextSelection.selected)) {
+                        const draft = reconciled.selected && formDirty && !acceptSavedForm ? form.peek() : null;
+                        batch(() => {
+                            setSelected(nextSelection);
+                            if (draft) handlers.dataSource.setEditedFormData({values: draft});
+                        });
+                    }
+                } else if (!formDirty && autoSelect) {
+                    setSelected({selected: records[0], rowIndex: 0});
+                }
             } else if (selectionMode === 'single' && currentSelection?.selected) {
                 const reconciledSelection = reconcileSingleSelection(currentSelection, records, getUniqueKeyValue);
                 if (
@@ -781,7 +805,7 @@ export default function DataSource({context, hasScheduledFetch}) {
             // Mark this signature as the latest successful fetch
             prevQuerySig.current = requestSig;
 
-            if (currentSelection?.rowIndex >= 0) {
+            if (!keyedSingleSelection && currentSelection?.rowIndex >= 0) {
                 const currentCollection = collection.peek()
                 let selected = {rowIndex: -1, selected: null}
                 if (currentCollection?.length > 0) {
@@ -796,7 +820,7 @@ export default function DataSource({context, hasScheduledFetch}) {
 
             }
             // 4) Post-Fetch Hook
-            else if (selectionMode !== 'multi' && dataSource.autoSelect !== false && records.length > 0) {
+            else if (!keyedSingleSelection && selectionMode !== 'multi' && dataSource.autoSelect !== false && records.length > 0) {
                 // Nothing was selected previously – auto-select first row
                 setSelected({selected: records[0], rowIndex: 0});
                 form.value = {...records[0]};

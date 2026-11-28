@@ -62,6 +62,98 @@ it('DraftForm save accepts normalized readback and keeps the sibling draft dirty
     } finally {await v.close();}
 });
 
+async function mountPagedSelection(configuration = {}) {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const windowId = `paged-selection-${++index}`, host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const alpha = {group: 'A', id: 1, name: 'Alpha'};
+    const beta = {group: 'B', id: 1, name: 'Beta'};
+    const firstPage = [{group: 'C', id: 2, name: 'Other'}, beta];
+    const secondPage = [{group: 'D', id: 3, name: 'Other'}, alpha];
+    const rows = {
+        id: 'rows', service: {uri: 'mcp://fixture/rows'}, selectionMode: 'single', autoSelect: false,
+        uniqueKey: [{field: 'group'}, {field: 'id'}], selectors: {data: 'data', dataInfo: 'info'},
+        filterMode: 'server', paginationMode: 'server',
+        parameters: [{name: 'Name', in: 'filter', location: 'Name', required: false}],
+        paging: {enabled: true, mode: 'offset', size: 2, parameters: {page: 'Offset', size: 'Limit'}},
+        filterSet: [{name: 'search', default: true, template: [{id: 'Name', field: 'name', operator: 'producer'}]}],
+        ...configuration,
+    };
+    const metadata = {dataSource: {rows}, view: {content: {id: 'table', dataSourceRef: 'rows', fetchData: true,
+        table: {columns: [{id: 'group', name: 'Group'}, {id: 'name', name: 'Name'}]}}}};
+    const transport = vi.fn(async ({options: {inputParameters}}) => ({
+        data: inputParameters.Offset === 2 ? secondPage : firstPage, info: {pageCount: 2},
+    }));
+    const settle = async action => act(async () => {action?.(); for (let n = 0; n < 60; n++) await Promise.resolve();});
+    await settle(() => root.render(<SettingProvider endpoints={{}} connectorConfig={{window: {service: {uri: '/window'}}}} services={{dataConnectorTransport: transport}}><WindowContent window={{windowId, windowKey: 'fixture'}} selectedMetadata={metadata}/></SettingProvider>));
+    const context = getWindowContext(windowId).Context('rows');
+    const source = context.handlers.dataSource;
+    const replace = (next, filter) => {
+        transport.mockResolvedValueOnce({data: next, info: {pageCount: 1}});
+        return settle(() => source.setFilter({filter: {Name: filter}}));
+    };
+    const clickName = index => settle(() => host.querySelectorAll('tbody td[data-col="name"]')[index].click());
+    const close = async () => {await settle(() => root.unmount()); host.remove(); removeSignalsForKey(windowId);};
+    return {context, source, alpha, beta, transport, settle, replace, clickName, close};
+}
+
+it('reconciles a server page replacement by compound key and keeps a retained record draft', async () => {
+    const v = await mountPagedSelection();
+    const {source, context, alpha, beta} = v;
+    try {
+        await v.settle(() => source.setPage(2));
+        expect(v.transport.mock.calls.map(([request]) => request.options.inputParameters.Offset)).toEqual([0, 2]);
+        await v.clickName(1);
+        expect(source.getSelection()).toEqual({selected: alpha, rowIndex: 1});
+        const normalized = {...alpha, name: 'Read back'};
+        await v.replace([normalized, beta], 'both');
+        expect(source.getSelection()).toEqual({selected: normalized, rowIndex: 0});
+        expect(context.signals.form.peek()).toEqual(normalized);
+        expect(v.transport.mock.lastCall[0].options.inputParameters).toMatchObject({Offset: 0, Name: 'both'});
+
+        const draft = {...normalized, name: 'Draft'};
+        await v.settle(() => source.setEditedFormData({values: draft}));
+        const refreshed = {...normalized, name: 'New server value'};
+        await v.replace([beta, refreshed], 'reordered');
+        expect(source.getSelection()).toEqual({selected: refreshed, rowIndex: 1});
+        expect(context.signals.form.peek()).toEqual(draft);
+        expect(source.isFormDirty()).toBe(true);
+
+        const saved = {...refreshed, name: 'Saved draft'};
+        v.transport.mockResolvedValueOnce({data: [beta, saved], info: {pageCount: 1}});
+        await v.settle(() => source.fetchCollection({formSynchronization: {expectedForm: draft}}));
+        expect(source.getSelection()).toEqual({selected: saved, rowIndex: 1});
+        expect(context.signals.form.peek()).toEqual(saved);
+        expect(source.isFormDirty()).toBe(false);
+
+        await v.replace([beta], 'beta');
+        expect(source.getSelection()).toEqual({selected: null, rowIndex: -1});
+        expect(context.signals.form.peek()).toEqual({});
+        expect(source.isFormDirty()).toBe(false);
+        await v.clickName(0);
+        expect(source.getSelection()).toEqual({selected: beta, rowIndex: 0});
+    } finally {await v.close();}
+});
+
+it('retains positional fallback for a keyless datasource and keyed multi-selection on a server replacement', async () => {
+    const keyless = await mountPagedSelection({uniqueKey: []});
+    try {
+        await keyless.clickName(1);
+        await keyless.replace([keyless.beta, keyless.alpha], 'reordered');
+        expect(keyless.source.getSelection()).toEqual({selected: keyless.alpha, rowIndex: 1});
+    } finally {await keyless.close();}
+
+    const multi = await mountPagedSelection({selectionMode: 'multi'});
+    try {
+        await multi.clickName(0);
+        await multi.clickName(1);
+        const refreshed = {...multi.beta, name: 'Refreshed'};
+        await multi.replace([refreshed], 'beta');
+        expect(multi.source.getSelection()).toEqual({selection: [refreshed]});
+    } finally {await multi.close();}
+});
+
 it('writer failure and cancelled confirmation retain the initiating draft', async () => {
     const v = await mount();
     try {
