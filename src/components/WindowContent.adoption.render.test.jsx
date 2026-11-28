@@ -141,7 +141,7 @@ for(const expiredHeld of [false,true]) it(`does not overwrite a newer edit while
   try {
     await v.settle(v.finish);
     const source=getWindowContext(v.id).Context('record');
-    await v.settle(()=>source.handlers.dataSource.setEditedFormData({values:{id:7,name:'newer-edit'}}));
+    await v.settle(()=>source.handlers.dataSource.setFormField({item:{id:'name'},value:'newer-edit'}));
     await v.settle(v.finishRows);
     expect(source.signals.form.peek().name).toBe('newer-edit');
     expect(source.signals.form.peek().serverOnly).toBe('baseline-2');
@@ -280,7 +280,7 @@ it('renews an expired verified local owner only through normal fresh same-scope 
  const v=await fixture('owner-held-expired',true,false,true);try{await v.settle(v.finish);expect(getViewSignal(v.id).peek().tabs.primary).toBe('properties');expect(getFormSignal(`${v.id}DSrecord`).peek().name).toBe('local-draft');}finally{await v.close();}
 });
 it('preserves a newer user edit while public-owner fresh rows are pending',async()=>{
- const v=await fixture('newer-edit',true,false,true);try{await v.settle(v.finish);const source=getWindowContext(v.id).Context('record');await v.settle(()=>source.handlers.dataSource.setEditedFormData({values:{id:7,name:'newer-local-edit'}}));await v.settle(v.finishRows);expect(source.signals.form.peek().name).toBe('newer-local-edit');expect(source.signals.form.peek().serverOnly).toBe('baseline-2');}finally{await v.close();}
+ const v=await fixture('newer-edit',true,false,true);try{await v.settle(v.finish);const source=getWindowContext(v.id).Context('record');await v.settle(()=>source.handlers.dataSource.setFormField({item:{id:'name'},value:'newer-local-edit'}));await v.settle(v.finishRows);expect(source.signals.form.peek().name).toBe('newer-local-edit');expect(source.signals.form.peek().serverOnly).toBe('baseline-2');}finally{await v.close();}
 });
 it('does not overlay a prior-record draft onto a different freshly returned record',async()=>{
  const v=await fixture('record',true,false,true);try{await v.settle(v.finish);expect(getFormSignal(`${v.id}DSrecord`).peek()).toMatchObject({id:8,name:'server-2'});}finally{await v.close();}
