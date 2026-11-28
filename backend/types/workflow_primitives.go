@@ -72,6 +72,8 @@ type MutationCommand struct {
 	PendingState        map[string]interface{}      `json:"pendingState,omitempty" yaml:"pendingState,omitempty"`
 	// ResultState maps window form fields to ordered selectors in this invocation's normalized writer rows.
 	ResultState map[string][]string `json:"resultState,omitempty" yaml:"resultState,omitempty"`
+	// SettledFormPatch projects an acknowledged verification result into the submitting dialog.
+	SettledFormPatch string `json:"settledFormPatch,omitempty" yaml:"settledFormPatch,omitempty"`
 	// SuccessFormState patches the submitting dialog's form after acknowledgement if
 	// its presentation, authorization and submitted field values are still current.
 	SuccessFormState   map[string]interface{} `json:"successFormState,omitempty" yaml:"successFormState,omitempty"`
@@ -151,15 +153,17 @@ type PrimitiveSelection struct {
 
 // SelectionPreparation reads an operation's selected records before opening its draft dialog.
 type SelectionPreparation struct {
-	DataSourceRef   string            `json:"dataSourceRef" yaml:"dataSourceRef"`
-	IDsParameter    string            `json:"idsParameter,omitempty" yaml:"idsParameter,omitempty"`
-	ParentParameter string            `json:"parentParameter,omitempty" yaml:"parentParameter,omitempty"`
-	IdentityField   string            `json:"identityField" yaml:"identityField"`
-	ScopeFields     map[string]string `json:"scopeFields,omitempty" yaml:"scopeFields,omitempty"`
-	MappingRef      string            `json:"mappingRef,omitempty" yaml:"mappingRef,omitempty"`
-	Prepare         string            `json:"prepare" yaml:"prepare"`
-	PendingField    string            `json:"pendingField,omitempty" yaml:"pendingField,omitempty"`
-	ErrorField      string            `json:"errorField,omitempty" yaml:"errorField,omitempty"`
+	DataSourceRef string `json:"dataSourceRef" yaml:"dataSourceRef"`
+	// ReviewParameters retains named launch values as private evidence for reviewedScope.
+	ReviewParameters []string          `json:"reviewParameters,omitempty" yaml:"reviewParameters,omitempty"`
+	IDsParameter     string            `json:"idsParameter,omitempty" yaml:"idsParameter,omitempty"`
+	ParentParameter  string            `json:"parentParameter,omitempty" yaml:"parentParameter,omitempty"`
+	IdentityField    string            `json:"identityField" yaml:"identityField"`
+	ScopeFields      map[string]string `json:"scopeFields,omitempty" yaml:"scopeFields,omitempty"`
+	MappingRef       string            `json:"mappingRef,omitempty" yaml:"mappingRef,omitempty"`
+	Prepare          string            `json:"prepare" yaml:"prepare"`
+	PendingField     string            `json:"pendingField,omitempty" yaml:"pendingField,omitempty"`
+	ErrorField       string            `json:"errorField,omitempty" yaml:"errorField,omitempty"`
 }
 
 type EditableCollectionOperation struct {

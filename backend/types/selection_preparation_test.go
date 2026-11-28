@@ -23,7 +23,7 @@ view:
         - id: edit
           dialogId: editor
           parameters: [{name: Scope, in: const, location: A}]
-          prepareSelection: {dataSourceRef: details, idsParameter: IDs, identityField: identity.id, scopeFields: {scope.id: Scope, dialogId: Scope, dataSourceRef: Scope}, mappingRef: variants, prepare: 'Editor.prepare', pendingField: reading, errorField: lastError}
+          prepareSelection: {dataSourceRef: details, idsParameter: IDs, reviewParameters: [Scope, IDs], identityField: identity.id, scopeFields: {scope.id: Scope, dialogId: Scope, dataSourceRef: Scope}, mappingRef: variants, prepare: 'Editor.prepare', pendingField: reading, errorField: lastError}
         - id: create
           dialogId: editor
           parameters:
@@ -65,7 +65,7 @@ resourceModels: {selected: {schemaRef: record}}
 		t.Fatal("parent reader parameter not preserved")
 	}
 	spec := w.View.Content.EditableCollection.Operations[0].PrepareSelection
-	if spec == nil || spec.DataSourceRef != "details" || spec.IDsParameter != "IDs" || spec.ScopeFields["scope.id"] != "Scope" || spec.IdentityField != "identity.id" || spec.Prepare != "Editor.prepare" || spec.PendingField != "reading" || spec.ErrorField != "lastError" {
+	if spec == nil || spec.DataSourceRef != "details" || spec.IDsParameter != "IDs" || strings.Join(spec.ReviewParameters, ",") != "Scope,IDs" || spec.ScopeFields["scope.id"] != "Scope" || spec.IdentityField != "identity.id" || spec.Prepare != "Editor.prepare" || spec.PendingField != "reading" || spec.ErrorField != "lastError" {
 		t.Fatalf("compiled selection differs: %+v", spec)
 	}
 	if w.ResourceMappings[spec.MappingRef].Cases["short"].ModelRef != "selected" || w.ResourceModels["selected"].SchemaRef != "record" {
@@ -82,6 +82,12 @@ func TestPrepareSelectionValidation(t *testing.T) {
 	}{
 		{"ambiguous identity source", "without idsParameter", false, func(o *types.EditableCollectionOperation, _ *types.Window) {
 			o.PrepareSelection.ParentParameter = "Scope"
+		}},
+		{"unknown review parameter", "reviewParameters", false, func(o *types.EditableCollectionOperation, _ *types.Window) {
+			o.PrepareSelection.ReviewParameters = []string{"Unknown"}
+		}},
+		{"duplicate review parameter", "reviewParameters", false, func(o *types.EditableCollectionOperation, _ *types.Window) {
+			o.PrepareSelection.ReviewParameters = []string{"Scope", "Scope"}
 		}},
 		{"unbound parent", "must name a declared operation parameter", false, func(o *types.EditableCollectionOperation, _ *types.Window) {
 			o.PrepareSelection.ParentParameter, o.PrepareSelection.IDsParameter = "Other", ""

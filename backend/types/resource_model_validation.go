@@ -495,6 +495,9 @@ func validateContainerResourceModels(window *Window, container *Container, valid
 		if command.ReviewedScope != nil {
 			return fmt.Errorf("container %s: reviewedScope requires a dialog footer command", container.ID)
 		}
+		if command.SettledFormPatch != "" {
+			return fmt.Errorf("container %s: settledFormPatch requires a dialog footer command", container.ID)
+		}
 		if len(command.SuccessFormState) > 0 {
 			return fmt.Errorf("container %s: successFormState requires a dialog footer command", container.ID)
 		}

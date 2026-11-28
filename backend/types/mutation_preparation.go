@@ -13,6 +13,9 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 	if err := validateWriterReceipt(root, owner); err != nil {
 		return err
 	}
+	if root.SettledFormPatch != "" && (strings.TrimSpace(root.SettledFormPatch) != root.SettledFormPatch || root.Reconcile == nil || root.Reconcile.Verify == nil) {
+		return fmt.Errorf("%s.settledFormPatch requires a named handler and verified readback", owner)
+	}
 	if root.Reconcile != nil && root.Reconcile.Verify != nil {
 		if err := validateReadbackVerification(window, owner, root, checkSources); err != nil {
 			return err
@@ -50,7 +53,7 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 		if len(root.Group) == 0 || root.CommandID == "" || !validResourceSelector(root.CommandID) || strings.Contains(root.CommandID, ".") {
 			return fmt.Errorf("%s.group requires a commandId and at least one member", owner)
 		}
-		if root.DataSourceRef != "" || root.Payload != nil || root.Reconcile != nil || root.InvocationParameter != "" ||
+		if root.SettledFormPatch != "" || root.DataSourceRef != "" || root.Payload != nil || root.Reconcile != nil || root.InvocationParameter != "" ||
 			len(root.Before)+len(root.CleanupState)+len(root.ResultState)+len(root.SuccessFormState)+len(root.ClearFormFields) != 0 ||
 			root.ReceiptIdentity != nil || root.ReceiptWhen != nil || root.RejectedWhen != nil {
 			return fmt.Errorf("%s.group: writer inputs, receipts and reconciliation belong to individual writes", owner)
@@ -74,7 +77,7 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 		if command.ReviewedScope != nil {
 			return fmt.Errorf("%s: reviewedScope belongs on the root dialog footer", owner)
 		}
-		if command.Group != nil || len(command.Before) > 0 || len(command.ClearFormFields) > 0 || command.Confirm != "" || command.ConfirmSelection != nil || command.SerializationGroup != "" ||
+		if command.SettledFormPatch != "" || command.Group != nil || len(command.Before) > 0 || len(command.ClearFormFields) > 0 || command.Confirm != "" || command.ConfirmSelection != nil || command.SerializationGroup != "" ||
 			len(command.PendingState)+len(command.SuccessState)+len(command.SuccessFormState)+len(command.ResultState)+len(command.ErrorState)+len(command.IndeterminateState)+len(command.CleanupState) > 0 ||
 			len(command.Refresh) > 0 || command.Reconcile != nil {
 			return fmt.Errorf("%s: confirmation, sequencing and result lifecycle belong to the root command", location)

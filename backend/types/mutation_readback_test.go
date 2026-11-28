@@ -14,6 +14,9 @@ func TestVerifiedReadbackConfiguration(t *testing.T) {
 		want   string
 	}{
 		{"scoped update", func(*types.MutationCommand) {}, ""},
+		{"settled dialog projection", func(c *types.MutationCommand) { c.SettledFormPatch = "Editor.settled" }, ""},
+		{"unverified projection", func(c *types.MutationCommand) { c.SettledFormPatch = "Editor.settled"; c.Reconcile.Verify = nil }, "verified readback"},
+		{"blank projection", func(c *types.MutationCommand) { c.SettledFormPatch = " " }, "named handler"},
 		{"generated identity", func(c *types.MutationCommand) {
 			c.ReceiptIdentity = &types.ReceiptIdentity{Field: "id", Generated: true}
 			c.Reconcile.Verify.SubmittedRows = "records"

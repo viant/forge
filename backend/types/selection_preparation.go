@@ -174,6 +174,13 @@ func validateSelectionPreparation(owner string, op *EditableCollectionOperation)
 		}
 		declared[parameter.Name] = true
 	}
+	reviewed := make(map[string]bool, len(spec.ReviewParameters))
+	for _, name := range spec.ReviewParameters {
+		if !topLevelSelectionField(name) || reviewed[name] || (!declared[name] && name != spec.IDsParameter) {
+			return fmt.Errorf("%s.prepareSelection.reviewParameters requires distinct declared parameter names or the selected ID parameter: %q", owner, name)
+		}
+		reviewed[name] = true
+	}
 	if spec.ParentParameter != "" && !declared[spec.ParentParameter] {
 		return fmt.Errorf("%s.prepareSelection parentParameter must name a declared operation parameter", owner)
 	}
