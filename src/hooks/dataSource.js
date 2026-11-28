@@ -653,11 +653,15 @@ export function useDataSourceHandlers(identity, signals, dataSources, connector,
             const prev = selection.peek() || {selected: null, rowIndex: -1};
             const prevKey = prev.selected ? getUniqueKeyValue(prev.selected) : null;
             const nextKey = item ? getUniqueKeyValue(item) : null;
-            const sameImplicitSelection = rowIndex < 0 && prevKey != null && nextKey != null && prevKey === nextKey;
-            if (sameImplicitSelection) {
+            const sameKey = prevKey != null && nextKey != null && prevKey === nextKey;
+            if (rowIndex < 0 && sameKey) {
                 return;
             }
-            if (prev.rowIndex === rowIndex && rowIndex >= 0) {
+            // Page-relative indexes can identify different records after filtering or paging.
+            const sameRow = row && dataSource.uniqueKey?.length
+                ? sameKey
+                : prev.rowIndex === rowIndex;
+            if (rowIndex >= 0 && sameRow) {
                 // De-select
                 setSelected({selected: null, rowIndex: -1});
             } else {

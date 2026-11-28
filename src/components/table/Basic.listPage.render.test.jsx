@@ -44,3 +44,97 @@ it('applies the native list-page presentation only in DS2 and retains its existi
  }
 });
 
+it('uses the compound record key for single selection when client paging and filtering move rows', async () => {
+    const metadata = {
+        actions: {import: () => ({})},
+        dataSource: {records: {
+            autoFetch: false,
+            cardinality: 'collection',
+            selectionMode: 'single',
+            uniqueKey: [{field: 'group'}, {field: 'id'}],
+            filterMode: 'client',
+            filterSet: [{name: 'records', default: true, template: [
+                {id: 'name', field: 'name', operator: 'contains'},
+                {id: 'group', field: 'group', operator: 'contains'},
+            ]}],
+            paginationMode: 'client',
+            paging: {enabled: true, size: 2},
+        }},
+    };
+    const owner = Context('native-paged-single-selection-test', metadata, 'records', {});
+    owner.init();
+    const context = owner.Context('records');
+    const source = context.handlers.dataSource;
+    source.setCollection([
+        {group: 'A', id: 1, name: 'Shared'},
+        {group: 'B', id: 1, name: 'Shared'},
+        {group: 'C', id: 2, name: 'Other'},
+        {group: 'D', id: 1, name: 'Shared'},
+    ]);
+    context.signals.control.value = {loaded: true};
+    const container = {id: 'records', fetchData: false, table: {toolbar: {items: []}}};
+    const columns = [{id: 'group', name: 'Group'}, {id: 'name', name: 'Name'}];
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    const visibleGroups = () => [...host.querySelectorAll('tbody td[data-col="group"]')].map(cell => cell.textContent);
+    const selectedGroups = () => [...host.querySelectorAll('tbody tr.selected-row td[data-col="group"]')].map(cell => cell.textContent);
+    const clickName = index => act(async () => host.querySelectorAll('tbody td[data-col="name"]')[index].click());
+    try {
+        await act(async () => root.render(<BasicTable container={container} context={context} columns={columns}/>));
+        await act(async () => source.setPage(2));
+        expect(visibleGroups()).toEqual(['C', 'D']);
+        await clickName(1);
+        expect(selectedGroups()).toEqual(['D']);
+
+        await act(async () => source.setFilter({filter: {name: 'Shared'}}));
+        expect(visibleGroups()).toEqual(['A', 'B']);
+        await clickName(1);
+        expect(selectedGroups()).toEqual(['B']);
+        expect(source.getSelection().selected).toMatchObject({group: 'B', id: 1});
+
+        await act(async () => source.setFilter({filter: {group: 'B'}}));
+        expect(visibleGroups()).toEqual(['B']);
+        expect(selectedGroups()).toEqual(['B']);
+        await clickName(0);
+        expect(selectedGroups()).toEqual([]);
+        expect(source.getSelection().selected).toBeNull();
+
+        const syntheticRow = {group: 'B', id: 1, name: 'Shared'};
+        await act(async () => {
+            source.toggleSelection({row: syntheticRow, rowIndex: -1});
+            source.toggleSelection({row: {...syntheticRow}, rowIndex: -1});
+        });
+        expect(source.getSelection().selected).toBe(syntheticRow);
+    } finally {
+        await act(async () => root.unmount());
+        root = null;
+        owner.dispose();
+    }
+});
+
+it.each([
+    ['keyless', {selectionMode: 'single'}, undefined],
+    ['read-only', {selectionMode: 'none', uniqueKey: [{field: 'group'}]}, undefined],
+    ['multi-select', {selectionMode: 'multi', uniqueKey: [{field: 'group'}]}, [{group: 'A'}, {group: 'B'}]],
+])('preserves %s selection behavior when rows share a visible index', (label, configuration, expectedSelection) => {
+    const metadata = {
+        actions: {import: () => ({})},
+        dataSource: {records: {autoFetch: false, ...configuration}},
+    };
+    const owner = Context(`native-selection-compatibility-${label}`, metadata, 'records', {});
+    owner.init();
+    try {
+        const source = owner.Context('records').handlers.dataSource;
+        source.toggleSelection({row: {group: 'A'}, rowIndex: 0});
+        source.toggleSelection({row: {group: 'B'}, rowIndex: 0});
+        if (expectedSelection) {
+            expect(source.getSelection().selection).toEqual(expectedSelection);
+        } else {
+            expect(source.getSelection().selected).toBeNull();
+        }
+    } finally {
+        owner.dispose();
+    }
+});
+
