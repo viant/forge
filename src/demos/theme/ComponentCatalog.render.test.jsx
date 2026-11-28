@@ -24,7 +24,9 @@ const mount=async(spec,props={})=>{
 
 it('covers the reference inventory, preserves unique routes and supplies the full documentation contract',()=>{
  expect(referenceComponents).toHaveLength(87);
- expect(componentCatalog).toHaveLength(103);
+ expect(componentCatalog).toHaveLength(104);
+ expect(findComponent('table-edit-review-bar')).toMatchObject({implementation:'TableEditReview',family:'table',section:'components',navigationGroup:'table'});
+ expect(findComponent('table-edit-review-bar').states).toEqual(['Default','Changes Applying','Changes Applied Successfully']);
  expect(new Set(componentCatalog.map(item=>item.id)).size).toBe(componentCatalog.length);
  expect(componentFamilies.filter(f=>referenceComponents.some(item=>item.family===f.id))).toHaveLength(11);
  for(const spec of componentCatalog){
@@ -904,4 +906,33 @@ it('shows the native empty collection after the library datasource has finished 
  await mount(findComponent('data-state'),{state:'Empty'});
  expect(host.textContent).toContain('No resources yet.');
  expect(host.querySelector('[aria-busy="true"]')).toBeNull();
+});
+
+
+it('uses the shared edit review component for its independently reviewable states', async () => {
+ vi.useFakeTimers();
+ try {
+  const spec=findComponent('table-edit-review-bar');
+  await mount(spec,{state:'Default'});
+  const frame=host.querySelector('[data-forge-component="table-edit-review"]');
+  expect(frame.querySelector('.forge-table-edit-review__status').textContent).toBe('3 unsaved changes');
+  await act(async()=>[...frame.querySelectorAll('button')].find(button=>button.textContent==='Apply changes').click());
+  expect(frame.dataset.editPhase).toBe('pending');
+  expect(frame.querySelector('button[aria-busy="true"]').textContent).toBe('Apply changes');
+  expect(frame.querySelector('.bp6-visually-hidden[role="status"]').textContent).toBe('Applying Changes');
+  await act(async()=>vi.advanceTimersByTime(1200));
+  expect(host.querySelector('[data-forge-component="table-edit-review"]')).toBe(frame);
+  expect(frame.dataset.editPhase).toBe('succeeded');
+  expect(frame.querySelector('.bp6-visually-hidden[role="status"]').textContent).toBe('Changes Applied Successfully');
+  await act(async()=>vi.advanceTimersByTime(3999));
+  expect(host.querySelector('[data-forge-component="table-edit-review"]')).toBe(frame);
+  await act(async()=>vi.advanceTimersByTime(1));
+  expect(host.querySelector('[data-forge-component="table-edit-review"]')).toBeNull();
+  await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Replay interaction').click());
+  expect(host.querySelector('[data-edit-phase="idle"]')).not.toBeNull();
+  await mount(spec,{state:'Changes Applying'});
+  expect(host.querySelector('[data-edit-phase="pending"] button[aria-busy="true"] .forge-button__busy')).not.toBeNull();
+  await mount(spec,{state:'Changes Applied Successfully'});
+  expect(host.querySelector('[data-edit-phase="succeeded"] .lucide-check')).not.toBeNull();
+ } finally {vi.useRealTimers();}
 });

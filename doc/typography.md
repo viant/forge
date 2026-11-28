@@ -1917,3 +1917,9 @@ service errors visible without redundant edit/reset housekeeping messages.
 Pointer activation remains ringless; Tab and Shift+Tab use the shared inset
 indicator, including owned menus. Verify both modes and native read-only and
 invalid states. Other themes retain their authored presentation.
+
+
+The [Table edit review bar](table-edit-review.md) is now a separate public
+`TableEditReview` component and catalog entry. Table and List Page specimens
+reuse it with their native handlers. Its dedicated state review does not migrate
+existing authored page toolbars or change their operation ownership.

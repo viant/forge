@@ -1,0 +1,32 @@
+/* Success participates in normal flow so the existing review surface hugs
+   its checkmark and label, using the same outer padding as the editable bar. */
+.forge-table-edit-review__feedback {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--forge-spacing-3, 12px);
+    color: var(--forge-text);
+    text-align: center;
+    opacity: 1;
+    transform: translateY(0);
+}
+.forge-table-edit-review__feedback > span { min-width: 0; }
+.forge-table-edit-review__check { color: var(--forge-status-success-foreground); }
+/* Pending uses Button's native loading state, including its own motion and
+   reduced-motion recipe. The existing modality owner gates success entry. */
+html.bp6-focus-disabled .forge-table-edit-review[data-edit-phase="succeeded"] > .forge-table-edit-review__feedback {
+    transition: opacity calc(var(--forge-motion-fast, 120ms) * 1.5) var(--forge-motion-easing, cubic-bezier(0.23, 1, 0.32, 1)),
+        transform calc(var(--forge-motion-fast, 120ms) * 1.5) var(--forge-motion-easing, cubic-bezier(0.23, 1, 0.32, 1));
+}
+@starting-style {
+    html.bp6-focus-disabled .forge-table-edit-review[data-edit-phase="succeeded"] > .forge-table-edit-review__feedback {
+        opacity: 0;
+        transform: translateY(var(--forge-spacing-1, 4px));
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    html.bp6-focus-disabled .forge-table-edit-review[data-edit-phase="succeeded"] > .forge-table-edit-review__feedback {
+        transition: none;
+        transform: none;
+    }
+}

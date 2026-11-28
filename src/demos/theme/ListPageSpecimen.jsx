@@ -5,7 +5,7 @@ import {Context} from '../../core/context/Context.jsx';
 import BasicTable from '../../components/table/Basic.jsx';
 import Button from '../../components/Button.jsx';
 import Typography from '../../components/Typography.jsx';
-import TableEditReview from './TableEditReview.jsx';
+import TableEditReview from '../../components/TableEditReview.jsx';
 import {tableEditSpecimenActions,tableEditSpecimenState} from './tableEditSpecimen.js';
 import {formatTableNumber} from '../../components/table/basic/tableNumericFormat.js';
 import {applyClientFilters} from '../../components/table/clientFilters.js';
@@ -70,6 +70,7 @@ export default function ListPageSpecimen({state='Default',variant='Default'}) {
         }}});
         root.init();context=root.Context('records');const saved=root.Context('savedRecords'),draft=root.Context('pendingEdits');saved.handlers.dataSource.setCollection(initialRecords.map(row=>({...row,starOrder:row.starred?0:1})));draft.handlers.dataSource.setFormData({values:{pending:{}}});return {root,context,saved,draft};
     },[id]);
+    useEffect(()=>{native.context.handlers.dataSource.setWindowFormData({values:{tableEditPhase:'idle'}});},[native,state]);
     useEffect(()=>{if(state==='With pending edits')native.draft.handlers.dataSource.setEditedFormData({values:{pending:{1001:{owner:'Alex Morgan updated'},1002:{contact:'team@example.com'}}}});},[native,state]);
     useEffect(()=>{if(state==='With invalid edits')native.draft.handlers.dataSource.setEditedFormData({values:{pending:{1001:{contact:'not-an-email',amount:-1}}}});},[native,state]);
     const context=native.context;
@@ -105,7 +106,7 @@ export default function ListPageSpecimen({state='Default',variant='Default'}) {
     };
     return <>
         {/* The catalog supplies the 560px space that a real tab host owns. Component styling stays in Global CSS. */}
-        <div className={`forge-list-page-review${variant==='Within tabs'?' forge-list-page--embedded':''}`} style={variant==='Within tabs'?{height:560,display:'flex',flexDirection:'column'}:undefined}><BasicTable context={context} container={container} columns={columnDefinitions} sizingMode="content" renderSummaryCell={({column,rows})=>column.id==='amount'?<span aria-label="Total amount for displayed rows">{money(rows.reduce((total,row)=>total+row.amount,0))}</span>:null}/><TableEditReview context={context} {...edits}/></div><span className="catalog-sr-only" role="status">{editMessage}</span>
+        <div className={`forge-list-page-review${variant==='Within tabs'?' forge-list-page--embedded':''}`} style={variant==='Within tabs'?{height:560,display:'flex',flexDirection:'column'}:undefined}><BasicTable context={context} container={container} columns={columnDefinitions} sizingMode="content" renderSummaryCell={({column,rows})=>column.id==='amount'?<span aria-label="Total amount for displayed rows">{money(rows.reduce((total,row)=>total+row.amount,0))}</span>:null}/><TableEditReview phase={context.signals.windowForm.value?.tableEditPhase} changeCount={edits.changeCount} applyDisabled={edits.invalid} validationMessage={edits.invalid ? 'Complete the highlighted fields before applying changes.' : undefined} onRevert={() => context.lookupHandler('example.revertEdits')({context: context})} onApply={() => context.lookupHandler('example.applyEdits')({context: context})}/></div><span className="catalog-sr-only" role="status">{editMessage}</span>
         <Drawer isOpen={!!drawer} onClose={()=>setDrawer(null)} title={drawer?.type==='new'?'New record':drawer?.record?.name||''} role="dialog" position="right" size={360} className="forge-drawer forge-list-page-drawer" shouldReturnFocusOnClose transitionDuration={200}>
             <div className="forge-drawer-body">{drawer?.type==='new'?<label className="catalog-field-label" htmlFor={`${id}-name`}>Record name<InputGroup id={`${id}-name`} value={draftName} onChange={event=>setDraftName(event.target.value)} placeholder="Enter a record name"/></label>:drawer?.record&&<dl className="forge-list-page__details">{[['ID',drawer.record.id],['Workspace',drawer.record.workspace],['Owner',drawer.record.owner],['Contact',drawer.record.contact],['Amount',money(drawer.record.amount)]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}</div>
             <div className="forge-drawer-actions"><Button variant="ghost" onClick={()=>setDrawer(null)}>{drawer?.type==='new'?'Cancel':'Close'}</Button>{drawer?.type==='new'&&<Button variant="primary" disabled={!draftName.trim()} onClick={createRecord}>Create record</Button>}</div>

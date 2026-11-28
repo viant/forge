@@ -7,7 +7,7 @@ import {useSignals} from '@preact/signals-react/runtime';
 import {Context} from '../../core/context/Context.jsx';
 import {ForgeThemeProvider, ForgeThemeBoundary} from '../../components/ThemeBoundary.jsx';
 import Basic from '../../components/table/Basic.jsx';
-import TableEditReview from './TableEditReview.jsx';
+import TableEditReview from '../../components/TableEditReview.jsx';
 import EditableTextCell from '../../components/table/basic/EditableTextCell.jsx';
 import {formatTableNumber} from '../../components/table/basic/tableNumericFormat.js';
 import {tableEditSpecimenActions, tableEditSpecimenState} from './tableEditSpecimen.js';
@@ -33,7 +33,7 @@ async function fixture(mode = 'light', fieldColumns = columns) {
         const rows = saved.signals.collection.value;
         const state = tableEditSpecimenState(draft.signals.form.value.pending, fieldColumns);
         useEffect(() => {context.handlers.dataSource.setCollection(rows); context.signals.control.value = {loaded: true};}, [rows]);
-        return <ForgeThemeProvider themeId="design-system-2" mode={mode}><ForgeThemeBoundary><Basic context={context} container={{id: 'staged-records', title: 'Records', fetchData: false, table: {presentation: 'list-page', toolbar: {items: []}}}} columns={fieldColumns} renderSummaryCell={({column,rows})=>column.id==='amount'?formatTableNumber(rows.reduce((sum,row)=>sum+row.amount,0),'usdCurrency'):null}/><TableEditReview context={context} {...state}/></ForgeThemeBoundary></ForgeThemeProvider>;
+        return <ForgeThemeProvider themeId="design-system-2" mode={mode}><ForgeThemeBoundary><Basic context={context} container={{id: 'staged-records', title: 'Records', fetchData: false, table: {presentation: 'list-page', toolbar: {items: []}}}} columns={fieldColumns} renderSummaryCell={({column,rows})=>column.id==='amount'?formatTableNumber(rows.reduce((sum,row)=>sum+row.amount,0),'usdCurrency'):null}/><TableEditReview phase={context.signals.windowForm.value?.tableEditPhase} changeCount={state.changeCount} applyDisabled={state.invalid} validationMessage={state.invalid ? 'Complete the highlighted fields before applying changes.' : undefined} onRevert={() => context.lookupHandler('example.revertEdits')({context: context})} onApply={() => context.lookupHandler('example.applyEdits')({context: context})}/></ForgeThemeBoundary></ForgeThemeProvider>;
     }
     await act(async () => root.render(<Example/>));
     const open=async label=>{
@@ -68,14 +68,15 @@ it.each(['light','dark'])('uses the same pencil entry for writable text, email a
 it.each(['light', 'dark'])('stages multiple edits, marks cells and commits only on Apply (%s)', async mode => {
     const f = await fixture(mode);
     await f.edit('Name 1', 'Zulu updated'); await f.edit('Note 2', 'Second updated');
-    expect(host.querySelector('.forge-table-edit-review').textContent).toContain('2 unsaved changes in 2 rows');
+    expect(host.querySelector('.forge-table-edit-review [role="status"]').textContent).toBe('2 unsaved changes');
     expect(host.querySelectorAll('td:has([data-edit-state="pending"])')).toHaveLength(2);
     expect(f.saved.signals.collection.peek()[0].name).toBe('Zulu');
     expect(f.draft.signals.formStatus.peek().dirty).toBe(true);
     await f.click('Apply changes');
     expect(f.saved.signals.collection.peek()[0].name).toBe('Zulu updated');
     expect(f.saved.signals.collection.peek()[1].note).toBe('Second updated');
-    expect(host.querySelector('.forge-table-edit-review')).toBeNull();
+    expect(host.querySelector('.forge-table-edit-review').dataset.editPhase).toBe('succeeded');
+    expect(host.querySelector('.forge-table-edit-review').textContent).toContain('Changes Applied Successfully');
     expect(f.draft.signals.formStatus.peek().dirty).toBe(false);
     expect(host.querySelector('input[aria-label="Note 3"]')).toBeNull();
     expect(host.querySelector('button[aria-label="Edit Note 3"]')).toBeNull();
@@ -84,9 +85,9 @@ it.each(['light', 'dark'])('stages multiple edits, marks cells and commits only 
 it('reverts all cells and removes a field from the count when restored manually', async () => {
     const f = await fixture();
     await f.edit('Name 1', 'Other'); await f.edit('Note 1', 'Changed');
-    expect(host.querySelector('.forge-table-edit-review').textContent).toContain('2 unsaved changes in 1 row');
+    expect(host.querySelector('.forge-table-edit-review [role="status"]').textContent).toBe('2 unsaved changes');
     await f.edit('Name 1', 'Zulu');
-    expect(host.querySelector('.forge-table-edit-review').textContent).toContain('1 unsaved change in 1 row');
+    expect(host.querySelector('.forge-table-edit-review [role="status"]').textContent).toBe('1 unsaved change');
     await f.click('Revert all');
     expect(host.querySelector('td[data-col=note]').textContent).toContain('First');
     expect(host.querySelector('.forge-table-edit-review')).toBeNull();
@@ -113,7 +114,7 @@ it('keeps edits and their count when filtering hides the edited row', async () =
     const f = await fixture(); await f.edit('Note 1', 'Kept while hidden');
     await act(async () => {f.context.signals.input.value = {...f.context.signals.input.peek(), filter: {name: 'Alpha'}};});
     expect(host.querySelector('input[aria-label="Note 1"]')).toBeNull();
-    expect(host.querySelector('.forge-table-edit-review').textContent).toContain('1 unsaved change in 1 row');
+    expect(host.querySelector('.forge-table-edit-review [role="status"]').textContent).toBe('1 unsaved change');
     await f.click('Apply changes');
     expect(f.saved.signals.collection.peek()[0].note).toBe('Kept while hidden');
     expect(f.context.signals.input.peek().filter).toEqual({name: 'Alpha'});

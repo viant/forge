@@ -17,7 +17,7 @@ import MutationCommand from './MutationCommand.jsx';
 import {openPreparedSelection, prepareDialogSources} from './prepareSelection.js';
 import {permissionBoundaryAllows, permissionBoundaryAllowsRows} from './PermissionBoundary.jsx';
 import DisabledActionShell from '../DisabledActionShell.jsx';
-import ForgeButton from '../Button.jsx';
+import TableEditReview from '../TableEditReview.jsx';
 import Icon from '../Icon.jsx';
 import RegisteredPopover from '../RegisteredPopover.jsx';
 import {useForgeTheme} from '../ThemeBoundary.jsx';
@@ -94,7 +94,7 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
   const revertOperation = hasReview ? revertCandidate : null;
   const form = dataContext?.signals?.windowForm?.value || {};
   const changeCount = hasReview ? Number(resolveSelector(form, review.countField) || 0) : 0;
-  const rowCount = review?.rowCountField ? Number(resolveSelector(form, review.rowCountField) || 0) : 0;
+  const reviewPhase = review?.phaseField ? resolveSelector(form, review.phaseField) || 'idle' : 'idle';
   const groupedIds = new Set(operationToolbar ? [primary?.id, ...menuOperations.map(operation => operation.id),
     applyOperation?.id, revertOperation?.id].filter(Boolean) : []);
   const inlineOperations = operations.filter(operation => !groupedIds.has(operation.id));
@@ -147,7 +147,8 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
           })}
         </ButtonGroup>
       ) : null}</>;
-  const toolbarActions = operationToolbar?.menu ? renderToolbarActions : renderToolbarActions();
+  const toolbarActions = operationToolbar?.menu ? renderToolbarActions
+    : primary || inlineOperations.length ? renderToolbarActions() : undefined;
   return (
     <div style={containerSizingStyle(container,sizingMode,{chrome:true})} className={`forge-editable-collection${operationToolbar ? ' forge-list-page-review' : ''}`} data-forge-primitive="editableCollection">
       {spec.selectionStatus === true ? (
@@ -160,11 +161,11 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
       {container.responsiveDataGrid
         ? <ResponsiveDataGrid toolbarActions={toolbarActions} sizingMode={sizingMode} container={{...container, dataSourceRef: ref}} context={dataContext} isActive={isActive}/>
         : <TablePanel toolbarActions={toolbarActions} sizingMode={sizingMode} container={{...container, dataSourceRef: ref}} context={dataContext} isActive={isActive}/>}
-      {operationToolbar && changeCount > 0 && applyOperation && revertOperation && <div className="forge-table-edit-review" role="region" aria-label="Review table changes">
-        <span className="forge-table-edit-review__status" role="status" aria-live="polite"><span className="forge-table-edit-review__dot" aria-hidden="true"/><span><span data-forge-value-type="number">{changeCount}</span> unsaved {changeCount === 1 ? 'change' : 'changes'}{rowCount > 0 && <> in <span data-forge-value-type="number">{rowCount}</span> {rowCount === 1 ? 'row' : 'rows'}</>}</span></span>
-        <ForgeButton variant="ghost" disabled={operationState(revertOperation).disabled} onClick={() => invoke(revertOperation)}>Revert all</ForgeButton>
-        <ForgeButton variant="primary" disabled={operationState(applyOperation).disabled} onClick={() => invoke(applyOperation)}>Apply changes</ForgeButton>
-      </div>}
+      {operationToolbar && applyOperation && revertOperation && <TableEditReview
+        changeCount={changeCount} phase={reviewPhase}
+        revertDisabled={operationState(revertOperation).disabled}
+        applyDisabled={operationState(applyOperation).disabled}
+        onRevert={() => invoke(revertOperation)} onApply={() => invoke(applyOperation)}/>}
     </div>
   );
 }
