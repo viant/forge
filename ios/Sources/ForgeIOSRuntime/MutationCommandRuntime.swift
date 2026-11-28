@@ -175,6 +175,7 @@ struct MutationOperation: Sendable {
     let root: MutationCommandDef
     let transportRevision: UUID
     let footer: ActionDef?
+    let draftForm: DraftFormSpec?
     let dialogSignal: Signal<DialogState>?
     let presentationID: UUID?
     let dialogID: String?
@@ -334,6 +335,7 @@ extension ForgeRuntime {
         footer: ActionDef? = nil,
         dialogID: String? = nil,
         retryVerificationInvocationId: String? = nil,
+        draftForm: DraftFormSpec? = nil,
         confirm: (@Sendable (String) async -> Bool)? = nil
     ) async -> MutationCommandResult {
         let targetRef = command.dataSourceRef.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -475,7 +477,7 @@ extension ForgeRuntime {
         }
         let operation = MutationOperation(
             key: key, id: invocationId, windowID: windowID, source: sourceDataSourceRef,
-            authorization: admitted, selection: originalSelection, root: command, transportRevision: dataSourceTransportRevision, footer: footer, dialogSignal: dialogSignal,
+            authorization: admitted, selection: originalSelection, root: command, transportRevision: dataSourceTransportRevision, footer: footer, draftForm: draftForm, dialogSignal: dialogSignal,
             presentationID: originalPresentation, dialogID: dialogID, selectionFence: selectionFence, originalPendingFields: originalPendingFields, fileFields: fileFields, submittedFiles: submittedFiles)
         if let members = command.group {
             return await executeMutationGroup(members, operation: operation, parameters: groupParameters, extras: extras, dialogID: dialogID)
@@ -1190,6 +1192,15 @@ extension ForgeRuntime {
                 throw MutationDispatchFailure(status:"invalid_payload", message:"The action is no longer eligible.")
             }
         }
+        let draft = compensating ? nil : operation.draftForm
+        let submittedForm = extras["data"]?.objectValue
+        if let draft {
+            guard let submittedForm, scope.snapshot(source)?.form == submittedForm, scope.allowsDraftSubmission(draft) else {
+                throw MutationDispatchFailure(status: "invalid_payload", message: "The draft changed. Review it before saving.")
+            }
+            let message = scope.draftValidationMessage(draft, form: submittedForm)
+            guard message.isEmpty else { throw MutationDispatchFailure(status: "invalid_payload", message: message) }
+        }
         let childScope = grouped ? eligibilityScope(scope) : scope
         if grouped, !childScope.allows(memberWhen) { throw MutationDispatchFailure(status: "skipped", message: "") }
         if child && !childScope.allows(command.validateWhen) {
@@ -1258,8 +1269,19 @@ extension ForgeRuntime {
         }
         if grouped, Task.isCancelled { throw scopeFailure() }
         let admitTransport: (@Sendable () async -> Bool)?
-        if operation.root.reviewedScope != nil { admitTransport = { await self.operationIsCurrent(operation) } }
-        else { admitTransport = nil }
+        if let draft {
+            // Keep the admitted form and any verification receipt tied to the eventual transport.
+            let admittedReceipts = scope.verificationAdmission
+            admitTransport = {
+                guard await self.operationIsCurrent(operation),
+                      let live = await self.mutationScope(windowID: windowID, source: source),
+                      live.snapshot(source)?.form == submittedForm,
+                      live.allowsDraftSubmission(draft) else { return false }
+                return live.verificationAdmission == admittedReceipts
+            }
+        } else if operation.root.reviewedScope != nil {
+            admitTransport = { await self.operationIsCurrent(operation) }
+        } else { admitTransport = nil }
         let outcome = await awaitMutationWriter(
             windowID: windowID, dataSourceRef: target, timeoutMs: max(1_000, command.timeoutMs ?? 30_000),
             requireRecords: child || !command.resultState.isEmpty || exactReceipt, ordered: exactReceipt,
@@ -1500,7 +1522,8 @@ extension ForgeRuntime {
         let identity = WindowIdentity(windowID: windowID)
         return MutationScope(windowKey: metadata.windowKey ?? windows.first(where: { $0.id == windowID })?.key ?? "",
             identity: identity, source: source, metadata: metadata,
-            windowForm: read(identity.windowFormID())?.form ?? [:], read: read)
+            windowForm: read(identity.windowFormID())?.form ?? [:], read: read,
+            verificationEntries: fieldVerifications[windowID] ?? [:])
     }
 
     public func mutationPredicateAllows(windowID: String, dataSourceRef: String, condition: DashboardConditionDef?) async -> Bool {
@@ -1568,6 +1591,7 @@ struct MutationScope: Sendable {
     let metadata: WindowMetadata
     var windowForm: [String: JSONValue]
     let read: @Sendable (String) -> RegisteredDataSourceSnapshot?
+    var verificationEntries: [String: FieldVerificationEntry] = [:]
 
     func snapshot(_ ref: String) -> RegisteredDataSourceSnapshot? {
         guard metadata.dataSources[ref] != nil else { return nil }
@@ -1635,11 +1659,12 @@ struct MutationScope: Sendable {
         }
     }
 
-    func invoke(_ name: String, props: [String: JSONValue], selectionPreparation: Bool = false) throws -> JSONValue? {
+    func invoke(_ name: String, props: [String: JSONValue], selectionPreparation: Bool = false, includeVerification: Bool = true) throws -> JSONValue? {
         guard let code = metadata.actions?.code, !code.isEmpty else { throw MutationRuntimeError.message("Action module is unavailable: \(name)") }
         let result = try UIActionProjection.invoke(code: code, function: name, namespace: metadata.actionNamespace(for: name),
             source: source, snapshots: [:], windowForm: selectionPreparation ? [:] : windowForm, props: props, authorization: selectionPreparation ? [:] : metadata.authorizationSnapshot, windowKey: windowKey,
-            aliases: metadata.actionNamespaces, selectionPreparation: selectionPreparation, snapshot: { selectionPreparation ? self.preparationSignal($0) : self.actionState($0) })
+            aliases: metadata.actionNamespaces, selectionPreparation: selectionPreparation,
+            snapshot: { selectionPreparation ? self.preparationSignal($0) : self.actionSnapshot($0, includeVerification: includeVerification) })
         guard result.effects.isEmpty else { throw MutationRuntimeError.message("Command preparation cannot apply UI or network effects: \(name)") }
         return result.result ?? (result.returnedValue ? .null : nil)
     }

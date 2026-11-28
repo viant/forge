@@ -23,12 +23,12 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun ForgeThemeTextField(value: String, onValueChange: (String) -> Unit, label: String,
     enabled: Boolean, singleLine: Boolean, minLines: Int, visualTransformation: VisualTransformation,
-    keyboardOptions: KeyboardOptions, errorMessage: String) {
+    keyboardOptions: KeyboardOptions, errorMessage: String, modifier: Modifier = Modifier) {
     val theme = LocalForgeThemeAppearance.current
     if (theme == null) {
         OutlinedTextField(value = value, onValueChange = onValueChange, label = { Text(label) }, enabled = enabled,
             singleLine = singleLine, minLines = minLines, visualTransformation = visualTransformation,
-            keyboardOptions = keyboardOptions, isError = errorMessage.isNotBlank(), modifier = Modifier.fillMaxWidth())
+            keyboardOptions = keyboardOptions, isError = errorMessage.isNotBlank(), modifier = modifier.fillMaxWidth())
         return
     }
     val interaction = remember { MutableInteractionSource() }
@@ -41,7 +41,7 @@ internal fun ForgeThemeTextField(value: String, onValueChange: (String) -> Unit,
             keyboardOptions = keyboardOptions, interactionSource = interaction,
             textStyle = LocalTextStyle.current.copy(fontSize = theme.fontSize.sp, color = if (enabled) theme.controlForeground else theme.disabledForeground),
             cursorBrush = SolidColor(if (invalid) theme.validationBorder else theme.focus),
-            modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { if (invalid) error(errorMessage) }
+            modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) { if (invalid) error(errorMessage) }
                 .padding(top = labelSpace).heightIn(min = maxOf(48f, theme.controlHeight).dp),
             decorationBox = { inner ->
                 OutlinedTextFieldDefaults.DecorationBox(value = value, innerTextField = inner, enabled = enabled,

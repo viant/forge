@@ -784,6 +784,8 @@ public final class DraftFormSpec: Codable, @unchecked Sendable {
     public let saveLabel: String?
     public let resetLabel: String?
     public let validWhen: DashboardConditionDef?
+    public let submitWhen: DashboardConditionDef?
+    public let validate: String?
     public let dirtyWhen: DashboardConditionDef?
     public let confirmDiscard: String?
     public let onReset: String?

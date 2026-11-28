@@ -19,6 +19,8 @@ public struct WindowMetadata: Codable, Sendable {
     public let authorizationSnapshot: [String: JSONValue]
     public let schemas: [String: ResourceSchemaDef]
     public let resourceModels: [String: ResourceModelDef]
+    let configuredFields: [String: FieldVerificationSpec]
+    let verificationAuthority: [String: JSONValue]
 
     public let resourceMappings: [String: ResourceMappingDef]?
 
@@ -85,6 +87,8 @@ public struct WindowMetadata: Codable, Sendable {
         self.authorizationSnapshot = authorizationSnapshot
         self.schemas = schemas
         self.resourceModels = resourceModels
+        configuredFields = FieldVerificationSpec.prepare(resourceModels, sources: dataSources, code: actions?.code)
+        verificationAuthority = configuredFields.isEmpty ? [:] : FieldVerificationSpec.authority(authorizationSnapshot)
         self.resourceMappings = resourceMappings
     }
 
@@ -110,6 +114,8 @@ public struct WindowMetadata: Codable, Sendable {
         schemas = try container.decodeIfPresent([String: ResourceSchemaDef].self, forKey: .schemas) ?? [:]
         resourceMappings = try container.decodeIfPresent([String: ResourceMappingDef].self, forKey: .resourceMappings)
         resourceModels = try container.decodeIfPresent([String: ResourceModelDef].self, forKey: .resourceModels) ?? [:]
+        configuredFields = FieldVerificationSpec.prepare(resourceModels, sources: dataSources, code: actions?.code)
+        verificationAuthority = configuredFields.isEmpty ? [:] : FieldVerificationSpec.authority(authorizationSnapshot)
         if let decodedView,
            Self.isMeaningfulView(decodedView) {
             view = decodedView

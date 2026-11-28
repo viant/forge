@@ -38,7 +38,8 @@ class DataSourceRuntime(
         val metrics: Map<String, Any?> = emptyMap(),
         val form: Map<String, Any?>? = null,
         val selection: Map<String, Any?>? = null,
-        val rowIndex: Int? = null
+        val rowIndex: Int? = null,
+        val response: JsonElement? = null
     ) {
         internal var admittedParentInputs: JsonElement? = null
     }
@@ -167,29 +168,53 @@ class DataSourceRuntime(
     /** Invoke the configured reader without publishing input, rows, lifecycle events, or auto-selection. */
     internal suspend fun readSelectionRows(window: WindowContext, ref: String, parameters: Map<String, Any?>, invocationId: String,
         exact: Boolean = false, current: (() -> Boolean)? = null): List<Map<String, Any?>> {
-        check(current?.invoke() != false) { "The scoped read is no longer authorized." }
+        val (request, loaded, response) = detachedRead(window, ref, parameters, invocationId, exact, current)
+        val rows = loaded?.rows ?: run {
+            val records = collectionValue(checkNotNull(response), request.dataSource.selectors?.data, requireRecords = true)
+            require(records is List<*> && records.all { it is Map<*, *> }) { "The selection reader did not return an array of records." }
+            normalizeCollection(records)
+        }
+        return if (exact) rows else applyResourceModel(request, rows)
+    }
+
+    internal suspend fun readVerificationResponse(window: WindowContext, ref: String, parameters: Map<String, Any?>,
+        invocationId: String, current: () -> Boolean): JsonElement {
+        val (_, loaded, response) = detachedRead(window, ref, parameters, invocationId, false, current, raw = true)
+        return loaded?.response ?: JsonUtil.anyToElement(response ?: mapOf("rows" to loaded?.rows.orEmpty()))
+    }
+
+    private data class DetachedRead(val request: DataSourceContext, val loaded: LoaderResult?, val response: Map<String, Any?>?)
+
+    private suspend fun detachedRead(window: WindowContext, ref: String, parameters: Map<String, Any?>, invocationId: String,
+        exact: Boolean, current: (() -> Boolean)?, raw: Boolean = false): DetachedRead {
+        fun requireCurrent() {
+            if (current?.invoke() == false) {
+                if (raw) throw CancellationException("Verification scope was superseded.")
+                error("The scoped read is no longer authorized.")
+            }
+        }
+        requireCurrent()
         val metadata = window.metadata.peek() ?: error("Window metadata is unavailable.")
-        val definition = metadata.dataSources[ref] ?: error("Selection reader is unavailable: $ref")
+        val definition = metadata.dataSources[ref] ?: error("Scoped reader is unavailable: $ref")
         require(ref !in reportOwnedDataSourceRefs(metadata)) { "This reader requires report admission." }
         val request = DataSourceContext(window.captureRequest(window.peekWindowForm(), metadata), ref, definition,
             Signal(emptyList()), Signal(emptyMap()), Signal(SelectionState()), Signal(InputState(parameters = parameters)),
             Signal(ControlState()), Signal(emptyMap()), { _, _ -> })
         val reader = collectionLoader
-        val rows = if (reader != null) {
-            val receipt = reader(request, invocationId, exact) ?: error("The selection reader did not acknowledge the request: $ref")
-            receipt.rows
+        val result = if (reader != null) {
+            val receipt = reader(request, invocationId, exact) ?: error("The scoped reader did not acknowledge the request: $ref")
+            DetachedRead(request, receipt, null)
         } else {
-            val binding = buildRequest(request, suppliedInputs = parameters, detachedReadId = invocationId, exactInputs = exact) ?:  error("No physical selection reader is configured: $ref")
-            val response = if (exact) kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
-                check(current?.invoke() != false) { "The scoped read is no longer authorized." }
+            val binding = buildRequest(request, suppliedInputs = parameters, detachedReadId = invocationId, exactInputs = exact)
+                ?: error("No physical scoped reader is configured: $ref")
+            val response = if (exact || raw) kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
+                requireCurrent()
                 executeRequest(definition.service?.endpoint, binding, requireRecords = true, bypassCache = true)
             } else executeRequest(definition.service?.endpoint, binding, requireRecords = true)
-            val records = collectionValue(response, definition.selectors?.data, requireRecords = true)
-            require(records is List<*> && records.all { it is Map<*, *> }) { "The selection reader did not return an array of records." }
-            normalizeCollection(records)
+            DetachedRead(request, null, response)
         }
-        check(current?.invoke() != false) { "The scoped read is no longer authorized." }
-        return if (exact) rows else applyResourceModel(request, rows)
+        requireCurrent()
+        return result
     }
 
     // An ordinary successful read may qualify for parent preparation. The receipt

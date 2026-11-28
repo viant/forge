@@ -1225,7 +1225,8 @@ class MutationCommandRuntime {
         val code = metadata.actions?.code?.takeIf { it.isNotBlank() } ?: error("Command preparation handler is unavailable: $handler")
         return UIActionProjection.invoke(code, handler, metadata.actionNamespace(handler), source.dataSourceRef, snapshots,
             JsonUtil.anyToElement(window.peekWindowForm()) as JsonObject, props, JsonObject(metadata.authorizationSnapshot), readOnly = true, windowKey = metadata.windowKey,
-            actionNamespaces = metadata.actionNamespaces).result
+            actionNamespaces = metadata.actionNamespaces, verification = window.verificationProjection(),
+            hookMetadata = metadata.verificationHookMetadata).result
     }
 
     private suspend fun preparePayload(window: WindowContext, source: DataSourceContext,

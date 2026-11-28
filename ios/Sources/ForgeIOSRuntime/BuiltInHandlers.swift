@@ -11,6 +11,11 @@ extension ForgeRuntime {
 
     static func makeBuiltInHandlers(for runtime: ForgeRuntime) -> [String: ForgeHandler] {
         var handlers: [String: ForgeHandler] = [:]
+        for operation in FieldVerificationOperation.allCases {
+            handlers[operation.rawValue] = { [weak runtime] args in
+                await runtime?.executeFieldVerification(operation, args: args)
+            }
+        }
         // 1. window.openDialog
         handlers["window.openDialog"] = { [weak runtime] args in
             guard let runtime else { return nil }

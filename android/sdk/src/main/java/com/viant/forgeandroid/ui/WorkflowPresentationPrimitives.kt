@@ -27,6 +27,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.viant.forgeandroid.runtime.ContainerDef
 import com.viant.forgeandroid.runtime.DataSourceContext
+import com.viant.forgeandroid.runtime.DraftFormSpec
+import com.viant.forgeandroid.runtime.ExecutionDef
+import com.viant.forgeandroid.runtime.MutationWriterStatus
 import com.viant.forgeandroid.runtime.DetailViewFieldSpec
 import com.viant.forgeandroid.runtime.DetailViewSectionSpec
 import com.viant.forgeandroid.runtime.DetailViewSpec
@@ -49,6 +52,7 @@ import com.viant.forgeandroid.runtime.evaluateDashboardCondition
 import com.viant.forgeandroid.runtime.formatDashboardValue
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
@@ -237,7 +241,9 @@ internal fun WorkflowPresentationPrimitives(
             val valid = spec.validWhen == null || evaluateDashboardCondition(spec.validWhen, metrics = metrics, form = form, windowForm = windowForm, collection = collection, authorization = authorization)
             val dirty = spec.dirtyWhen?.let { evaluateDashboardCondition(it, metrics = metrics, form = form, windowForm = windowForm, collection = collection, authorization = authorization) }
                 ?: (form != baseline)
-            DraftFormActions(runtime, window, context, spec, form, baseline, valid, dirty)
+            val showSubmit = evaluateDashboardCondition(spec.submitWhen, metrics = metrics, form = form, windowForm = windowForm,
+                collection = collection, selectionValues = draftSelectionValues(selection), authorization = authorization)
+            DraftFormActions(runtime, window, context, spec, form, baseline, valid, dirty, showSubmit)
         }
 
         container.metricSummary?.takeIf { it.metrics.isNotEmpty() }?.let { spec ->
@@ -312,7 +318,8 @@ private fun DraftFormActions(
     form: Map<String, Any?>,
     baseline: Map<String, Any?>,
     valid: Boolean,
-    dirty: Boolean
+    dirty: Boolean,
+    showSubmit: Boolean
 ) {
     var draftState by remember(context.dataSourceRef, baseline) { mutableStateOf(com.viant.forgeandroid.runtime.NativeDraftState(form.toMap())) }
     val control by context.control.flow.collectAsState(initial = context.control.peek())
@@ -333,12 +340,13 @@ private fun DraftFormActions(
         Button(enabled = isDirty && !control.loading, onClick = {
             if (!spec.confirmDiscard.isNullOrBlank()) confirmationVisible = true else reset()
         }) { Text(spec.resetLabel ?: "Reset") }
-        spec.submit?.let { submit ->
+        spec.submit?.takeIf { showSubmit }?.let { submit ->
             MutationCommandButton(
                 runtime, window, context, submit,
                 labelOverride = spec.saveLabel ?: submit.label,
                 extras = draftState.submitExtras(form),
                 externallyDisabled = !valid || !isDirty || control.loading,
+                draftForm = spec,
                 onSettled = { result -> if (result.status == "succeeded") draftState = draftState.accepted(form) }
             )
         }
@@ -361,22 +369,55 @@ private fun DraftFormActions(
 /** Keep an admitted composed write alive if its pending metadata removes the composing control. */
 internal fun startControlMutation(runtime: ForgeRuntime, window: WindowContext, source: DataSourceContext,
     command: MutationCommandDef, extras: Map<String, Any?>, controlScope: CoroutineScope, dialogId: String?,
-    closeOnSuccess: Boolean = false, retryVerificationInvocationId: String? = null,
+    closeOnSuccess: Boolean = false, retryVerificationInvocationId: String? = null, draftForm: DraftFormSpec? = null,
     confirm: suspend (String) -> Boolean): kotlinx.coroutines.Deferred<MutationCommandResult> {
     val composed = command.before.isNotEmpty() || command.group != null || command.reconcile?.verify != null
     if (dialogId == null && !composed && command.clearFormFields.isEmpty() && !closeOnSuccess) return controlScope.async {
-        runtime.mutationCommands.execute(runtime, window, source, command, extras, confirm)
+        draftForm?.let { validateDraftSubmission(runtime, source, it, extras) } ?:
+            runtime.mutationCommands.execute(runtime, window, source, command, extras, confirm)
     }
     val dialog = dialogId?.let(window::dialogSignal)
     val presented = dialog?.peek()
     val plainFooter = dialogId != null && command.before.isEmpty() && command.clearFormFields.isEmpty() && !closeOnSuccess
     val owner = if (!composed && !closeOnSuccess && !plainFooter) controlScope else runtime.scope
     return owner.async(controlScope.coroutineContext.minusKey(Job)) {
-        runtime.mutationCommands.executePresented(runtime, window, source, command, extras, presented,
+        draftForm?.let { validateDraftSubmission(runtime, source, it, extras) } ?: runtime.mutationCommands.executePresented(runtime, window, source, command, extras, presented,
             { dialog == null || (presented?.open == true && dialog.peek() === presented) }, confirm, dialogId.takeIf { closeOnSuccess },
             retryVerificationInvocationId)
     }
 }
+
+private fun draftSelectionValues(selection: com.viant.forgeandroid.runtime.SelectionState): Map<String, Any?> =
+    mapOf("selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex)
+
+private suspend fun validateDraftSubmission(runtime: ForgeRuntime, source: DataSourceContext, spec: DraftFormSpec,
+    extras: Map<String, Any?>): MutationCommandResult? {
+    val window = source.window
+    val metadata = window.metadata.peek()
+    val form = source.form.peek()
+    val submitted = extras["data"] as? Map<*, *> ?: form
+    fun rejected(message: String, cause: Throwable? = null) = MutationCommandResult(false, "invalid", error = message,
+        cause = cause, writerStatus = MutationWriterStatus.NotInvoked)
+    if (!evaluateDashboardCondition(spec.submitWhen, metrics = source.metrics.peek(), form = form, windowForm = window.peekWindowForm(),
+            collection = source.collection.peek(), selectionValues = draftSelectionValues(source.selection.peek()),
+            authorization = metadata?.authorizationSnapshot?.mapValues { JsonUtil.elementToAny(it.value) }.orEmpty())) {
+        return rejected("The form cannot be submitted in its current state.")
+    }
+    val handler = spec.validate?.takeIf(String::isNotBlank) ?: return null
+    val execution = ExecutionDef(handler = handler)
+    if (!runtime.canProjectMetadataExecution(execution, source)) return rejected("Form validation is unavailable.")
+    val result = try {
+        runtime.evaluate(execution, source, mapOf("form" to submitted))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        return rejected("Form validation failed.", failure)
+    }
+    if (metadata !== window.metadata.peek() || submitted != source.form.peek()) return rejected("The form changed. Review it before saving.")
+    if (result == false) return rejected("Review the highlighted fields before saving.")
+    return (result as? String)?.takeIf { it.isNotEmpty() }?.let { rejected(it) }
+}
+
 
 @Composable
 internal fun MutationCommandButton(
@@ -391,7 +432,8 @@ internal fun MutationCommandButton(
     onSettled: ((MutationCommandResult) -> Unit)? = null,
     accessibilityDescriptionOverride: String? = null,
     dialogId: String? = null,
-    closeOnSuccess: Boolean = false
+    closeOnSuccess: Boolean = false,
+    draftForm: DraftFormSpec? = null
 ) {
     val scope = rememberCoroutineScope()
     var standaloneState by remember(command.commandId, command.dataSourceRef) { mutableStateOf(MutationCommandState()) }
@@ -399,6 +441,7 @@ internal fun MutationCommandButton(
         mutableStateOf<Pair<String, kotlinx.coroutines.CompletableDeferred<Boolean>>?>(null)
     }
 
+    var draftError by remember(extras) { mutableStateOf<String?>(null) }
     var activatedHere by remember(command.commandId, command.dataSourceRef) { mutableStateOf(false) }
     val plainFooter = dialogId != null && command.before.isEmpty() && command.clearFormFields.isEmpty() && !closeOnSuccess
     val verified = command.reconcile?.verify != null
@@ -433,7 +476,8 @@ internal fun MutationCommandButton(
         val actor = window.metadata.peek()?.authorizationSnapshot.orEmpty()
         scope.launch {
             val request = if (confirmationOverride == null) command else command.copy(confirm = confirmationOverride)
-            val execution = startControlMutation(runtime, window, source, request, extras, this, dialogId, closeOnSuccess, retry) { text ->
+            draftError = null
+            val execution = startControlMutation(runtime, window, source, request, extras, this, dialogId, closeOnSuccess, retry, draftForm) { text ->
                 if (scope.coroutineContext[Job]?.isActive != true) false else {
                     val decision = kotlinx.coroutines.CompletableDeferred<Boolean>()
                     confirmation = text to decision
@@ -445,6 +489,7 @@ internal fun MutationCommandButton(
                 standaloneState = runtime.mutationCommands.state(window.windowId, request)
             }
             val result = execution.await()
+            if (draftForm != null && result.status == "invalid") draftError = result.error
             if (!observeRuntime) standaloneState = runtime.mutationCommands.state(window.windowId, request)
             val sameActor = (command.group == null && !verified) || actor == window.metadata.peek()?.authorizationSnapshot.orEmpty()
             val originalDialog = dialogId == null || window.dialogSignal(dialogId).peek() === origin
@@ -471,6 +516,7 @@ internal fun MutationCommandButton(
             if (retryVerification) Text("Retry verification")
             else if (!command.hideLabel || icon == null) Text(if (state.pending) state.message.takeIf { verified } ?: "Saving…" else labelOverride ?: command.label ?: "Save")
         }
+        draftError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         if (state.message.isNotBlank()) {
             Text(
                 state.message,

@@ -19,12 +19,14 @@ extension ForgeRuntime {
     }
 
     func updateWindowFormValue(windowID: String, values: [String:JSONValue], replace: Bool = false,
-                               bumpPrefillRevision: Bool = false, pending: MutationOperation? = nil) async -> Bool {
+                               bumpPrefillRevision: Bool = false, pending: MutationOperation? = nil,
+                               admit: (@Sendable () async -> Bool)? = nil) async -> Bool {
         let dataSourceID = WindowIdentity(windowID: windowID).windowFormID()
         let signal = await signals.form(dataSourceID: dataSourceID)
         let current = await dataSourceRuntime.form(dataSourceID: dataSourceID)
         let next = bumpPrefillRevision ? valuesWithPrefillRevision(values, current: current) : values
         let merged = replace ? next : mergeWindowFormValues(base: current, override: next)
+        guard await admit?() != false else { return false }
         if let pending, !ownReviewedPending(pending, before: current, after: merged) { return false }
         await dataSourceRuntime.setForm(dataSourceID: dataSourceID, values: merged)
         await signal.set(merged)

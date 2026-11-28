@@ -1,6 +1,7 @@
 package com.viant.forgeandroid.runtime
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,7 +39,8 @@ class ForgeRuntime(
         val metrics: Map<String, Any?> = emptyMap(),
         val form: Map<String, Any?>? = null,
         val selection: Map<String, Any?>? = null,
-        val rowIndex: Int? = null
+        val rowIndex: Int? = null,
+        val response: kotlinx.serialization.json.JsonElement? = null
     )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -103,7 +105,8 @@ class ForgeRuntime(
                     metrics = it.metrics,
                     form = it.form,
                     selection = it.selection,
-                    rowIndex = it.rowIndex
+                    rowIndex = it.rowIndex,
+                    response = it.response
                 ).also { result -> result.admittedParentInputs = parentInputs }
             }
         }
@@ -245,6 +248,19 @@ class ForgeRuntime(
     internal suspend fun readMutationVerificationRows(window: WindowContext, ref: String, parameters: Map<String, Any?>,
         current: () -> Boolean) =
         dataSourceRuntime.readSelectionRows(window, ref, parameters, java.util.UUID.randomUUID().toString(), exact = true, current = current)
+
+    internal suspend fun readFieldVerification(window: WindowContext, ref: String, parameters: Map<String, Any?>,
+        current: () -> Boolean) =
+        dataSourceRuntime.readVerificationResponse(window, ref, parameters, java.util.UUID.randomUUID().toString(), current)
+
+    internal suspend fun configuredField(operation: String, key: String?, source: DataSourceContext?): Boolean {
+        if (source == null || key == null) return false
+        val window = source.window
+        if (!signals.ownsMetadata(window.windowId, window.metadata) ||
+            window.metadata.peek()?.resourceModels?.get("fieldVerification")?.fields?.containsKey(key) != true) return false
+        return signals.fieldVerification(window.windowId) { ConfiguredFieldVerification(this, window) }
+            ?.execute(operation, key, source) ?: false
+    }
 
     fun registeredWindowDataSources(windowId: String) = dataSourceRuntime.registeredWindowContexts(windowId)
 
@@ -432,17 +448,19 @@ class ForgeRuntime(
         context: DataSourceContext,
         args: Map<String, Any?>,
         applyEffects: Boolean,
-        current: () -> Boolean = { true }
+        current: () -> Boolean = { true },
+        checkVerificationEdits: Boolean = true,
+        sourceSnapshotOnly: Boolean = false
     ): Any? {
         val metadata = context.window.metadata.peek() ?: return null
         val code = metadata.actions?.code?.trim().orEmpty()
         val handler = execution.handler?.trim().orEmpty()
         if (code.isBlank() || handler.isBlank()) return null
-        val contexts = metadata.dataSources.keys.mapNotNull { ref ->
+        val contexts = if (sourceSnapshotOnly) mapOf(context.dataSourceRef to context) else metadata.dataSources.keys.mapNotNull { ref ->
             val target = if (ref == context.dataSourceRef) context else context.window.contextOrNull(ref)
             target?.let { ref to it }
         }.toMap()
-        val snapshots = actionSnapshots(contexts)
+        val snapshots = actionSnapshots(contexts, includeCollection = !sourceSnapshotOnly)
         val executionValue = mapOf(
             "handler" to execution.handler,
             "event" to execution.event,
@@ -458,7 +476,9 @@ class ForgeRuntime(
             windowForm = JsonUtil.anyToElement(context.window.peekWindowForm()) as JsonObject,
             props = JsonUtil.anyToElement(args + ("execution" to executionValue)) as JsonObject,
             authorization = JsonObject(metadata.authorizationSnapshot), windowKey = metadata.windowKey,
-            actionNamespaces = metadata.actionNamespaces
+            actionNamespaces = metadata.actionNamespaces,
+            verification = context.window.verificationProjection(checkVerificationEdits),
+            hookMetadata = metadata.verificationHookMetadata
         )
         if (applyEffects && current()) applyUIActionEffects(context, projection.effects, metadata)
         return projection.result?.let(JsonUtil::elementToAny)
@@ -480,7 +500,7 @@ class ForgeRuntime(
             ))
         })
 
-    private fun applyUIActionEffects(source: DataSourceContext, effects: List<UIActionEffect>, metadata: WindowMetadata) {
+    private suspend fun applyUIActionEffects(source: DataSourceContext, effects: List<UIActionEffect>, metadata: WindowMetadata) {
         effects.forEach { effect ->
             val value = JsonUtil.elementToAny(effect.value)
             val target = effect.ref?.let { ref -> if (ref == source.dataSourceRef) source else source.window.contextOrNull(ref) }
@@ -509,6 +529,10 @@ class ForgeRuntime(
                 }
                 "fetch" -> target?.fetchCollection()
                 "resetSelection" -> target?.resetSelection()
+                "configuredField" -> if (source.window.metadata.peek() === metadata) {
+                    val request = JsonUtil.asStringMap(value)
+                    configuredField(request["operation"]?.toString().orEmpty(), request["key"]?.toString(), target ?: source)
+                }
                 "openDialog" -> applyProjectedOpenDialog(source, value, metadata)
                 "closeDialog" -> JsonUtil.asStringMap(value)["dialogId"]?.toString()?.let { closeDialog(source.window.windowId, it) }
                 "openWindow" -> applyProjectedOpenWindow(source, value)
@@ -754,8 +778,8 @@ class ForgeRuntime(
 
     // The selection-only path owns one picker result. Ordinary dialogs
     // keep their existing shared waiter and output-mapping behavior.
-    private suspend fun openDialogAwaitResult(window: WindowContext, dialogId: String, parameters: Map<String, Any?>,
-        current: () -> Boolean, consume: suspend (Map<String, Any?>, () -> Boolean) -> Unit) {
+    internal suspend fun openDialogAwaitResult(window: WindowContext, dialogId: String, parameters: Map<String, Any?>,
+        current: () -> Boolean, selectionMode: String? = "single", consume: suspend (Map<String, Any?>, () -> Boolean) -> Unit) {
         val key = "${window.windowId}Dialog$dialogId"
         val signal = window.dialogSignal(dialogId)
         val waiter = synchronized(this) {
@@ -763,7 +787,7 @@ class ForgeRuntime(
                 window.metadata.peek()?.dialogIndex?.containsKey(dialogId) != true) return
             DialogResultWaiter(owned = true).also {
                 pendingDialogResults[key] = it
-                openDialog(window.windowId, dialogId, parameters, selectionMode = "single")
+                openDialog(window.windowId, dialogId, parameters, selectionMode = selectionMode)
             }
         }
         try {
@@ -865,7 +889,8 @@ class ExecutionEngine(
         val handlerName = execution.handler ?: return null
         val handler = handlers.resolve(handlerName) ?: builtIn(handlerName)
         if (handler != null) {
-            return scope.launch {
+            val start = if (handlerName == "window.invalidateConfiguredField") CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT
+            return scope.launch(start = start) {
                 invokeHandler(execution, context, args, handler, applyState = true, current = current)
             }
         }
@@ -927,6 +952,11 @@ class ExecutionEngine(
     }
 
     private fun builtIn(name: String): Handler? = when (name) {
+        "window.verifyConfiguredField", "window.reviewConfiguredField",
+        "window.invalidateConfiguredField", "window.loadConfiguredField" -> { args ->
+            runtime.configuredField(name.removePrefix("window.").removeSuffix("ConfiguredField"),
+                args.execution.args.firstOrNull(), args.context)
+        }
         "window.openDialog" -> handler@{ args ->
             val dialogId = args.execution.args.getOrNull(0) ?: return@handler null
             val windowId = (args.args["windowId"] as? String) ?: args.context?.window?.windowId ?: return@handler null

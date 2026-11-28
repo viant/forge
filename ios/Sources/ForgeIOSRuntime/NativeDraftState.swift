@@ -8,3 +8,31 @@ public struct NativeDraftState: Sendable, Equatable {
     public static func submitExtras(_ form: [String: JSONValue]) -> [String: JSONValue] { ["data": .object(form)] }
     public func resetExtras(_ form: [String: JSONValue]) -> [String: JSONValue] { ["values": .object(resetValue(form))] }
 }
+
+
+extension ForgeRuntime {
+    package func draftValidationMessage(windowID: String, source: String, spec: DraftFormSpec,
+                                       form: [String: JSONValue]) async -> String {
+        guard let scope = await mutationScope(windowID: windowID, source: source) else {
+            return "Form validation is unavailable."
+        }
+        return scope.draftValidationMessage(spec, form: form)
+    }
+}
+
+extension MutationScope {
+    func draftValidationMessage(_ spec: DraftFormSpec, form: [String: JSONValue]) -> String {
+        guard let name = spec.validate, !name.isEmpty else { return "" }
+        do {
+            let result = try invoke(name, props: ["form": .object(form)])
+            if result == .bool(false) { return "Review the highlighted fields before saving." }
+            return result?.stringValue ?? ""
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func allowsDraftSubmission(_ spec: DraftFormSpec) -> Bool {
+        allows(spec.validWhen) && allows(spec.submitWhen)
+    }
+}

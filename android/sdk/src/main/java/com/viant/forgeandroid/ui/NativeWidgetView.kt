@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -37,7 +38,7 @@ import kotlinx.serialization.json.*
 import java.time.*
 
 @Composable
-internal fun NativeWidgetView(sourceItem: ItemDef, value: JsonElement?, onChange: (JsonElement) -> Unit, onAction: (() -> Unit)? = null, windowForm: Map<String, Any?> = emptyMap(), onDraftChange: ((Map<String, Any?>) -> Unit)? = null, loadedOptions: List<Pair<JsonElement, String>>? = null, fileContext: DataSourceContext? = null, fileField: String? = null) {
+internal fun NativeWidgetView(sourceItem: ItemDef, value: JsonElement?, onChange: (JsonElement) -> Unit, onAction: (() -> Unit)? = null, windowForm: Map<String, Any?> = emptyMap(), onDraftChange: ((Map<String, Any?>) -> Unit)? = null, loadedOptions: List<Pair<JsonElement, String>>? = null, fileContext: DataSourceContext? = null, fileField: String? = null, onBlur: (() -> Unit)? = null) {
     val item = sourceItem.copy(properties = sourceItem.properties + buildMap {
         sourceItem.min?.let { put("min", it) }; sourceItem.max?.let { put("max", it) }
         sourceItem.accept?.let { put("accept", JsonPrimitive(it)) }; sourceItem.separator?.let { put("separator", JsonPrimitive(it)) }
@@ -67,8 +68,14 @@ internal fun NativeWidgetView(sourceItem: ItemDef, value: JsonElement?, onChange
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics { contentDescription = label }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when (kind) {
             "text","password","number","currency","percentfraction2input","math","textarea","document","object" -> {
+                var wasFocused by remember(item.id) { mutableStateOf(false) }
+                val focus = if (onBlur == null) Modifier else Modifier.onFocusChanged { state ->
+                    val blurred = wasFocused && !state.isFocused
+                    wasFocused = state.isFocused
+                    if (blurred && !unavailable) onBlur()
+                }
                 ForgeThemeTextField(value = display, onValueChange = ::edit, label = label, enabled = !unavailable,
-                    errorMessage = error,
+                    errorMessage = error, modifier = focus,
                     visualTransformation = if (kind == "password") PasswordVisualTransformation() else VisualTransformation.None,
                     keyboardOptions = KeyboardOptions(keyboardType = if (kind == "password") KeyboardType.Password else if (kind in setOf("number","currency","percentfraction2input")) KeyboardType.Decimal else KeyboardType.Text),
                     singleLine = kind !in setOf("textarea","document","object"), minLines = if (kind in setOf("textarea","document","object")) 3 else 1)

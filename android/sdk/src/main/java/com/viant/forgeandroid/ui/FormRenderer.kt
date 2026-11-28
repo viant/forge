@@ -406,6 +406,7 @@ private fun FormItemRenderer(
     }
         val fileField = key.takeIf { com.viant.forgeandroid.runtime.NativeWidgetContract.kind(item) == "file" &&
             (item.scope.isNullOrBlank() || item.scope.equals("form", ignoreCase = true)) && dataSourceContext.sourceForm() != null }
+        val blurEvents = item.on.filter { it.event == "onBlur" }
         NativeWidgetView(renderItem, widgetValue, onChange = { next ->
             if (com.viant.forgeandroid.runtime.NativeWidgetContract.kind(item) == "daterangepreset") {
                 com.viant.forgeandroid.runtime.NativeDateRangePreset.patch(item, com.viant.forgeandroid.runtime.NativeWidgetContract.text(next), metrics)?.let { patch -> runtime.setWindowFormValues(context.window.windowId, patch, bumpPrefillRevision = false) }
@@ -416,7 +417,10 @@ private fun FormItemRenderer(
         }, windowForm = windowForm, onDraftChange = { runtime.setWindowFormValues(context.window.windowId, it, bumpPrefillRevision = false) }, onAction = {
             item.on.filter { it.event == "onClick" || it.event == "onPress" }.forEach { runtime.execute(it, dataSourceContext, mapOf("item" to item)) }
         }, loadedOptions = loadedNativeWidgetOptions(item, optionsCollection),
-            fileContext = dataSourceContext, fileField = fileField)
+            fileContext = dataSourceContext, fileField = fileField,
+            onBlur = blurEvents.takeIf { it.isNotEmpty() }?.let { events ->
+                { events.forEach { runtime.execute(it, dataSourceContext, mapOf("item" to item, "value" to dataSourceContext.peekForm()[key])) } }
+            })
         return
     }
     when (if (item.lookup != null) "lookup" else com.viant.forgeandroid.runtime.NativeWidgetContract.kind(item)) {

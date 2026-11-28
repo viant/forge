@@ -18,7 +18,9 @@ struct NativeWidgetView: View {
     var presetSyncKey: String = ""
     var onPresetSync: ((JSONValue) -> Void)? = nil
     var loadedOptions: [(JSONValue, String)]? = nil
+    var onBlur: (() -> Void)? = nil
     @Environment(\.forgeThemeAppearance) private var themeAppearance
+    @FocusState private var focused: Bool
     @State private var draft: String? = nil
     @State private var error = ""
     @State private var importing = false
@@ -48,6 +50,9 @@ struct NativeWidgetView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("forge-widget-\(kind)-\(item.id ?? "field")")
         .onChange(of: value) { draft = nil; error = "" }
+        .onChange(of: focused) { wasFocused, isFocused in
+            if wasFocused && !isFocused { onBlur?() }
+        }
         .task(id: text + presetSyncKey) { if kind == "daterangepreset", let value { onPresetSync?(value) } }
         .onDisappear { fileRead?.cancel() }
         .fileImporter(isPresented: $importing, allowedContentTypes: allowedTypes) { result in
@@ -85,10 +90,10 @@ struct NativeWidgetView: View {
 
     @ViewBuilder private var control: some View {
         switch kind {
-        case "password": SecureField(label, text: textBinding).modifier(ForgeThemeInputModifier(invalid: !error.isEmpty, required: required)).accessibilityLabel(label)
-        case "text", "number", "currency", "percentfraction2input", "math": TextField(label, text: textBinding).modifier(ForgeThemeInputModifier(invalid: !error.isEmpty, required: required)).accessibilityLabel(label)
+        case "password": SecureField(label, text: textBinding).focused($focused).modifier(ForgeThemeInputModifier(invalid: !error.isEmpty, required: required)).accessibilityLabel(label)
+        case "text", "number", "currency", "percentfraction2input", "math": TextField(label, text: textBinding).focused($focused).modifier(ForgeThemeInputModifier(invalid: !error.isEmpty, required: required)).accessibilityLabel(label)
         case "textarea", "document", "object":
-            TextEditor(text: textBinding).frame(minHeight: 100).modifier(ForgeThemeInputModifier(invalid: !error.isEmpty, multiline: true, required: required)).accessibilityLabel(label)
+            TextEditor(text: textBinding).focused($focused).frame(minHeight: 100).modifier(ForgeThemeInputModifier(invalid: !error.isEmpty, multiline: true, required: required)).accessibilityLabel(label)
             if kind == "document" { MarkdownRenderer(markdown: editText) }
         case "schema": ScrollView { Text(text).font(.caption.monospaced()).textSelection(.enabled) }.frame(maxHeight: 300)
         case "checkbox", "toggle", "switch", "booleanpill":

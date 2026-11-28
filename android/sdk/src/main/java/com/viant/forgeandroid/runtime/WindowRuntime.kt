@@ -136,6 +136,14 @@ class WindowContext(
     internal fun captureRequest(form: Map<String, Any?>, meta: WindowMetadata?): WindowContext =
         WindowContext(windowId, Signal(meta), signals, dataSourceRuntime, parameters, form)
 
+    internal suspend fun verificationProjection(checkEdits: Boolean = true): kotlinx.serialization.json.JsonObject {
+        val descriptors = metadata.peek()?.resourceModels?.get("fieldVerification")?.fields.orEmpty()
+        if (descriptors.isEmpty()) return kotlinx.serialization.json.JsonObject(emptyMap())
+        val fields = metadata.peek()?.configuredVerificationFields.orEmpty()
+        return kotlinx.serialization.json.JsonObject(mapOf("fields" to kotlinx.serialization.json.JsonObject(fields),
+            "receipts" to (signals.fieldVerification(windowId)?.receipts(checkEdits) ?: kotlinx.serialization.json.JsonObject(emptyMap()))))
+    }
+
     fun windowFormSignal(): Signal<Map<String, Any?>> {
         return signals.form(identity.windowFormId())
     }

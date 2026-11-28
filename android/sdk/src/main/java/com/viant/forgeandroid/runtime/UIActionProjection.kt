@@ -18,7 +18,9 @@ object UIActionProjection {
         authorization: JsonObject = JsonObject(emptyMap()),
         readOnly: Boolean = false,
         windowKey: String? = null,
-        actionNamespaces: List<String> = emptyList()
+        actionNamespaces: List<String> = emptyList(),
+        verification: JsonObject = JsonObject(emptyMap()),
+        hookMetadata: JsonObject = JsonObject(emptyMap())
     ): UIActionProjectionResult {
         val name = namespace?.takeIf { functionName.startsWith("$it.") }
             ?.let { functionName.removePrefix("$it.") } ?: functionName
@@ -34,7 +36,7 @@ object UIActionProjection {
               const module = (
             $code
               );
-              return { run: ({name, source, snapshots, windowForm, props, authorization, readOnly, windowKey, actionNamespaces}) => {
+              return { run: ({name, source, snapshots, windowForm, props, authorization, readOnly, windowKey, actionNamespaces, verification, hookMetadata}) => {
                 const effects = [], contexts = {}; activeEffects = effects;
                 const signal = (state, key, kind, ref) => {
                   const holder = {peek: () => state[key]};
@@ -42,18 +44,52 @@ object UIActionProjection {
                   return holder;
                 };
                 const windowState={value:windowForm}, windowFormSignal = signal(windowState, 'value', 'windowForm', null);
+                const lookupHandler = key => {
+                  const ns=actionNamespaces.find(alias=>typeof key==='string' && key.startsWith(alias+'.'));
+                  const method=ns && key.slice(ns.length+1);
+                  if(!method || !Object.hasOwn(module,method) || typeof module[method]!=='function')throw Error('Missing action: '+key);
+                  return module[method];
+                };
+                const configured = (operation, payload, context) => {
+                  const key = payload?.key || payload?.execution?.args?.[0];
+                  const fields = verification.fields;
+                  const spec = fields && Object.hasOwn(fields,key) && fields[key];
+                  if (!spec) return operation === 'validate' ? 'Verification is unavailable.' : undefined;
+                  const receipt = verification.receipts?.[spec.state];
+                  if (operation === 'output') {
+                    if (!receipt || !spec.outputSource || receipt.request[spec.outputSource] !== payload.source) return;
+                    if ((!receipt.hasRecord && payload.record === undefined) ||
+                        (receipt.hasRecord && receipt.record === payload.record) ||
+                        (typeof payload.record === 'number' && typeof receipt.record === 'string' &&
+                          receipt.record.trim() && Number(receipt.record) === payload.record)) return receipt.outcome?.fieldValue;
+                    return;
+                  }
+                  if (operation === 'validate') {
+                    const values = payload?.values ?? snapshots[spec.form]?.form ?? {};
+                    const requested = lookupHandler(spec.request)({form:values,context});
+                    if (!requested) return '';
+                    if (receipt && (receipt.hasRecord ? receipt.record : undefined) === values[spec.record] &&
+                        spec.identity.every(field => requested[field] === receipt.request[field])) {
+                      const outcome = receipt.outcome;
+                      if (!outcome) return spec.messages.pending;
+                      if (outcome.status === 'error') return outcome.errors?.join(' ') || spec.messages.invalid;
+                      if (outcome.confirmationRequired && !receipt.acknowledged) return spec.messages.confirm;
+                      if (['verified','warning'].includes(outcome.status) && windowState.value[spec.state+'Status'] === outcome.status) return '';
+                    }
+                    return spec.messages.required;
+                  }
+                  if (operation === 'load' || operation === 'invalidate') {
+                    effects.push({kind:'configuredField',ref:context.identity.dataSourceRef,value:{operation,key}});
+                    return true;
+                  }
+                };
                 const contextFor = ref => {
                   if (!Object.prototype.hasOwnProperty.call(snapshots, ref)) return undefined;
                   if (contexts[ref]) return contexts[ref];
                   const state = snapshots[ref];
                   const ctx = {
-                    identity:{dataSourceRef:ref}, Context:contextFor, authorization, metadata:{windowKey},
-                    ...(actionNamespaces.length ? {lookupHandler:key=>{
-                      const ns=actionNamespaces.find(alias=>typeof key==='string' && key.startsWith(alias+'.'));
-                      const method=ns && key.slice(ns.length+1);
-                      if(!method || !Object.hasOwn(module,method) || typeof module[method]!=='function')throw Error('Missing action: '+key);
-                      return module[method];
-                    }} : {}),
+                    identity:{dataSourceRef:ref}, Context:contextFor, authorization, metadata:{...hookMetadata,windowKey},
+                    ...(actionNamespaces.length ? {lookupHandler} : {}),
                     signals:{
                       authorization:{peek:()=>authorization,get value(){return authorization;}}, control:{peek:()=>state.control,get value(){return state.control;}},
                       form:signal(state,'form','form',ref), collection:{peek:()=>state.collection||[],get value(){return state.collection||[];}},
@@ -78,6 +114,10 @@ object UIActionProjection {
                         resetSelection:()=>{effects.push({kind:'resetSelection',ref,value:{}});return true;}
                       },
                       window:{
+                        validateConfiguredField:value=>configured('validate',value,ctx),
+                        outputConfiguredField:value=>configured('output',value,ctx),
+                        loadConfiguredField:value=>configured('load',value,ctx),
+                        invalidateConfiguredField:value=>configured('invalidate',value,ctx),
                         openDialog:value=>{effects.push({kind:'openDialog',ref:null,value:value||{}});return true;},
                         closeDialog:value=>{effects.push({kind:'closeDialog',ref:null,value:value||{}});return true;},
                         openWindow:value=>{effects.push({kind:'openWindow',ref:null,value:value||{}});return true;},
@@ -99,7 +139,7 @@ object UIActionProjection {
         val envelope = ActionHookRuntime.invoke(
             wrapper,
             "run",
-            JsonObject(mapOf("name" to JsonPrimitive(name), "source" to JsonPrimitive(source), "snapshots" to snapshots, "windowForm" to windowForm, "props" to props, "authorization" to authorization, "readOnly" to JsonPrimitive(readOnly), "windowKey" to (windowKey?.let(::JsonPrimitive) ?: JsonNull), "actionNamespaces" to JsonUtil.anyToElement(actionNamespaces)))
+            JsonObject(mapOf("name" to JsonPrimitive(name), "source" to JsonPrimitive(source), "snapshots" to snapshots, "windowForm" to windowForm, "props" to props, "authorization" to authorization, "readOnly" to JsonPrimitive(readOnly), "windowKey" to (windowKey?.let(::JsonPrimitive) ?: JsonNull), "actionNamespaces" to JsonUtil.anyToElement(actionNamespaces), "verification" to verification, "hookMetadata" to hookMetadata))
         ) as? JsonObject ?: return UIActionProjectionResult(emptyList(), null)
         val effects = (envelope["effects"] as? JsonArray).orEmpty().mapNotNull { raw ->
             val obj = raw as? JsonObject ?: return@mapNotNull null

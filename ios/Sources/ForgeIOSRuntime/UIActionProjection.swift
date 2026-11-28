@@ -42,6 +42,55 @@ public enum UIActionProjection {
               }
               return {identity:{dataSourceRef:source},metadata:{windowKey},signals,lookupHandler,get authorization(){return signals.authorization.peek();}};
             };
+            const verificationSpecs=Object.create(null);
+            const verificationSpec=key=>{
+              if(typeof key!=='string' || typeof __forgeSnapshot!=='function')return null;
+              if(!Object.hasOwn(verificationSpecs,key))verificationSpecs[key]=__forgeSnapshot('__forgeVerification:'+key);
+              return verificationSpecs[key];
+            };
+            const verificationReceipt=(spec,context,values)=>{
+              const receipt=spec.receipt;
+              const request=lookupHandler(spec.request)({context,form:values});
+              if(!request)return {applicable:false};
+              const matches=receipt && receipt.record===values[spec.record] &&
+                spec.identity.every(name=>receipt.request[name]===request[name]);
+              return {applicable:true,receipt:matches?receipt:undefined};
+            };
+            const verificationActions={
+              validateConfiguredField:({context,key,values})=>{
+                const spec=verificationSpec(key);
+                if(!spec)return 'Verification is unavailable.';
+                const form=context.Context(spec.form)?.signals.form.peek()||{};
+                const current=verificationReceipt(spec,context,form);
+                const candidate=values===undefined?current:verificationReceipt(spec,context,values);
+                if(!candidate.applicable)return '';
+                const receipt=current.receipt&&candidate.receipt;
+                if(!receipt)return spec.messages.required;
+                if(receipt.status==='pending')return spec.messages.pending;
+                if(receipt.status==='error')return receipt.errors.join(' ')||spec.messages.invalid;
+                if(receipt.needsConfirmation)return spec.messages.confirm;
+                if(['verified','warning'].includes(receipt.status)&&windowFormSignal.peek()[spec.state+'Status']===receipt.status)return '';
+                return spec.messages.required;
+              },
+              outputConfiguredField:({context,key,record,source})=>{
+                const spec=verificationSpec(key);
+                if(!spec?.outputSource)return;
+                const form=context.Context(spec.form)?.signals.form.peek()||{};
+                const {receipt}=verificationReceipt(spec,context,form);
+                if(receipt?.request[spec.outputSource]!==source || !receipt)return;
+                if(receipt.record===record || (typeof record==='number' && typeof receipt.record==='string' && receipt.record.trim() && Number(receipt.record)===record))return receipt.output;
+              }
+            };
+            for(const operation of ['invalidate','load']){
+              const name=operation+'ConfiguredField';
+              verificationActions[name]=({key})=>{
+                const spec=verificationSpec(key);
+                if(!spec)return false;
+                delete spec.receipt;
+                effects.push({kind:'configuredVerification',value:{action:'window.'+name,key}});
+                return true;
+              };
+            }
             const contextFor=ref=>{
               if(Object.hasOwn(contexts,ref))return contexts[ref];
               const state=Object.hasOwn(snapshots,ref)?snapshots[ref]:typeof __forgeSnapshot==='function'?__forgeSnapshot(ref):null;
@@ -70,7 +119,7 @@ public enum UIActionProjection {
                   effects.push({kind:'filter',ref,value:filter,resetPage:!!wrapped});return true;
                 },
                 fetchCollection:options=>{effects.push({kind:'fetch',ref,value:options||{}});return true;},resetSelection:()=>{effects.push({kind:'resetSelection',ref,value:{}});return true;}
-              },window:{openDialog:value=>{effects.push({kind:'openDialog',ref:null,value:value||{}});return true;},closeDialog:value=>{effects.push({kind:'closeDialog',ref:null,value:value||{}});return true;},openWindow:value=>{effects.push({kind:'openWindow',ref:null,value:value||{}});return true;},openTarget:value=>{effects.push({kind:'openTarget',ref:null,value:value||{}});return true;}}}};
+              },window:{...verificationActions,openDialog:value=>{effects.push({kind:'openDialog',ref:null,value:value||{}});return true;},closeDialog:value=>{effects.push({kind:'closeDialog',ref:null,value:value||{}});return true;},openWindow:value=>{effects.push({kind:'openWindow',ref:null,value:value||{}});return true;},openTarget:value=>{effects.push({kind:'openTarget',ref:null,value:value||{}});return true;}}}};
               contexts[ref]=ctx;return ctx;
             };
             const fn=module[name];if(typeof fn!=='function')throw new Error('Missing UI action: '+name);

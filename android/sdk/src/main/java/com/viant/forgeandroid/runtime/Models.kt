@@ -56,6 +56,18 @@ data class WindowMetadata(
     }
     internal val dialogIndex by lazy { buildMap { dialogs.forEach { dialog -> dialog.id?.let { putIfAbsent(it, dialog) } } } }
     internal val reportReadOwners by lazy { collectReportOwnedDataSourceRefs(this) }
+    internal val configuredVerificationFields by lazy {
+        resourceModels["fieldVerification"]?.fields.orEmpty().mapNotNull { (key, field) ->
+            field.defaultValue?.let { key to it }
+        }.toMap()
+    }
+    internal val verificationHookMetadata by lazy {
+        if (configuredVerificationFields.isEmpty()) JsonObject(emptyMap())
+        else JsonObject(mapOf(
+            "resourceModels" to (metadataSelectorFields["resourceModels"] ?: JsonObject(emptyMap())),
+            "dataSource" to JsonObject(dataSources.keys.associateWith { JsonObject(emptyMap()) })
+        ))
+    }
     internal val actionNamespaces by lazy { (listOfNotNull(namespace) + actionAliases).filter { it.isNotBlank() } }
     // Generic selectors share the serialized field names for this metadata revision.
     internal val metadataSelectorFields by lazy {

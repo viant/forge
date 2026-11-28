@@ -102,6 +102,9 @@ struct WorkflowPresentationPrimitives: View {
                 form: form,
                 baseline: selection.selected ?? [:],
                 valid: spec.validWhen == nil || conditionAllows(spec.validWhen),
+                submitEligible: spec.submitWhen == nil || conditionAllows(spec.submitWhen),
+                windowForm: windowForm,
+                authorization: authorization,
                 dirty: spec.dirtyWhen.map { conditionAllows($0) } ?? (form != (selection.selected ?? [:]))
             ).id((spec.dataSourceRef ?? container.dataSourceRef ?? "") + NativeWidgetContract.text(selection.selected.map(JSONValue.object)))
         }
@@ -467,7 +470,26 @@ private struct DraftFormActions: View {
     let form: [String: JSONValue]
     let baseline: [String: JSONValue]
     let valid: Bool
+    let submitEligible: Bool
+    let windowForm: [String: JSONValue]
+    let authorization: [String: JSONValue]
     let dirty: Bool
+
+    private struct ValidationInput: Equatable {
+        let form: [String: JSONValue]
+        let baseline: [String: JSONValue]
+        let windowForm: [String: JSONValue]
+        let authorization: [String: JSONValue]
+    }
+
+    @State private var validatedInput: ValidationInput?
+    @State private var validationMessage = ""
+    private var validationInput: ValidationInput {
+        ValidationInput(form: form, baseline: baseline, windowForm: windowForm, authorization: authorization)
+    }
+    private var isValid: Bool {
+        valid && (spec.validate == nil || (validatedInput == validationInput && validationMessage.isEmpty))
+    }
 
     @State private var draftState = NativeDraftState()
     @State private var reading = false
@@ -481,7 +503,7 @@ private struct DraftFormActions: View {
                 else { reset() }
             }
             .disabled(!isDirty || reading)
-            if let submit = spec.submit {
+            if submitEligible, let submit = spec.submit {
                 MutationCommandButton(
                     runtime: runtime,
                     window: window,
@@ -489,11 +511,15 @@ private struct DraftFormActions: View {
                     command: submit,
                     labelOverride: spec.saveLabel ?? submit.label,
                     extras: NativeDraftState.submitExtras(form),
-                    externallyDisabled: !valid || !isDirty || reading,
+                    externallyDisabled: !isValid || !isDirty || reading,
+                    draftForm: spec.validate == nil && spec.submitWhen == nil ? nil : spec,
                     onSettled: { result in if result.status == "succeeded" { draftState.baseline = form } }
                 )
             }
             if isDirty { Text("Unsaved changes").font(.caption).foregroundStyle(.secondary) }
+            if !validationMessage.isEmpty && validatedInput == validationInput {
+                Text(validationMessage).font(.caption).foregroundStyle(.secondary)
+            }
         }
         .alert(spec.confirmDiscard ?? "Discard changes?", isPresented: $discardConfirmationVisible) {
             Button("Cancel", role: .cancel) {}
@@ -501,6 +527,14 @@ private struct DraftFormActions: View {
         }
         .onAppear { if draftState.baseline == nil { draftState.baseline = form } }
         .onChange(of: baseline) { draftState.baseline = form }
+        .task(id: validationInput) {
+            guard spec.validate != nil else { return }
+            let input = validationInput
+            let message = await runtime.draftValidationMessage(windowID: window.windowID, source: dataSourceRef, spec: spec, form: input.form)
+            guard !Task.isCancelled else { return }
+            validationMessage = message
+            validatedInput = input
+        }
         .task(id: dataSourceRef) {
             var previous = await runtime.dataSourceControl(windowID: window.windowID, dataSourceRef: dataSourceRef).loading
             reading = previous
@@ -539,6 +573,7 @@ struct MutationCommandButton: View {
     var extras: [String: JSONValue] = [:]
     var externallyDisabled: Bool = false
     var dialogFooter: (id: String, action: ActionDef)? = nil
+    var draftForm: DraftFormSpec? = nil
     var onSettled: ((MutationCommandResult) -> Void)? = nil
 
     @State private var state = MutationCommandState()
@@ -628,7 +663,7 @@ struct MutationCommandButton: View {
                 ?? MutationCommandResult(accepted: false, status: "invalid")
         }
         return await runtime.executeMutationCommand(windowID: window.windowID, sourceDataSourceRef: sourceDataSourceRef,
-            command: command, extras: extras, retryVerificationInvocationId: retryVerificationInvocationId, confirm: confirmation)
+            command: command, extras: extras, retryVerificationInvocationId: retryVerificationInvocationId, draftForm: draftForm, confirm: confirmation)
     }
 }
 

@@ -1,3 +1,5 @@
+import {createConfiguredVerification} from '../runtime/configuredVerification.js';
+import {createFieldVerification, runVerificationProbe} from '../runtime/fieldVerification.js';
 // useGenericDataSourceHandlers.js
 import {
     activeWindows,
@@ -957,7 +959,12 @@ export function useWindowHandlers(windowId) {
         return dialogArgs(sig);
     }
 
+    const configuredVerification = createConfiguredVerification(windowId);
     return {
+        ...Object.fromEntries(['verify', 'review', 'validate', 'invalidate', 'output', 'load'].map(operation =>
+            [operation + 'ConfiguredField', input => configuredVerification(operation, input)])),
+        runVerificationProbe,
+        createFieldVerification: options => createFieldVerification(windowId, options),
         openWindow,
         openTarget,
         selectTab,

@@ -485,11 +485,12 @@ public actor DataSourceRuntime {
         return try JSONDecoder().decode(JSONValue.self, from: data)
     }
 
-    func invocationRecordsFromResponse(_ raw: JSONValue, selector: String?) -> [JSONValue]? {
+    func invocationRecordsFromResponse(_ raw: JSONValue, selector: String?, allowObjectResult: Bool = false) -> [JSONValue]? {
         let path = selector?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let value = path.isEmpty
             ? raw.objectValue?["data"] ?? raw.objectValue?["entries"] ?? raw.objectValue?["Rows"] ?? raw.objectValue?["rows"] ?? raw
             : selectValue(raw, selector: path)
+        if allowObjectResult, let value, value.objectValue != nil { return [value] }
         return value?.arrayValue
     }
 

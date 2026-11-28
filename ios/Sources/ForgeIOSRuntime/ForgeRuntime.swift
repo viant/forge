@@ -104,6 +104,7 @@ public actor ForgeRuntime {
     }
 
     public private(set) var windows: [WindowState] = []
+    var fieldVerifications: [String: [String: FieldVerificationEntry]] = [:]
     var preparedReportRequests: [String: PreparedReportRequest] = [:]
     var preparedPrimaryFetches: [String: PreparedPrimaryFetch] = [:]
     var acknowledgedReportInitialIntents: [String: String] = [:]
@@ -297,6 +298,7 @@ public actor ForgeRuntime {
     }
 
     public func closeWindow(id: String) {
+        for entry in fieldVerifications.removeValue(forKey: id)?.values ?? [:].values { entry.cancel() }
         for (key, acknowledged) in acknowledgedDialogMutations where acknowledged.operation.windowID == id {
             acknowledgedDialogMutations.removeValue(forKey: key)
             guardedMutationCommands.remove(key)
@@ -616,7 +618,7 @@ public actor ForgeRuntime {
         }
     }
 
-    func readPreparedSelection(windowID: String, metadata: WindowMetadata, ref: String, parameters: [String: JSONValue], invocationId: String?, useExactParameters: Bool = false, current: (@Sendable () async -> Bool)? = nil) async throws -> [[String: JSONValue]] {
+    func readPreparedSelection(windowID: String, metadata: WindowMetadata, ref: String, parameters: [String: JSONValue], invocationId: String?, useExactParameters: Bool = false, allowObjectResult: Bool = false, current: (@Sendable () async -> Bool)? = nil) async throws -> [[String: JSONValue]] {
         guard let source = metadata.dataSources[ref] else { throw SelectionPreparationError("Selection reader is unavailable.") }
         let input = InputState(parameters: parameters)
         let inputs: [String: JSONValue]
@@ -644,18 +646,18 @@ public actor ForgeRuntime {
         if useExactParameters {
             let verb = method.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             guard verb == "POST" else {
-                throw SelectionPreparationError("The HTTP verification reader requires a fetch request that accepts the exact ID array.")
+                throw SelectionPreparationError("The scoped HTTP reader requires POST to send its exact parameters.")
             }
         }
         let response = try await dataSourceRuntime.requestCollection(input: input, baseURL: baseURL.absoluteString, path: path,
             method: method, staticParameters: useExactParameters ? [:] : source.params, inputParameters: inputs, paging: useExactParameters ? nil : source.paging,
-            additionalHeaders: [:], session: session, bypassCache: true, invocationId: invocationId)
+            additionalHeaders: [:], session: session, bypassCache: true, invocationId: invocationId, admitTransport: allowObjectResult ? current : nil)
         if useExactParameters {
             guard await reportFetchFenceIsCurrent(fence, windowID: windowID), await current?() != false else {
                 throw SelectionPreparationError("The scoped read is no longer authorized.")
             }
         }
-        guard let records = await dataSourceRuntime.invocationRecordsFromResponse(response, selector: source.selectors?.data),
+        guard let records = await dataSourceRuntime.invocationRecordsFromResponse(response, selector: source.selectors?.data, allowObjectResult: allowObjectResult),
               records.allSatisfy({ $0.objectValue != nil }) else { throw SelectionPreparationError("Selection reader returned invalid records.") }
         return records.compactMap(\.objectValue)
     }
@@ -970,9 +972,15 @@ public actor ForgeRuntime {
                                                rows: [[String: JSONValue]], generation: UInt64,
                                                path: [String], current: (@Sendable () async -> Bool)? = nil) async {
         let hooks = metadata.dataSources[dataSourceRef]?.on.filter { $0.event == event } ?? []
-        guard !hooks.isEmpty, let code = metadata.actions?.code else { return }
+        guard !hooks.isEmpty else { return }
         let sourceID = WindowIdentity(windowID: windowID).dataSourceID(ref: dataSourceRef)
         for hook in hooks {
+            if FieldVerificationOperation(rawValue: hook.action) != nil {
+                guard await current?() != false, dataSourceFetchGenerations[sourceID] == generation, !Task.isCancelled else { return }
+                _ = await execute(hook, context: ExecutionContext(windowID: windowID, dataSourceRef: dataSourceRef))
+                continue
+            }
+            guard let code = metadata.actions?.code else { continue }
             var snapshots: [String: JSONValue] = [:]
             for ref in metadata.dataSources.keys {
                 let id = WindowIdentity(windowID: windowID).dataSourceID(ref: ref)
@@ -1100,6 +1108,12 @@ public actor ForgeRuntime {
         return nil
     }
 
+    package func executeControlBlur(_ item: ItemDef, context: ExecutionContext) async {
+        for execution in item.on where execution.event == "onBlur" {
+            _ = await execute(execution, context: context)
+        }
+    }
+
     package func openSelectionOnlyLookup(
         windowID: String, source: String, dialogID: String, parameters: [ParameterDef], valueField: String?,
         parent: (id: String, presentation: UUID)?, callback: ExecutionDef
@@ -1143,7 +1157,7 @@ public actor ForgeRuntime {
         return pendingDialogScope("\(windowID)Dialog\(parent.id)").id == parent.presentation
     }
 
-    private func executeProjectedMetadataAction(
+    func executeProjectedMetadataAction(
         _ execution: ExecutionDef, context: ExecutionContext,
         args: [String: JSONValue], applyEffects: Bool, current: (@Sendable () async -> Bool)? = nil
     ) async -> JSONValue? {
@@ -1164,9 +1178,8 @@ public actor ForgeRuntime {
                 code: code, function: execution.action, namespace: namespace,
                 source: context.dataSourceRef, snapshots: [:], windowForm: scope.windowForm,
                 props: args.merging(["execution": executionValue]) { current, _ in current },
-                authorization: metadata.authorizationSnapshot, aliases: metadata.actionNamespaces
-            ,
-                snapshot: { scope.actionState($0, includeFetchFlags: true) })
+                authorization: metadata.authorizationSnapshot, windowKey: scope.windowKey, aliases: metadata.actionNamespaces,
+                snapshot: { scope.actionSnapshot($0, includeFetchFlags: true) })
             if applyEffects {
                 guard await applyProjectedUIEffects(projection.effects, context: context, metadata: metadata, current: current) else { return nil }
             }
@@ -1233,6 +1246,11 @@ public actor ForgeRuntime {
                     await dataSourceRuntime.setSelection(dataSourceID: id, selection: selection)
                     let signal = await signals.selection(dataSourceID: id)
                     await signal.set(selection)
+                }
+            case "configuredVerification":
+                if let action = value?.objectValue?["action"]?.stringValue,
+                   let key = value?.objectValue?["key"]?.stringValue {
+                    _ = await execute(ExecutionDef(action: action, args: [key]), context: context)
                 }
             case "openDialog": await applyProjectedOpenDialog(value, context: context, metadata: metadata)
             case "closeDialog": if let dialogID = value?.objectValue?["dialogId"]?.stringValue { await closeDialog(windowID: context.windowID, dialogID: dialogID) }

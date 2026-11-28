@@ -4,6 +4,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.JsonElement
 
 class SignalRegistry {
+    private val fieldVerifications = ConcurrentHashMap<String, ConfiguredFieldVerification>()
     private val metadataSignals = ConcurrentHashMap<String, Signal<WindowMetadata?>>()
     private val collectionSignals = ConcurrentHashMap<String, Signal<List<Map<String, Any?>>>>()
     private val formSignals = ConcurrentHashMap<String, SourceForm>()
@@ -14,6 +15,9 @@ class SignalRegistry {
     private val dialogSignals = ConcurrentHashMap<String, Signal<DialogState>>()
     private val dashboardFilterSignals = ConcurrentHashMap<String, Signal<Map<String, Any?>>>()
     private val dashboardSelectionSignals = ConcurrentHashMap<String, Signal<DashboardSelectionState>>()
+
+    internal fun fieldVerification(windowId: String, create: (() -> ConfiguredFieldVerification)? = null): ConfiguredFieldVerification? =
+        if (create == null) fieldVerifications[windowId] else fieldVerifications.computeIfAbsent(windowId) { create() }
 
     fun metadata(windowId: String): Signal<WindowMetadata?> =
         metadataSignals.getOrPut(windowId) { Signal(null) }
@@ -51,6 +55,7 @@ class SignalRegistry {
         dashboardSelectionSignals.getOrPut(key) { Signal(DashboardSelectionState()) }
 
     fun removeWindow(windowId: String) {
+        fieldVerifications.remove(windowId)?.dispose()
         metadataSignals.remove(windowId)
         val keys = collectionSignals.keys.filter { it.startsWith(windowId) }
         keys.forEach {

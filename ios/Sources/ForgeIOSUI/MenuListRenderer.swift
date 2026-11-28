@@ -14,6 +14,7 @@ public struct MenuListRenderer: View {
     private let container: ContainerDef
     private let items: [ItemDef]
 
+    @State private var pendingBlurEdits: [String: Task<Void, Never>] = [:]
     @State private var windowFormValues: [String: JSONValue] = [:]
     @State private var authorizationValues: [String: JSONValue] = [:]
     @State private var formValuesByDataSource: [String: [String: JSONValue]] = [:]
@@ -196,7 +197,7 @@ public struct MenuListRenderer: View {
                     if windowFormValues[start] != patch[start] || windowFormValues[end] != patch[end] {
                         Task { await runtime.setWindowFormValue(windowID: window.windowID, values: patch, bumpPrefillRevision: false) }
                     }
-                }, loadedOptions: loadedOptions(for: item))
+                }, loadedOptions: loadedOptions(for: item), onBlur: { notifyItemBlur(item) })
             }
         }.disabled(NativeWidgetContract.presentationDisabled(item) || conditionDisables(item))
     }
@@ -1165,8 +1166,11 @@ public struct MenuListRenderer: View {
             return
         }
         let scope = (item.scope ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        Task {
-            let dataSourceRef = resolveItemDataSourceRef(item) ?? container.dataSourceRef ?? ""
+        let dataSourceRef = resolveItemDataSourceRef(item) ?? container.dataSourceRef ?? ""
+        let editID = blurEditID(item, source: dataSourceRef)
+        let previous = editID.flatMap { pendingBlurEdits[$0] }
+        let edit = Task {
+            await previous?.value
             if scope == "windowform" {
                 await runtime.setWindowFormValue(windowID: window.windowID, values: [key: value])
             } else if let binding = MenuInputBinding(item) {
@@ -1180,6 +1184,23 @@ public struct MenuListRenderer: View {
                 await runtime.setDataSourceForm(windowID: window.windowID, dataSourceRef: dataSourceRef, values: updated)
             }
             await notifyItemChange(value, item: item, source: dataSourceRef, runtime: runtime, window: window)
+        }
+        if let editID { pendingBlurEdits[editID] = edit }
+    }
+
+    private func blurEditID(_ item: ItemDef, source: String) -> String? {
+        guard item.on.contains(where: { $0.event == "onBlur" }) else { return nil }
+        return source + ":" + (item.id ?? item.valueKey ?? "")
+    }
+
+    private func notifyItemBlur(_ item: ItemDef) {
+        guard let runtime, let window else { return }
+        let source = resolveItemDataSourceRef(item) ?? container.dataSourceRef ?? ""
+        guard let id = blurEditID(item, source: source) else { return }
+        let pending = pendingBlurEdits.removeValue(forKey: id)
+        Task {
+            await pending?.value
+            await runtime.executeControlBlur(item, context: ExecutionContext(windowID: window.windowID, dataSourceRef: source))
         }
     }
 
