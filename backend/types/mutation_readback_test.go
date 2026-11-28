@@ -14,6 +14,13 @@ func TestVerifiedReadbackConfiguration(t *testing.T) {
 		want   string
 	}{
 		{"scoped update", func(*types.MutationCommand) {}, ""},
+		{"optional envelope", func(c *types.MutationCommand) {
+			c.ReceiptIdentity.EnvelopeField = "records"
+			c.Reconcile.ResultPath = ""
+		}, ""},
+		{"ambiguous envelope path", func(c *types.MutationCommand) { c.ReceiptIdentity.EnvelopeField = "records" }, "resultPath"},
+		{"unsafe envelope name", func(c *types.MutationCommand) { c.ReceiptIdentity.EnvelopeField = "__proto__" }, "envelopeField"},
+		{"identity claims envelope", func(c *types.MutationCommand) { c.ReceiptIdentity.EnvelopeField = "id" }, "envelopeField"},
 		{"settled dialog projection", func(c *types.MutationCommand) { c.SettledFormPatch = "Editor.settled" }, ""},
 		{"unverified projection", func(c *types.MutationCommand) { c.SettledFormPatch = "Editor.settled"; c.Reconcile.Verify = nil }, "verified readback"},
 		{"blank projection", func(c *types.MutationCommand) { c.SettledFormPatch = " " }, "named handler"},

@@ -16,6 +16,8 @@ type MutationGroupMember struct {
 
 // ReceiptIdentity requires returned row identities to match this invocation.
 type ReceiptIdentity struct {
+	// EnvelopeField permits one wrapper containing the returned rows in this field.
+	EnvelopeField   string `json:"envelopeField,omitempty" yaml:"envelopeField,omitempty"`
 	Field           string `json:"field" yaml:"field"`
 	SubmittedValues string `json:"submittedValues,omitempty" yaml:"submittedValues,omitempty"`
 	SubmittedRows   string `json:"submittedRows,omitempty" yaml:"submittedRows,omitempty"`

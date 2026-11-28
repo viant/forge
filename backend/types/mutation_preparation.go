@@ -215,6 +215,14 @@ func validatePreparationWriter(window *Window, owner string, command *MutationCo
 
 func validateWriterReceipt(command *MutationCommand, owner string) error {
 	if identity := command.ReceiptIdentity; identity != nil {
+		if field := identity.EnvelopeField; field != "" {
+			if !topLevelSelectionField(field) || strings.Split(identity.Field, ".")[0] == field {
+				return fmt.Errorf("%s.receiptIdentity.envelopeField requires a safe top-level field distinct from the identity", owner)
+			}
+			if command.Reconcile != nil && command.Reconcile.ResultPath != "" {
+				return fmt.Errorf("%s.receiptIdentity.envelopeField cannot be combined with reconcile.resultPath", owner)
+			}
+		}
 		rows, values := identity.SubmittedRows != "", identity.SubmittedValues != ""
 		if !validResourceSelector(identity.Field) || rows && values || identity.Generated == (rows || values) ||
 			(rows && !validResourceSelector(identity.SubmittedRows)) || (values && !validResourceSelector(identity.SubmittedValues)) ||
