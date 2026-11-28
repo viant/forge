@@ -17,6 +17,7 @@ import {resolveButtonIcon, resolveButtonPressed} from '../table/basic/buttonIcon
 import {resolveTableCellBadge} from '../table/basic/tableCellBadge.js';
 import ImageLabelCell from '../table/basic/ImageLabelCell.jsx';
 import {useForgeTheme} from '../ThemeBoundary.jsx';
+import {resolveTableThemeOverrides} from '../table/tableThemeOverrides.js';
 
 function openCardTarget(target, context) {
   if (target?.kind === 'dialog') return context?.handlers?.window?.openDialog?.({context, execution: {args: [target.dialogId, {awaitResult: target.awaitResult === true}]}, parameters: target.parameters});
@@ -127,7 +128,9 @@ export function ResponsiveCardRows({rows, columns, context, identityColumns = ['
 
 export default function ResponsiveDataGrid({toolbarActions, sizingMode = 'fill', container, context, isActive}) {
   useSignals();
-  const listPage=useForgeTheme()?.themeId==='design-system-2'&&container.table?.presentation==='list-page';
+  const themeId = useForgeTheme()?.themeId;
+  const listPage = themeId === 'design-system-2'
+    && resolveTableThemeOverrides(container.table, [], themeId).table?.presentation === 'list-page';
   const host = React.useRef(null);
   const [target, setTarget] = React.useState('desktop');
   React.useEffect(() => {

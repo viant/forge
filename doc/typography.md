@@ -1896,3 +1896,24 @@ Check default, hover, pressed, open, selected, disabled, validation and keyboard
 states wherever the component supports them. Compare each component with its
 own catalog specification on the actual consumer in both color modes; retain
 the native pointer and inset keyboard-focus behavior and every other theme.
+
+
+### Shared table edit review
+
+DS2 staged tables reuse the native review region: Ghost Revert all and Primary
+Apply changes, retaining their producer handlers, permissions, validation and
+disabled states. Authored query toolbars and editable collections consume the
+same exported host CSS recipe. Show only one review region and one operation
+bar; preserve all unrelated controls and explicitly unavailable actions.
+
+Use the existing Body role for the counter, 16px from status to actions and 8px
+between actions. Narrow contexts center the status above the centered action
+pair. Producer onProperties supplies the existing pending-cell hook and previous
+value description. The native field owns its border; transparent wrappers add
+no second box. Reverting restores original values without a second confirmation
+when the producer binds its existing reset handler directly. Keep validation and
+service errors visible without redundant edit/reset housekeeping messages.
+
+Pointer activation remains ringless; Tab and Shift+Tab use the shared inset
+indicator, including owned menus. Verify both modes and native read-only and
+invalid states. Other themes retain their authored presentation.

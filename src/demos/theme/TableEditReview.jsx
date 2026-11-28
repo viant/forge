@@ -9,7 +9,7 @@ export default function TableEditReview({context, changeCount, rowCount, invalid
     return <Toolbar context={context} className="forge-table-edit-review"
         leftContent={<span className="forge-table-edit-review__status" role="status" aria-live="polite"><span className="forge-table-edit-review__dot" aria-hidden="true"/><span>{text}{invalid && <span className="forge-table-edit-review__error">Complete the highlighted fields before applying changes.</span>}</span></span>}
         toolbarItems={[
-            {id: 'revert-edits', label: 'Revert all', variant: 'secondary', align: 'right', on: [{event: 'onClick', handler: 'example.revertEdits'}]},
+            {id: 'revert-edits', label: 'Revert all', variant: 'ghost', align: 'right', on: [{event: 'onClick', handler: 'example.revertEdits'}]},
             {id: 'apply-edits', label: 'Apply changes', intent: 'primary', align: 'right', disabled: invalid, on: [{event: 'onClick', handler: 'example.applyEdits'}]},
         ]}/>;
 }

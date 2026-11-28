@@ -162,7 +162,7 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
         : <TablePanel toolbarActions={toolbarActions} sizingMode={sizingMode} container={{...container, dataSourceRef: ref}} context={dataContext} isActive={isActive}/>}
       {operationToolbar && changeCount > 0 && applyOperation && revertOperation && <div className="forge-table-edit-review" role="region" aria-label="Review table changes">
         <span className="forge-table-edit-review__status" role="status" aria-live="polite"><span className="forge-table-edit-review__dot" aria-hidden="true"/><span><span data-forge-value-type="number">{changeCount}</span> unsaved {changeCount === 1 ? 'change' : 'changes'}{rowCount > 0 && <> in <span data-forge-value-type="number">{rowCount}</span> {rowCount === 1 ? 'row' : 'rows'}</>}</span></span>
-        <ForgeButton variant="secondary" disabled={operationState(revertOperation).disabled} onClick={() => invoke(revertOperation)}>Revert all</ForgeButton>
+        <ForgeButton variant="ghost" disabled={operationState(revertOperation).disabled} onClick={() => invoke(revertOperation)}>Revert all</ForgeButton>
         <ForgeButton variant="primary" disabled={operationState(applyOperation).disabled} onClick={() => invoke(applyOperation)}>Apply changes</ForgeButton>
       </div>}
     </div>
