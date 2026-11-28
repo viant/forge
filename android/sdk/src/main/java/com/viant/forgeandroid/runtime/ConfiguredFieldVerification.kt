@@ -30,6 +30,8 @@ private data class VerificationDescriptor(
     val parameter: String,
     val record: String,
     val identity: List<String>,
+    val multipleRequests: Boolean = false,
+    val outputSource: String? = null,
     val resultField: String? = null,
     val retryBy: String? = null,
     val retries: Map<String, Int> = emptyMap(),
@@ -49,10 +51,12 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
         entries.values.forEach { if (it.metadata !== metadata) it.retire() }
     }
 
-    private data class Candidate(val request: Map<String, Any?>, val record: JsonElement?)
+    private data class Candidate(val requests: List<Map<String, Any?>>, val record: JsonElement?)
 
     private inner class Receipt(val spec: VerificationDescriptor, val metadata: WindowMetadata,
-        val editor: DataSourceContext, val source: DataSourceContext, val candidate: Candidate, snapshot: Map<String, Any?>) {
+        val editor: DataSourceContext, val source: DataSourceContext, val candidate: Candidate,
+        snapshot: Map<String, Any?>, private val selections: Map<Signal<SelectionState>, SelectionState>,
+        private val readTransport: Any?) {
         val completion = CompletableDeferred<Boolean>()
         val startedAt = System.nanoTime()
         val invocation = UUID.randomUUID()
@@ -63,6 +67,8 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
         @Volatile var outcome: Map<String, Any?>? = null
         @Volatile var acknowledged = false
         @Volatile var failure: Exception? = null
+        @Volatile private var selectionChanged = false
+        @Volatile private var selectionObservers = emptyList<() -> Unit>()
         @Volatile var observer: (() -> Unit)? = null
         @Volatile var probe: Job? = null
         @Volatile var review: Job? = null
@@ -70,7 +76,9 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
 
         fun owns(): Boolean = entries[spec.state] === this && window.metadata.peek() === metadata &&
             window.signals.ownsMetadata(window.windowId, window.metadata) &&
-            editor.sourceForm() != null
+            editor.sourceForm() != null && !selectionChanged &&
+            (!spec.multipleRequests || runtime.selectionReadTransport === readTransport) &&
+            selections.all { (signal, value) -> signal.peek() == value }
 
         fun watchEdits() {
             observer = editor.form.observeChanges { snapshot ->
@@ -83,8 +91,21 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
                 }
                 if (changed) changes.trySend(Unit)
             }
+            selectionObservers = selections.map { (signal, expected) ->
+                signal.observeChanges { value ->
+                    if (value != expected) {
+                        selectionChanged = true
+                        changes.trySend(Unit)
+                    }
+                }
+            }
             watch = runtime.scope.launch {
-                for (ignored in changes) if (!current()) break
+                for (ignored in changes) {
+                    if (!current()) {
+                        retire()
+                        break
+                    }
+                }
             }
         }
 
@@ -92,7 +113,7 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
             if (!owns()) return@withLock false
             while (true) {
                 val changed = synchronized(snapshots) { snapshots.removeFirstOrNull() } ?: break
-                if (!matches(spec, candidate, candidate(spec, source, changed))) {
+                if (!matches(spec, candidate, candidate(spec, source, changed, checkDuplicates = false))) {
                     retire()
                     return@withLock false
                 }
@@ -116,6 +137,7 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
         fun retire() {
             entries.remove(spec.state, this)
             observer?.invoke()
+            selectionObservers.forEach { it() }
             completion.complete(false)
             review?.cancel()
             changes.close()
@@ -135,13 +157,17 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
             prepared = mutableMapOf()
         }
         prepared[key] ?: metadata.resourceModels["fieldVerification"]?.fields?.get(key)?.defaultValue?.let {
-            JsonUtil.json.decodeFromJsonElement<VerificationDescriptor>(it).also { descriptor -> prepared[key] = descriptor }
+            JsonUtil.json.decodeFromJsonElement<VerificationDescriptor>(it).takeIf { descriptor ->
+                !descriptor.multipleRequests || descriptor.identity.isNotEmpty() &&
+                    descriptor.resultField == null && descriptor.outputSource == null
+            }?.also { descriptor -> prepared[key] = descriptor }
         }
     }
 
     suspend fun receipts(checkEdits: Boolean): JsonObject {
         val receipts = entries.values.filter { if (checkEdits) it.current() else it.owns() }.associate { entry ->
-            entry.spec.state to mapOf("request" to entry.candidate.request, "record" to entry.candidate.record,
+            val request: Any = if (entry.spec.multipleRequests) entry.candidate.requests else entry.candidate.requests.single()
+            entry.spec.state to mapOf("request" to request, "record" to entry.candidate.record,
                 "hasRecord" to (entry.candidate.record != null), "outcome" to entry.outcome, "acknowledged" to entry.acknowledged)
         }
         return JsonUtil.anyToElement(receipts) as JsonObject
@@ -151,15 +177,37 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
         effects: Boolean = false, current: () -> Boolean = { true }): Any? =
         runtime.evaluateMetadataExecution(ExecutionDef(handler = name), source, props, effects, current, checkVerificationEdits = false, sourceSnapshotOnly = !effects)
 
-    private suspend fun candidate(spec: VerificationDescriptor, source: DataSourceContext, form: Map<String, Any?>): Candidate? {
-        val request = hook(source, spec.request, mapOf("form" to form)) as? Map<*, *> ?: return null
-        return Candidate(JsonUtil.asStringMap(request), if (form.containsKey(spec.record)) JsonUtil.anyToElement(form[spec.record]) else null)
+    private suspend fun candidate(spec: VerificationDescriptor, source: DataSourceContext, form: Map<String, Any?>,
+        checkDuplicates: Boolean = true): Candidate? {
+        val output = hook(source, spec.request, mapOf("form" to form))
+        val requests = if (spec.multipleRequests) {
+            val group = output as? List<*> ?: return null
+            val requests = mutableListOf<Map<String, Any?>>()
+            for (value in group) {
+                if (value !is Map<*, *>) return null
+                val fields = JsonUtil.asStringMap(value)
+                if (spec.identity.none { field ->
+                        fields[field]?.let { it !is String || it.isNotBlank() } == true
+                    } ||
+                    checkDuplicates && requests.any { sameRequest(spec, it, fields) }) return null
+                requests += fields
+            }
+            if (requests.isEmpty()) return null
+            requests.toList()
+        } else {
+            listOf(JsonUtil.asStringMap(output as? Map<*, *> ?: return null))
+        }
+        return Candidate(requests, if (form.containsKey(spec.record)) JsonUtil.anyToElement(form[spec.record]) else null)
     }
 
     private fun matches(spec: VerificationDescriptor, initial: Candidate, next: Candidate?): Boolean =
-        next != null && sameIdentity(initial.record, next.record) && spec.identity.all { field ->
-            initial.request.containsKey(field) == next.request.containsKey(field) &&
-                sameIdentity(JsonUtil.anyToElement(initial.request[field]), JsonUtil.anyToElement(next.request[field]))
+        next != null && sameIdentity(initial.record, next.record) && initial.requests.size == next.requests.size &&
+            initial.requests.indices.all { index -> sameRequest(spec, initial.requests[index], next.requests[index]) }
+
+    private fun sameRequest(spec: VerificationDescriptor, left: Map<String, Any?>, right: Map<String, Any?>): Boolean =
+        spec.identity.all { field ->
+            left.containsKey(field) == right.containsKey(field) &&
+                sameIdentity(JsonUtil.anyToElement(left[field]), JsonUtil.anyToElement(right[field]))
         }
 
     private fun sameIdentity(left: JsonElement?, right: JsonElement?): Boolean {
@@ -222,12 +270,16 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
     private suspend fun verify(spec: VerificationDescriptor, metadata: WindowMetadata,
         source: DataSourceContext, editor: DataSourceContext): Boolean {
         if (spec.prepare?.let { hook(source, it, emptyMap(), effects = true) } == false) return false
+        val readTransport = if (spec.multipleRequests) runtime.selectionReadTransport else null
+        val selections = if (spec.multipleRequests) setOf(editor.selection, source.selection).associateWith { it.peek() } else emptyMap()
         val snapshot = editor.form.peek()
         val input = candidate(spec, source, snapshot) ?: return false
         val previous = entries[spec.state]
+        if (spec.multipleRequests && previous?.review?.isActive == true && previous.editor.form === editor.form &&
+            matches(spec, previous.candidate, input) && previous.current()) return true
         if (previous != null && previous.outcome == null && previous.editor.form === editor.form &&
             matches(spec, previous.candidate, input) && previous.current()) return previous.completion.await()
-        val created = Receipt(spec, metadata, editor, source, input, snapshot)
+        val created = Receipt(spec, metadata, editor, source, input, snapshot, selections, readTransport)
         val selected = synchronized(entries) {
             val active = entries[spec.state]
             if (active !== previous && active != null && active.outcome == null && active.editor.form === editor.form &&
@@ -251,7 +303,7 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
                     } catch (failure: Exception) {
                         selected.failure = failure
                         entryFailure(selected, failure)
-                        mapOf("status" to "error", "errors" to listOf(spec.messages["failed"].orEmpty()))
+                        failedVerdict(spec)
                     }
                     if (!selected.current()) return@launch
                     if (spec.resultField != null && outcome.containsKey("fieldValue") &&
@@ -276,7 +328,33 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
 
     private suspend fun probe(entry: Receipt): Map<String, Any?> {
         val spec = entry.spec
-        val request = entry.candidate.request
+        if (!spec.multipleRequests) return probeRequest(entry, entry.candidate.requests.single())
+        val verdicts = entry.candidate.requests.map {
+            try {
+                probeRequest(entry, it)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                entryFailure(entry, failure)
+                failedVerdict(spec)
+            }
+        }
+        val failures = verdicts.filter { it["status"] == "error" }
+        val warnings = verdicts.filter { it["status"] == "warning" }
+        val fallback = spec.messages["invalid"] ?: spec.messages["failed"].orEmpty()
+        return mapOf(
+            "status" to (if (failures.isNotEmpty()) "error" else if (warnings.isNotEmpty()) "warning" else "verified"),
+            "warnings" to verdicts.flatMap { (it["warnings"] as? List<*>).orEmpty() }.filterIsInstance<String>().distinct(),
+            "errors" to failures.flatMap { (it["errors"] as? List<*>).orEmpty().filterIsInstance<String>().ifEmpty { listOf(fallback) } }.distinct(),
+            "confirmationRequired" to (failures.isEmpty() && warnings.any { it["confirmationRequired"] == true })
+        )
+    }
+
+    private fun failedVerdict(spec: VerificationDescriptor) =
+        mapOf("status" to "error", "errors" to listOf(spec.messages["failed"].orEmpty()))
+
+    private suspend fun probeRequest(entry: Receipt, request: Map<String, Any?>): Map<String, Any?> {
+        val spec = entry.spec
         val attempts = (spec.retries[request[spec.retryBy]?.toString()] ?: 1).coerceAtLeast(1)
         repeat(attempts) { attempt ->
             if (!entry.current()) throw CancellationException("Verification scope was superseded.")
@@ -286,6 +364,9 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
                 val result = hook(entry.source, spec.result, mapOf("response" to response, "request" to request))
                 require(result is Map<*, *>) { "Verification returned no decision." }
                 val outcome = JsonUtil.asStringMap(result)
+                require(!spec.multipleRequests || outcome["status"] in listOf("verified", "warning", "error")) {
+                    "Verification returned an invalid decision."
+                }
                 if (outcome["accept"] == true || attempt == attempts - 1) return outcome
             } catch (cancelled: CancellationException) {
                 throw cancelled

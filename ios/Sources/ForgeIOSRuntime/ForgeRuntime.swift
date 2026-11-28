@@ -723,7 +723,8 @@ public actor ForgeRuntime {
         invocationId: String? = nil,
         current: (@Sendable () async -> Bool)? = nil,
         admitTransport: (@Sendable () async -> Bool)? = nil,
-        submittedInput: InputState? = nil
+        submittedInput: InputState? = nil,
+        checkRefreshDependencies: Bool = false
     ) async -> DataSourceRowReceipt? {
         if let current, await !current() { return nil }
         let signal = await signals.metadata(windowID: windowID)
@@ -734,6 +735,16 @@ public actor ForgeRuntime {
         }
         let dataSourceID = WindowIdentity(windowID: windowID).dataSourceID(ref: dataSourceRef)
         let input = if let submittedInput { submittedInput } else { await dataSourceRuntime.input(dataSourceID: dataSourceID) }
+        func resolveInputs() async -> [String: JSONValue] {
+            ParameterResolver.resolve(parameters: dataSource.parameters, context: await buildParameterResolutionContext(
+                windowID: windowID, metadata: metadata, identityDataSourceRef: dataSourceRef, preferredInput: input))
+        }
+        var checkedInputs: [String: JSONValue]?
+        if checkRefreshDependencies, dataSource.parameters.contains(where: { $0.required == true }) {
+            let values = await resolveInputs()
+            guard ParameterResolver.requiredRefreshInputsReady(dataSource.parameters, values: values, source: dataSourceRef) else { return nil }
+            checkedInputs = values
+        }
         let transportRevision = dataSourceTransportRevision
         let originalControl = if current != nil || admitTransport != nil { await dataSourceRuntime.control(dataSourceID: dataSourceID) } else { ControlState() }
         func parentRead(_ rows: [[String: JSONValue]], raw: [[String: JSONValue]], _ resolvedInputs: [String: JSONValue]) -> ParentCollectionRead? {
@@ -774,8 +785,7 @@ public actor ForgeRuntime {
             await loadingSignal.set(loadingControl)
             do {
                 guard await stillCurrent(), await reportFetchFenceIsCurrent(preparationFence, windowID: windowID) else { return nil }
-                let resolvedInputs = ParameterResolver.resolve(parameters: dataSource.parameters, context: await buildParameterResolutionContext(
-                    windowID: windowID, metadata: metadata, identityDataSourceRef: dataSourceRef, preferredInput: input))
+                let resolvedInputs = if let checkedInputs { checkedInputs } else { await resolveInputs() }
                 if let admitTransport, await !admitTransport() {
                     await restoreOriginalControl()
                     return .failure(ReviewedScopeChanged())
@@ -885,15 +895,7 @@ public actor ForgeRuntime {
         let resolvedPath = dataSource.service?.uri ?? dataSource.uri
         guard let path = resolvedPath, !path.isEmpty else { return .failure(URLError(.resourceUnavailable)) }
         let resolvedMethod = dataSource.service?.method ?? dataSource.method ?? "GET"
-        let resolvedInputs = ParameterResolver.resolve(
-            parameters: dataSource.parameters,
-            context: await buildParameterResolutionContext(
-                windowID: windowID,
-                metadata: metadata,
-                identityDataSourceRef: dataSourceRef,
-                preferredInput: input
-            )
-        )
+        let resolvedInputs = if let checkedInputs { checkedInputs } else { await resolveInputs() }
         let resolvedBaseURL: String
         if !baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             resolvedBaseURL = baseURL

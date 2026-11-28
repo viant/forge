@@ -160,23 +160,153 @@ class ConfiguredFieldVerificationTest {
         }
     }
 
+    @Test fun groupedReadsRetryIndependentlyAndOneReviewGatesProjectedCommands() = runBlocking {
+        withTimeout(15_000) {
+            val runtime = ForgeRuntime(emptyMap(), scope)
+            val window = open(runtime, group = true)
+            val calls = java.util.Collections.synchronizedList(mutableListOf<ForgeRuntime.DataSourceFetchRequest>())
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            runtime.registerDataSourceLoader { request ->
+                calls += request
+                if (request.dataSourceRef == "reader") {
+                    val inputs = request.input.parameters["request"] as Map<*, *>
+                    if (entered.complete(Unit)) {
+                        release.await()
+                        ForgeRuntime.DataSourceFetchResult(response = raw("""{"accept":false,"status":"error"}"""))
+                    } else {
+                        val message = if (inputs["value"] == "warning") "First warning" else "Second warning"
+                        ForgeRuntime.DataSourceFetchResult(response = raw("""
+                          {"accept":true,"status":"warning","confirmationRequired":true,"warnings":["$message"],"fieldValue":false}
+                        """.trimIndent()))
+                    }
+                } else ForgeRuntime.DataSourceFetchResult(rows = emptyList())
+            }
+            val editor = window.context("create")
+            val firstRequest = mapOf("value" to "warning")
+            val secondRequest = mapOf("xml" to "markup")
+            val form = mapOf("id" to 12, "fallback" to "preserved", "requests" to listOf(firstRequest, secondRequest))
+            editor.setForm(form)
+            val command = MutationCommandDef(dataSourceRef = "writer", prepare = "Fixture.writer")
+            val first = assertNotNull(runtime.execute(verify("create"), editor))
+            entered.await()
+            val duplicate = assertNotNull(runtime.execute(verify("create"), editor))
+            assertEquals("Still checking", runtime.evaluate(ExecutionDef(handler = "Fixture.validate"), editor))
+            assertFalse(runtime.mutationCommands.execute(runtime, window, editor, command).accepted)
+            release.complete(Unit)
+            first.join()
+            duplicate.join()
+            assertEquals(listOf(firstRequest, firstRequest, secondRequest),
+                calls.map { it.input.parameters["request"] })
+            assertEquals("preserved", editor.form.peek()["fallback"])
+            assertEquals("First warning Second warning", window.peekWindowForm()["createStateWarnings"])
+            assertFalse(runtime.mutationCommands.execute(runtime, window, editor, command).accepted)
+            window.dialogSignal("warning").flow.first { it.open }
+            val warning = window.context("warningRows")
+            warning.setSelection(SelectionState(selected = mapOf("acknowledged" to true), selection = listOf(mapOf("acknowledged" to true))))
+            runtime.activatePlainFooter(window, "warning", ActionDef(on = listOf(ExecutionDef(handler = "dialog.commit"))), warning)
+            window.windowFormSignal().flow.first { it["createStateNeedsConfirmation"] == false }
+
+            val explicitNull = secondRequest + ("value" to null)
+            for (projected in listOf(listOf(firstRequest, explicitNull), listOf(secondRequest, firstRequest), listOf(firstRequest))) {
+                editor.setForm(form + ("projectedRequests" to projected))
+                assertFalse(runtime.mutationCommands.execute(runtime, window, editor, command).accepted)
+            }
+            editor.setForm(form)
+            assertEquals("succeeded", runtime.mutationCommands.execute(runtime, window, editor, command).status)
+            assertEquals(listOf("reader", "reader", "reader", "writer"), calls.map { it.dataSourceRef })
+            assertFalse(window.dialogSignal("warning").peek().open)
+        }
+    }
+
+    @Test fun groupedSelectionAwayAndBackRetiresInFlightVerdictsBeforeNextRead() = runBlocking {
+        withTimeout(12_000) {
+            val runtime = ForgeRuntime(emptyMap(), scope)
+            val window = open(runtime, group = true)
+            val editor = window.context("create")
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val count = java.util.concurrent.atomic.AtomicInteger()
+            runtime.registerDataSourceLoader {
+                count.incrementAndGet()
+                entered.complete(Unit)
+                release.await()
+                ForgeRuntime.DataSourceFetchResult(response = raw("""{"accept":true,"status":"warning","confirmationRequired":true}"""))
+            }
+            val form = mapOf("id" to 12, "requests" to listOf(mapOf("value" to "one"), mapOf("xml" to "two")))
+            editor.setForm(form)
+            val original = SelectionState(selected = form, rowIndex = 0)
+            editor.setSelection(original)
+            val pending = assertNotNull(runtime.execute(verify("create"), editor))
+            entered.await()
+            editor.setSelection(original.copy(rowIndex = 1))
+            editor.setSelection(original)
+            release.complete(Unit)
+            pending.join()
+            assertEquals("Review first", runtime.evaluate(ExecutionDef(handler = "Fixture.validate"), editor))
+            assertEquals(1, count.get())
+            assertFalse(window.dialogSignal("warning").peek().open)
+        }
+    }
+
+    @Test fun groupedReaderReplacementDiscardsTheOldVerdictAndSkipsRemainingReads() = runBlocking {
+        withTimeout(12_000) {
+            val runtime = ForgeRuntime(emptyMap(), scope)
+            val window = open(runtime, group = true)
+            val editor = window.context("create")
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            var replacementCalls = 0
+            runtime.registerDataSourceLoader {
+                entered.complete(Unit)
+                release.await()
+                ForgeRuntime.DataSourceFetchResult(response = raw("""{"accept":true,"status":"warning","confirmationRequired":true}"""))
+            }
+            editor.setForm(mapOf("id" to 12, "requests" to listOf(mapOf("value" to "one"), mapOf("xml" to "two"))))
+            val pending = assertNotNull(runtime.execute(verify("create"), editor))
+            entered.await()
+            runtime.registerDataSourceLoader {
+                replacementCalls++
+                ForgeRuntime.DataSourceFetchResult(response = raw("""{"accept":true,"status":"verified"}"""))
+            }
+            release.complete(Unit)
+            pending.join()
+            assertEquals("Review first", runtime.evaluate(ExecutionDef(handler = "Fixture.validate"), editor))
+            assertEquals(0, replacementCalls)
+            assertFalse(window.dialogSignal("warning").peek().open)
+
+            assertNotNull(runtime.execute(verify("create"), editor)).join()
+            assertEquals("", runtime.evaluate(ExecutionDef(handler = "Fixture.validate"), editor))
+            assertEquals(2, replacementCalls)
+        }
+    }
+
     private fun raw(source: String) = JsonObject(mapOf("data" to JsonUtil.json.parseToJsonElement(source)))
     private fun verify(key: String) = ExecutionDef(event = "onBlur", handler = "window.verifyConfiguredField", args = listOf(key))
 
-    private fun open(runtime: ForgeRuntime, reader: ServiceDef? = null): WindowContext {
-        fun descriptor(form: String) = ResourceFieldBindingDef(defaultValue = JsonUtil.json.parseToJsonElement("""
+    private fun open(runtime: ForgeRuntime, reader: ServiceDef? = null, group: Boolean = false): WindowContext {
+        fun descriptor(form: String): ResourceFieldBindingDef {
+            val requestShape = if (group && form == "create") """"multipleRequests":true,"""
+                else """"resultField":"fallback","outputSource":"value","""
+            return ResourceFieldBindingDef(defaultValue = JsonUtil.json.parseToJsonElement("""
           {"form":"$form","reader":"reader","request":"Fixture.request","result":"Fixture.result",
-           "state":"${form}State","dialog":"warning","parameter":"request","record":"id","identity":["value"],
-           "resultField":"fallback","outputSource":"value","retryBy":"value","retries":{"warning":2},"delay":200,
+           "state":"${form}State","dialog":"warning","parameter":"request","record":"id","identity":["value","xml"],
+           $requestShape
+           "retryBy":"value","retries":{"warning":2},"delay":200,
            "messages":{"failed":"Check failed","pending":"Still checking","confirm":"Acknowledge first","required":"Review first"}}
-        """.trimIndent()))
+            """.trimIndent()))
+        }
         val metadata = WindowMetadata(namespace = "Fixture",
             actions = ActionsDef("""
                 (() => {
                   const api = context => context.handlers.window;
-                  const request = ({form}) => form.value ? {value:form.value.trim()} : null;
+                  const request = ({form}) => form.requests ?? (form.value ? {value:form.value.trim()} : null);
                   const result = ({response}) => response.data;
-                  const validate = ({context}) => api(context).validateConfiguredField({context,key:context.identity.dataSourceRef});
+                  const validate = ({context}) => {
+                    const form=context.signals.form.peek();
+                    const values=form.projectedRequests ? {...form,requests:form.projectedRequests} : undefined;
+                    return api(context).validateConfiguredField({context,key:context.identity.dataSourceRef,values});
+                  };
                   const writer = ({context}) => {
                     const error=validate({context}); if(error) throw Error(error);
                     const draft=context.signals.form.peek();

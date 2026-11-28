@@ -52,17 +52,17 @@ class DataSourceRuntime(
     fun registeredWindowContexts(windowId: String): Map<String, DataSourceContext> = registeredContexts[windowId]?.toMap().orEmpty()
     private val parameterResolver = ParameterResolver()
     private var executor: ((ExecutionDef, DataSourceContext, Map<String, Any?>) -> Unit)? = null
-    @Volatile private var collectionLoader: (suspend (DataSourceContext, String?, Boolean) -> LoaderResult?)? = null
+    @Volatile private var collectionLoader: (suspend (DataSourceContext, String?, Boolean, Map<String, Any?>?) -> LoaderResult?)? = null
 
     fun setExecutor(executor: (ExecutionDef, DataSourceContext, Map<String, Any?>) -> Unit) {
         this.executor = executor
     }
 
     fun setCollectionLoader(loader: suspend (DataSourceContext) -> LoaderResult?) {
-        setRequestLoader { context, _, _ -> loader(context) }
+        setRequestLoader { context, _, _, _ -> loader(context) }
     }
 
-    internal fun setRequestLoader(loader: suspend (DataSourceContext, String?, Boolean) -> LoaderResult?) {
+    internal fun setRequestLoader(loader: suspend (DataSourceContext, String?, Boolean, Map<String, Any?>?) -> LoaderResult?) {
         synchronized(parentReads) {
             collectionLoader = loader
             parentReads.clear()
@@ -202,7 +202,7 @@ class DataSourceRuntime(
             Signal(ControlState()), Signal(emptyMap()), { _, _ -> })
         val reader = collectionLoader
         val result = if (reader != null) {
-            val receipt = reader(request, invocationId, exact) ?: error("The scoped reader did not acknowledge the request: $ref")
+            val receipt = reader(request, invocationId, exact, null) ?: error("The scoped reader did not acknowledge the request: $ref")
             DetachedRead(request, receipt, null)
         } else {
             val binding = buildRequest(request, suppliedInputs = parameters, detachedReadId = invocationId, exactInputs = exact)
@@ -304,13 +304,24 @@ class DataSourceRuntime(
             return false
         }
         if (!admitEffects()) return
+        var checkedRefreshInputs: Map<String, Any?>? = null
+        if (refreshOwner != null && requestedInput.checkRefreshDependencies &&
+            ctx.dataSource.parameters.any { it.required == true }) {
+            checkedRefreshInputs = parameterResolver.resolveFlat(ctx.dataSource.parameters, ctx)
+            if (!parameterResolver.requiredRefreshInputsReady(ctx.dataSource.parameters, checkedRefreshInputs)) {
+                requestedInput.preparedDispatchId?.let { id ->
+                    preparedCompletions[id]?.result?.complete(PreparedReportFetchResult(JsonArray(emptyList()), JsonObject(emptyMap()), null, recordsConfirmed = false))
+                }
+                return
+            }
+        }
         val parentRead = admitParentRead(live, ctx)
         ctx.control.set(ctx.control.peek().copy(loading = true, error = null, resolved = false, requestId = requestedInput.preparedDispatchId))
 
         try {
             val loaderResult = collectionLoader?.let { loader ->
                 reviewed?.begin()
-                loader(ctx, null, false)
+                loader(ctx, null, false, checkedRefreshInputs)
             }
             if (loaderResult != null) {
                 if (reviewed != null) physicalRows = loaderResult.rows
@@ -362,7 +373,7 @@ class DataSourceRuntime(
             val captureInputs: ((Map<String, Any?>) -> Unit)? = parentRead?.let {
                 { values -> admittedInputs = JsonUtil.anyToElement(values) }
             }
-            val request = buildRequest(ctx, captureInputs = captureInputs) ?: run {
+            val request = buildRequest(ctx, suppliedInputs = checkedRefreshInputs.orEmpty(), captureInputs = captureInputs) ?: run {
                 val message = when {
                     reportOwned -> "The report datasource has no physical loader."
                     requestedInput.preparedDispatchId != null && refreshOwner == null -> "The command datasource has no physical loader."
@@ -1122,13 +1133,13 @@ class DataSourceContext(
             preparedDispatchId = if (current.refreshOwner == null) current.preparedDispatchId else null) }
     }
     /** Use the refresh's own completion even if the reader enters and leaves loading in the same turn. */
-    internal suspend fun refreshAndAwait(bypassCache: Boolean = false, currentOwner: () -> Boolean): PreparedReportFetchResult = coroutineScope {
+    internal suspend fun refreshAndAwait(bypassCache: Boolean = false, checkRefreshDependencies: Boolean = false, currentOwner: () -> Boolean): PreparedReportFetchResult = coroutineScope {
         check(currentOwner()) { "The refresh is no longer current." }
         val id = java.util.UUID.randomUUID().toString()
         preparedRegister(id)
         val completion = async(start = CoroutineStart.UNDISPATCHED) { preparedAwait(id) }
         input.update { original -> original.copy(fetch = true, refresh = !original.refresh,
-            preparedDispatchId = id, requireCommandRecords = false, rawCommandReceipt = false, refreshOwner = currentOwner, refreshBypassCache = bypassCache) }
+            preparedDispatchId = id, requireCommandRecords = false, rawCommandReceipt = false, refreshOwner = currentOwner, refreshBypassCache = bypassCache, checkRefreshDependencies = checkRefreshDependencies) }
         // A second input can replace this one before collectLatest even observes it.
         val superseded = async(start = CoroutineStart.UNDISPATCHED) { input.flow.first { it.preparedDispatchId != id } }
         try {
@@ -1140,7 +1151,7 @@ class DataSourceContext(
             completion.cancel()
             superseded.cancel()
             input.update { latest -> if (latest.preparedDispatchId != id) latest else
-                latest.copy(fetch = false, refresh = false, preparedDispatchId = null, refreshOwner = null, refreshBypassCache = false) }
+                latest.copy(fetch = false, refresh = false, preparedDispatchId = null, refreshOwner = null, refreshBypassCache = false, checkRefreshDependencies = false) }
             control.update { status -> if (status.requestId == id && status.loading)
                 status.copy(loading = false, resolved = false, requestId = null) else status }
         }

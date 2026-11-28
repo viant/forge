@@ -51,11 +51,29 @@ object UIActionProjection {
                   if(!method || !Object.hasOwn(module,method) || typeof module[method]!=='function')throw Error('Missing action: '+key);
                   return module[method];
                 };
+                const verificationJSONEqual=(left,right)=>{
+                  if(left===right)return true;
+                  if(!left||!right||typeof left!=='object'||typeof right!=='object'||Array.isArray(left)!==Array.isArray(right))return false;
+                  const keys=Object.keys(left);
+                  return keys.length===Object.keys(right).length&&keys.every(key=>Object.hasOwn(right,key)&&verificationJSONEqual(left[key],right[key]));
+                };
+                const verificationTupleEqual=(identity,left,right)=>identity.every(field=>
+                  Object.hasOwn(left,field)===Object.hasOwn(right,field)&&verificationJSONEqual(left[field],right[field]));
+                const validVerificationGroup=(identity,requests)=>Array.isArray(requests)&&requests.every((request,index)=>
+                  request&&typeof request==='object'&&!Array.isArray(request)&&
+                  identity.some(field=>Object.hasOwn(request,field)&&request[field]!=null&&(typeof request[field]!=='string'||request[field].trim()!==''))&&
+                  !requests.slice(0,index).some(prior=>verificationTupleEqual(identity,prior,request)));
+                const verificationRequestMatches=(spec,requested,stored)=>spec.multipleRequests===true
+                  ? Array.isArray(stored)&&requested.length===stored.length&&requested.every((request,index)=>
+                      verificationTupleEqual(spec.identity,request,stored[index]))
+                  : spec.identity.every(field=>requested[field]===stored[field]);
                 const configured = (operation, payload, context) => {
                   const key = payload?.key || payload?.execution?.args?.[0];
                   const fields = verification.fields;
                   const spec = fields && Object.hasOwn(fields,key) && fields[key];
-                  if (!spec) return operation === 'validate' ? 'Verification is unavailable.' : undefined;
+                  if (!spec || (spec.multipleRequests===true && (!spec.identity?.length || spec.resultField!=null || spec.outputSource!=null))) {
+                    return operation === 'validate' ? 'Verification is unavailable.' : undefined;
+                  }
                   const receipt = verification.receipts?.[spec.state];
                   if (operation === 'output') {
                     if (!receipt || !spec.outputSource || receipt.request[spec.outputSource] !== payload.source) return;
@@ -66,11 +84,20 @@ object UIActionProjection {
                     return;
                   }
                   if (operation === 'validate') {
-                    const values = payload?.values ?? snapshots[spec.form]?.form ?? {};
-                    const requested = lookupHandler(spec.request)({form:values,context});
-                    if (!requested) return '';
-                    if (receipt && (receipt.hasRecord ? receipt.record : undefined) === values[spec.record] &&
-                        spec.identity.every(field => requested[field] === receipt.request[field])) {
+                    const form = snapshots[spec.form]?.form ?? {};
+                    const values = payload?.values ?? form;
+                    const adapt = lookupHandler(spec.request);
+                    const requested = adapt({form:values,context});
+                    const grouped = spec.multipleRequests===true;
+                    if (grouped) {
+                      if (requested==null || (Array.isArray(requested)&&!requested.length)) return '';
+                      if (!validVerificationGroup(spec.identity,requested)) return spec.messages.invalid||spec.messages.required||'Verification is unavailable.';
+                    } else if (!requested) return '';
+                    const matches = (draft,request) => receipt && (receipt.hasRecord ? receipt.record : undefined) === draft[spec.record] &&
+                      verificationRequestMatches(spec,request,receipt.request);
+                    const liveRequest = grouped && values!==form ? adapt({form,context}) : requested;
+                    if (matches(values,requested) &&
+                        (!grouped || (validVerificationGroup(spec.identity,liveRequest) && matches(form,liveRequest)))) {
                       const outcome = receipt.outcome;
                       if (!outcome) return spec.messages.pending;
                       if (outcome.status === 'error') return outcome.errors?.join(' ') || spec.messages.invalid;
@@ -80,6 +107,7 @@ object UIActionProjection {
                     return spec.messages.required;
                   }
                   if (operation === 'load' || operation === 'invalidate') {
+                    if (spec.multipleRequests===true && receipt) delete verification.receipts[spec.state];
                     effects.push({kind:'configuredField',ref:context.identity.dataSourceRef,value:{operation,key}});
                     return true;
                   }

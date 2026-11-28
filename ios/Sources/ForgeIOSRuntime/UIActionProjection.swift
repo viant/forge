@@ -48,12 +48,31 @@ public enum UIActionProjection {
               if(!Object.hasOwn(verificationSpecs,key))verificationSpecs[key]=__forgeSnapshot('__forgeVerification:'+key);
               return verificationSpecs[key];
             };
+            const verificationJSONEqual=(left,right)=>{
+              if(left===right)return true;
+              if(!left||!right||typeof left!=='object'||typeof right!=='object'||Array.isArray(left)!==Array.isArray(right))return false;
+              const keys=Object.keys(left);
+              return keys.length===Object.keys(right).length&&keys.every(key=>Object.hasOwn(right,key)&&verificationJSONEqual(left[key],right[key]));
+            };
+            const verificationTupleEqual=(identity,left,right)=>identity.every(field=>
+              Object.hasOwn(left,field)===Object.hasOwn(right,field)&&verificationJSONEqual(left[field],right[field]));
+            const validVerificationGroup=(identity,requests)=>Array.isArray(requests)&&requests.every((request,index)=>
+              request&&typeof request==='object'&&!Array.isArray(request)&&
+              identity.some(field=>Object.hasOwn(request,field)&&request[field]!=null&&(typeof request[field]!=='string'||request[field].trim()!==''))&&
+              !requests.slice(0,index).some(prior=>verificationTupleEqual(identity,prior,request)));
+            const verificationRequestMatches=(spec,requested,stored)=>spec.multipleRequests===true
+              ? Array.isArray(stored)&&requested.length===stored.length&&requested.every((request,index)=>
+                  verificationTupleEqual(spec.identity,request,stored[index]))
+              : spec.identity.every(field=>requested[field]===stored[field]);
             const verificationReceipt=(spec,context,values)=>{
               const receipt=spec.receipt;
               const request=lookupHandler(spec.request)({context,form:values});
-              if(!request)return {applicable:false};
+              if(spec.multipleRequests===true){
+                if(request==null || (Array.isArray(request)&&!request.length))return {applicable:false};
+                if(!validVerificationGroup(spec.identity,request))return {invalid:true};
+              } else if(!request)return {applicable:false};
               const matches=receipt && receipt.record===values[spec.record] &&
-                spec.identity.every(name=>receipt.request[name]===request[name]);
+                verificationRequestMatches(spec,request,receipt.request);
               return {applicable:true,receipt:matches?receipt:undefined};
             };
             const verificationActions={
@@ -63,6 +82,7 @@ public enum UIActionProjection {
                 const form=context.Context(spec.form)?.signals.form.peek()||{};
                 const current=verificationReceipt(spec,context,form);
                 const candidate=values===undefined?current:verificationReceipt(spec,context,values);
+                if(candidate.invalid)return spec.messages.invalid||spec.messages.required||'Verification is unavailable.';
                 if(!candidate.applicable)return '';
                 const receipt=current.receipt&&candidate.receipt;
                 if(!receipt)return spec.messages.required;

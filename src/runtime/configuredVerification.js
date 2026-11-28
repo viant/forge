@@ -1,16 +1,71 @@
+import equal from 'fast-deep-equal';
+import {protectedDataSourceEpoch} from '../core/store/signals.js';
 import {createFieldVerification, runVerificationProbe} from './fieldVerification.js';
 
+const invalidGroup = Symbol('invalid verification group');
+
+function requestGroup(requests, identity, checkDuplicates) {
+    if (requests == null) return null;
+    if (!Array.isArray(requests)) return invalidGroup;
+    if (!requests.length) return null;
+    const keys = [];
+    for (const request of requests) {
+        if (!request || typeof request !== 'object' || Array.isArray(request)) return invalidGroup;
+        // An empty slot marks an absent key. A present null occupies a slot.
+        const tuple = identity.map(field => Object.hasOwn(request, field) ? [request[field]] : []);
+        if (!tuple.some(([value]) => value != null && (typeof value !== 'string' || value.trim()))) return invalidGroup;
+        if (checkDuplicates && keys.some(key => equal(key, tuple))) return invalidGroup;
+        keys.push(tuple);
+    }
+    return {requests, identity: keys};
+}
+
+function groupOutcome(results, fallback) {
+    const errors = new Set();
+    const warnings = new Set();
+    let warning = false;
+    let confirmationRequired = false;
+    for (const result of results) {
+        for (const message of result.warnings || []) warnings.add(message);
+        switch (result.status) {
+            case 'error':
+                for (const message of result.errors?.length ? result.errors : [fallback]) errors.add(message);
+                break;
+            case 'warning':
+                warning = true;
+                confirmationRequired ||= result.confirmationRequired === true;
+                break;
+        }
+    }
+    return {
+        status: errors.size ? 'error' : warning ? 'warning' : 'verified',
+        warnings: [...warnings], errors: [...errors],
+        confirmationRequired: !errors.size && confirmationRequired
+    };
+}
+
 function operations(windowId, spec) {
+    const multiple = spec.multipleRequests === true;
+    const retries = spec.retries || {};
     const binding = context => context.identity?.dataSourceRef === spec.form ? context : context.Context(spec.form);
     const form = context => binding(context)?.signals?.form?.peek?.() || {};
+    const generation = context => binding(context)?.signals?.formStatus?.peek?.()?.version;
     const call = (context, name, input) => context.lookupHandler(name)({...input, context});
-    const request = (context, values) => call(context, spec.request, {form: values});
-    const messages = spec.messages;
-    const matches = (input, values) => {
-        const candidate = request(input.context, values);
-        return candidate && values[spec.record] === input.record
-            && spec.identity.every(field => candidate[field] === input.request[field]);
+    const request = (context, values, checkDuplicates = true) => {
+        const output = call(context, spec.request, {form: values});
+        if (!multiple) return output;
+        if (spec.resultField || spec.outputSource || !Array.isArray(spec.identity)) return invalidGroup;
+        return requestGroup(output, spec.identity, checkDuplicates);
     };
+    const messages = spec.messages;
+    function matches(input, values, candidate = request(input.context, values, false)) {
+        return candidate && candidate !== invalidGroup && values[spec.record] === input.record
+            && (multiple
+                ? generation(input.context) === input.generation
+                    && (!input.reader || protectedDataSourceEpoch(input.reader) === input.readerEpoch)
+                    && equal(candidate.identity, input.request.identity)
+                : spec.identity.every(field => candidate[field] === input.request[field]));
+    }
     const status = entry => entry?.outcome?.status || (entry?.status === 'pending' ? 'pending' : 'required');
     function publish(context, entry) {
         const outcome = entry?.outcome;
@@ -24,14 +79,20 @@ function operations(windowId, spec) {
     async function review({context}) {
         const entry = receipt.read(context);
         if (!entry?.outcome?.confirmationRequired || entry.outcome.acknowledged) return false;
-        try {
-            const owner = entry.context;
-            const result = await owner.handlers.window.openDialog({context: owner, execution: {args: [spec.dialog, {awaitResult: true}]}});
-            if (result?.acknowledged !== true || !entry.current() || entry.outcome.status !== 'warning') return false;
-            entry.outcome.acknowledged = true;
-            publish(owner, entry);
-            return true;
-        } catch (_) { return false; }
+        async function confirm() {
+            try {
+                if (multiple && !entry.current()) return false;
+                const owner = entry.context;
+                const result = await owner.handlers.window.openDialog({context: owner, execution: {args: [spec.dialog, {awaitResult: true}]}});
+                if (result?.acknowledged !== true || !entry.current() || entry.outcome.status !== 'warning') return false;
+                entry.outcome.acknowledged = true;
+                publish(owner, entry);
+                return true;
+            } catch (_) { return false; }
+        }
+        if (!multiple) return confirm();
+        entry.review ??= Promise.resolve().then(confirm).finally(() => { entry.review = null; });
+        return entry.review;
     }
     const receipt = createFieldVerification(windowId, {key: spec.state, editor: binding, matches, joinPending: true,
         onChange: publish, onSettled(context, entry) {
@@ -39,7 +100,7 @@ function operations(windowId, spec) {
                 entry.outcome = {status: 'error', errors: [messages.failed]};
             } else {
                 entry.outcome = entry.result;
-                if (spec.resultField && Object.hasOwn(entry.outcome, 'fieldValue')) {
+                if (!multiple && spec.resultField && Object.hasOwn(entry.outcome, 'fieldValue')) {
                     const target = binding(context);
                     const values = {...form(context), [spec.resultField]: entry.outcome.fieldValue};
                     const handler = target.handlers.dataSource;
@@ -56,15 +117,41 @@ function operations(windowId, spec) {
         if (spec.prepare && call(context, spec.prepare) === false) return false;
         const snapshot = form(context);
         const input = request(context, snapshot);
-        if (!input) return false;
-        const retry = Object.hasOwn(spec.retries, input[spec.retryBy]) ? spec.retries[input[spec.retryBy]] : 1;
-        const entry = await receipt.run(context, {context, request: input, record: snapshot[spec.record]}, ({current, signal}) => {
-            const fetch = context.Context(spec.reader)?.handlers?.dataSource?.fetchRecords;
+        if (!input || input === invalidGroup) return false;
+        if (multiple) {
+            const previous = receipt.read(context);
+            if (previous?.review && matches(previous.input, snapshot, input)) return true;
+        }
+        const owner = {context, request: input, record: snapshot[spec.record]};
+        if (multiple) owner.generation = generation(context);
+        const entry = await receipt.run(context, owner, async ({current, signal}) => {
+            const reader = context.Context(spec.reader);
+            const fetch = reader?.handlers?.dataSource?.fetchRecords;
             if (typeof fetch !== 'function') throw new Error('Verification service is unavailable');
-            return runVerificationProbe(async () => {
-                const response = await fetch({parameters: {[spec.parameter]: input}, signal});
-                return call(context, spec.result, {response, request: input});
-            }, {current, signal, attempts: retry, delay: spec.delay, accept: result => result.accept});
+            if (multiple) {
+                owner.reader = reader.identity?.dataSourceId;
+                owner.readerEpoch = protectedDataSourceEpoch(owner.reader);
+            }
+            function probe(request) {
+                const retry = Object.hasOwn(retries, request[spec.retryBy]) ? retries[request[spec.retryBy]] : 1;
+                return runVerificationProbe(async () => {
+                    const response = await fetch({parameters: {[spec.parameter]: request}, signal});
+                    if (multiple && !current()) return null;
+                    const result = call(context, spec.result, {response, request});
+                    if (multiple && !['verified', 'warning', 'error'].includes(result?.status)) {
+                        throw new Error('Invalid verification decision');
+                    }
+                    return result;
+                }, {current, signal, attempts: retry, delay: spec.delay, accept: result => result.accept});
+            }
+            if (!multiple) return probe(input);
+            const results = [];
+            for (const request of input.requests) {
+                const result = await probe(request);
+                if (!result) return null;
+                results.push(result);
+            }
+            return groupOutcome(results, messages.invalid || messages.failed);
         });
         return !!entry?.current() && entry.status === 'complete' && entry.outcome.status !== 'error';
     }
@@ -72,10 +159,12 @@ function operations(windowId, spec) {
         verify, review,
         invalidate({context}) { receipt.invalidate(context); return true; },
         validate({context, values = form(context)}) {
-            if (!request(context, values)) return '';
+            const candidate = request(context, values);
+            if (!candidate) return '';
+            if (candidate === invalidGroup) return messages.invalid || messages.required;
             const entry = receipt.read(context);
             const outcome = entry?.outcome;
-            if (entry && matches(entry.input, values)) {
+            if (entry && matches(entry.input, values, multiple ? candidate : undefined)) {
                 if (entry.status === 'pending') return messages.pending;
                 if (outcome?.status === 'error') return outcome.errors.join(' ') || messages.invalid;
                 if (outcome?.confirmationRequired && !outcome.acknowledged) return messages.confirm;
@@ -85,6 +174,7 @@ function operations(windowId, spec) {
             return messages.required;
         },
         output({context, record, source}) {
+            if (multiple) return;
             const entry = receipt.read(context);
             if (!entry || entry.input.request[spec.outputSource] !== source) return;
             if (entry.input.record === record) return entry.outcome?.fieldValue;

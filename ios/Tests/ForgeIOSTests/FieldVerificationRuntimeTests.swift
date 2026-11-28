@@ -39,7 +39,7 @@ final class FieldVerificationRuntimeTests: XCTestCase {
         draft.value={...draft.peek(),eligible:true};
         return true;
       },
-      request: ({form}) => form.eligible ? {mode:'remote',url:form.url.trim(),fallback:''} : null,
+      request: ({form}) => form.requests ?? (form.eligible ? {mode:'remote',url:form.url.trim(),fallback:''} : null),
       result: ({response}) => response[0],
       changed: ({context}) => {
         const status=context.signals.windowForm.peek().createdStatus;
@@ -51,7 +51,7 @@ final class FieldVerificationRuntimeTests: XCTestCase {
         const key=context.identity.dataSourceRef;
         const form=context.signals.form.peek();
         if(key==='create') {
-          const error=context.handlers.window.validateConfiguredField({context,key,values:form});
+          const error=context.handlers.window.validateConfiguredField({context,key,values:form.projectedRequests ? {...form,requests:form.projectedRequests} : form});
           if(error)throw Error(error);
         }
         const fallback=key==='edit'
@@ -62,7 +62,7 @@ final class FieldVerificationRuntimeTests: XCTestCase {
     })
     """#
 
-    private func metadata(subject: String = "one", role: String = "editor", URI: String = "/verify", expiry: String = "first") throws -> WindowMetadata {
+    private func metadata(subject: String = "one", role: String = "editor", URI: String = "/verify", expiry: String = "first", group: Bool = false) throws -> WindowMetadata {
         func descriptor(_ form: String, _ state: String) -> [String: Any] {
             var value: [String: Any] = ["form":form,"reader":"proof","request":"Edit.request","result":"Edit.result",
                 "state":state,"dialog":"warning","parameter":"request","record":"id","identity":["mode","url"],
@@ -72,6 +72,11 @@ final class FieldVerificationRuntimeTests: XCTestCase {
                 value["prepare"] = "Edit.prepare"
                 value["changed"] = "Edit.changed"
             } else { value["outputSource"] = "url" }
+            if group && form == "create" {
+                value["multipleRequests"] = true
+                value.removeValue(forKey: "resultField")
+                value["identity"] = ["mode", "url", "xml"]
+            }
             return value
         }
         let raw: [String: Any] = [
@@ -100,9 +105,9 @@ final class FieldVerificationRuntimeTests: XCTestCase {
         }
     }
 
-    private func seeded() async throws -> (ForgeRuntime, ForgeRuntime.WindowState, VerificationTransport, WindowMetadata) {
+    private func seeded(group: Bool = false) async throws -> (ForgeRuntime, ForgeRuntime.WindowState, VerificationTransport, WindowMetadata) {
         let runtime = ForgeRuntime()
-        let metadata = try metadata()
+        let metadata = try metadata(group: group)
         let window = await runtime.openWindowInline(key: "example", title: "Example", metadata: metadata)
         let transport = VerificationTransport()
         await runtime.registerDataSourceLoader { await transport.load($0) }
@@ -155,6 +160,115 @@ final class FieldVerificationRuntimeTests: XCTestCase {
         _ = await runtime.execute(ExecutionDef(action: "Edit.invalidate"), context: context)
         let state = await runtime.windowFormJSONValue(windowID: window.id)
         XCTAssertEqual(state["createdStatus"], .string("required"))
+    }
+
+    func testGroupsReadIndividuallyReviewOnceAndValidateEveryProjectedMember() async throws {
+        let (runtime, window, transport, metadata) = try await seeded(group: true)
+        let context = ExecutionContext(windowID: window.id, dataSourceRef: "create")
+        let save = try XCTUnwrap(metadata.dialogs.last?.actions.first)
+        let review = try XCTUnwrap(metadata.dialogs.first?.actions.last)
+        let verify = ExecutionDef(action: "window.verifyConfiguredField", args: ["create"])
+        let firstRequest: JSONValue = .object(["mode": .string("remote"), "url": .string("address")])
+        let secondRequest: JSONValue = .object(["mode": .string("inline"), "xml": .string("markup")])
+        let values: [String: JSONValue] = ["id": .number(24), "url": .string("label"), "fallback": .string("preserved"),
+            "requests": .array([firstRequest, secondRequest])]
+        await runtime.setDataSourceForm(windowID: window.id, dataSourceRef: "create", values: values)
+        await transport.configure([
+            ["accept": .bool(false), "status": .string("warning")],
+            ["accept": .bool(true), "status": .string("warning"), "confirmationRequired": .bool(true),
+             "warnings": .array([.string("First warning")]), "fieldValue": .bool(false)],
+            ["accept": .bool(true), "status": .string("warning"), "confirmationRequired": .bool(true),
+             "warnings": .array([.string("Second warning")])]
+        ], hold: true)
+        let first = Task { await runtime.execute(verify, context: context) }
+        try await waitFor { await transport.requests.count == 1 }
+        let duplicate = Task { await runtime.execute(verify, context: context) }
+        let pending = await runtime.activateDialogFooter(windowID: window.id, dialogID: "editor", sourceDataSourceRef: "create", action: save)
+        XCTAssertEqual(pending?.status, "invalid_payload")
+        await transport.release()
+        let firstResult = await first.value
+        let duplicateResult = await duplicate.value
+        XCTAssertEqual(firstResult, .bool(true))
+        XCTAssertEqual(duplicateResult, .bool(true))
+        try await waitFor { await runtime.dialogState(windowID: window.id, dialogID: "warning").open }
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.resolvedInputs), [["request": firstRequest], ["request": firstRequest], ["request": secondRequest]])
+        let state = await runtime.windowFormJSONValue(windowID: window.id)
+        XCTAssertEqual(state["createdWarnings"], .string("First warning Second warning"))
+        let unacknowledged = await runtime.activateDialogFooter(windowID: window.id, dialogID: "editor", sourceDataSourceRef: "create", action: save)
+        XCTAssertEqual(unacknowledged?.status, "invalid_payload")
+        await runtime.setDataSourceSelection(windowID: window.id, dataSourceRef: "review", selected: ["acknowledged": .bool(true)], rowIndex: 0)
+        _ = await runtime.activateDialogFooter(windowID: window.id, dialogID: "warning", sourceDataSourceRef: "review", action: review)
+        try await waitFor { await runtime.windowFormJSONValue(windowID: window.id)["createdNeedsConfirmation"] == .bool(false) }
+
+        let explicitNull: JSONValue = .object(["mode": .string("inline"), "xml": .string("markup"), "url": .null])
+        for projected in [[firstRequest, explicitNull], [secondRequest, firstRequest], [firstRequest]] {
+            var candidate = values
+            candidate["projectedRequests"] = .array(projected)
+            await runtime.setDataSourceForm(windowID: window.id, dataSourceRef: "create", values: candidate)
+            let rejected = await runtime.activateDialogFooter(windowID: window.id, dialogID: "editor", sourceDataSourceRef: "create", action: save)
+            XCTAssertEqual(rejected?.status, "invalid_payload")
+        }
+        await runtime.setDataSourceForm(windowID: window.id, dataSourceRef: "create", values: values)
+        let saved = await runtime.activateDialogFooter(windowID: window.id, dialogID: "editor", sourceDataSourceRef: "create", action: save)
+        XCTAssertEqual(saved?.status, "succeeded", saved?.error ?? "")
+        let written = await transport.requests.last?.input.parameters["entry"]?.objectValue
+        XCTAssertEqual(written?["fallback"], .string("preserved"))
+        let dialog = await runtime.dialogState(windowID: window.id, dialogID: "warning")
+        XCTAssertFalse(dialog.open)
+    }
+
+    func testGroupSelectionAwayAndBackRetiresInFlightVerdictsBeforeNextRead() async throws {
+        let (runtime, window, transport, metadata) = try await seeded(group: true)
+        let context = ExecutionContext(windowID: window.id, dataSourceRef: "create")
+        let save = try XCTUnwrap(metadata.dialogs.last?.actions.first)
+        let verify = ExecutionDef(action: "window.verifyConfiguredField", args: ["create"])
+        let group: JSONValue = .array([.object(["url": .string("one")]), .object(["xml": .string("two")])])
+        let original: [String: JSONValue] = ["id": .number(24), "url": .string("label"), "eligible": .bool(true), "requests": group]
+        await runtime.setDataSourceSelection(windowID: window.id, dataSourceRef: "create", selected: original, rowIndex: 0)
+        await transport.configure([
+            ["accept": .bool(true), "status": .string("warning"), "confirmationRequired": .bool(true)]
+        ], hold: true)
+        let pending = Task { await runtime.execute(verify, context: context) }
+        try await waitFor { await transport.requests.count == 1 }
+        await runtime.setDataSourceSelection(windowID: window.id, dataSourceRef: "create", selected: original, rowIndex: 1)
+        await runtime.setDataSourceSelection(windowID: window.id, dataSourceRef: "create", selected: original, rowIndex: 0)
+        await transport.release()
+        let discarded = await pending.value
+        XCTAssertEqual(discarded, .bool(false))
+        let rejected = await runtime.activateDialogFooter(windowID: window.id, dialogID: "editor", sourceDataSourceRef: "create", action: save)
+        XCTAssertEqual(rejected?.status, "invalid_payload")
+        let calls = await transport.requests
+        XCTAssertEqual(calls.map(\.dataSourceRef), ["proof"])
+        let dialog = await runtime.dialogState(windowID: window.id, dialogID: "warning")
+        XCTAssertFalse(dialog.open)
+    }
+
+    func testStaleGroupWarningAcknowledgementCannotAuthorizeAWrite() async throws {
+        let (runtime, window, transport, metadata) = try await seeded(group: true)
+        let context = ExecutionContext(windowID: window.id, dataSourceRef: "create")
+        let save = try XCTUnwrap(metadata.dialogs.last?.actions.first)
+        let review = try XCTUnwrap(metadata.dialogs.first?.actions.last)
+        let verify = ExecutionDef(action: "window.verifyConfiguredField", args: ["create"])
+        let group: JSONValue = .array([.object(["url": .string("one")]), .object(["xml": .string("two")])])
+        let selected: [String: JSONValue] = ["id": .number(24), "url": .string("label"), "eligible": .bool(true), "requests": group]
+        await runtime.setDataSourceSelection(windowID: window.id, dataSourceRef: "create", selected: selected, rowIndex: 0)
+        await transport.configure([
+            ["accept": .bool(true), "status": .string("warning"), "confirmationRequired": .bool(true)],
+            ["accept": .bool(true), "status": .string("verified")]
+        ])
+        let verified = await runtime.execute(verify, context: context)
+        XCTAssertEqual(verified, .bool(true))
+        try await waitFor { await runtime.dialogState(windowID: window.id, dialogID: "warning").open }
+        await runtime.setDataSourceSelection(windowID: window.id, dataSourceRef: "create", selected: selected, rowIndex: 1)
+        let staleDialog = await runtime.dialogState(windowID: window.id, dialogID: "warning")
+        XCTAssertTrue(staleDialog.open)
+        await runtime.setDataSourceSelection(windowID: window.id, dataSourceRef: "review", selected: ["acknowledged": .bool(true)], rowIndex: 0)
+        _ = await runtime.activateDialogFooter(windowID: window.id, dialogID: "warning", sourceDataSourceRef: "review", action: review)
+        let rejected = await runtime.activateDialogFooter(windowID: window.id, dialogID: "editor", sourceDataSourceRef: "create", action: save)
+        XCTAssertEqual(rejected?.status, "invalid_payload")
+        let calls = await transport.requests
+        XCTAssertEqual(calls.map(\.dataSourceRef), ["proof", "proof"])
     }
 
     private func draftSpec() throws -> DraftFormSpec {

@@ -48,6 +48,38 @@ public enum ParameterResolver {
         }
     }
 
+    static func requiredRefreshInputsReady(_ parameters: [ParameterDef], values: [String: JSONValue], source: String) -> Bool {
+        func present(_ value: JSONValue?) -> Bool {
+            switch value {
+            case nil, .null: return false
+            case .string(let text):
+                return text.unicodeScalars.contains { scalar in
+                    // Use the same whitespace as String.trim() in the web dependency gate.
+                    scalar.properties.generalCategory != .spaceSeparator && !(9...13).contains(scalar.value)
+                        && ![0x2028, 0x2029, 0xFEFF].contains(scalar.value)
+                }
+            case .array(let items): return items.contains { present($0) }
+            default: return true
+            }
+        }
+        return parameters.allSatisfy { parameter in
+            guard parameter.required == true else { return true }
+            let store: JSONValue?
+            if isCompact(parameter), let to = parameter.to {
+                let target = splitStoreReference(to)
+                let owner = target.dataSourceRef.isEmpty ? source : target.dataSourceRef
+                store = values[owner].flatMap { resourceResolveValue($0, path: expandStore(target.store)) }
+            } else if let target = parameter.to ?? parameter.kind, !target.isEmpty {
+                store = values[target]
+            } else {
+                store = .object(values)
+            }
+            guard let store else { return false }
+            if parameter.name == "..." { return store.objectValue?.values.contains { present($0) } == true }
+            return present(resourceResolveValue(store, path: parameter.name))
+        }
+    }
+
     public static func resolve(parameters: [ParameterDef], context: ResolutionContext) -> [String: JSONValue] {
         resolve(parameters: parameters, context: context, operationBindings: false)
     }

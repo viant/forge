@@ -81,9 +81,16 @@ public actor DataSourceRuntime {
     private var collectionInfo: [String: [String: JSONValue]] = [:]
     private var collectionValues: [String: [[String: JSONValue]]] = [:]
     private var formValues: [String: [String: JSONValue]] = [:]
-    private struct DialogSelection {
-        let identityPath: [String]
-        let keys: [String]
+    private enum DialogSelection {
+        case keys(identityPath: [String], keys: [String])
+        case exact(SelectionState)
+
+        func matches(_ selection: SelectionState) -> Bool {
+            switch self {
+            case let .keys(path, keys): return selection.preparedSelectionKeys(identityPath: path) == keys
+            case let .exact(expected): return selection == expected
+            }
+        }
     }
     private var dialogSelectionFences: [String: [UUID: DialogSelection]] = [:]
     private var selectionValues: [String: SelectionState] = [:]
@@ -191,7 +198,7 @@ public actor DataSourceRuntime {
         selectionValues[dataSourceID] = selection
         guard let active = dialogSelectionFences[dataSourceID] else { return }
         let remaining = active.filter { _, guardState in
-            selection.preparedSelectionKeys(identityPath: guardState.identityPath) == guardState.keys
+            guardState.matches(selection)
         }
         dialogSelectionFences[dataSourceID] = remaining.isEmpty ? nil : remaining
     }
@@ -200,7 +207,14 @@ public actor DataSourceRuntime {
         let path = identityField.components(separatedBy: ".")
         guard selection(dataSourceID: dataSourceID).preparedSelectionKeys(identityPath: path) == keys else { return nil }
         let fence = DialogSelectionFence(dataSourceID: dataSourceID)
-        dialogSelectionFences[dataSourceID, default: [:]][fence.token] = DialogSelection(identityPath: path, keys: keys)
+        dialogSelectionFences[dataSourceID, default: [:]][fence.token] = .keys(identityPath: path, keys: keys)
+        return fence
+    }
+
+    func guardDialogSelection(dataSourceID: String, expected: SelectionState) -> DialogSelectionFence? {
+        guard selection(dataSourceID: dataSourceID) == expected else { return nil }
+        let fence = DialogSelectionFence(dataSourceID: dataSourceID)
+        dialogSelectionFences[dataSourceID, default: [:]][fence.token] = .exact(expected)
         return fence
     }
 
@@ -301,6 +315,11 @@ public actor DataSourceRuntime {
             return RegisteredDataSourceSnapshot(input: input, control: controlValues[id] ?? ControlState(),
                 form: formValues[id] ?? [:], selection: selectionValues[id] ?? SelectionState(), collection: collectionValues[id], metrics: metricsValues[id] ?? [:], dataInfo: collectionInfo[id] ?? [:], stale: stale, parentRead: loaded?.parentRead)
         }
+    }
+
+    func snapshotReader(resolving fences: [DialogSelectionFence])
+        -> (read: @Sendable (String) -> RegisteredDataSourceSnapshot?, active: Set<UUID>) {
+        (snapshotReader(), Set(fences.filter { dialogSelectionIsCurrent($0) }.map(\.token)))
     }
 
     public func registeredSnapshot(dataSourceID: String) -> RegisteredDataSourceSnapshot? {
@@ -634,6 +653,7 @@ public actor DataSourceRuntime {
             .union(inputValues.keys.filter { $0.hasPrefix(windowID) })
             .union(controlValues.keys.filter { $0.hasPrefix(windowID) })
             .union(metricsValues.keys.filter { $0.hasPrefix(windowID) })
+        dialogSelectionFences.keys.filter { $0.hasPrefix(windowID) }.forEach { dialogSelectionFences.removeValue(forKey: $0) }
         for key in keys {
             collectionValues.removeValue(forKey: key)
             collectionInputs.removeValue(forKey: key)

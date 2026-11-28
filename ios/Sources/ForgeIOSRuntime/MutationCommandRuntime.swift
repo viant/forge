@@ -1563,7 +1563,7 @@ extension ForgeRuntime {
                 let afterClear = clearedSource
                 let receipt = await refreshDataSourceRows(windowID: windowID, dataSourceRef: ref, bypassCache: refresh.bypassCache, current: {
                     await self.groupSynchronizationIsCurrent(presentation, afterClearingSource: afterClear)
-                })
+                }, checkRefreshDependencies: true)
                 guard await groupSynchronizationIsCurrent(presentation, afterClearingSource: clearedSource) else {
                     warnings.append(.init(stage: "refresh", dataSourceRef: ref, message: "The original command presentation is no longer current."))
                     break
@@ -1580,14 +1580,16 @@ extension ForgeRuntime {
             if refresh.clearSelection && original {
                 await setDataSourceSelection(windowID: windowID, dataSourceRef: refresh.dataSourceRef, selected: nil)
             }
+            let result: DataSourceRowReceipt?
             if let presentation, presentation.root.reviewedScope != nil {
-                _ = await refreshDataSourceRows(windowID: windowID, dataSourceRef: refresh.dataSourceRef,
-                    bypassCache: refresh.bypassCache, current: { await self.reviewIsCurrent(presentation) })
+                result = await refreshDataSourceRows(windowID: windowID, dataSourceRef: refresh.dataSourceRef,
+                    bypassCache: refresh.bypassCache, current: { await self.reviewIsCurrent(presentation) }, checkRefreshDependencies: true)
             } else {
-                await refreshDataSourceCollection(windowID: windowID, dataSourceRef: refresh.dataSourceRef)
+                result = await refreshDataSourceRows(windowID: windowID, dataSourceRef: refresh.dataSourceRef,
+                    bypassCache: refresh.bypassCache, checkRefreshDependencies: true)
             }
-            if let error = await dataSourceControl(windowID: windowID, dataSourceRef: refresh.dataSourceRef).error, !error.isEmpty {
-                warnings.append(MutationCommandWarning(stage: "refresh", dataSourceRef: refresh.dataSourceRef, message: error))
+            if case .failure(let error) = result {
+                warnings.append(MutationCommandWarning(stage: "refresh", dataSourceRef: refresh.dataSourceRef, message: error.localizedDescription))
             }
         }
         return warnings
@@ -1595,12 +1597,18 @@ extension ForgeRuntime {
 
     func mutationScope(windowID: String, source: String) async -> MutationScope? {
         guard let metadata = await windowMetadata(id: windowID) else { return nil }
-        let read = await dataSourceRuntime.snapshotReader()
+        let entries = fieldVerifications[windowID] ?? [:]
+        let fences = entries.values.flatMap(\.selectionFences)
+        let (read, activeFences) = await dataSourceRuntime.snapshotReader(resolving: fences)
+        let currentEntries = entries.filter { key, entry in
+            fieldVerifications[windowID]?[key]?.id == entry.id &&
+                (entry.transportRevision == nil || entry.transportRevision == dataSourceTransportRevision) &&
+                entry.selectionFences.allSatisfy { activeFences.contains($0.token) }
+        }
         let identity = WindowIdentity(windowID: windowID)
         return MutationScope(windowKey: metadata.windowKey ?? windows.first(where: { $0.id == windowID })?.key ?? "",
             identity: identity, source: source, metadata: metadata,
-            windowForm: read(identity.windowFormID())?.form ?? [:], read: read,
-            verificationEntries: fieldVerifications[windowID] ?? [:])
+            windowForm: read(identity.windowFormID())?.form ?? [:], read: read, verificationEntries: currentEntries)
     }
 
     public func mutationPredicateAllows(windowID: String, dataSourceRef: String, condition: DashboardConditionDef?) async -> Bool {

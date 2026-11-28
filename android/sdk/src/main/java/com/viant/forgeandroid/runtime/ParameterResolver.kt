@@ -270,6 +270,24 @@ class ParameterResolver {
         }
     }
 
+    internal fun requiredRefreshInputsReady(parameters: List<ParameterDef>, values: Map<String, Any?>): Boolean {
+        fun present(value: Any?): Boolean = when (value) {
+            null, SelectorUtil.Missing -> false
+            is String -> value.any { c ->
+                !(Character.isSpaceChar(c) || c in '\u0009'..'\u000D' || c == '\uFEFF')
+            }
+            is List<*> -> value.any(::present)
+            else -> true
+        }
+        return parameters.all { p ->
+            p.required != true || when (p.name) {
+                "..." -> values.values.any(::present)
+                null -> false
+                else -> present(values[p.name] ?: SelectorUtil.resolve(values, p.name))
+            }
+        }
+    }
+
     fun resolveFlat(params: List<ParameterDef>, context: DataSourceContext): Map<String, Any?> {
         val resolved = linkedMapOf<String, Any?>()
         params.forEach { parameter ->

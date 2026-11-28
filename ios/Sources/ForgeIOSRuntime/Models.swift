@@ -5130,6 +5130,7 @@ public struct ExecutionDef: Codable, Sendable {
 }
 
 public struct ParameterDef: Codable, Sendable {
+    public let required: Bool?
     public let codec: JSONValue?
     public let defaultValue: JSONValue?
     public let name: String
@@ -5145,7 +5146,7 @@ public struct ParameterDef: Codable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case defaultValue = "default"
-        case codec, name
+        case codec, name, required
         case input = "in"
         case from
         case to
@@ -5159,7 +5160,8 @@ public struct ParameterDef: Codable, Sendable {
 
     public init(name: String = "", input: String? = nil, direction: String? = nil,
                 value: JSONValue? = nil, location: JSONValue? = nil, selector: String? = nil,
-                from: String? = nil, to: String? = nil, kind: String? = nil, output: Bool? = nil, codec: JSONValue? = nil, defaultValue: JSONValue? = nil) {
+                from: String? = nil, to: String? = nil, kind: String? = nil, output: Bool? = nil, codec: JSONValue? = nil, defaultValue: JSONValue? = nil, required: Bool? = nil) {
+        self.required = required
         self.defaultValue = defaultValue
         self.codec = codec
         self.name = name
@@ -5176,6 +5178,7 @@ public struct ParameterDef: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        required = try container.decodeIfPresent(Bool.self, forKey: .required)
         defaultValue = container.contains(.defaultValue) ? try container.decode(JSONValue.self, forKey: .defaultValue) : nil
         codec = try container.decodeIfPresent(JSONValue.self, forKey: .codec)
         name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""

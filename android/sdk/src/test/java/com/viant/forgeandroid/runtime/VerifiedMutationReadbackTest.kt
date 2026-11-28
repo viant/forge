@@ -16,11 +16,14 @@ class VerifiedMutationReadbackTest {
     private val confirmed = mapOf("key" to 42, "tenant" to 9, "division" to "A", "label" to null)
     private fun inputs(id: Int = 42) = mapOf("items" to listOf(mapOf("id" to id, "name" to null)))
 
-    private class Fixture(val scope: CoroutineScope, server: MockWebServer? = null, readerMethod: String = "POST", withSettlement: Boolean = false) {
+    private class Fixture(val scope: CoroutineScope, server: MockWebServer? = null, readerMethod: String = "POST", withSettlement: Boolean = false, requiredRefresh: Boolean? = null) {
         val runtime = ForgeRuntime(if (server == null) emptyMap() else mapOf("fixture" to EndpointConfig(server.url("/").toString())), scope)
         private val settlement = if (withSettlement) """
              "actions":{"code":"({settle:({context,result,form})=>({settlement:result.status,invocation:result.invocationId,receipt:result.writerRecords[0].warning,readCount:result.readbackRows.length,prior:form.settlement||null,owner:context.signals.authorization.peek().principal.subject,errorPresent:!!result.error?.message})})"},
         """.trimIndent() else ""
+        private val refreshBinding = requiredRefresh?.let {
+            """"parameters":[{"name":"owner","in":"input","location":"related.parameters.owner","required":$it}],"""
+        }.orEmpty()
         val metadata = JsonUtil.json.decodeFromJsonElement(WindowMetadata.serializer(), normalizeWindowMetadataJson(
             JsonUtil.json.parseToJsonElement("""
             {"namespace":"Items","view":{"content":{}},"authorizationSnapshot":{"principal":{"subject":"owner"}},
@@ -29,7 +32,7 @@ class VerifiedMutationReadbackTest {
                  "writer":{"autoFetch":false,"service":{"endpoint":"fixture","uri":"/v1/api/datasources/writer/fetch","method":"POST"}},
                  "reader":{"autoFetch":false,"service":{"endpoint":"fixture","uri":"/v1/api/datasources/reader/fetch","method":"$readerMethod"},
                            "params":{"ambient":"excluded"},"parameters":[{"name":"ambient","in":"windowForm","location":"tenantId","to":"query"}]},
-                 "related":{"autoFetch":false,"service":{"endpoint":"fixture","uri":"/v1/api/datasources/related/fetch","method":"POST"}}},
+                 "related":{"autoFetch":false,${refreshBinding}"service":{"endpoint":"fixture","uri":"/v1/api/datasources/related/fetch","method":"POST"}}},
              "dialogs":[{"id":"edit","dataSourceRef":"draft","fetchOnOpen":false,
                "actions":[{"id":"submit","label":"Apply","close":true,
                 "mutationCommand":{"commandId":"submit","dataSourceRef":"writer","serializationGroup":"editor","confirm":"Apply?",
@@ -56,6 +59,31 @@ class VerifiedMutationReadbackTest {
             startControlMutation(runtime, window, source, cmd, extras, scope, "edit", closeOnSuccess = action.close,
                 retryVerificationInvocationId = retry, confirm = confirm)
         suspend fun state() = runtime.mutationCommands.state(id, command)
+    }
+
+    @Test fun commandRefreshChecksOnlyExplicitlyRequiredInputs() = runBlocking {
+        val cases = listOf(Triple(true, null, false), Triple(true, listOf(" "), false),
+            Triple(true, listOf(9L), true), Triple(true, false, true), Triple(true, 0L, true), Triple(false, null, true))
+        for ((required, owner, expected) in cases) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                val f = Fixture(scope, requiredRefresh = required)
+                if (owner != null) f.window.context("related").setInputParameters(mapOf("owner" to owner))
+                val requests = CopyOnWriteArrayList<ForgeRuntime.DataSourceFetchRequest>()
+                f.runtime.registerDataSourceLoader { request ->
+                    requests += request
+                    ForgeRuntime.DataSourceFetchResult(rows = when (request.dataSourceRef) {
+                        "writer" -> listOf(acknowledged)
+                        "reader" -> listOf(confirmed)
+                        else -> emptyList()
+                    })
+                }
+                val result = f.submit(inputs()).await()
+                assertEquals("succeeded", result.status, result.error)
+                assertEquals(listOf("writer", "reader") + (if (expected) listOf("related") else emptyList()), requests.map { it.dataSourceRef })
+                if (expected && owner != null) assertEquals(owner, requests.last().resolvedInputs["owner"])
+            } finally { scope.cancel() }
+        }
     }
 
     @Test fun retriesOnlyTheExactReaderAndRetainsOriginalNestedAcknowledgement() = runBlocking {
@@ -170,6 +198,31 @@ class VerifiedMutationReadbackTest {
         } finally {
             ActionHookRuntime.testScriptEvaluator = null
             scope.cancel()
+        }
+    }
+
+    @Test fun requiredRefreshInputReachesHttpOnlyWhenBound() = runBlocking {
+        for (warm in listOf(false, true)) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            MockWebServer().use { server ->
+                try {
+                    server.enqueue(MockResponse().setBody("""{"data":[{"data":[{"id":42}]}]}"""))
+                    server.enqueue(MockResponse().setBody("""{"data":[{"key":42,"tenant":9,"division":"A","label":null}]}"""))
+                    server.enqueue(MockResponse().setBody("""{"data":[]}"""))
+                    server.start()
+                    val f = Fixture(scope, server, requiredRefresh = true)
+                    if (warm) f.window.context("related").setInputParameters(mapOf("owner" to listOf(9L)))
+                    val result = f.submit(inputs()).await()
+                    assertEquals("succeeded", result.status, result.error)
+                    assertEquals(if (warm) 3 else 2, server.requestCount)
+                    if (warm) {
+                        val refresh = (1..3).map { server.takeRequest() }.last()
+                        assertEquals("/v1/api/datasources/related/fetch", refresh.path)
+                        val body = JsonUtil.json.parseToJsonElement(refresh.body.readUtf8()).jsonObject
+                        assertEquals(JsonUtil.anyToElement(mapOf("owner" to listOf(9L))), body["inputs"])
+                    }
+                } finally { scope.cancel() }
+            }
         }
     }
 

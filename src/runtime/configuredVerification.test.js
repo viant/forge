@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+
+import {useWindowHandlers} from '../hooks/window.js';
+import {
+    clearDeniedDataSourceState, clearProtectedWindowState,
+    getControlSignal, getFormSignal, getFormStatusSignal, removeSignalsForKey
+} from '../core/store/signals.js';
+
+function deferred() {
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    return {promise, resolve};
+}
+
+const verified = {status: 'verified', accept: true};
+const warning = message => ({status: 'warning', accept: false, confirmationRequired: true, warnings: [message]});
+
+let nextFixture = 0;
+function fixture(t, {multiple = true, spec: overrides} = {}) {
+    const windowId = 'GroupVerificationTest' + ++nextFixture;
+    const sourceId = windowId + 'Editor';
+    const readerId = windowId + 'Reader';
+    const form = getFormSignal(sourceId);
+    const formStatus = getFormStatusSignal(sourceId);
+    const windowForm = getFormSignal(windowId + ':windowForm');
+    const windowControl = getControlSignal(windowId);
+    const requests = [{mode: 'url', url: 'first'}, {mode: 'xml', xml: 'second'}];
+    form.value = {record: 1, requests};
+    const fetches = [];
+    const arrivals = [];
+    function arrival(index) {
+        arrivals[index] ??= deferred();
+        return arrivals[index];
+    }
+    const dialogs = [];
+    const writes = [];
+    const decisions = [];
+    const editor = {identity: {dataSourceId: sourceId}, signals: {form, formStatus}, handlers: {
+        dataSource: {setFormData({values}) { writes.push(values); form.value = values; }}
+    }};
+    const reader = {identity: {dataSourceId: readerId}, handlers: {dataSource: {fetchRecords(input) {
+        const result = deferred();
+        fetches.push({...input, ...result});
+        arrival(fetches.length - 1).resolve();
+        return result.promise;
+    }}}};
+    const messages = {pending: 'pending', required: 'required', confirm: 'confirm', failed: 'failed', invalid: 'invalid'};
+    const spec = {form: 'editor', reader: 'reader', parameter: 'request', record: 'record',
+        request: 'request', result: 'result', state: 'check', retries: {url: 2}, retryBy: 'mode',
+        messages, delay: 0, identity: ['mode', 'url', 'xml'], multipleRequests: multiple, ...overrides};
+    const handlers = useWindowHandlers(windowId);
+    const context = {
+        Context: name => name === 'editor' ? editor : reader,
+        signals: {windowForm, windowControl},
+        metadata: {resourceModels: {fieldVerification: {fields: {check: {default: spec}}}}},
+        lookupHandler: name => name === 'request'
+            ? ({form}) => multiple ? form.requests : form.requests?.[0]
+            : ({response, request}) => { decisions.push(request); return response; },
+        handlers: {window: {...handlers, openDialog() {
+            const result = deferred();
+            dialogs.push(result);
+            return result.promise;
+        }}}
+    };
+    const invoke = (op, input) => handlers[op + 'ConfiguredField']({context, key: 'check', ...input});
+    t.after(() => {
+        invoke('invalidate');
+        removeSignalsForKey(windowId);
+    });
+    return {windowId, readerId, invoke, fetches, dialogs, writes, decisions, form, formStatus, windowForm, requests,
+        waitForFetch: index => arrival(index).promise};
+}
+
+test('deduplicates in-flight blur, runs each existing reader request, and owns one review', async t => {
+    const f = fixture(t);
+    assert.equal(f.invoke('validate'), 'required');
+    const pending = [f.invoke('verify'), f.invoke('verify')];
+    assert.equal(f.invoke('validate'), 'pending');
+    assert.deepEqual(f.fetches.map(({parameters}) => parameters), [{request: f.requests[0]}]);
+    f.fetches[0].resolve(warning('retry ignored'));
+    await f.waitForFetch(1);
+    assert.deepEqual(f.fetches.map(call => call.parameters.request), [f.requests[0], f.requests[0]]);
+    f.fetches[1].resolve(warning('first warning'));
+    await f.waitForFetch(2);
+    f.fetches[2].resolve(warning('second warning'));
+    assert.deepEqual(await Promise.all(pending), [true, true]);
+    assert.deepEqual(f.decisions, [f.requests[0], ...f.requests]);
+    assert.equal(f.windowForm.peek().checkWarnings, 'first warning second warning');
+    assert.equal(f.invoke('validate'), 'confirm');
+    const review = f.invoke('review');
+    assert.equal(await f.invoke('verify'), true);
+    assert.equal(f.fetches.length, 3, 'an open confirmation retains its completed group');
+    assert.equal(f.dialogs.length, 1);
+    f.dialogs[0].resolve({acknowledged: true});
+    assert.equal(await review, true);
+    assert.equal(f.invoke('validate'), '');
+    assert.equal(f.invoke('validate', {values: {record: 1, requests: [...f.requests].reverse()}}), 'required');
+    assert.equal(f.invoke('validate', {values: {record: 2, requests: f.requests}}), 'required');
+    assert.equal(f.invoke('validate', {values: {record: 1, requests: [{...f.requests[0], xml: null}, f.requests[1]]}}), 'required');
+    assert.equal(f.writes.length, 0);
+});
+
+test('blocks confirmed warning groups when a member fails', async t => {
+    const f = fixture(t, {spec: {retries: {}}});
+    const work = f.invoke('verify');
+    f.fetches[0].resolve(warning('reviewable'));
+    await f.waitForFetch(1);
+    f.fetches[1].resolve({status: 'error', accept: false, errors: ['blocked']});
+    assert.equal(await work, false);
+    assert.equal(f.invoke('validate'), 'blocked');
+    assert.equal(f.dialogs.length, 0);
+});
+
+test('rejects stale reports and acknowledgments after source, form generation, or actor changes', async t => {
+    const f = fixture(t, {spec: {retries: {}}});
+    const obsolete = f.invoke('verify');
+    f.form.value = {...f.form.peek(), requests: [{mode: 'xml', xml: 'new'}]};
+    assert.equal(f.fetches[0].signal.aborted, true);
+    f.fetches[0].resolve(verified);
+    assert.equal(await obsolete, false);
+    assert.equal(f.decisions.length, 0);
+    assert.equal(f.invoke('validate'), 'required');
+
+    const newDraft = f.invoke('verify');
+    f.fetches[1].resolve(warning('requires review'));
+    assert.equal(await newDraft, true);
+    const review = f.invoke('review');
+    f.formStatus.value = {...f.formStatus.peek(), version: 1};
+    f.dialogs[0].resolve({acknowledged: true});
+    assert.equal(await review, false);
+    assert.equal(f.invoke('validate'), 'required');
+
+    const oldActor = f.invoke('verify');
+    clearProtectedWindowState(f.windowId);
+    f.fetches[2].resolve(warning('old actor'));
+    assert.equal(await oldActor, false);
+    assert.equal(f.dialogs.length, 1);
+    assert.equal(f.decisions.length, 1);
+});
+
+test('malformed groups fail closed without probing, and empty groups require no work', async t => {
+    const f = fixture(t);
+    for (const requests of [[f.requests[0], {...f.requests[0]}], [{}], f.requests[0]]) {
+        f.form.value = {record: 1, requests};
+        assert.equal(f.invoke('validate'), 'invalid');
+        assert.equal(await f.invoke('verify'), false);
+    }
+    f.form.value = {record: 1, requests: []};
+    assert.equal(f.invoke('validate'), '');
+    assert.equal(await f.invoke('verify'), false);
+    assert.equal(f.fetches.length, 0);
+});
+
+test('a denied reader scope cannot start a later group member or leave an admissible receipt', async t => {
+    const f = fixture(t);
+    const pending = f.invoke('verify');
+    clearDeniedDataSourceState(f.readerId, new Error('denied'));
+    f.fetches[0].resolve(verified);
+    assert.equal(await pending, false);
+    assert.equal(f.decisions.length, 0);
+    assert.equal(f.fetches.length, 1);
+    assert.equal(f.invoke('validate'), 'required');
+});
+
+test('singleton still verifies one request and writes the configured output', async t => {
+    const f = fixture(t, {multiple: false, spec: {resultField: 'derived', outputSource: 'url'}});
+    const work = f.invoke('verify');
+    f.fetches[0].resolve({...verified, fieldValue: 'value'});
+    assert.equal(await work, true);
+    assert.equal(f.invoke('validate'), '');
+    assert.equal(f.invoke('output', {record: 1, source: 'first'}), 'value');
+    assert.equal(f.writes[0].derived, 'value');
+    assert.equal(f.fetches.length, 1);
+});

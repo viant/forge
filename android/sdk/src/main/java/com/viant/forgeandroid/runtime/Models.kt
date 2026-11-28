@@ -1453,7 +1453,8 @@ data class ParameterDef(
     val value: JsonElement? = null,
     val selector: String? = null,
     val codec: JsonElement? = null,
-    val defaultValue: JsonElement? = null
+    val defaultValue: JsonElement? = null,
+    val required: Boolean? = null
 )
 
 object ParameterDefSerializer : KSerializer<ParameterDef> {
@@ -1478,6 +1479,7 @@ object ParameterDefSerializer : KSerializer<ParameterDef> {
             value = obj["value"],
             selector = stringField(obj, "selector"),
             codec = obj["codec"],
+            required = boolField(obj, "required"),
             defaultValue = obj["default"]
         )
     }
@@ -1498,6 +1500,7 @@ object ParameterDefSerializer : KSerializer<ParameterDef> {
         value.value?.let { obj["value"] = it }
         putString(obj, "selector", value.selector)
         value.codec?.let { obj["codec"] = it }
+        value.required?.let { obj["required"] = JsonPrimitive(it) }
         value.defaultValue?.let { obj["default"] = it }
         jsonEncoder.encodeJsonElement(JsonObject(obj))
     }
@@ -1611,7 +1614,8 @@ data class InputState(
     internal val rawCommandReceipt: Boolean = false,
     internal val reviewedWriter: ReviewedWriterDispatch? = null,
     internal val refreshOwner: (() -> Boolean)? = null,
-    internal val refreshBypassCache: Boolean = false
+    internal val refreshBypassCache: Boolean = false,
+    internal val checkRefreshDependencies: Boolean = false
 )
 
 data class ControlState(

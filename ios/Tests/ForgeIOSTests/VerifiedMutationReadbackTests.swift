@@ -34,12 +34,15 @@ private actor ReadbackJournal {
 final class VerifiedMutationReadbackTests: XCTestCase {
     private let goodRow: [String: JSONValue] = ["key": .number(42), "tenant": .number(9), "division": .string("A"), "label": .null]
 
-    private func metadata(actor: String = "user", httpReaderMethod: String? = nil, preparedFooter: ActionDef? = nil) throws -> WindowMetadata {
+    private func metadata(actor: String = "user", httpReaderMethod: String? = nil, requiredRefresh: Bool? = nil, preparedFooter: ActionDef? = nil) throws -> WindowMetadata {
         var sources: [String: [String: Any]] = ["draft": [:], "writer": [:], "reader": [:], "related": [:]]
         if let method = httpReaderMethod {
             sources["writer"] = ["service": ["uri": "/v1/api/datasources/writer/fetch", "method": "POST"]]
             sources["reader"] = ["service": ["uri": "/v1/api/datasources/reader/fetch", "method": method], "params": ["unrelated": "excluded"]]
             sources["related"] = ["service": ["uri": "/v1/api/datasources/related/fetch", "method": "POST"]]
+        }
+        if let requiredRefresh {
+            sources["related"] = ["parameters": [["name": "owner", "in": "input", "location": "related.parameters.owner", "required": requiredRefresh]]]
         }
         var dialog: [String: Any] = ["id": "edit"]
         if let preparedFooter {
@@ -76,6 +79,31 @@ final class VerifiedMutationReadbackTests: XCTestCase {
         return try JSONDecoder().decode(ActionDef.self, from: JSONSerialization.data(withJSONObject: [
             "id": "submit", "close": true, "mutationCommand": command,
         ]))
+    }
+
+    func testCommandRefreshChecksOnlyExplicitlyRequiredInputs() async throws {
+        let action = try JSONDecoder().decode(ActionDef.self, from: Data(#"{"id":"save","mutationCommand":{"dataSourceRef":"writer","refresh":[{"dataSourceRef":"related"}]}}"#.utf8))
+        for (required, owner, expected) in [(true, nil as JSONValue?, false), (true, .null, false),
+                (true, .array([.string(" ")]), false), (true, .array([.number(9)]), true),
+                (true, .number(0), true), (true, .bool(false), true), (false, nil, true)] {
+            let runtime = ForgeRuntime()
+            let id = await runtime.openWindowInline(key: "items", title: "Items",
+                metadata: try metadata(requiredRefresh: required, preparedFooter: action)).id
+            let journal = ReadbackJournal()
+            await runtime.registerDataSourceLoader { request in
+                _ = await journal.record(request)
+                return .init(rows: [["id": .number(1)]])
+            }
+            if let owner {
+                await runtime.setDataSourceInputParameters(windowID: id, dataSourceRef: "related", parameters: ["owner": owner])
+            }
+            _ = await runtime.presentDialog(windowID: id, dialogID: "edit")
+            let result = await submit(runtime, id, action)
+            let requests = await journal.requests
+            XCTAssertEqual(result?.status, "succeeded", result?.error ?? "")
+            XCTAssertEqual(requests.map(\.dataSourceRef), expected ? ["writer", "related"] : ["writer"])
+            if expected, let owner { XCTAssertEqual(requests.last?.resolvedInputs["owner"], owner) }
+        }
     }
 
     private func seeded() async throws -> (ForgeRuntime, String, ReadbackJournal) {

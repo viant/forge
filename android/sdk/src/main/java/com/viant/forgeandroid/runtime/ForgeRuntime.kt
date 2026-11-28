@@ -83,9 +83,9 @@ class ForgeRuntime(
     fun registerDataSourceLoader(
         loader: suspend (DataSourceFetchRequest) -> DataSourceFetchResult?
     ) {
-        dataSourceRuntime.setRequestLoader { context, detachedReadId, exactInputs ->
+        dataSourceRuntime.setRequestLoader { context, detachedReadId, exactInputs, checkedInputs ->
             val input = context.input.peek()
-            val resolved = if (exactInputs) input.parameters else parameterResolver.resolveFlat(context.dataSource.parameters, context)
+            val resolved = checkedInputs ?: if (exactInputs) input.parameters else parameterResolver.resolveFlat(context.dataSource.parameters, context)
             val parentInputs = if (detachedReadId == null && context.window.metadata.peek()?.preparedParentReaders?.contains(context.dataSourceRef) == true)
                 JsonUtil.anyToElement(resolved) else null
             loader(

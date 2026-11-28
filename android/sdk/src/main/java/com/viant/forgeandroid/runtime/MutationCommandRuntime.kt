@@ -1355,7 +1355,7 @@ class MutationCommandRuntime {
                     context.resetSelection()
                     onSelectionReset(refresh.dataSourceRef)
                 }
-                awaitRefresh(context, refresh.bypassCache, current)
+                awaitRefresh(context, refresh.bypassCache, current, checkDependencies = true)
             }.onFailure {
                 if (it is CancellationException) throw it
                 warnings += MutationCommandWarning("refresh", refresh.dataSourceRef, it.message ?: "Refresh failed")
@@ -1364,8 +1364,8 @@ class MutationCommandRuntime {
         return warnings
     }
 
-    private suspend fun awaitRefresh(context: DataSourceContext, bypassCache: Boolean, current: () -> Boolean) {
-        val result = withTimeoutOrNull(30_000) { context.refreshAndAwait(bypassCache, current) } ?: error("Refresh outcome is unknown")
+    private suspend fun awaitRefresh(context: DataSourceContext, bypassCache: Boolean, current: () -> Boolean, checkDependencies: Boolean = false) {
+        val result = withTimeoutOrNull(30_000) { context.refreshAndAwait(bypassCache, checkDependencies, current) } ?: error("Refresh outcome is unknown")
         result.cause?.let { throw it }
         result.error?.let { error(it) }
     }
