@@ -19,6 +19,7 @@ export function tableEditSpecimenActions(context, columns, onStatus = () => {}) 
     const value = ({row, col}) => Object.hasOwn(pending()[row.id] || {}, col.id)
         ? pending()[row.id][col.id] : original(row)[col.id];
     const reset = () => resetDraft(draft(), draftSnapshot({pending: {}}), false);
+    const phase = value => context.handlers.dataSource.setWindowFormData({values:{tableEditPhase:value}});
     return {
         editValue: value,
         editProperties: args => {
@@ -39,16 +40,18 @@ export function tableEditSpecimenActions(context, columns, onStatus = () => {}) 
             else fields[col.id] = nextValue;
             if (Object.keys(fields).length) all[row.id] = fields;
             else delete all[row.id];
+            phase('idle');
             draft().handlers.dataSource.setEditedFormData({values: {pending: all}});
             return true;
         },
-        revertEdits: () => {reset(); onStatus('Changes reverted.'); return true;},
+        revertEdits: () => {reset(); phase('idle'); onStatus('Changes reverted.'); return true;},
         applyEdits: () => {
             const edits = draft().signals.form.peek()?.pending || {};
             const state = tableEditSpecimenState(edits, columns);
             if (!state.changeCount || state.invalid) return false;
             source().handlers.dataSource.setCollection(source().handlers.dataSource.peekCollection().map(row => ({...row, ...edits[row.id]})));
             reset();
+            phase('succeeded');
             onStatus(`${state.changeCount} ${state.changeCount === 1 ? 'change' : 'changes'} applied locally.`);
             return true;
         },

@@ -8,7 +8,7 @@ import SwitchControl from '../../components/SwitchControl.jsx';
 import Icon from '../../components/Icon.jsx';
 import {typographyProps} from '../../components/Typography.jsx';
 import {anchoredPopoverProps,menuTriggerMinWidthModifier} from '../../components/anchoredPopoverProps.js';
-import TableEditReview from './TableEditReview.jsx';
+import TableEditReview from '../../components/TableEditReview.jsx';
 import {tableEditSpecimenActions,tableEditSpecimenState} from './tableEditSpecimen.js';
 import {formatTableNumber} from '../../components/table/basic/tableNumericFormat.js';
 import './basicTableSpecimen.css';
@@ -96,13 +96,14 @@ export default function BasicTableSpecimen({variant='Text and IDs',state='Defaul
   if(state==='Row selected'&&shown.length&&!native.context.handlers.dataSource.isSelected({row:shown[0],rowIndex:0}))native.context.handlers.dataSource.toggleSelection({row:shown[0],rowIndex:0});
  },[native,rows,state]);
  useEffect(()=>{
+  native.context.handlers.dataSource.setWindowFormData({values:{tableEditPhase:'idle'}});
   native.draft.handlers.dataSource.setFormData({values:{pending:state==='Validation error'?{1001:{email:'not-an-address'}}:state==='Unsaved changes'?{1001:{owner:'Alex Morgan updated'}}:{}}});
  },[native,state]);
  const edits=tableEditSpecimenState(native.draft.signals.form.value?.pending,columns);
  const container={id:`table-${variant}`,title:'Records',fetchData:false,table:{selectionEnabled:selection,fullWidth:true,minRows:0,rowHeight:56,enforceColumnSize:false,toolbar:{items:[],style:{display:'none'}},emptyState:{title:'No records to display',description:'Change the query or add records through the owning page.'}}};
  return <div className="catalog-native-table forge-list-page-review">
   <BasicTable context={native.context} container={container} columns={columns} sizingMode="content" renderSummaryCell={({column,rows})=>column.id==='amount'?formatTableNumber(rows.reduce((total,row)=>total+row.amount,0),'usdCurrency'):null}/>
-  {editing&&<TableEditReview context={native.context} {...edits}/>}
+  {editing&&<TableEditReview phase={native.context.signals.windowForm.value?.tableEditPhase} changeCount={edits.changeCount} applyDisabled={edits.invalid} validationMessage={edits.invalid ? 'Complete the highlighted fields before applying changes.' : undefined} onRevert={() => native.context.lookupHandler('example.revertEdits')({context: native.context})} onApply={() => native.context.lookupHandler('example.applyEdits')({context: native.context})}/>}
   {choices&&!thumbnail&&<p className="catalog-caption">Dropdown and Switch use the existing field controls. Changes stay local until Apply changes. Research collection is disabled; Release checklist is read only.</p>}
   {message&&<p className="catalog-caption" role="status">{message}</p>}
  </div>;

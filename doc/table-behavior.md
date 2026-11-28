@@ -284,3 +284,11 @@ authoritative; the shared semantic selected recipe supplies the accent/fill.
 Keyboard focus stays inside the existing border, while pointer activation has
 no outer ring. Verify both color modes and switching to Baseline, whose prior
 icon rendering and operation-bar placement remain unchanged.
+
+
+An open window keeps its admitted presentation profile while the native
+responsive grid changes width. A DS2 list-page theme override must resolve before
+phone column projection so its authored editable fields remain reachable through
+native horizontal scrolling. Drafts stay in the existing state owner across
+desktop/phone layout changes. Explicit delivery targets and resource, actor,
+parameter or authorization changes retain fresh admission and clearing rules.

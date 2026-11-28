@@ -204,7 +204,10 @@ export function completeWindowStateAdoption(record, freshMetadata) {
       const context = getWindowContext(record.id)?.Context?.(source.ref), handler = context?.handlers?.dataSource;
       if (!handler || control.loading || (control.loaded !== true && !source.deferred)) continue;
       const rows = getCollectionSignal(source.id).peek() || [];
-      if (getFormStatusSignal(source.id).peek()?.dirty === true) {waiting.delete(source);continue;}
+      // An edit captured while this adopted source is still loading belongs
+      // over its fresh baseline. Unrelated edits after readiness stay owned
+      // by the live form and must not be replaced by adoption.
+      if (getFormStatusSignal(source.id).peek()?.dirty === true && !source.newerPatch) {waiting.delete(source);continue;}
       const matched = rows.filter(row => source.selection.includes(rowKey(row,source.fields)));
       if (source.selection.length && !matched.length) {
         if (control.loaded === true) waiting.delete(source);

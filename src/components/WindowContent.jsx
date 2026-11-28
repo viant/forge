@@ -1463,7 +1463,24 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null}
     const admittedRefreshDefinitions = useMemo(() => new WeakSet(), []);
 
     // Settings & connector
-    const {endpoints = EMPTY_ENDPOINTS, connectorConfig = {}, services = {}, targetContext = {}, useAuth = () => ({})} = useSetting();
+    const {endpoints = EMPTY_ENDPOINTS, connectorConfig = {}, services = {}, targetContext: ambientTargetContext = {}, useAuth = () => ({})} = useSetting();
+    // An open window keeps its admitted presentation profile. Native responsive
+    // layout adapts to width; resizing must not clear protected editing state.
+    // Explicit delivery/scope changes still choose a fresh target and admission.
+    const presentationScopeKey = windowMetadataFetchKey({...window, windowId, windowKey: baseKey});
+    const suppliedFormFactor = window.resourceTarget?.formFactor || selectedMetadata?.resourceTarget?.formFactor;
+    const presentationTarget = useRef(null);
+    if (!presentationTarget.current || presentationTarget.current.scopeKey !== presentationScopeKey
+        || presentationTarget.current.suppliedFormFactor !== suppliedFormFactor) {
+        presentationTarget.current = {scopeKey: presentationScopeKey, suppliedFormFactor,
+            formFactor: suppliedFormFactor || ambientTargetContext.formFactor};
+    }
+    const nextTargetContext = {...ambientTargetContext, formFactor: presentationTarget.current.formFactor};
+    const runtimeTargetKey = windowMetadataFetchKey({}, nextTargetContext);
+    if (presentationTarget.current.targetKey !== runtimeTargetKey) {
+        Object.assign(presentationTarget.current, {targetKey: runtimeTargetKey, target: nextTargetContext});
+    }
+    const targetContext = presentationTarget.current.target;
     const auth = useAuth();
     const prepareConnectorRequest = useMemo(() => (
         typeof services?.prepareDataConnectorRequest === 'function'
