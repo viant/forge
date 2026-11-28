@@ -10,7 +10,7 @@ import {removeSignalsForKey} from '../../core/store/signals.js';
 import '../../packs/blueprint/index.jsx';
 
 let serial=0;
-async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false}={}){
+async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false}={}){
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const windowId=`operation-toolbar-${++serial}`,host=document.createElement('div');document.body.append(host);
  const root=createRoot(host),create=vi.fn(),upload=vi.fn(),save=vi.fn(),dialog=vi.fn();
@@ -28,10 +28,16 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
    columns:[{id:'id',name:'ID'},{id:'name',name:'Name'}],toolbar:{items:withExport?[{id:'export',type:'tableExport',label:'Export',properties:{formats:['csv','xlsx'],filename:'records'},...(hiddenExport?{on:[{event:'onVisible',handler:'example.hidden'}]}:{})},...(withAuxMenu?[{id:'inspect',type:'menu',label:'Inspect',menuItems:[{id:'details',label:'Details',disabled:true}]}]:[])]:[]},
    targetOverrides:{'theme:design-system-2':{presentation:'list-page',operationToolbar:{
     primary:'new',menu:{label:'Actions',operations:['upload','archive']},
-    editReview:{apply:'save',revert:'reset',countField:'changes',rowCountField:'changedRows'},
+    editReview:{apply:'save',revert:'reset',countField:'changes',rowCountField:'changedRows',phaseField:'savePhase'},
    }}},
   }}]}},
  };
+ if(reviewOnly){
+  const table=metadata.view.content.containers[0];
+  table.editableCollection.operations=operations.filter(operation=>['save','reset'].includes(operation.id));
+  delete table.table.targetOverrides['theme:design-system-2'].operationToolbar.primary;
+  delete table.table.targetOverrides['theme:design-system-2'].operationToolbar.menu;
+ }
  const settle=async fn=>act(async()=>{fn?.();for(let i=0;i<30;i++)await Promise.resolve()});
  await settle(()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}} services={{example:{create,upload,save},dataConnectorTransport:async()=>({data:[]})}}><ForgeThemeProvider themeId={themeId} mode={mode}><WindowContent window={{windowId,windowKey:'fixture'}} selectedMetadata={metadata}/></ForgeThemeProvider></SettingProvider>));
  expect(getWindowContext(windowId),host.innerHTML).toBeTruthy();
@@ -85,7 +91,7 @@ it('uses Apply/Revert for pending edits and preserves original validation and co
  try{
   expect(f.button('Apply changes')).toBeUndefined();
   await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,changes:1,changedRows:1,invalid:true};});
-  expect(f.host.textContent).toContain('1 unsaved change in 1 row');
+  expect(f.host.textContent).toContain('1 unsaved change');
   expect(f.button('Apply changes').disabled).toBe(true);expect(f.button('Save names')).toBeUndefined();
   await f.click(f.button('Revert all'));expect(f.dialog.mock.calls.at(-1)[0].execution.args[0]).toBe('resetDialog');
   await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,invalid:false};});
@@ -138,4 +144,49 @@ it('retains hidden export admission, empty export state and Baseline placement',
  try{await f.settle(()=>{f.context.signals.collection.value=[]});await f.click(f.button('Actions'));const option=document.querySelector('.forge-toolbar-export-submenu');expect(option,document.body.innerHTML).toBeTruthy();expect(option.getAttribute('aria-disabled') || option.querySelector('[aria-disabled]')?.getAttribute('aria-disabled')).toBe('true');}finally{await f.close();}
  f=await fixture('baseline','dark',{withExport:true});
  try{expect(f.button('Actions')).toBeUndefined();expect(f.host.querySelector('.forge-toolbar-table-export')).toBeTruthy();expect(f.button('Upload entries').disabled).toBe(true);}finally{await f.close();}
+});
+
+
+it.each(['light','dark'])('binds the shared review to producer phases without replacing handlers (%s)',async mode=>{
+ const f=await fixture('design-system-2',mode);
+ try{
+  const region=()=>f.host.querySelector('[data-forge-component="table-edit-review"]');
+  await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,changes:2,changedRows:1};});
+  expect(region().textContent).toContain('2 unsaved changes');
+  expect(region().textContent).not.toContain(' in 1 row');
+  await f.click(f.button('Apply changes'));
+  expect(f.save).toHaveBeenCalledTimes(1);
+  expect(region().dataset.editPhase).toBe('idle');
+  const mounted=region();
+  await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,savePhase:'pending'};});
+  expect(region()).toBe(mounted);
+  expect(f.button('Revert all').disabled).toBe(true);
+  expect(f.button('Apply changes').disabled).toBe(true);
+  expect(f.button('Apply changes').getAttribute('aria-busy')).toBe('true');
+  expect(f.button('Apply changes').querySelector('.forge-button__busy')).not.toBeNull();
+  await f.click(f.button('Apply changes'));await f.click(f.button('Revert all'));
+  expect(f.save).toHaveBeenCalledTimes(1);expect(f.dialog).not.toHaveBeenCalled();
+  await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,savePhase:'idle'};});
+  expect(region().textContent).not.toContain('Changes Applied Successfully');
+  expect(f.button('Apply changes').disabled).toBe(false);
+  await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,changes:0,savePhase:'succeeded'};});
+  expect(region()).toBe(mounted);
+  expect(region().textContent).toContain('Changes Applied Successfully');
+  expect(region().querySelectorAll('button')).toHaveLength(0);
+  await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,changes:1,savePhase:'idle'};});
+  expect(region().textContent).toContain('1 unsaved change');
+  expect(f.button('Revert all').dataset.forgeVariant).toBe('ghost');
+ }finally{await f.close();}
+});
+
+it.each(['light','dark'])('preserves the native toolbar exporter for review-only adoption (%s)',async mode=>{
+ const f=await fixture('design-system-2',mode,{withExport:true,reviewOnly:true});
+ try{
+  expect(f.host.querySelector('.forge-toolbar-table-export')).not.toBeNull();
+  expect(f.button('New record')).toBeUndefined();
+  await f.settle(()=>{f.context.signals.windowForm.value={changes:1};});
+  expect(f.host.querySelectorAll('[data-forge-component="table-edit-review"]')).toHaveLength(1);
+  expect(f.button('Apply changes')).toBeTruthy();
+  expect(f.host.querySelector('.forge-toolbar-table-export')).not.toBeNull();
+ }finally{await f.close();}
 });

@@ -76,6 +76,7 @@ export {default as Button, buttonVariants, buttonSizes} from './Button.jsx';
 export {default as StatusChip, statusChipTones} from './StatusChip.jsx';
 export {default as RemovableChip} from './RemovableChip.jsx';
 export {default as CountBadge} from './CountBadge.jsx';
+export {default as TableEditReview} from './TableEditReview.jsx';
 export {default as Icon, iconNames} from './Icon.jsx';
 export {default as AccessibleSection} from './AccessibleSection.jsx';
 export {SectionPattern, ListPagePattern, patternCatalog} from './patterns/index.js';

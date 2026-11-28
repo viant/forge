@@ -58,7 +58,9 @@ async function fixture(change = '', pinned = false, heldExpired = false, publicO
   const settle = async fn => act(async () => {fn?.();for(let i=0;i<100;i++)await Promise.resolve();});
   const AuthContext=createContext({}),authScopes=new Map();
   const scopeAuth=key=>{if(!authScopes.has(key))authScopes.set(key,{});return authScopes.get(key);};
-  const render = window => root.render(<AuthContext.Provider value={scopeAuth(window.contextKey||'')}><SettingProvider authContext={AuthContext} connectorConfig={{window:{service:{uri:'/window'}}}} services={services}><WindowContent window={window}/></SettingProvider></AuthContext.Provider>);
+  let mountedWindow, viewportTarget={platform:'web',formFactor:'desktop'};
+  const endpoints={};
+  const render = window => {mountedWindow=window;return root.render(<AuthContext.Provider value={scopeAuth(window.contextKey||'')}><SettingProvider endpoints={endpoints} authContext={AuthContext} connectorConfig={{window:{service:{uri:'/window'}}}} services={services} targetContext={viewportTarget}><WindowContent window={window}/></SettingProvider></AuthContext.Provider>);};
   await settle(() => render(original));
   const context = getWindowContext(id).Context('record');
   await settle(() => context.handlers.dataSource.setEditedFormData({values:{...context.signals.form.peek(),name:'local-draft',nested:{...context.signals.form.peek().nested,editable:'nested-draft'}}}));
@@ -78,8 +80,25 @@ async function fixture(change = '', pinned = false, heldExpired = false, publicO
   const adopted = {...original,contextKey:'destination-context'};
   await settle(() => {activeWindows.value=[adopted];render(adopted);});
   return {id,host,settle,captured,finish:()=>finishAdmission(),finishRows:()=>finishRows(),metadataReads:()=>metadataReads,rowReads:()=>rowReads,
+    resize:formFactor=>settle(()=>{viewportTarget={...viewportTarget,formFactor};render(mountedWindow);}),
     close:async()=>{await settle(()=>root.unmount());activeWindows.value=[];selectedWindowId.value=selectedTabId.value=null;removeSignalsForKey(id);host.remove();}};
 }
+
+it.each([false,true])('retains an open window’s admitted profile and pending edits during viewport resizing (pinned=%s)',async pinned=>{
+  const v=await fixture('',pinned,false,pinned);
+  try{
+    await v.settle(v.finish);
+    const context=getWindowContext(v.id),source=context.Context('record'),reads=v.metadataReads();
+    const pending={1:{contact:'Unsaved table edit'}};
+    await v.settle(()=>{getFormSignal(`${v.id}:windowForm`).value={pending,changeCount:1};});
+    for(const width of ['phone','tablet','desktop']){
+      await v.resize(width);
+      expect(v.metadataReads()).toBe(reads);
+      expect(getWindowContext(v.id).Context('record').signals.form.peek().name).toBe('local-draft');
+      expect(getFormSignal(`${v.id}:windowForm`).peek()).toMatchObject({pending,changeCount:1});
+    }
+  }finally{await v.close();}
+});
 
 it('clears first, freshly admits the same scope, restores choices and draft patch over fresh data, and resets to fresh baseline',async()=>{
   const v=await fixture();
@@ -122,7 +141,7 @@ for(const expiredHeld of [false,true]) it(`does not overwrite a newer edit while
   try {
     await v.settle(v.finish);
     const source=getWindowContext(v.id).Context('record');
-    await v.settle(()=>source.handlers.dataSource.setEditedFormData({values:{id:7,name:'newer-edit'}}));
+    await v.settle(()=>source.handlers.dataSource.setFormField({item:{id:'name'},value:'newer-edit'}));
     await v.settle(v.finishRows);
     expect(source.signals.form.peek().name).toBe('newer-edit');
     expect(source.signals.form.peek().serverOnly).toBe('baseline-2');
@@ -261,7 +280,7 @@ it('renews an expired verified local owner only through normal fresh same-scope 
  const v=await fixture('owner-held-expired',true,false,true);try{await v.settle(v.finish);expect(getViewSignal(v.id).peek().tabs.primary).toBe('properties');expect(getFormSignal(`${v.id}DSrecord`).peek().name).toBe('local-draft');}finally{await v.close();}
 });
 it('preserves a newer user edit while public-owner fresh rows are pending',async()=>{
- const v=await fixture('newer-edit',true,false,true);try{await v.settle(v.finish);const source=getWindowContext(v.id).Context('record');await v.settle(()=>source.handlers.dataSource.setEditedFormData({values:{id:7,name:'newer-local-edit'}}));await v.settle(v.finishRows);expect(source.signals.form.peek().name).toBe('newer-local-edit');expect(source.signals.form.peek().serverOnly).toBe('baseline-2');}finally{await v.close();}
+ const v=await fixture('newer-edit',true,false,true);try{await v.settle(v.finish);const source=getWindowContext(v.id).Context('record');await v.settle(()=>source.handlers.dataSource.setFormField({item:{id:'name'},value:'newer-local-edit'}));await v.settle(v.finishRows);expect(source.signals.form.peek().name).toBe('newer-local-edit');expect(source.signals.form.peek().serverOnly).toBe('baseline-2');}finally{await v.close();}
 });
 it('does not overlay a prior-record draft onto a different freshly returned record',async()=>{
  const v=await fixture('record',true,false,true);try{await v.settle(v.finish);expect(getFormSignal(`${v.id}DSrecord`).peek()).toMatchObject({id:8,name:'server-2'});}finally{await v.close();}

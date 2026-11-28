@@ -43,6 +43,7 @@ import {DocumentFormExample, AnalyticalReportExample, ComparisonLayoutExample} f
 import FullScreenExample from './FullScreenExample.jsx';
 import ListPageSpecimen from './ListPageSpecimen.jsx';
 import BasicTableSpecimen,{tableEditorStates} from './BasicTableSpecimen.jsx';
+import TableEditReviewSpecimen from './TableEditReviewSpecimen.jsx';
 import SettingsDialog from '../../components/table/SettingsDialog.jsx';
 import FilterDialog from '../../components/table/FilterDialog.jsx';
 import '../../components/chat.css';
@@ -522,6 +523,7 @@ export default function CatalogExample({spec,variant=spec.variants[0],state='Def
     if(id==='list')return <ul className="catalog-simple-list">{records.slice(0,thumbnail?2:3).map(item=><li key={item.id}><span>{item.name}</span>{variant==='With actions'&&<Button variant="ghost" icon="lucide:ellipsis" hideLabel aria-label={`More actions for ${item.name}`} onClick={()=>setCount(count+1)}/>}</li>)}</ul>;
     if(id==='metadata-list')return <dl className={`catalog-metadata ${variant==='Two columns'?'two-columns':''}`}><div><dt>Owner</dt><dd>Design team</dd></div><div><dt>Status</dt><dd><StatusChip tone="success">Ready</StatusChip></dd></div><div><dt>Updated</dt><dd>November 12, 2026</dd></div></dl>;
     if(id==='overflow-list')return <ChipList value={['Foundations','Components','Patterns','Accessibility','Content']} readOnly maxVisible={variant==='Expanded'?10:2}/>;
+    if(id==='table-edit-review-bar')return <TableEditReviewSpecimen state={state} thumbnail={thumbnail}/>;
     if(id==='table')return <BasicTableSpecimen variant={tableEditorStates.includes(state)?'Editable cells':variant} state={state} thumbnail={thumbnail}/>;
     if(id==='report-table'||id==='editable-table')return <TableExample thumbnail={thumbnail} selection={variant==='With selection'} state={state} editable={id==='editable-table'} variant={variant}/>;
     if(id==='table-selection-toolbar')return <div className="catalog-stack catalog-full"><div className="catalog-toolbar"><span>{selected.length} selected</span><Button variant="secondary" disabled={!selected.length} onClick={()=>setSelected([])}>Clear selection</Button></div>{records.map(item=><Checkbox key={item.id} checked={selected.includes(item.id)} label={item.name} onChange={event=>setSelected(event.target.checked?[...selected,item.id]:selected.filter(entry=>entry!==item.id))}/>)}</div>;

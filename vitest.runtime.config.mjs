@@ -20,6 +20,7 @@ export default defineConfig({
       'src/components/table/basic/TableCell.mutation.render.test.jsx',
       'src/utils/applicationScope.test.js',
       'src/components/ResourceWindow.applicationScope.render.test.jsx',
+      'src/components/primitives/ResponsiveDataGrid.edit-state.render.test.jsx',
       'src/components/WindowContent.placement.test.jsx',
       'src/components/WindowLayout.test.jsx',
       'src/components/SectionTabRail.test.js',

@@ -47,3 +47,10 @@
 .catalog-pattern-variants .catalog-preview--variant:has(.catalog-native-table){max-height:none;min-height:0}
 
 .catalog-playground-controls>label:has([aria-label="Preview variant"]){min-width:min(100%,calc(var(--forge-control-height)*6))}
+
+/* The isolated review surface needs its full control width in small previews.
+   Only catalog host geometry changes; component paint remains managed CSS. */
+.catalog-preview:has(.catalog-edit-review-example){max-height:none}
+@media(max-width:420px){
+ .catalog-preview:has(.catalog-edit-review-example){padding-inline:0;margin-inline:calc(0px - var(--forge-spacing-4))}
+}
