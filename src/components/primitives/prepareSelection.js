@@ -6,7 +6,7 @@ import {resolveSelector} from '../../utils/selector.js';
 import {formatDataSourceError} from '../../utils/dataSourceError.js';
 import {extractData} from '../dataSourceExtract.js';
 import {snapshotResourceValue} from './resourceModel.js';
-import {pendingValidationContext} from './commandExecutor.js';
+import {pendingValidationContext, draftHookContext} from './commandExecutor.js';
 import {applyPrimitiveState, editableCollectionRows, mutationCommandTargetParameters} from './editableCollectionModel.js';
 
 // An operation owns the destination only while its read and draft setup run.
@@ -66,31 +66,6 @@ function projectCases(context, name, rows) {
 
 const peek = signal => signal?.peek?.() ?? signal?.value;
 
-// The prepare hook consumes snapshots. Its helpers may call other registered
-// actions in the same window, without acquiring live datasource or dialog setters.
-function draftHookContext(context) {
-  const signals = {};
-  for (const key of ['authorization', 'windowForm', 'selection', 'form', 'input']) {
-    const signal = context.signals[key];
-    if (!signal) continue;
-    let captured = false, value;
-    const read = () => {
-      if (!captured) {
-        value = snapshotResourceValue(peek(signal));
-        captured = true;
-      }
-      return value;
-    };
-    signals[key] = {peek: read, get value() {return read();},
-      set value(_) {throw new Error('Selection preparation cannot change a live signal.');}};
-  }
-  return {
-    identity: {...context.identity}, metadata: {windowKey: context.metadata.windowKey},
-    authorization: signals.authorization ? signals.authorization.peek() : snapshotResourceValue(context.authorization),
-    signals, lookupHandler: name => context.lookupHandler(name),
-  };
-}
-
 function resolvePreparedArguments(context, operation, destination, bindsDraft) {
   const resolved = resolveParameters(operation.parameters || [], context);
   const reader = operation.prepareSelection.dataSourceRef;
@@ -103,6 +78,26 @@ function resolvePreparedArguments(context, operation, destination, bindsDraft) {
     throw new Error('A prepared reader parameter is bound more than once.');
   }
   return {parameters, draftParameters: draft?.parameters || {}};
+}
+
+function preparedReview(names, input, draftParameters = {}) {
+  if (!Array.isArray(names)) throw new Error('Expected an array of reviewParameters.');
+  const entries = new Map();
+  for (const name of names) {
+    if (typeof name !== 'string' || !name.trim() || entries.has(name)) {
+      throw new Error('Review parameters require distinct names.');
+    }
+    const inReader = Object.hasOwn(input, name), inDraft = Object.hasOwn(draftParameters, name);
+    if (!inReader && !inDraft || inReader && inDraft) {
+      throw new Error('A requested review parameter must be bound exactly once.');
+    }
+    const value = (inDraft ? draftParameters : input)[name];
+    if (value == null || typeof value === 'string' && !value.trim()) {
+      throw new Error('A requested review parameter has no value.');
+    }
+    entries.set(name, value);
+  }
+  return entries.size ? snapshotResourceValue(Object.fromEntries(entries)) : undefined;
 }
 
 // The caller supplies the same live operation + permission boundary evaluation
@@ -153,6 +148,14 @@ export async function openPreparedSelection(context, operation, eligible) {
     if (parent && (spec.idsParameter || ids.length !== 1)) throw new Error('Parent preparation requires exactly one bound identity.');
     const keys = ids.map(identity);
     if (!keys.length || new Set(keys).size !== keys.length) throw new Error('Select one or more distinct records.');
+    const selectionCurrent = () => {
+      try {
+        const current = selection();
+        return current.length === keys.length && current.every((id, index) => identity(id) === keys[index]);
+      } catch {
+        return false;
+      }
+    };
     if (!parent && Object.hasOwn(parameters, spec.idsParameter)) throw new Error('The selected ID parameter is already bound.');
     const scope = Object.entries(spec.scopeFields || {}).map(([field, parameter]) => {
       const value = parameters[parameter];
@@ -165,9 +168,7 @@ export async function openPreparedSelection(context, operation, eligible) {
         if (protectedWindowEpoch(context.identity.windowId) !== epoch || peek(metadataSignal) !== metadataRevision || actor() !== originalActor ||
             dialogState()?.open || dialogState()?.props !== originalDialog || !eligible(eligibilityContext)) return false;
         if (parent) return JSON.stringify(readArguments()) === originalArguments;
-        const current = selection();
-        return current.length === keys.length && current.every((id, index) => identity(id) === keys[index]) &&
-          JSON.stringify(readArguments()) === originalArguments;
+        return selectionCurrent() && JSON.stringify(readArguments()) === originalArguments;
       } catch {
         // A replacement selection or scope may no longer have valid input.
         return false;
@@ -181,6 +182,12 @@ export async function openPreparedSelection(context, operation, eligible) {
       throw new Error('The selected-record reader, draft or preparation handler is unavailable.');
     }
     const input = parent ? parameters : {...parameters, [spec.idsParameter]: ids};
+    const reviewParameters = spec.reviewParameters == null
+      ? undefined : preparedReview(spec.reviewParameters, input, bound.draftParameters);
+    const review = reviewParameters && {
+      parameters: reviewParameters,
+      selectionCurrent: !parent && Object.hasOwn(reviewParameters, spec.idsParameter) ? selectionCurrent : undefined,
+    };
     applyPrimitiveState(context, {...pending, ...(spec.errorField ? {[spec.errorField]: ''} : {})});
     pendingPublished = Boolean(spec.pendingField);
     attempted = true;
@@ -214,7 +221,8 @@ export async function openPreparedSelection(context, operation, eligible) {
       let opened = false;
       try {
         draft.handlers.dataSource.setEditedFormData({values});
-        const result = context.handlers.window.openDialog({context, execution: {args: [dialogId, {awaitResult: false}]}});
+        const result = context.handlers.window.openDialog({context, ...(review && {preparedReview: review}),
+          execution: {args: [dialogId, {awaitResult: false}]}});
         opened = result !== false && result?.status !== 'busy';
         return {accepted: true, status: opened ? 'opened' : 'suppressed'};
       } finally {

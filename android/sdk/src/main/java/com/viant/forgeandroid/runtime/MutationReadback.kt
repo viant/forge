@@ -172,27 +172,30 @@ internal fun sameMutationValue(left: JsonElement?, right: JsonElement?): Boolean
 
 
 // Kept with the opening dialog, not the mutable draft or an ambient datasource.
-class VerifiedDialogSelection private constructor(private val source: DataSourceContext) {
-    private val fields = source.dataSource.uniqueKey.mapNotNull { it.field ?: it.parameter }.ifEmpty { listOf("id") }
-    private val expected = identityKeys(source.selection.peek())
+class VerifiedDialogSelection private constructor(private val source: DataSourceContext, private val field: String?,
+    orderedIds: List<String>?) {
+    private val fields = field?.let(::listOf) ?: source.dataSource.uniqueKey.mapNotNull { it.field ?: it.parameter }.ifEmpty { listOf("id") }
+    private val expected = orderedIds?.map(::listOf) ?: identityKeys(source.selection.peek())
     private val invalid = java.util.concurrent.atomic.AtomicBoolean(expected == null)
     private val observation = source.selection.observeChanges { if (identityKeys(it) != expected) invalid.set(true) }
 
+    internal fun reviewCurrent(): Boolean = field == null || current()
     internal fun current(): Boolean = !invalid.get() && identityKeys(source.selection.peek()) == expected
     internal fun dispose() = observation()
+    internal fun disposeAfterVerification() { if (field == null) dispose() }
 
-    private fun identityKeys(selection: SelectionState): Set<List<String>>? = runCatching {
+    private fun identityKeys(selection: SelectionState): Collection<List<String>>? = runCatching {
         val rows = selection.selection.ifEmpty { listOfNotNull(selection.selected) }
-        val keys = rows.map { row -> fields.map { field -> selectionIdentity(SelectorUtil.resolve(row, field)) } }.toSet()
-        require(keys.size == rows.size)
-        keys
+        val keys = rows.map { row -> fields.map { field -> selectionIdentity(SelectorUtil.resolve(row, field)) } }
+        require(keys.toSet().size == rows.size)
+        if (field == null) keys.toSet() else keys
     }.getOrNull()
 
     companion object {
-        internal fun capture(source: DataSourceContext): VerifiedDialogSelection? {
+        internal fun capture(source: DataSourceContext, field: String? = null, orderedIds: List<String>? = null): VerifiedDialogSelection? {
             val selection = source.selection.peek()
-            if (selection.selection.isEmpty() && selection.selected == null) return null
-            return VerifiedDialogSelection(source)
+            if (orderedIds == null && selection.selection.isEmpty() && selection.selected == null) return null
+            return VerifiedDialogSelection(source, field, orderedIds)
         }
     }
 }

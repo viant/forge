@@ -484,21 +484,22 @@ class ForgeRuntime(
         return projection.result?.let(JsonUtil::elementToAny)
     }
 
-    internal fun actionSnapshots(contexts: Map<String, DataSourceContext>, includeCollection: Boolean = true): JsonObject =
-        JsonObject(contexts.mapValues { (_, target) ->
-            val selection = target.selection.peek()
-            val input = target.input.peek()
-            val control = target.control.peek()
-            JsonObject(mapOf(
-                "form" to JsonUtil.anyToElement(target.form.peek()),
-                "collection" to if (includeCollection) JsonUtil.anyToElement(target.collection.peek()) else JsonArray(emptyList()),
-                "selection" to JsonUtil.anyToElement(mapOf("selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex)),
-                "input" to JsonUtil.anyToElement(mapOf("filter" to input.filter, "parameters" to input.parameters, "page" to input.page, "fetch" to input.fetch, "refresh" to input.refresh)),
-                "metrics" to JsonUtil.anyToElement(target.metrics.peek()),
-                "control" to JsonUtil.anyToElement(control.bindingValues()),
-                "pageSize" to JsonUtil.anyToElement(target.dataSource.paging?.size ?: 0)
-            ))
+    internal fun actionSnapshots(contexts: Map<String, DataSourceContext>, includeCollection: Boolean = true,
+        draftSnapshot: Boolean = false): JsonObject = JsonObject(contexts.mapValues { (_, target) ->
+        val selection = target.selection.peek()
+        val input = target.input.peek()
+        JsonObject(buildMap {
+            put("selection", JsonUtil.anyToElement(mapOf("selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex)))
+            put("input", JsonUtil.anyToElement(mapOf("filter" to input.filter, "parameters" to input.parameters, "page" to input.page, "fetch" to input.fetch, "refresh" to input.refresh)))
+            if (!draftSnapshot) {
+                put("form", JsonUtil.anyToElement(target.form.peek()))
+                put("collection", if (includeCollection) JsonUtil.anyToElement(target.collection.peek()) else JsonArray(emptyList()))
+                put("metrics", JsonUtil.anyToElement(target.metrics.peek()))
+                put("control", JsonUtil.anyToElement(target.control.peek().bindingValues()))
+                put("pageSize", JsonUtil.anyToElement(target.dataSource.paging?.size ?: 0))
+            }
         })
+    })
 
     private suspend fun applyUIActionEffects(source: DataSourceContext, effects: List<UIActionEffect>, metadata: WindowMetadata) {
         effects.forEach { effect ->
@@ -641,7 +642,9 @@ class ForgeRuntime(
         dialogId: String,
         args: Map<String, Any?>,
         selectionMode: String? = null,
-        callerDataSourceRef: String? = null
+        callerDataSourceRef: String? = null,
+        reviewArguments: Map<String, Any?>? = null,
+        preparedSelection: VerifiedDialogSelection? = null
     ) {
         val signal = signals.dialog("${windowId}Dialog$dialogId")
         val previous = signal.peek()
@@ -654,9 +657,9 @@ class ForgeRuntime(
         val source = sourceRef?.let(window::contextOrNull)
         val hooks = if (previous.open) emptyList() else dialog?.on.orEmpty().filter { it.event == "onOpen" }
         val caller = callerDataSourceRef?.takeIf { it != sourceRef }?.let(window::contextOrNull)
-        val verifiedSelection = if (caller != null && dialog?.actions?.any { it.mutationCommand?.reconcile?.verify != null } == true)
+        val verifiedSelection = preparedSelection ?: if (caller != null && dialog?.actions?.any { it.mutationCommand?.reconcile?.verify != null } == true)
             VerifiedDialogSelection.capture(caller) else null
-        val reviewedScope = ReviewedDialogScope.capture(dialog, sourceRef, args, metadata?.authorizationSnapshot.orEmpty())
+        val reviewedScope = ReviewedDialogScope.capture(dialog, sourceRef.takeIf { reviewArguments == null }, reviewArguments ?: args, metadata?.authorizationSnapshot.orEmpty())
         val next = DialogState(open = true, selectionMode = selectionMode, props = args, args = args,
             initializing = hooks.isNotEmpty(), sourceDataSourceRef = sourceRef, verifiedSelection = verifiedSelection,
             reviewedScope = reviewedScope)

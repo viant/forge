@@ -1,5 +1,6 @@
 package com.viant.forgeandroid.runtime
 
+import com.viant.forgeandroid.ui.startControlMutation
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.evaluate
 import kotlinx.coroutines.*
@@ -65,7 +66,7 @@ class PreparedSelectionRuntimeTest {
             resourceMappings=mapOf("types" to ResourceMappingDef(listOf("kind"),mapOf("basic" to ResourceMappingCase("record",mapOf("flag" to JsonPrimitive(true))),
                 "unused" to ResourceMappingCase("absent")),fieldOrder=listOf("size"))),
             dialogs=listOf(DialogDef(id="editor",dataSourceRef="draft",fetchOnOpen=false)),
-            authorizationSnapshot=JsonUtil.json.parseToJsonElement("""{"principal":{"active":true}}""").jsonObject)
+            authorizationSnapshot=JsonUtil.json.parseToJsonElement("""{"principal":{"subject":"tester","active":true}}""").jsonObject)
         val window = runtime.windowContext(runtime.openWindowInline("inventory","Inventory",metadata=meta).windowId)
         val source = window.context("list")
         val draft = window.context("draft")
@@ -120,6 +121,50 @@ class PreparedSelectionRuntimeTest {
         assertFalse(reader.control.peek().resolved)
         assertFalse("unused" in runtime.registeredWindowDataSources(window.windowId))
         assertEquals(false,window.peekWindowForm()["opening"])
+    } }
+
+    @Test fun preparedSelectionPassesPrivateReviewArgumentsAndFencesOrderedIDs() = runBlocking { fixture {
+        val writer = MutationCommandDef(commandId = "submit", dataSourceRef = "unused",
+            reviewedScope = listOf(MutationReviewedScopeDef("Parent", "windowForm", "parent")))
+        val op = operation.copy(prepareSelection = operation.prepareSelection!!.copy(reviewParameters = listOf("Parent", "Ids")))
+        val meta = window.metadata.peek()!!
+        window.metadata.set(meta.copy(dialogs = listOf(meta.dialogs.single().copy(actions = listOf(
+            ActionDef(id = "submit", mutationCommand = writer)
+        )))))
+        for (change in listOf("duringPreparation", "beforeFooter", "none")) {
+            source.selection.set(SelectionState(selection = selected))
+            runtime.setWindowFormValues(window.windowId, mapOf("parent" to listOf(7L)))
+            var writes = 0
+            val requests = mutableListOf<String>()
+            runtime.registerDataSourceLoader { request ->
+                requests += request.dataSourceRef
+                if (request.dataSourceRef == "detail") {
+                    assertEquals(mapOf("Ids" to listOf("0002", 1L), "Parent" to listOf(7L)), request.resolvedInputs)
+                    if (change == "duringPreparation") source.selection.set(SelectionState(selection = selected.reversed()))
+                    ForgeRuntime.DataSourceFetchResult(rows = records)
+                } else {
+                    writes++
+                    ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("id" to 1L)))
+                }
+            }
+            val opened = activate(op).getOrThrow()
+            val state = window.dialogSignal("editor").peek()
+            assertEquals(change != "duringPreparation", opened)
+            assertEquals(opened, state.open)
+            assertTrue(state.args.isEmpty())
+            if (opened) {
+                if (change == "beforeFooter") {
+                    source.selection.set(SelectionState(selection = selected.reversed()))
+                    source.selection.set(SelectionState(selection = selected))
+                }
+                val result = startControlMutation(runtime, window, draft, writer, emptyMap(), this@runBlocking,
+                    "editor", closeOnSuccess = false, confirm = { true }).await()
+                assertEquals(if (change == "none") "succeeded" else "invalid", result.status, result.error)
+                runtime.closeDialogPublic(window.windowId, "editor")
+            }
+            assertEquals(if (change == "none") 1 else 0, writes)
+            assertEquals(if (change == "none") listOf("detail", "unused") else listOf("detail"), requests)
+        }
     } }
 
     @Test fun parentUsesItsDeclaredScalarOrSingletonWithoutAChildSelection() = runBlocking {

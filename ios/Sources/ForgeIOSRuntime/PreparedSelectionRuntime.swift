@@ -3,6 +3,7 @@ import Foundation
 public struct SelectionPreparationDef: Codable, Sendable {
     public let dataSourceRef: String
     public let idsParameter: String?
+    public let reviewParameters: [String]?
     public let parentParameter: String?
     public let identityField: String
     public let scopeFields: [String: String]?
@@ -13,10 +14,11 @@ public struct SelectionPreparationDef: Codable, Sendable {
 
     public init(
         dataSourceRef: String, idsParameter: String? = nil, parentParameter: String? = nil, identityField: String, scopeFields: [String: String]? = nil,
-        mappingRef: String? = nil, prepare: String, pendingField: String? = nil, errorField: String? = nil
+        mappingRef: String? = nil, prepare: String, pendingField: String? = nil, errorField: String? = nil, reviewParameters: [String]? = nil
     ) {
         self.dataSourceRef = dataSourceRef
         self.idsParameter = idsParameter
+        self.reviewParameters = reviewParameters
         self.parentParameter = parentParameter
         self.identityField = identityField
         self.scopeFields = scopeFields
@@ -294,7 +296,8 @@ extension ForgeRuntime {
             guard let first = try await admission() else { return .init(accepted: false, status: "invalid") }
             admittedKeys = first.keys
             admittedInput = first.parameters
-            if spec.parentParameter == nil, dialog.actions.contains(where: { $0.footerCommand?.reconcile?.verify != nil }) {
+            if spec.parentParameter == nil, dialog.actions.contains(where: { $0.footerCommand?.reconcile?.verify != nil }) ||
+                spec.idsParameter.map({ spec.reviewParameters?.contains($0) == true }) == true {
                 let dataSourceID = WindowIdentity(windowID: windowID).dataSourceID(ref: source)
                 guard let fence = await dataSourceRuntime.guardDialogSelection(
                     dataSourceID: dataSourceID, identityField: spec.identityField, keys: first.keys
@@ -313,6 +316,18 @@ extension ForgeRuntime {
                 scope[field] = try selectionKey(parameter?.arrayValue?.count == 1 ? parameter?.arrayValue?.first : parameter)
             }
             if let name = spec.idsParameter { parameters[name] = .array(first.ids) }
+            var reviewArguments: SelectionRecord = [:]
+            for name in spec.reviewParameters ?? [] {
+                let readerValue = parameters[name]
+                let draftValue = admittedDraftParameters?[name]
+                guard MutationCommandDef.isPlainID(name), reviewArguments[name] == nil,
+                      readerValue == nil || draftValue == nil,
+                      let value = readerValue ?? draftValue, value != .null,
+                      value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != true else {
+                    throw SelectionPreparationError("A review parameter must name one distinct bound value.")
+                }
+                reviewArguments[name] = value
+            }
             var patch: SelectionRecord = [:]
             if let field = spec.errorField { patch[field] = .string("") }
             if let field = spec.pendingField {
@@ -350,7 +365,7 @@ extension ForgeRuntime {
             await setDataSourceForm(windowID: windowID, dataSourceRef: draft, values: values)
             guard (try? await admission()) != nil,
                 await openDialog(windowID: windowID, dialogID: dialogID, parameters: [:],
-                    selectionFence: selectionFence, expected: originalDialog) != nil
+                    selectionFence: selectionFence, expected: originalDialog, reviewArguments: reviewArguments.isEmpty ? nil : reviewArguments) != nil
             else {
                 if await dialogSignal.peek() == originalDialog {
                     await restorePreparedForm(windowID: windowID, draft: draft, submitted: values, previous: previous)

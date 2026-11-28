@@ -108,6 +108,8 @@ mutationCommand:
 
 Forge captures the verified subject, issuer and tenant and the declared argument values at opening. `parameter` and `field` are dot-separated selectors. `windowForm` reads the opening window’s live state. `collection`, `metrics` and `selection` read a named, already-loaded datasource and require `dataSourceRef`. A missing value, null or blank string fails the check. Comparisons preserve JSON types, array order and object contents. Use the source’s canonical value for set-like or producer-specific comparisons.
 
+With `prepareSelection`, declare `reviewParameters: [ownerId, ids]` to retain named preparation inputs as private launch evidence. Use the same owner argument in the footer’s `reviewedScope`. Including the selected operation’s `idsParameter` also captures the originating datasource’s ordered record identities. Changing those identities invalidates the reviewed write, including a selection change between opening the dialog and clicking Save. This reuses the prepared selection and its existing reader invocation.
+
 The command rechecks its original presentation, actor and values after preparation or confirmation and at transport admission. Preparation steps, group members and cleanup inherit the root check. A stale queued write sends no request. A write already admitted to the transport keeps its own outcome and invocation identity. A confirmed write cannot be replayed by switching the old presentation back. Reopen to review a new scope. Commands that verify persisted values retain their read-only verification path while the original scope is current.
 
 A host-provided Web datasource transport must advertise `supportsReviewedDispatch: true` to run reviewed writes. It receives a runtime-only `admitWriter` callback alongside `operation` and `options`. Invoke it immediately before each writer fetch, after asynchronous credential or session preparation and again before an eligible retry. Keep it out of serialized requests. An adapter without this capability rejects a reviewed write before dispatch.
@@ -1076,6 +1078,10 @@ A rejected or unknown write leaves the source form available for recovery.
 Declare window-wide work through the existing `successState` and `refresh`
 options. Each top-level form field can belong to either `successFormState` or
 `clearFormFields` in one command.
+
+A dialog footer that uses verified readback can declare `settledFormPatch: Editor.applyReadback`. Forge calls this synchronous handler after an acknowledged write reaches `succeeded` or `verification_failed`. It receives detached `form` and `result` snapshots. The result carries `status`, `invocationId`, `writerRecords`, `readbackRows`, `warnings`, and `error`. A handler can use the original receipt to display producer warnings even when the read fails. A successful verification retry supplies fresh rows while retaining the same write receipt.
+
+Return a plain object of top-level form fields to update, or null for no update. Use fields owned by the result display and merge verified rows by their identities when the selection contains unchanged rows. Forge applies the patch only while the original presentation and scope are current. An invalid result or missing handler records a settlement warning and preserves the acknowledgement.
 
 For a file field, choosing a replacement starts an edit immediately. The form
 receives the new file once its read has finished. Submitting a command that targets this

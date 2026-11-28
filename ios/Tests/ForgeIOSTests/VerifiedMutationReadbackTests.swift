@@ -46,16 +46,17 @@ final class VerifiedMutationReadbackTests: XCTestCase {
             sources["list"] = ["selectionMode": "multi"]
             sources["prepareReader"] = [:]
             dialog["dataSourceRef"] = "draft"
+            dialog["fetchOnOpen"] = false
             dialog["actions"] = [try JSONSerialization.jsonObject(with: JSONEncoder().encode(preparedFooter))]
         }
         return try JSONDecoder().decode(WindowMetadata.self, from: JSONSerialization.data(withJSONObject: [
             "view": ["content": [:]], "authorizationSnapshot": ["principal": ["subject": actor]],
             "dataSource": sources, "dialogs": [dialog],
-            "actions": ["code": "({seed: ({rows}) => ({prepared: rows.length}), submit: () => ({items:[{id:42,name:null}]})})"],
+            "actions": ["code": "({seed: ({rows}) => ({prepared: rows.length}), submit: () => ({items:[{id:42,name:null}]}), settle: ({context,result,form}) => ({settlement: result.status, invocation: result.invocationId, receipt: result.writerRecords[0].warning, readCount: result.readbackRows.length, prior: form.settlement || null, owner: context.signals.authorization.peek().principal.subject, errorPresent: !!result.error?.message})})"],
         ]))
     }
 
-    private func footer(generated: Bool, timeoutMs: Int = 30_000) throws -> ActionDef {
+    private func footer(generated: Bool, timeoutMs: Int = 30_000, settledFormPatch: String? = nil) throws -> ActionDef {
         var verify: [String: Any] = [
             "idsParameter": "acknowledgedIds", "fields": ["name": "label", "absent": "missingInReader"],
             "scope": [
@@ -65,14 +66,15 @@ final class VerifiedMutationReadbackTests: XCTestCase {
         ]
         if generated { verify["submittedRows"] = "items" }
         let receiptIdentity: [String: Any] = generated ? ["field": "id", "generated": true] : ["field": "id", "submittedRows": "items"]
-        return try JSONDecoder().decode(ActionDef.self, from: JSONSerialization.data(withJSONObject: [
-            "id": "submit", "close": true,
-            "mutationCommand": [
+        var command: [String: Any] = [
                 "commandId": "submit", "dataSourceRef": "writer", "prepare": "submit", "timeoutMs": timeoutMs,
                 "receiptIdentity": receiptIdentity,
                 "reconcile": ["mode": "refetch", "dataSourceRef": "reader", "identityField": "key", "resultPath": "0.data", "verify": verify],
-                "resultState": ["writerWarning": ["0.warning"]], "successState": ["completed": true], "refresh": [["dataSourceRef": "related"]],
-            ],
+            "resultState": ["writerWarning": ["0.warning"]], "successState": ["completed": true], "refresh": [["dataSourceRef": "related"]],
+        ]
+        if let settledFormPatch { command["settledFormPatch"] = settledFormPatch }
+        return try JSONDecoder().decode(ActionDef.self, from: JSONSerialization.data(withJSONObject: [
+            "id": "submit", "close": true, "mutationCommand": command,
         ]))
     }
 
@@ -163,6 +165,56 @@ final class VerifiedMutationReadbackTests: XCTestCase {
         XCTAssertFalse(dialog.open)
     }
 
+    func testSettledFormPatchUsesOriginalReceiptOnFailureAndReadOnlyRetry() async throws {
+        for handler in ["settle", "missing"] {
+            let (runtime, id, journal) = try await seeded()
+            let action = try footer(generated: true, settledFormPatch: handler)
+            let receipt = writerReceipt(), row = goodRow
+            await runtime.registerDataSourceLoader { request in
+                let count = await journal.record(request)
+                if request.dataSourceRef == "writer" { return receipt }
+                if request.dataSourceRef == "related" { return .init() }
+                if count == 1 { throw URLError(.timedOut) }
+                return .init(rows: [row])
+            }
+            let failureResult = await submit(runtime, id, action)
+            let failed = try XCTUnwrap(failureResult)
+            XCTAssertEqual(failed.status, "verification_failed")
+            XCTAssertEqual(failed.writerRecords, receipt.rows.map(JSONValue.object))
+            let failureForm = await runtime.dataSourceForm(windowID: id, dataSourceRef: "draft")
+            if handler == "settle" {
+                XCTAssertEqual(failureForm["settlement"], .string("verification_failed"))
+                XCTAssertEqual(failureForm["errorPresent"], .bool(true))
+                XCTAssertEqual(failureForm["readCount"], .number(0))
+            } else {
+                XCTAssertTrue(failureForm.isEmpty)
+                XCTAssertEqual(failed.warnings.map(\.stage), ["settledFormPatch"])
+            }
+            let retry = await runtime.activateDialogFooter(windowID: id, dialogID: "edit",
+                sourceDataSourceRef: "draft", action: action, retryVerificationInvocationId: failed.invocationId)
+            let succeeded = try XCTUnwrap(retry)
+            XCTAssertEqual(succeeded.status, "succeeded")
+            XCTAssertEqual(succeeded.invocationId, failed.invocationId)
+            XCTAssertEqual(succeeded.writerRecords, failed.writerRecords)
+            XCTAssertEqual(succeeded.readbackRows, [row])
+            let successForm = await runtime.dataSourceForm(windowID: id, dataSourceRef: "draft")
+            if handler == "settle" {
+                XCTAssertEqual(successForm["settlement"], .string("succeeded"))
+                XCTAssertEqual(successForm["prior"], .string("verification_failed"))
+                XCTAssertEqual(successForm["invocation"], .string(failed.invocationId))
+                XCTAssertEqual(successForm["receipt"], .string("retained"))
+                XCTAssertEqual(successForm["readCount"], .number(1))
+                XCTAssertEqual(successForm["owner"], .string("user"))
+                XCTAssertEqual(successForm["errorPresent"], .bool(false))
+            } else {
+                XCTAssertTrue(successForm.isEmpty)
+                XCTAssertEqual(succeeded.warnings.map(\.stage), ["settledFormPatch"])
+            }
+            let requests = await journal.requests.map(\.dataSourceRef)
+            XCTAssertEqual(requests, ["writer", "reader", "reader", "related"])
+        }
+    }
+
     func testEveryScopeAndExactIDsAreRequired() async throws {
         let (runtime, id, journal) = try await seeded()
         let action = try footer(generated: false)
@@ -192,7 +244,7 @@ final class VerifiedMutationReadbackTests: XCTestCase {
     func testChangedScopeOrActorCannotVerifyOrReplayAcknowledgedWrite() async throws {
         for changeActor in [false, true] {
             let (runtime, id, journal) = try await seeded()
-            let action = try footer(generated: false)
+            let action = try footer(generated: false, settledFormPatch: "settle")
             let changedActor = try metadata(actor: "replacement")
             let row = goodRow, receipt = writerReceipt()
             await runtime.registerDataSourceLoader { request in
@@ -221,6 +273,8 @@ final class VerifiedMutationReadbackTests: XCTestCase {
             XCTAssertEqual(calls, ["writer", "reader"])
             let windowForm = await runtime.windowFormJSONValue(windowID: id)
             XCTAssertNil(windowForm["completed"])
+            let draft = await runtime.dataSourceForm(windowID: id, dataSourceRef: "draft")
+            XCTAssertNil(draft["settlement"])
         }
     }
     func testReplacementDialogCanSubmitAfterStaleRetryIsSuppressed() async throws {
@@ -319,6 +373,58 @@ final class VerifiedMutationReadbackTests: XCTestCase {
             case "label": XCTAssertEqual(calls, ["prepareReader", "writer", "reader", "related"])
             default: XCTAssertEqual(calls, ["prepareReader", "writer", "reader"])
             }
+        }
+    }
+
+    func testPreparedSelectionPassesPrivateReviewArgumentsAndFencesOrderedIDs() async throws {
+        let action = try JSONDecoder().decode(ActionDef.self, from: Data(#"""
+        {"id":"submit","mutationCommand":{"dataSourceRef":"writer","reviewedScope":[
+          {"parameter":"Tenant","source":"windowForm","field":"tenantId"}
+        ]}}
+        """#.utf8))
+        for change in ["none", "beforeFooter", "duringPreparation"] {
+            let runtime = ForgeRuntime()
+            let id = await runtime.openWindowInline(key: "items", title: "Items",
+                metadata: try metadata(preparedFooter: action)).id
+            let journal = ReadbackJournal()
+            let first = ["id": JSONValue.number(42)], second = ["id": JSONValue.number(43)]
+            let select: @Sendable ([[String: JSONValue]]) async -> Void = { rows in
+                await runtime.setDataSourceSelectionState(windowID: id, dataSourceRef: "list",
+                    selection: .init(selected: rows.first, selection: rows))
+            }
+            await select([first, second])
+            await runtime.setWindowFormValue(windowID: id, values: ["tenantId": .number(9)])
+            await runtime.registerDataSourceLoader { request in
+                _ = await journal.record(request)
+                if request.dataSourceRef == "prepareReader" {
+                    XCTAssertEqual(request.resolvedInputs, ["Tenant": .number(9), "Ids": .array([.number(42), .number(43)])])
+                    if change == "duringPreparation" { await select([second, first]) }
+                    return .init(rows: [first, second])
+                }
+                return .init(rows: [first])
+            }
+            let operation = EditableCollectionOperationSpec(id: "edit", label: "Edit", dialogId: "edit",
+                parameters: [.init(name: "Tenant", input: "windowForm", location: .string("tenantId"))],
+                prepareSelection: .init(dataSourceRef: "prepareReader", idsParameter: "Ids", identityField: "id",
+                    prepare: "seed", reviewParameters: ["Tenant", "Ids"]))
+            let opened = await runtime.prepareEditableSelection(windowID: id, sourceDataSourceRef: "list",
+                collection: .init(dataSourceRef: "list", operations: [operation]), operation: operation)
+            let presentation = await runtime.dialogState(windowID: id, dialogID: "edit")
+            XCTAssertTrue(presentation.args.isEmpty)
+            XCTAssertEqual(presentation.open, change != "duringPreparation")
+            if change == "duringPreparation" {
+                XCTAssertEqual(opened.status, "superseded")
+            } else {
+                XCTAssertEqual(opened.status, "opened")
+                if change == "beforeFooter" {
+                    await select([second, first])
+                    await select([first, second])
+                }
+                let result = await submit(runtime, id, action)
+                XCTAssertEqual(result?.status, change == "none" ? "succeeded" : "invalid_payload", result?.error ?? "")
+            }
+            let calls = await journal.requests.map(\.dataSourceRef)
+            XCTAssertEqual(calls, change == "none" ? ["prepareReader", "writer"] : ["prepareReader"])
         }
     }
 

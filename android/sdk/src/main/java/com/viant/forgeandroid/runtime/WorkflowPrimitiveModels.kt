@@ -38,6 +38,7 @@ data class MutationCommandDef(
     val receiptWhen: @Serializable(with = ReceiptConditionSerializer::class) DashboardConditionDef? = null,
     val clearFormFields: List<String> = emptyList(),
     val successFormState: JsonObject = JsonObject(emptyMap()),
+    val settledFormPatch: String? = null,
     val rejectedWhen: @Serializable(with = ReceiptConditionSerializer::class) DashboardConditionDef? = null,
     val receiptIdentity: MutationReceiptIdentityDef? = null,
     val group: List<MutationGroupMemberDef>? = null,
@@ -113,7 +114,7 @@ private fun MutationCommandDef.hasPrivateLifecycle(): Boolean = !serializationGr
     !confirm.isNullOrBlank() || confirmSelection != null || reconcile != null || refresh.isNotEmpty() ||
     resultState.isNotEmpty() || pendingState.isNotEmpty() || successState.isNotEmpty() ||
     errorState.isNotEmpty() || indeterminateState.isNotEmpty() || cleanupState.isNotEmpty() ||
-    clearFormFields.isNotEmpty() || successFormState.isNotEmpty() || reviewedScope != null
+    clearFormFields.isNotEmpty() || successFormState.isNotEmpty() || reviewedScope != null || settledFormPatch != null
 
 @Serializable
 data class MutationBeforeStepDef(
@@ -199,7 +200,8 @@ data class RefreshSpec(
 data class PreparedSelectionDef(
     val dataSourceRef: String, val idsParameter: String? = null, val identityField: String,
     val scopeFields: Map<String, String> = emptyMap(), val mappingRef: String? = null,
-    val prepare: String, val pendingField: String? = null, val errorField: String? = null, val parentParameter: String? = null
+    val prepare: String, val pendingField: String? = null, val errorField: String? = null, val parentParameter: String? = null,
+    val reviewParameters: List<String>? = null
 )
 
 @Serializable data class AssignmentPickerSpec(val availableDataSourceRef: String, val assignedDataSourceRef: String, val identityFields: List<String> = emptyList(), val labelField: String? = null, val assign: MutationCommandDef? = null, val unassign: MutationCommandDef? = null, val allowMultiple: Boolean? = null)

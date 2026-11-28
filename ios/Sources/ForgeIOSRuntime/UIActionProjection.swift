@@ -11,7 +11,7 @@ public enum UIActionProjection {
     public static func invoke(code: String, function: String, namespace: String?, source: String,
                               snapshots: [String: JSONValue], windowForm: [String: JSONValue],
                               props: [String: JSONValue], authorization: [String: JSONValue] = [:],
-                              windowKey: String = "", aliases: [String] = [], selectionPreparation: Bool = false, snapshot: (@Sendable (String) -> JSONValue?)? = nil) throws -> UIActionProjectionResult {
+                              windowKey: String = "", aliases: [String] = [], selectionPreparation: Bool = false, requirePlainPatch: Bool = false, snapshot: (@Sendable (String) -> JSONValue?)? = nil) throws -> UIActionProjectionResult {
         var name = function
         if let namespace, name.hasPrefix(namespace + ".") { name.removeFirst(namespace.count + 1) }
         let wrapper = #"""
@@ -23,7 +23,7 @@ public enum UIActionProjection {
           const module=(
         """# + code + #"""
           );
-          return {run:({name,source,snapshots,windowForm,props,authorization,aliases,windowKey,selectionPreparation})=>{
+          return {run:({name,source,snapshots,windowForm,props,authorization,aliases,windowKey,selectionPreparation,requirePlainPatch})=>{
             const effects=[],contexts=Object.create(null);activeEffects=effects;
             const signal=(state,key,kind,ref)=>{const holder={peek:()=>state[key]};Object.defineProperty(holder,'value',{get:()=>state[key],set:value=>{state[key]=value;effects.push({kind,ref,value});}});return holder;};
             const windowState={value:windowForm},windowFormSignal=signal(windowState,'value','windowForm',null);
@@ -122,8 +122,12 @@ public enum UIActionProjection {
               },window:{...verificationActions,openDialog:value=>{effects.push({kind:'openDialog',ref:null,value:value||{}});return true;},closeDialog:value=>{effects.push({kind:'closeDialog',ref:null,value:value||{}});return true;},openWindow:value=>{effects.push({kind:'openWindow',ref:null,value:value||{}});return true;},openTarget:value=>{effects.push({kind:'openTarget',ref:null,value:value||{}});return true;}}}};
               contexts[ref]=ctx;return ctx;
             };
-            const fn=module[name];if(typeof fn!=='function')throw new Error('Missing UI action: '+name);
+            const fn=module[name];if(typeof fn!=='function'||(requirePlainPatch&&!Object.hasOwn(module,name)))throw new Error('Missing UI action: '+name);
             const result=fn({...props,context:selectionPreparation?preparationContext():contextFor(source)});if(result&&typeof result.then==='function')throw new Error('Async UI actions are unsupported');
+            if(requirePlainPatch && result != null &&
+                (typeof result !== 'object' || ![Object.prototype,null].includes(Object.getPrototypeOf(result)))) {
+              throw new Error('The settlement action must return a plain form patch.');
+            }
             let count=0;while(timers.length){if(++count>100)throw new Error('UI action timer limit exceeded');timers.shift()();}
             return {effects,result:result===undefined?null:result,returnedValue:result!==undefined};
           }};
@@ -131,7 +135,7 @@ public enum UIActionProjection {
         """#
         let envelope = try ActionHookRuntime.invoke(code: wrapper, functionName: "run", props: .object([
             "name": .string(name), "source": .string(source), "selectionPreparation": .bool(selectionPreparation), "snapshots": .object(snapshots),
-            "windowForm": .object(windowForm), "props": .object(props),
+            "windowForm": .object(windowForm), "props": .object(props), "requirePlainPatch": .bool(requirePlainPatch),
             "authorization": .object(authorization), "windowKey": .string(windowKey), "aliases": .array(aliases.map(JSONValue.string))
         ]), snapshot: snapshot)?.objectValue ?? [:]
         return UIActionProjectionResult(

@@ -381,7 +381,7 @@ extension ForgeRuntime {
         let dialogSignal = if let dialogID { await signals.dialog(dialogID: "\(windowID)Dialog\(dialogID)") } else { nil as Signal<DialogState>? }
         let originalPresentation = await dialogSignal?.peek().presentationID
         let selectionFence: DialogSelectionFence?
-        if command.reconcile?.verify != nil, let dialogID, let originalPresentation {
+        if command.reconcile?.verify != nil || command.reviewedScope != nil, let dialogID, let originalPresentation {
             let presentation = pendingDialogScope("\(windowID)Dialog\(dialogID)")
             selectionFence = presentation.id == originalPresentation ? presentation.selectionFence : nil
         } else {
@@ -491,6 +491,11 @@ extension ForgeRuntime {
         do {
             if !command.successFormState.isEmpty && (originalPresentation == nil || admittedMetadata?.dataSources[sourceDataSourceRef] == nil) {
                 throw MutationDispatchFailure(status: "invalid_payload", message: "successFormState requires a live submitting dialog.")
+            }
+            if let hook = command.settledFormPatch,
+               hook.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || footer == nil ||
+               originalPresentation == nil || command.reconcile?.verify == nil {
+                throw MutationDispatchFailure(status: "invalid_payload", message: "settledFormPatch requires a named action on a live dialog with verified readback.")
             }
             if let error = command.beforeValidationError {
                 throw MutationDispatchFailure(status: "invalid_payload", message: error)
@@ -680,7 +685,7 @@ extension ForgeRuntime {
                 if await current(), Self.mutationReadbackMatches(rows, verification: verification) {
                     acknowledgedDialogMutations.removeValue(forKey: operation.key)
                     return await completeMutation(operation: operation, rows: acknowledged.rows, submitted: acknowledged.submitted,
-                        submittedSuccessFields: acknowledged.submittedSuccessFields, dialogID: acknowledged.dialogID, readbackRows: rows)
+                        submittedSuccessFields: acknowledged.submittedSuccessFields, dialogID: acknowledged.dialogID, readbackRows: rows, verificationCurrent: current)
                 }
             } catch {
                 if Task.isCancelled || isForgeCancellationError(error) {
@@ -699,14 +704,20 @@ extension ForgeRuntime {
             issue = "The verification read was cancelled."
         }
 
-        let canRetry = await mutationReadbackScopeIsCurrent(acknowledged)
+        let initiallyCurrent = await mutationReadbackScopeIsCurrent(acknowledged)
+        let hasSettlement = initiallyCurrent && operation.root.settledFormPatch != nil && !Task.isCancelled
+        let warnings = if hasSettlement {
+            await applySettledFormPatch(operation, status: "verification_failed", rows: acknowledged.rows,
+                readbackRows: nil, error: issue, dialogID: acknowledged.dialogID, current: current)
+        } else { [] as [MutationCommandWarning] }
+        let canRetry = hasSettlement ? await mutationReadbackScopeIsCurrent(acknowledged) : initiallyCurrent
+        let message = canRetry ? "Saved. \(issue)" : "Saved. The original verification scope is no longer current."
         if !canRetry, operation.root.reviewedScope != nil, await !reviewIsCurrent(operation) {
             await finishReviewedPending(operation, stale: true)
         }
-        let message = canRetry ? "Saved. \(issue)" : "Saved. The original verification scope is no longer current."
         if windows.contains(where: { $0.id == operation.windowID }), mutationReadbackPresentationIsCurrent(acknowledged) {
             await publishMutationState(operation.key, .init(phase: .verificationFailed, guarded: true, retryAllowed: canRetry,
-                error: message, message: message, invocationId: invocationId, writerStatus: .succeeded, syncStatus: .verificationFailed))
+                error: message, message: message, invocationId: invocationId, writerStatus: .succeeded, syncStatus: .verificationFailed, warnings: warnings))
             acknowledgedDialogMutations[operation.key]?.retryable = canRetry
             acknowledgedDialogMutations[operation.key]?.verifying = false
         } else if acknowledgedDialogMutations[operation.key]?.operation.id == invocationId {
@@ -714,7 +725,7 @@ extension ForgeRuntime {
             await publishMutationState(operation.key, .init())
         }
         return .init(accepted: true, status: "verification_failed", invocationId: invocationId, error: message,
-            writerRecords: canRetry ? acknowledged.rows : nil)
+            warnings: warnings, writerRecords: canRetry ? acknowledged.rows : nil)
     }
 
     private static func readbackValue(_ value: JSONValue, path: String) -> JSONValue? {
@@ -874,7 +885,8 @@ extension ForgeRuntime {
 
     private func completeMutation(operation: MutationOperation, rows: [JSONValue]?, submitted: [String: JSONValue],
                                   submittedSuccessFields: [String: JSONValue], dialogID: String?,
-                                  readbackRows: [[String: JSONValue]]? = nil) async -> MutationCommandResult {
+                                  readbackRows: [[String: JSONValue]]? = nil,
+                                  verificationCurrent: (@Sendable () async -> Bool)? = nil) async -> MutationCommandResult {
         let command = operation.root, windowID = operation.windowID, targetRef = command.dataSourceRef
         let sourceDataSourceRef = operation.source, admitted = operation.authorization, footer = operation.footer
         let key = operation.key, invocationId = operation.id, submittedFiles = operation.submittedFiles
@@ -914,6 +926,10 @@ extension ForgeRuntime {
         }
         await clearSubmittedFields(windowID: windowID, source: sourceDataSourceRef, submitted: submitted, files: submittedFiles, presentation: operation.presentationID)
         await applyMutationWindowState(windowID: windowID, patch: patch)
+        if let verificationCurrent {
+            warnings += await applySettledFormPatch(operation, status: "succeeded", rows: rows,
+                readbackRows: readbackRows, warnings: warnings, dialogID: dialogID, current: verificationCurrent)
+        }
         var message = "Completed"
         if !warnings.isEmpty {
             message = "Saved. Some related data could not be refreshed."
@@ -1082,17 +1098,73 @@ extension ForgeRuntime {
         }
     }
 
-    private func applySuccessFormState(_ operation: MutationOperation, dialogID: String?, submitted: [String: JSONValue]) async -> SubmittedFormPatchDisposition {
-        let patch = operation.root.successFormState
+    private func applySettledFormPatch(
+        _ operation: MutationOperation, status: String, rows: [JSONValue]?, readbackRows: [[String: JSONValue]]?,
+        error: String? = nil, warnings: [MutationCommandWarning] = [], dialogID: String?,
+        current: @escaping @Sendable () async -> Bool
+    ) async -> [MutationCommandWarning] {
+        guard let hook = operation.root.settledFormPatch, let dialogID, let presentation = operation.presentationID,
+              await current(), let scope = await mutationScope(windowID: operation.windowID, source: operation.source),
+              await current() else { return [] }
+        let form = scope.snapshot(operation.source)?.form ?? [:]
+        let result: JSONValue = .object([
+            "status": .string(status),
+            "invocationId": .string(operation.id),
+            "writerRecords": .array(rows ?? []),
+            "readbackRows": .array((readbackRows ?? []).map(JSONValue.object)),
+            "warnings": .array(warnings.map { .object(["stage": .string($0.stage), "error": .object(["message": .string($0.message)])]) }),
+            "error": error.map { .object(["message": .string($0)]) } ?? .null
+        ])
+        do {
+            let value = try scope.invoke(hook, props: ["result": result, "form": .object(form)], selectionPreparation: true, requirePlainPatch: true)
+            guard let value, value != .null else { return [] }
+            guard let patch = value.objectValue, Self.safeSettledPatch(value),
+                  !operation.root.clearFormFields.contains(where: { patch[$0] != nil }) else {
+                throw MutationRuntimeError.message("The settlement action returned an invalid form patch.")
+            }
+            let id = WindowIdentity(windowID: operation.windowID).dataSourceID(ref: operation.source)
+            let files = dataSourceRuntime.fileSelections.snapshot(id, fields: Set(patch.keys), presentation: presentation)
+            if files.values.contains(where: \.reading) { return [] }
+            _ = await applySuccessFormState(operation, dialogID: dialogID, submitted: form,
+                patch: patch, files: files, guardedFields: Set(patch.keys), current: current)
+            return []
+        } catch {
+            guard await current() else { return [] }
+            return [.init(stage: "settledFormPatch", dataSourceRef: operation.source, message: "The settlement action \(hook) could not update the form.")]
+        }
+    }
+
+    private static func safeSettledPatch(_ value: JSONValue, topLevel: Bool = true) -> Bool {
+        if let object = value.objectValue {
+            return object.allSatisfy { key, value in
+                (topLevel ? MutationCommandDef.isPlainID(key) : key.split(whereSeparator: { ".:/".contains($0) }).allSatisfy {
+                    let part = $0.hasPrefix("[]") ? $0.dropFirst(2) : $0
+                    return !["__proto__", "prototype", "constructor"].contains(part)
+                })
+                    && safeSettledPatch(value, topLevel: false)
+            }
+        }
+        return value.arrayValue?.allSatisfy { safeSettledPatch($0, topLevel: false) } ?? true
+    }
+
+    private func applySuccessFormState(
+        _ operation: MutationOperation, dialogID: String?, submitted: [String: JSONValue],
+        patch configuredPatch: [String: JSONValue]? = nil, files: [String: FormFileSelection]? = nil,
+        guardedFields: Set<String>? = nil, current: (@Sendable () async -> Bool)? = nil
+    ) async -> SubmittedFormPatchDisposition {
+        let patch = configuredPatch ?? operation.root.successFormState
+        let submittedFiles = files ?? operation.submittedFiles
+        let submittedFileFields = guardedFields ?? operation.fileFields
         guard !patch.isEmpty, let dialogID, let presentation = operation.presentationID else { return .unchanged }
         let id = WindowIdentity(windowID: operation.windowID).dataSourceID(ref: operation.source)
         let signal = await signals.form(dataSourceID: id)
         let visible = await signal.checkSubmittedFormPatch(submitted: submitted, patch: patch)
-        guard await completionIsCurrent(operation), pendingDialogScope("\(operation.windowID)Dialog\(dialogID)").id == presentation else { return .unchanged }
+        guard await completionIsCurrent(operation), await current?() != false,
+              pendingDialogScope("\(operation.windowID)Dialog\(dialogID)").id == presentation else { return .unchanged }
         guard visible != .conflict else { return visible }
-        let stored = await dataSourceRuntime.applySubmittedFormPatch(dataSourceID: id, submitted: submitted, patch: patch, files: operation.submittedFiles, guardedFields: operation.fileFields, presentation: presentation)
+        let stored = await dataSourceRuntime.applySubmittedFormPatch(dataSourceID: id, submitted: submitted, patch: patch, files: submittedFiles, guardedFields: submittedFileFields, presentation: presentation)
         guard stored == .apply else { return stored }
-        return await signal.applySubmittedFormPatch(submitted: submitted, patch: patch, id: id, files: dataSourceRuntime.fileSelections, original: operation.submittedFiles, guardedFields: operation.fileFields, presentation: presentation)
+        return await signal.applySubmittedFormPatch(submitted: submitted, patch: patch, id: id, files: dataSourceRuntime.fileSelections, original: submittedFiles, guardedFields: submittedFileFields, presentation: presentation)
     }
 
     private func clearSubmittedFields(windowID: String, source: String, submitted: [String: JSONValue], files: [String: FormFileSelection], presentation: UUID?) async {
@@ -1124,8 +1196,13 @@ extension ForgeRuntime {
 
     private func reviewIsCurrent(_ command: MutationCommandDef, windowID: String, source: String,
                                  dialogID: String?, presentationID: UUID?) async -> Bool {
-        guard let dialogID, let presentationID, let scope = await mutationScope(windowID: windowID, source: source) else { return false }
-        return admitsDialogReview(key: "\(windowID)Dialog\(dialogID)", presentationID: presentationID, command: command, scope: scope)
+        guard let dialogID, let presentationID else { return false }
+        let key = "\(windowID)Dialog\(dialogID)"
+        let presentation = pendingDialogScope(key)
+        guard presentation.id == presentationID else { return false }
+        if let fence = presentation.selectionFence, await !dataSourceRuntime.dialogSelectionIsCurrent(fence) { return false }
+        guard let scope = await mutationScope(windowID: windowID, source: source) else { return false }
+        return admitsDialogReview(key: key, presentationID: presentationID, command: command, scope: scope)
     }
 
     private func reviewIsCurrent(_ operation: MutationOperation) async -> Bool {
@@ -1659,12 +1736,15 @@ struct MutationScope: Sendable {
         }
     }
 
-    func invoke(_ name: String, props: [String: JSONValue], selectionPreparation: Bool = false, includeVerification: Bool = true) throws -> JSONValue? {
+    func invoke(_ name: String, props: [String: JSONValue], selectionPreparation: Bool = false, includeVerification: Bool = true, requirePlainPatch: Bool = false) throws -> JSONValue? {
         guard let code = metadata.actions?.code, !code.isEmpty else { throw MutationRuntimeError.message("Action module is unavailable: \(name)") }
         let result = try UIActionProjection.invoke(code: code, function: name, namespace: metadata.actionNamespace(for: name),
             source: source, snapshots: [:], windowForm: selectionPreparation ? [:] : windowForm, props: props, authorization: selectionPreparation ? [:] : metadata.authorizationSnapshot, windowKey: windowKey,
-            aliases: metadata.actionNamespaces, selectionPreparation: selectionPreparation,
-            snapshot: { selectionPreparation ? self.preparationSignal($0) : self.actionSnapshot($0, includeVerification: includeVerification) })
+            aliases: metadata.actionNamespaces, selectionPreparation: selectionPreparation, requirePlainPatch: requirePlainPatch,
+            snapshot: {
+                if !selectionPreparation { return self.actionSnapshot($0, includeVerification: includeVerification) }
+                return self.preparationSignal($0) ?? (requirePlainPatch && $0 == "form" ? .object([:]) : nil)
+            })
         guard result.effects.isEmpty else { throw MutationRuntimeError.message("Command preparation cannot apply UI or network effects: \(name)") }
         return result.result ?? (result.returnedValue ? .null : nil)
     }

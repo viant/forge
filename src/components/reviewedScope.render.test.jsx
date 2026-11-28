@@ -7,6 +7,7 @@ import {getWindowContext} from '../core/context/registry.js';
 import {getDialogSignal, removeSignalsForKey} from '../core/store/signals.js';
 import {invalidateWindowDataSourceRequests} from './dataSourceRequestLifecycle.js';
 import {executeCommand, getCommandState} from './primitives/commandExecutor.js';
+import {openPreparedSelection} from './primitives/prepareSelection.js';
 import '../packs/blueprint/index.jsx';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -15,6 +16,76 @@ const turn = callback => act(async () => { callback?.(); await new Promise(resol
 async function until(check) {
     for (let i=0; i<80 && !check(); i++) await turn();
     expect(Boolean(check())).toBe(true);
+}
+
+for (const change of ['none', 'before-click', 'during-prepare']) {
+    it('binds the prepared footer to its reviewed selection: ' + change, async () => {
+        const windowId = 'prepared-review-' + change, dialogId = 'edit';
+        const requests = [];
+        let release;
+        const command = {commandId: 'save', dataSourceRef: 'writer',
+            reviewedScope: [{parameter: 'Parent', source: 'windowForm', field: 'parent'}],
+            ...(change === 'during-prepare' && {prepare: 'example.prepareWrite'}),
+        };
+        const operation = {id: 'prepare', dialogId, parameters: [{name: 'Parent', in: 'windowForm', location: 'parent'},
+            {name: 'Unreviewed', in: 'windowForm', location: 'other'}], prepareSelection: {
+            dataSourceRef: 'reader', identityField: 'id', idsParameter: 'Ids', prepare: 'example.prepareDraft',
+            scopeFields: {parent: 'Parent'}, reviewParameters: ['Parent', 'Ids'],
+        }};
+        const metadata = {windowKey: 'review', authorizationSnapshot: {schemaVersion: 2, principal: {subject: 'operator', roles: [], features: []}},
+            namespace: 'example', actions: {code: `({
+                prepareDraft: ({rows}) => ({items: rows}),
+                prepareWrite: args => context.services.example.prepareWrite(args)
+            })`},
+            dataSource: Object.fromEntries(['owner', 'draft', 'reader', 'writer'].map(ref => [ref, {
+                service: {endpoint: 'test', uri: '/' + ref, method: ref === 'writer' ? 'POST' : 'GET'},
+                autoFetch: false, selectors: {data: 'rows'},
+                ...(ref === 'owner' && {selectionMode: 'multi', uniqueKey: [{field: 'id'}]}),
+            }])),
+            view: {content: {id: 'owner', dataSourceRef: 'owner', fetchData: false}},
+            dialogs: [{id: dialogId, title: 'Edit', dataSourceRef: 'draft', fetchOnOpen: false,
+                content: {dataSourceRef: 'draft', fetchData: false},
+                actions: [{id: 'save', label: 'Apply', mutationCommand: command}]}],
+        };
+        const transport = async ({dataSourceRef, options, admitWriter}) => {
+            admitWriter?.();
+            requests.push([dataSourceRef, options.inputParameters]);
+            return {rows: dataSourceRef === 'reader' ? [{id: 7, parent: 5}, {id: 8, parent: 5}] : [{id: 7}]};
+        };
+        transport.supportsReviewedDispatch = true;
+        const prepareWrite = ({parameters}) => new Promise(resolve => {release = () => resolve(parameters);});
+        const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
+        const button = () => [...document.querySelectorAll('[role=dialog] button')].find(node => node.textContent.trim() === 'Apply');
+        try {
+            await turn(() => root.render(<SettingProvider connectorConfig={{window: {service: {uri: '/window'}}}}
+                services={{dataConnectorTransport: transport, example: {prepareWrite}}}><WindowContent window={{windowId, windowKey: 'review'}}
+                selectedMetadata={metadata}/></SettingProvider>));
+            await until(() => getWindowContext(windowId));
+            const owner = getWindowContext(windowId).Context('owner');
+            const select = (...ids) => {const rows = ids.map(id => ({id})); owner.signals.selection.value = {selection: rows, selected: rows[0]};};
+            let opened;
+            await turn(() => {
+                owner.signals.windowForm.value = {parent: 5, other: 90};
+                select(7, 8);
+                opened = openPreparedSelection(owner, operation, () => true);
+            });
+            expect(await opened).toMatchObject({status: 'opened'});
+            await until(button);
+            const dialog = getDialogSignal(windowId + 'Dialog' + dialogId);
+            expect(dialog.peek().args).toEqual({});
+            expect(dialog.peek().props).not.toHaveProperty('preparedReview');
+            if (change === 'before-click') await turn(() => select(7, 9));
+            await turn(() => button().click());
+            if (change === 'during-prepare') {
+                await until(() => release);
+                await turn(() => {select(7, 9); release();});
+            }
+            const draft = owner.Context('draft');
+            await until(() => getCommandState(draft, command).phase === (change === 'none' ? 'succeeded' : 'failed'));
+            expect(requests[0]).toEqual(['reader', {Parent: 5, Ids: [7, 8], Unreviewed: 90}]);
+            expect(requests.map(([ref]) => ref)).toEqual(change === 'none' ? ['reader', 'writer'] : ['reader']);
+        } finally {await turn(() => root.unmount()); host.remove(); removeSignalsForKey(windowId);}
+    });
 }
 
 for (const scenario of ['save', 'actor', 'queued', 'after-prepare', 'acknowledged', 'restored', 'group', 'ordered', 'confirmation', 'missing', 'types', 'frozen-input', 'queue-canceled', 'replacement', 'unsupported-adapter', 'unsupported-host', 'mixed-group']) {

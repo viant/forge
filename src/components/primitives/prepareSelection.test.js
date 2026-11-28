@@ -62,6 +62,13 @@ test('invalid selection or missing parent fails before the read', async () => {
   assert.equal((await f.open()).status, 'failed'); assert.deepEqual(f.events, []);
 });
 
+test('a missing requested review value fails before a reader call or draft change', async () => {
+  const f = fixture();
+  f.operation.prepareSelection.reviewParameters = ['Parent', 'IDs', 'absent'];
+  assert.equal((await f.open()).status, 'failed');
+  assert.deepEqual(f.events, []);
+});
+
 test('missing, duplicate, extra and foreign records preserve the old draft', async () => {
   for (const reply of [[], [{id:2,parent:8},{id:2,parent:8}], [{id:3,parent:8},{id:4,parent:8}],
     [{id:2,parent:8},{id:'9007199254740993',parent:9}], {unexpected:true}]) {
@@ -212,12 +219,16 @@ function draftBindingFixture() {
 test('a prepared parent binds only named live collection fields to the draft without disturbing a warm read', async () => {
   for (const warm of [true, false]) {
     const f = draftBindingFixture();
+    let reviewed;
+    f.operation.prepareSelection.reviewParameters = ['Parent', 'remaining'];
+    f.context.handlers.window.openDialog = ({preparedReview}) => { reviewed = preparedReview.parameters; f.events.push('open'); };
     if (warm) f.admit();
     assert.equal((await f.open()).status, 'opened');
     assert.deepEqual(f.calls.args.draftParameters, {remaining:2, owner:8, note:null});
     assert.deepEqual(f.calls.args.parameters, {Parent:8});
     assert.equal(f.events.filter(event => event === 'read').length, warm ? 0 : 1);
     if (!warm) assert.deepEqual(f.calls.input, {Parent:8});
+    assert.deepEqual(reviewed, {Parent:8, remaining:2});
     assert.equal(f.limits.value[0].internal, 'private');
   }
 });

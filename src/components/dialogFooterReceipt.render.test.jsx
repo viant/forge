@@ -154,7 +154,8 @@ it('retains a producer rejection across host rerenders, then scopes feedback to 
 });
 
 let readbackFixture = 0;
-async function mountReadback({generated = false, resultPath = '0.data'} = {}) {
+async function mountReadback({generated = false, resultPath = '0.data', settle, missingSettlementHandler = false,
+    keepOpen = false, writeReply} = {}) {
     const id = 'verified-footer-' + ++readbackFixture;
     const host = document.createElement('div'); document.body.append(host);
     const root = createRoot(host);
@@ -165,6 +166,7 @@ async function mountReadback({generated = false, resultPath = '0.data'} = {}) {
     let reply = () => ({rows: stored()});
     const command = {
         commandId: 'verify', dataSourceRef: 'write',
+        ...((settle || missingSettlementHandler) && {settledFormPatch: 'example.settle'}),
         parameters: [{name: 'items', in: 'form', location: 'draft.items'}],
         receiptIdentity: generated ? {field: 'key', generated: true} : {field: 'key', submittedRows: 'items'},
         receiptWhen: {source: 'collection', field: '0.marker', equals: 'accepted'},
@@ -180,8 +182,9 @@ async function mountReadback({generated = false, resultPath = '0.data'} = {}) {
     };
     const dialogs = [{id: 'form', title: 'Edit', dataSourceRef: 'draft', fetchOnOpen: false,
         content: {dataSourceRef: 'draft', fetchData: false},
-        actions: [{id: 'save', label: 'Apply', close: true, mutationCommand: command}, {id: 'cancel', label: 'Dismiss', close: true}]}];
+        actions: [{id: 'save', label: 'Apply', close: !keepOpen, mutationCommand: command}, {id: 'cancel', label: 'Dismiss', close: true}]}];
     const metadata = {
+        ...(settle && {namespace: 'example', actions: {code: '({settle: args => context.services.example.settle(args)})'}}),
         dataSource: Object.fromEntries(['owner', 'draft', 'write', 'read'].map(ref => [ref, {
             service: {endpoint:'test', uri:'/'+ref, method:ref === 'write' ? 'POST' : 'GET'}, autoFetch: false, selectors: {data:'rows'},
             ...(ref === 'owner' && {selectionMode: 'multi', uniqueKey: [{field: 'key'}]}),
@@ -193,11 +196,12 @@ async function mountReadback({generated = false, resultPath = '0.data'} = {}) {
     };
     const transport = async request => {
         invocations.push(request);
-        if (request.dataSourceRef === 'write') return {rows: [{data: acknowledged.map(key => ({key})), marker: 'accepted', messages: ['Acknowledged']}]};
+        if (request.dataSourceRef === 'write') return writeReply ? writeReply() :
+            {rows: [{data: acknowledged.map(key => ({key})), marker: 'accepted', messages: ['Acknowledged']}]};
         if (request.dataSourceRef === 'read') return reply();
         return {rows: []};
     };
-    await turn(() => root.render(<SettingProvider endpoints={{}} services={{dataConnectorTransport:transport}}
+    await turn(() => root.render(<SettingProvider endpoints={{}} services={{dataConnectorTransport:transport, example: {settle}}}
         connectorConfig={{window:{service:{uri:'/editor'}}}}><WindowContent window={{windowId:id,windowKey:'editor'}}
         selectedMetadata={metadata}/></SettingProvider>));
     const owner = getWindowContext(id).Context('owner'), draft = owner.Context('draft');
@@ -223,6 +227,72 @@ async function mountReadback({generated = false, resultPath = '0.data'} = {}) {
         close: async () => {await turn(() => root.unmount()); host.remove(); removeSignalsForKey(id);},
     };
 }
+
+it('patches only the submitting draft with detached settlement evidence, including a read-only retry', async () => {
+    const outcomes = [];
+    const v = await mountReadback({keepOpen: true, settle: ({context, result, form}) => {
+        expect(context.identity.dataSourceRef).toBe('draft');
+        outcomes.push(result);
+        form.items[0].key = 90;
+        result.writerRecords[0].messages.push('Local marker');
+        return {settled: result.status, verifiedTitles: result.readbackRows.map(row => row.title)};
+    }});
+    try {
+        await turn(() => v.buttons('Apply').click());
+        await until(() => v.buttons('Retry verification'));
+        expect(v.draft.signals.form.peek()).toMatchObject({settled: 'verification_failed', items: [{key: 7}, {key: 8}]});
+        expect(outcomes[0]).toMatchObject({status: 'verification_failed', readbackRows: [], warnings: [], error: {message: expect.any(String)}});
+        await turn(() => v.draft.handlers.dataSource.setEditedFormData({values: {...v.draft.signals.form.peek(), concurrentField: 'keep'}}));
+        v.setReply(() => ({rows: [{...v.stored()[0], title: null}, v.stored()[1]]}));
+        await turn(() => {const retry = v.buttons('Retry verification'); retry.click(); retry.click();});
+        await until(() => v.draft.signals.form.peek().settled === 'succeeded');
+        expect(v.draft.signals.form.peek()).toMatchObject({verifiedTitles: [null, 'Old'], concurrentField: 'keep'});
+        expect(outcomes.map(result => [result.status, result.writerRecords[0].messages])).toEqual([
+            ['verification_failed', ['Acknowledged', 'Local marker']], ['succeeded', ['Acknowledged', 'Local marker']],
+        ]);
+        expect(outcomes[1].error).toBeNull();
+        expect(v.invocations.map(r => r.dataSourceRef)).toEqual(['write', 'read', 'read']);
+    } finally {await v.close();}
+});
+
+it('preserves reader error and acknowledgement when the settlement handler returns an unsafe patch', async () => {
+    const v = await mountReadback({keepOpen: true, settle: () => JSON.parse('{"receipt":{"__proto__":{}}}')});
+    const error = Object.assign(new Error('Reader unavailable'), {code: 'reader_unavailable', status: 503});
+    try {
+        v.setReply(() => {throw error;});
+        await turn(() => v.buttons('Apply').click());
+        await until(() => v.buttons('Retry verification'));
+        expect(getCommandState(v.draft, v.command)).toMatchObject({
+            phase: 'verification_failed', writerStatus: 'succeeded', error: {code: 'reader_unavailable'},
+            warnings: [{stage: 'settledFormPatch'}],
+        });
+        expect(v.draft.signals.form.peek()).not.toHaveProperty('receipt');
+    } finally {await v.close();}
+});
+
+it('reports an unavailable settlement handler after a verified acknowledgement', async () => {
+    const v = await mountReadback({keepOpen: true, missingSettlementHandler: true});
+    try {
+        v.setReply(() => ({rows: [{...v.stored()[0], title: null}, v.stored()[1]]}));
+        await turn(() => v.buttons('Apply').click());
+        await until(() => getCommandState(v.draft, v.command).phase === 'succeeded');
+        expect(getCommandState(v.draft, v.command)).toMatchObject({
+            writerStatus: 'succeeded', syncStatus: 'partial_failure', warnings: [{stage: 'settledFormPatch'}],
+        });
+        expect(v.invocations.map(r => r.dataSourceRef)).toEqual(['write', 'read']);
+    } finally {await v.close();}
+});
+
+it('skips the settlement hook on an unacknowledged writer outcome', async () => {
+    let calls = 0;
+    const v = await mountReadback({settle: () => {calls++; return {settled: true};}, writeReply: () => ({rows: []})});
+    try {
+        await turn(() => v.buttons('Apply').click());
+        await until(() => getCommandState(v.draft, v.command).phase === 'indeterminate');
+        expect(v.invocations.map(r => r.dataSourceRef)).toEqual(['write']);
+        expect(calls).toBe(0);
+    } finally {await v.close();}
+});
 
 it('verifies nested writer identities and retries only the read from the same footer', async () => {
     const v = await mountReadback();
@@ -295,7 +365,8 @@ it('does not substitute outer records for a missing explicit receipt path', asyn
 });
 
 it('fences an in-flight read-only retry when selection changes', async () => {
-    const v = await mountReadback();
+    const outcomes = [];
+    const v = await mountReadback({settle: ({result}) => {outcomes.push(result.status); return {settled: result.status};}});
     let finish;
     try {
         await turn(() => v.buttons('Apply').click());
@@ -310,6 +381,8 @@ it('fences an in-flight read-only retry when selection changes', async () => {
         expect(v.draft.signals.windowForm.peek().receiptMessage).toBeUndefined();
         expect(getCommandState(v.draft, v.command)).toMatchObject({writerStatus: 'succeeded', syncStatus: 'verification_superseded'});
         expect(v.invocations.map(r => r.dataSourceRef)).toEqual(['write', 'read', 'read']);
+        expect(outcomes).toEqual(['verification_failed']);
+        expect(v.draft.signals.form.peek().settled).toBe('verification_failed');
     } finally {await v.close();}
 });
 

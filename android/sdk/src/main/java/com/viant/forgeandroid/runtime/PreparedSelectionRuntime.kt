@@ -125,6 +125,8 @@ internal class PreparedSelectionRuntime {
         var pending = false
         var expectedBindings: JsonObject? = null
         var warmCurrent: (() -> Boolean)? = null
+        var reviewedSelection: VerifiedDialogSelection? = null
+        var transferredSelection = false
         fun currentPresentation() = presented() && window.signals.ownsMetadata(window.windowId, window.metadata) &&
             window.metadata.peek() === metadata && JsonObject(metadata.authorizationSnapshot).toString() == actor &&
             dialog.peek() === priorDialog && active[key] == invocation && (parent == null || runtime.selectionReadTransport === transport)
@@ -134,7 +136,8 @@ internal class PreparedSelectionRuntime {
 
         fun eligible(fresh: List<Map<String, Any?>>? = null): Boolean {
             val liveSelection = source.selection.peek()
-            if (!currentPresentation() || (parent == null && liveSelection != selection) || warmCurrent?.invoke() == false) return false
+            if (!currentPresentation() || (parent == null && liveSelection != selection) || warmCurrent?.invoke() == false ||
+                reviewedSelection?.current() == false) return false
             val rows = if (parent == null) fresh ?: selected else liveSelection.selection.ifEmpty { liveSelection.selected?.let(::listOf).orEmpty() }
             val form = source.form.peek()
             val metrics = source.metrics.peek()
@@ -218,6 +221,24 @@ internal class PreparedSelectionRuntime {
             val request = JsonUtil.asStringMap(JsonUtil.elementToAny(captured)).let {
                 if (parent != null) it else it + (checkNotNull(prepare.idsParameter) to ids)
             }
+            val reviewArguments = buildMap {
+                for (name in prepare.reviewParameters.orEmpty()) {
+                    val readerValue = request[name]
+                    val draftValue = draftParameters?.get(name)
+                    require(safeFormField(name) && name !in this && !(name in request && draftValue != null)) {
+                        "A review parameter must name one distinct bound value."
+                    }
+                    val value = if (name in request) readerValue else draftValue?.let(JsonUtil::elementToAny)
+                    require(value != null && !(value is String && value.isBlank())) {
+                        "A review parameter must name a bound value."
+                    }
+                    put(name, value)
+                }
+            }
+            if (prepare.idsParameter?.let(reviewArguments::containsKey) == true) {
+                reviewedSelection = VerifiedDialogSelection.capture(source, prepare.identityField, keys)
+                if (!eligible()) return Result.success(false)
+            }
             val scopes = prepare.scopeFields.mapValues { (_, name) ->
                 val value = request[name]
                 selectionIdentity(if (value is List<*>) value.singleOrNull() else value)
@@ -257,7 +278,9 @@ internal class PreparedSelectionRuntime {
                         draft.form.update { if (it === prepared) previous else it }
                         Result.success(false)
                     } else {
-                        runtime.openDialog(window.windowId, dialogId, emptyMap(), callerDataSourceRef = source.dataSourceRef)
+                        runtime.openDialog(window.windowId, dialogId, emptyMap(), callerDataSourceRef = source.dataSourceRef,
+                            reviewArguments = reviewArguments.takeIf { it.isNotEmpty() }, preparedSelection = reviewedSelection)
+                        transferredSelection = dialog.peek().verifiedSelection === reviewedSelection
                         Result.success(true)
                     }
                 }
@@ -269,6 +292,7 @@ internal class PreparedSelectionRuntime {
             prepare.errorField?.let { runtime.setWindowFormValues(window.windowId, mapOf(it to (error.message ?: "Could not prepare the selected records.")), bumpPrefillRevision = false) }
             return Result.failure(error)
         } finally {
+            if (!transferredSelection) reviewedSelection?.dispose()
             if (pending && active[key] == invocation && window.signals.ownsMetadata(window.windowId, window.metadata)) prepare.pendingField?.let { field ->
                 if (window.peekWindowForm()[field] == true) runtime.setWindowFormValues(window.windowId, mapOf(field to false), bumpPrefillRevision = false)
             }

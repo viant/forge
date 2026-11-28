@@ -58,7 +58,7 @@ class ParameterResolver {
             val raw = if (p.input == null && p.defaultValue != null) SelectorUtil.Missing else readLegacy(context, p, typed = true)
             if (raw === SelectorUtil.Missing && p.defaultValue == null) return@forEach
             val value = if (raw === SelectorUtil.Missing) p.defaultValue?.let(JsonUtil::elementToAny) else raw
-            if (name == "...") checkParameterKeys(value)
+            if (name == "...") requireSafeParameterKeys(value)
             applyResolvedValue(dstMap, name, decoded(p, value))
         }
 
@@ -94,18 +94,8 @@ class ParameterResolver {
                 else -> raw
             }
             "string" -> if (raw is Map<*, *>) "[object Object]" else raw.toString()
-            "json" -> (if (raw is String) JsonUtil.elementToAny(JsonUtil.json.parseToJsonElement(raw)) else raw).also(::checkParameterKeys)
+            "json" -> (if (raw is String) JsonUtil.elementToAny(JsonUtil.json.parseToJsonElement(raw)) else raw).also { requireSafeParameterKeys(it) }
             else -> raw
-        }
-    }
-
-    private fun checkParameterKeys(value: Any?) {
-        when (value) {
-            is Map<*, *> -> value.forEach { (key, child) ->
-                require(key != "__proto__" && key != "prototype" && key != "constructor") { "The parameter contains an unsafe key." }
-                checkParameterKeys(child)
-            }
-            is List<*> -> value.forEach(::checkParameterKeys)
         }
     }
 
@@ -334,4 +324,18 @@ internal fun InputState.bindingValues(): Map<String, Any?> {
         output["page"] = page
     }
     return output
+}
+
+internal fun requireSafeParameterKeys(value: Any?, assignmentPaths: Boolean = false) {
+    when (value) {
+        is Map<*, *> -> value.forEach { (key, child) ->
+            fun unsafe(part: Any?) = part == "__proto__" || part == "prototype" || part == "constructor"
+            require(!unsafe(key) && (!assignmentPaths || key !is String ||
+                key.split('.', ':', '/').none { unsafe(it.removePrefix("[]")) })) {
+                "The parameter contains an unsafe key."
+            }
+            requireSafeParameterKeys(child, assignmentPaths)
+        }
+        is List<*> -> value.forEach { requireSafeParameterKeys(it, assignmentPaths) }
+    }
 }

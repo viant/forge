@@ -127,7 +127,8 @@ class MutationCommandRuntime {
         }
         val review = if (scoped) presentation?.reviewedScope else null
         val currentPresentation = if (!scoped) presentationCurrent else {
-            { presentationCurrent() && review?.current(key, bindings.orEmpty(), runtime, window) == true }
+            { presentationCurrent() && presentation?.verifiedSelection?.reviewCurrent() != false &&
+                review?.current(key, bindings.orEmpty(), runtime, window) == true }
         }
         val pending = mutex.withLock {
             val stored = readbacks[key]
@@ -158,6 +159,10 @@ class MutationCommandRuntime {
         if (command.invalidClearFields) return MutationCommandResult(false, "invalid", error = "clearFormFields requires distinct top-level form fields.")
         command.receiptDefinitionError?.let { return MutationCommandResult(false, "invalid", error = it) }
         command.successFormDefinitionError?.let { return MutationCommandResult(false, "invalid", error = it) }
+        if (command.settledFormPatch != null && (command.settledFormPatch.isBlank() ||
+                presentation?.open != true || !presentationCurrent() || command.reconcile?.verify == null)) {
+            return MutationCommandResult(false, "invalid_payload", error = "settledFormPatch requires a named action on a live dialog with verified readback.")
+        }
         val patchForm = command.successFormState.isNotEmpty()
         if (patchForm && (presentation?.open != true || !presentationCurrent())) {
             return MutationCommandResult(false, "invalid", error = "successFormState requires a current submitting dialog.")
@@ -1097,27 +1102,28 @@ class MutationCommandRuntime {
                 }
             }
         } catch (timeout: TimeoutCancellationException) {
-            return failReadback(pending, ownerCurrent(), current(), "The verification read timed out.", timeout)
+            return failReadback(runtime, window, pending, ownerCurrent(), ::current, "The verification read timed out.", timeout)
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) {
-                failReadback(pending, ownerCurrent(), current(), "The verification read was cancelled.", cancelled)
+                failReadback(runtime, window, pending, ownerCurrent(), ::current, "The verification read was cancelled.", cancelled, applyHook = false)
             }
             throw cancelled
         } catch (error: Exception) {
-            return failReadback(pending, ownerCurrent(), current(), "The verification reader could not return records.", error)
+            return failReadback(runtime, window, pending, ownerCurrent(), ::current, "The verification reader could not return records.", error)
         }
         if (result == null || !current()) {
-            return failReadback(pending, ownerCurrent(), current(), "The reader did not confirm the submitted rows.")
+            return failReadback(runtime, window, pending, ownerCurrent(), ::current, "The reader did not confirm the submitted rows.")
         }
         mutex.withLock { if (readbacks[lease.key] === pending) readbacks.remove(lease.key) }
         return completeWriter(runtime, window, pending.source, pending.target, lease.root, lease, pending.invocationId,
             pending.records, null, readbackRows = result, verificationCurrent = ::current).also { outcome ->
-            if (outcome.status == "succeeded") pending.presentation?.verifiedSelection?.dispose()
+            if (outcome.status == "succeeded") pending.presentation?.verifiedSelection?.disposeAfterVerification()
         }
     }
 
-    private suspend fun failReadback(pending: AcknowledgedReadback, ownerCurrent: Boolean, current: Boolean,
-        issue: String, cause: Throwable? = null): MutationCommandResult {
+    private suspend fun failReadback(runtime: ForgeRuntime, window: WindowContext, pending: AcknowledgedReadback,
+        ownerCurrent: Boolean, scopeCurrent: () -> Boolean,
+        issue: String, cause: Throwable? = null, applyHook: Boolean = true): MutationCommandResult {
         val lease = pending.lease
         if (lease.reviewed && !lease.presentationCurrent()) {
             mutex.withLock { if (readbacks[lease.key] === pending) readbacks.remove(lease.key) }
@@ -1125,8 +1131,13 @@ class MutationCommandRuntime {
                 writerStatus = MutationWriterStatus.Succeeded, message = "Saved. The original presentation is no longer current."))
             return MutationCommandResult(true, "superseded", pending.invocationId, writerStatus = MutationWriterStatus.Succeeded)
         }
+        val initiallyCurrent = scopeCurrent()
+        val hasSettlement = initiallyCurrent && applyHook && lease.root.settledFormPatch != null
+        val settlementWarnings = if (hasSettlement) applySettledFormPatch(runtime, window, pending.source, lease.root,
+            "verification_failed", pending.invocationId, pending.records, error = issue, current = scopeCurrent) else emptyList()
+        val current = if (hasSettlement) scopeCurrent() else initiallyCurrent
         val message = if (current) "Saved. $issue" else "Saved. The original verification scope is no longer current."
-        val warnings = listOf(MutationCommandWarning("verify", pending.verification.reader, message))
+        val warnings = listOf(MutationCommandWarning("verify", pending.verification.reader, message)) + settlementWarnings
         mutex.withLock {
             if (readbacks[lease.key] === pending) {
                 pending.retryable = current
@@ -1176,6 +1187,10 @@ class MutationCommandRuntime {
                 syncStatus = MutationSyncStatus.PartialFailure, message = "Saved. Refresh was cancelled.")) }
             throw cancelled
         }
+        if (readbackRows != null && verificationCurrent != null) {
+            warnings += applySettledFormPatch(runtime, window, source, command, "succeeded", invocationId,
+                records, readbackRows, warnings = warnings, current = verificationCurrent)
+        }
         val sync = if (warnings.isEmpty()) MutationSyncStatus.Succeeded else MutationSyncStatus.PartialFailure
         val message = when {
             warnings.isNotEmpty() -> "Saved. Some related data could not be refreshed."
@@ -1196,6 +1211,55 @@ class MutationCommandRuntime {
             warnings = warnings, writerStatus = if (lease.reviewed) MutationWriterStatus.Succeeded else null)
         else MutationCommandResult(true, "succeeded", invocationId, warnings = warnings,
             writerRecords = records.takeIf { readbackRows != null }, readbackRows = readbackRows)
+    }
+
+    private suspend fun applySettledFormPatch(runtime: ForgeRuntime, window: WindowContext, source: DataSourceContext,
+        command: MutationCommandDef, status: String, invocationId: String, records: JsonArray?,
+        readbackRows: List<Map<String, Any?>>? = null, error: String? = null, warnings: List<MutationCommandWarning> = emptyList(),
+        current: () -> Boolean): List<MutationCommandWarning> {
+        val hook = command.settledFormPatch ?: return emptyList()
+        if (!current()) return emptyList()
+        val metadata = window.metadata.peek() ?: return emptyList()
+        val (form, submitted) = synchronized(source.form) {
+            val form = source.peekForm()
+            snapshotInputValue(form) to source.captureFormFields(form.keys)
+        }
+        val result = JsonObject(mapOf(
+            "status" to JsonPrimitive(status),
+            "invocationId" to JsonPrimitive(invocationId),
+            "writerRecords" to (records ?: JsonArray(emptyList())),
+            "readbackRows" to JsonUtil.anyToElement(readbackRows.orEmpty()),
+            "warnings" to JsonArray(warnings.map { JsonObject(mapOf(
+                "stage" to JsonPrimitive(it.stage), "error" to JsonObject(mapOf("message" to JsonPrimitive(it.message)))
+            )) }),
+            "error" to (error?.let { JsonObject(mapOf("message" to JsonPrimitive(it))) } ?: JsonNull)
+        ))
+        val props = JsonObject(mapOf("result" to result, "form" to JsonUtil.anyToElement(form)))
+        return try {
+            val code = metadata.actions?.code?.takeIf(String::isNotBlank) ?: error("The settlement action is unavailable.")
+            val projection = UIActionProjection.invoke(code, hook, metadata.actionNamespace(hook), source.dataSourceRef,
+                runtime.actionSnapshots(mapOf(source.dataSourceRef to source), draftSnapshot = true),
+                JsonUtil.anyToElement(window.peekWindowForm()) as JsonObject, props, JsonObject(metadata.authorizationSnapshot),
+                readOnly = true, windowKey = metadata.windowKey, actionNamespaces = metadata.actionNamespaces, draftSnapshot = true)
+            val value = projection.result
+            if (value == null || value == JsonNull || !current()) return emptyList()
+            require(value is JsonObject && value.keys.all { safeFormField(it) && it !in command.clearFormFields }) {
+                "The settlement action returned an invalid form patch."
+            }
+            requireSafeParameterKeys(value, assignmentPaths = true)
+            val fieldProofs = value.keys.associateWith { field ->
+                submitted[field] ?: DataSourceContext.SubmittedField(false, null, 0L, false)
+            }
+            if (fieldProofs.values.none { it.pending }) synchronized(runtime) {
+                source.applySuccessFormState(value, fieldProofs, current)
+            }
+            emptyList()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (current()) listOf(MutationCommandWarning("settledFormPatch", source.dataSourceRef,
+                "The settlement action $hook could not update the form.")) else emptyList()
+        }
     }
 
     fun resolveConfirmation(command: MutationCommandDef, extras: Map<String, Any?>): String {

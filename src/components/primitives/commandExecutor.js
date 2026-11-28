@@ -5,7 +5,7 @@ import {extractData, isDeferredCacheHitEnvelope} from '../dataSourceExtract.js';
 import {withoutAuthorizationValidationHints} from '../../runtime/canonicalDelivery.js';
 import {resolveParameters} from '../../hooks/parameters.js';
 import {evaluateCondition} from '../../utils/evaluateCondition.js';
-import {resolveSelector, resolveSelectorParts} from '../../utils/selector.js';
+import {assertSafeAssignmentKeys, resolveSelector, resolveSelectorParts} from '../../utils/selector.js';
 import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
 import {applyPrimitiveState, editableCollectionRows, mutationCommandTargetParameters, reconcileEditableCollection} from './editableCollectionModel.js';
 import {prepareResourcePayload, snapshotResourceValue as parameterSnapshot} from './resourceModel.js';
@@ -670,7 +670,7 @@ function childDefinitionError(part, ids) {
     return 'Preparation and cleanup commands require distinct command IDs and writer references.';
   }
   ids.add(part.commandId);
-  if (part.clearFormFields?.length || part.group != null || part.before?.length || part.confirm || part.confirmSelection ||
+  if (part.clearFormFields?.length || part.settledFormPatch != null || part.group != null || part.before?.length || part.confirm || part.confirmSelection ||
       part.serializationGroup || part.reconcile || part.refresh?.length ||
       ['pendingState', 'cleanupState', 'successState', 'successFormState', 'errorState', 'indeterminateState', 'resultState']
         .some(field => Object.keys(part[field] || {}).length)) {
@@ -696,7 +696,8 @@ function validateCommandGroup(command) {
   if (!Array.isArray(command.group) || !command.group.length || !validFormField(command.commandId) ||
       command.dataSourceRef || command.payload || command.reconcile || command.invocationParameter ||
       command.before?.length || command.clearFormFields?.length || command.receiptWhen || command.rejectedWhen ||
-      command.receiptIdentity || [command.cleanupState, command.resultState, command.successFormState].some(map => Object.keys(map || {}).length)) {
+      command.receiptIdentity || command.settledFormPatch != null ||
+      [command.cleanupState, command.resultState, command.successFormState].some(map => Object.keys(map || {}).length)) {
     throw new Error('A command group needs an ID and independent member writers.');
   }
   const ids = new Set([command.commandId]);
@@ -1048,18 +1049,22 @@ function snapshotFormValue(root) {
   }
 }
 
-function captureFormPatch(context, patch, clearFields, open) {
+function submittingForm(context) {
+  return context.signals?.form?.peek?.() ?? context.handlers?.dataSource?.peekFormData?.() ?? {};
+}
+
+function captureFormPatch(context, patch, clearFields, open, property = 'successFormState', form) {
   if (patch == null) return null;
-  if (typeof patch !== 'object' || Array.isArray(patch)) throw new Error('successFormState requires a map of literal fields.');
+  if (typeof patch !== 'object' || Array.isArray(patch)) throw new Error(property + ' requires a map of literal fields.');
   const fields = Object.keys(patch);
   if (!fields.length) return null;
   if (!open || typeof context.handlers?.dataSource?.setEditedFormData !== 'function') {
-    throw new Error('successFormState requires a live submitting dialog form.');
+    throw new Error(property + ' requires a live submitting dialog form.');
   }
-  const form = context.signals?.form?.peek?.() ?? context.handlers.dataSource.peekFormData?.() ?? {};
+  form ??= submittingForm(context);
   const snapshot = new Map(), fileRevisions = new Map();
   for (const field of fields) {
-    if (!validFormField(field) || clearFields?.includes(field)) throw new Error('Invalid or conflicting successFormState field.');
+    if (!validFormField(field) || clearFields?.includes(field)) throw new Error('Invalid or conflicting ' + property + ' field.');
     fileRevisions.set(field, submittedFileRevision(context, field));
     if (Object.hasOwn(form, field)) snapshot.set(field, snapshotFormValue(form[field]));
   }
@@ -1068,12 +1073,63 @@ function captureFormPatch(context, patch, clearFields, open) {
 
 function applyFormPatch(context, {patch, fields, snapshot}) {
   const source = context.handlers.dataSource;
-  const form = context.signals?.form?.peek?.() ?? source.peekFormData?.() ?? {};
+  const form = submittingForm(context);
   if (fields.every(field => Object.hasOwn(form, field) === snapshot.has(field) && equal(form[field], snapshot.get(field)))) {
     source.setEditedFormData({values: {...form, ...patch}});
     return true;
   }
   return false;
+}
+
+// Hooks consume detached snapshots and may use actions registered in the same window.
+export function draftHookContext(context) {
+  const signals = {};
+  for (const key of ['authorization', 'windowForm', 'selection', 'form', 'input']) {
+    const signal = context.signals?.[key];
+    if (!signal) continue;
+    let captured = false, value;
+    const read = () => {
+      if (!captured) {
+        value = parameterSnapshot(signal.peek?.() ?? signal.value);
+        captured = true;
+      }
+      return value;
+    };
+    signals[key] = {peek: read, get value() {return read();},
+      set value(_) {throw new Error('A draft hook cannot change a live signal.');}};
+  }
+  return {
+    identity: {...context.identity}, metadata: {windowKey: context.metadata?.windowKey},
+    authorization: signals.authorization ? signals.authorization.peek() : parameterSnapshot(context.authorization),
+    signals, lookupHandler: name => context.lookupHandler(name),
+  };
+}
+
+function applySettledFormPatch(context, name, {status, invocationId, writerRecords, readbackRows = [], warnings = [], error},
+                               current, clearFields) {
+  if (!name || !current()) return;
+  try {
+    const handler = context.lookupHandler?.(name);
+    if (typeof handler !== 'function') throw new Error('The settledFormPatch handler is unavailable.');
+    if (!current()) return;
+    const form = submittingForm(context);
+    const errorInfo = cause => cause == null ? null : {message: cause.message ?? String(cause)};
+    const result = {status, invocationId, writerRecords, readbackRows,
+      warnings: warnings.map(warning => ({stage: warning.stage, error: errorInfo(warning.error)})), error: errorInfo(error)};
+    const patch = handler({context: draftHookContext(context), result: parameterSnapshot(result), form: snapshotFormValue(form)});
+    if (patch == null) return;
+    if (patch instanceof Promise) patch.catch(() => {});
+    if (typeof patch !== 'object' || typeof patch.then === 'function' ||
+        ![Object.prototype, null].includes(Object.getPrototypeOf(patch))) {
+      throw new Error('settledFormPatch must synchronously return a plain form patch.');
+    }
+    if (!current()) return;
+    assertSafeAssignmentKeys(patch);
+    const captured = captureFormPatch(context, patch, clearFields, true, 'settledFormPatch', form);
+    if (captured && submittedFileChoicesMatch(context, captured) && current()) applyFormPatch(context, captured);
+  } catch (error) {
+    return {stage: 'settledFormPatch', error};
+  }
 }
 
 function submittedFormFields(context, fields) {
@@ -1224,6 +1280,13 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     }
     if (reviewed && !reviewCurrent()) return superseded(false);
     if (needsExactReceipt || lifecycle.dialogId) originalScope = scopeSnapshot();
+    if (command.settledFormPatch != null) {
+      const name = command.settledFormPatch;
+      if (typeof name !== 'string' || !name.trim() || !command.reconcile?.verify || !dialogSignal ||
+          !presentationCurrent() || typeof context.handlers?.dataSource?.setEditedFormData !== 'function') {
+        throw new Error('settledFormPatch requires a named handler on a live dialog footer with verified readback.');
+      }
+    }
     if (command.reconcile?.verify) {
       const spec = command.reconcile;
       const reader = context.Context?.(spec.dataSourceRef);
@@ -1432,7 +1495,14 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       const result = {status: 'succeeded', warnings, invocationId: id};
       const evidence = readbackRows && effectCurrent()
         ? {readbackRows, writerRecords: parameterSnapshot(writer.records)} : null;
-      if (evidence) notifyLifecycle(lifecycle, 'onSettled', {...result, ...evidence});
+      if (evidence) {
+        const settled = {...result, ...evidence};
+        if (command.settledFormPatch) {
+          const warning = applySettledFormPatch(context, command.settledFormPatch, settled, effectCurrent, command.clearFormFields);
+          if (warning) warnings.push(warning);
+        }
+        if (!command.settledFormPatch || effectCurrent()) notifyLifecycle(lifecycle, 'onSettled', settled);
+      }
       if (closesDialog && dialogSignal && effectCurrent()) {
         // A close hook can await application work. Check the invocation's scope
         // again inside the dialog immediately before dismissing its presentation.
@@ -1486,17 +1556,23 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
           ]);
         } catch (error) {
           if (!readbackScopeCurrent()) return supersededVerification();
-          publish(context, key, {phase: 'verification_failed', guarded: true, pending: false, retryAllowed: false,
-            error, message: 'Saved. Verification did not complete. ' + commandErrorMessage(error), writerStatus: 'succeeded', syncStatus: 'verification_failed'});
-          const result = {status: 'verification_failed', writerStatus: 'succeeded', error, invocationId: id};
-          if (!readbackScopeCurrent()) return {accepted: true, ...result};
           const writerRecords = parameterSnapshot(writer.records);
-          notifyLifecycle(lifecycle, 'onSettled', {...result, writerRecords});
+          const result = {status: 'verification_failed', writerStatus: 'succeeded', error, invocationId: id};
+          if (command.settledFormPatch) {
+            const warning = applySettledFormPatch(context, command.settledFormPatch, {...result, writerRecords},
+              readbackScopeCurrent, command.clearFormFields);
+            if (!readbackScopeCurrent()) return supersededVerification();
+            if (warning) result.warnings = [warning];
+          }
+          publish(context, key, {phase: 'verification_failed', guarded: true, pending: false, retryAllowed: false,
+            error, message: 'Saved. Verification did not complete. ' + commandErrorMessage(error),
+            writerStatus: 'succeeded', syncStatus: 'verification_failed', warnings: result.warnings || []});
+          if (readbackScopeCurrent()) notifyLifecycle(lifecycle, 'onSettled', {...result, writerRecords});
           return {accepted: true, ...result, ...(readbackScopeCurrent() ? {writerRecords} : {})};
         } finally {
           clearTimeout(timer);
           if (cancel) controller.signal.removeEventListener('abort', cancel);
-          verificationController = null;
+          if (verificationController === controller) verificationController = null;
         }
         if (!readbackScopeCurrent()) return supersededVerification();
         try { return await completeSuccess(verifiedRows); }

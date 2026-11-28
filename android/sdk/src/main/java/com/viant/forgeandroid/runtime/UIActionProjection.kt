@@ -20,7 +20,8 @@ object UIActionProjection {
         windowKey: String? = null,
         actionNamespaces: List<String> = emptyList(),
         verification: JsonObject = JsonObject(emptyMap()),
-        hookMetadata: JsonObject = JsonObject(emptyMap())
+        hookMetadata: JsonObject = JsonObject(emptyMap()),
+        draftSnapshot: Boolean = false
     ): UIActionProjectionResult {
         val name = namespace?.takeIf { functionName.startsWith("$it.") }
             ?.let { functionName.removePrefix("$it.") } ?: functionName
@@ -36,7 +37,7 @@ object UIActionProjection {
               const module = (
             $code
               );
-              return { run: ({name, source, snapshots, windowForm, props, authorization, readOnly, windowKey, actionNamespaces, verification, hookMetadata}) => {
+              return { run: ({name, source, snapshots, windowForm, props, authorization, readOnly, windowKey, actionNamespaces, verification, hookMetadata, draftSnapshot}) => {
                 const effects = [], contexts = {}; activeEffects = effects;
                 const signal = (state, key, kind, ref) => {
                   const holder = {peek: () => state[key]};
@@ -127,9 +128,23 @@ object UIActionProjection {
                   };
                   contexts[ref]=ctx;return ctx;
                 };
-                const fn=module[name];if(typeof fn!=='function')throw new Error('Missing UI action: '+name);
-                const result=fn({...props,context:contextFor(source)});
+                const draftContext=()=>{
+                  const state=snapshots[source]||{};
+                  const values={form:props.form,input:state.input,selection:state.selection,windowForm,authorization};
+                  const signals={};
+                  for(const [key,value] of Object.entries(values)){
+                    signals[key]={peek:()=>value,get value(){return value;},
+                      set value(_){throw new Error('A draft hook cannot change a live signal.');}};
+                  }
+                  return {identity:{dataSourceRef:source},metadata:{windowKey},authorization,signals,lookupHandler};
+                };
+                const fn=module[name];if(typeof fn!=='function'||(draftSnapshot&&!Object.hasOwn(module,name)))throw new Error('Missing UI action: '+name);
+                const result=fn({...props,context:draftSnapshot?draftContext():contextFor(source)});
                 if(result&&typeof result.then==='function')throw new Error('Async UI actions are unsupported');
+                if(draftSnapshot && result != null &&
+                    (typeof result !== 'object' || ![Object.prototype,null].includes(Object.getPrototypeOf(result)))) {
+                  throw new Error('The settlement action must return a plain form patch.');
+                }
                 let count=0;while(timers.length){if(++count>100)throw new Error('UI action timer limit exceeded');timers.shift()();}
                 if(readOnly && effects.length)throw new Error('Command preparation must not modify window state.');
                 return {effects,result:result===undefined && readOnly ? props.value : result};
@@ -139,7 +154,7 @@ object UIActionProjection {
         val envelope = ActionHookRuntime.invoke(
             wrapper,
             "run",
-            JsonObject(mapOf("name" to JsonPrimitive(name), "source" to JsonPrimitive(source), "snapshots" to snapshots, "windowForm" to windowForm, "props" to props, "authorization" to authorization, "readOnly" to JsonPrimitive(readOnly), "windowKey" to (windowKey?.let(::JsonPrimitive) ?: JsonNull), "actionNamespaces" to JsonUtil.anyToElement(actionNamespaces), "verification" to verification, "hookMetadata" to hookMetadata))
+            JsonObject(mapOf("name" to JsonPrimitive(name), "source" to JsonPrimitive(source), "snapshots" to snapshots, "windowForm" to windowForm, "props" to props, "authorization" to authorization, "readOnly" to JsonPrimitive(readOnly), "windowKey" to (windowKey?.let(::JsonPrimitive) ?: JsonNull), "actionNamespaces" to JsonUtil.anyToElement(actionNamespaces), "verification" to verification, "hookMetadata" to hookMetadata, "draftSnapshot" to JsonPrimitive(draftSnapshot)))
         ) as? JsonObject ?: return UIActionProjectionResult(emptyList(), null)
         val effects = (envelope["effects"] as? JsonArray).orEmpty().mapNotNull { raw ->
             val obj = raw as? JsonObject ?: return@mapNotNull null

@@ -1,6 +1,8 @@
 package com.viant.forgeandroid.runtime
 
 import com.viant.forgeandroid.ui.startControlMutation
+import com.dokar.quickjs.QuickJs
+import com.dokar.quickjs.evaluate
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
@@ -14,11 +16,15 @@ class VerifiedMutationReadbackTest {
     private val confirmed = mapOf("key" to 42, "tenant" to 9, "division" to "A", "label" to null)
     private fun inputs(id: Int = 42) = mapOf("items" to listOf(mapOf("id" to id, "name" to null)))
 
-    private class Fixture(val scope: CoroutineScope, server: MockWebServer? = null, readerMethod: String = "POST") {
+    private class Fixture(val scope: CoroutineScope, server: MockWebServer? = null, readerMethod: String = "POST", withSettlement: Boolean = false) {
         val runtime = ForgeRuntime(if (server == null) emptyMap() else mapOf("fixture" to EndpointConfig(server.url("/").toString())), scope)
+        private val settlement = if (withSettlement) """
+             "actions":{"code":"({settle:({context,result,form})=>({settlement:result.status,invocation:result.invocationId,receipt:result.writerRecords[0].warning,readCount:result.readbackRows.length,prior:form.settlement||null,owner:context.signals.authorization.peek().principal.subject,errorPresent:!!result.error?.message})})"},
+        """.trimIndent() else ""
         val metadata = JsonUtil.json.decodeFromJsonElement(WindowMetadata.serializer(), normalizeWindowMetadataJson(
             JsonUtil.json.parseToJsonElement("""
             {"namespace":"Items","view":{"content":{}},"authorizationSnapshot":{"principal":{"subject":"owner"}},
+             $settlement
              "dataSource":{"draft":{"autoFetch":false},"parent":{"autoFetch":false,"uniqueKey":[{"field":"key"}]},
                  "writer":{"autoFetch":false,"service":{"endpoint":"fixture","uri":"/v1/api/datasources/writer/fetch","method":"POST"}},
                  "reader":{"autoFetch":false,"service":{"endpoint":"fixture","uri":"/v1/api/datasources/reader/fetch","method":"$readerMethod"},
@@ -105,6 +111,66 @@ class VerifiedMutationReadbackTest {
             assertFalse(f.window.dialogSignal("edit").peek().open)
             assertEquals("retained", f.window.peekWindowForm()["writerWarning"])
         } finally { scope.cancel() }
+    }
+
+    @Test fun settledFormPatchUsesOriginalReceiptOnFailureAndReadOnlyRetry() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        ActionHookRuntime.testScriptEvaluator = { script ->
+            val js = QuickJs.create(Dispatchers.Default)
+            try { js.evaluate<String>(script) } finally { js.close() }
+        }
+        try {
+            for (handler in listOf("settle", "missing")) {
+                val f = Fixture(scope, withSettlement = true)
+                val command = f.command.copy(settledFormPatch = handler)
+                val requests = CopyOnWriteArrayList<String>()
+                var reads = 0
+                val readerError = HttpResponseException(503, "POST", "http://fixture.invalid/reader")
+                f.runtime.registerDataSourceLoader { request ->
+                    requests += request.dataSourceRef
+                    when (request.dataSourceRef) {
+                        "writer" -> ForgeRuntime.DataSourceFetchResult(rows = listOf(acknowledged))
+                        "reader" -> if (++reads == 1) throw readerError else ForgeRuntime.DataSourceFetchResult(rows = listOf(confirmed))
+                        else -> ForgeRuntime.DataSourceFetchResult()
+                    }
+                }
+                val failed = f.submit(inputs(), cmd = command).await()
+                assertEquals("verification_failed", failed.status)
+                assertSame(readerError, failed.cause)
+                assertEquals(JsonUtil.anyToElement(listOf(acknowledged)).jsonArray, failed.writerRecords)
+                val failureForm = f.source.peekForm()
+                if (handler == "settle") {
+                    assertEquals("verification_failed", failureForm["settlement"])
+                    assertEquals(true, failureForm["errorPresent"])
+                    assertEquals(0, (failureForm["readCount"] as Number).toInt())
+                } else {
+                    assertTrue(failureForm.isEmpty())
+                    assertEquals(listOf("verify", "settledFormPatch"), failed.warnings.map { it.stage })
+                }
+                val succeeded = f.submit(inputs(99), failed.invocationId, command).await()
+                assertEquals("succeeded", succeeded.status)
+                assertEquals(failed.invocationId, succeeded.invocationId)
+                assertEquals(failed.writerRecords, succeeded.writerRecords)
+                assertEquals(JsonUtil.anyToElement(listOf(confirmed)), JsonUtil.anyToElement(succeeded.readbackRows))
+                val successForm = f.source.peekForm()
+                if (handler == "settle") {
+                    assertEquals("succeeded", successForm["settlement"])
+                    assertEquals("verification_failed", successForm["prior"])
+                    assertEquals(failed.invocationId, successForm["invocation"])
+                    assertEquals("retained", successForm["receipt"])
+                    assertEquals(1, (successForm["readCount"] as Number).toInt())
+                    assertEquals("owner", successForm["owner"])
+                    assertEquals(false, successForm["errorPresent"])
+                } else {
+                    assertTrue(successForm.isEmpty())
+                    assertEquals(listOf("settledFormPatch"), succeeded.warnings.map { it.stage })
+                }
+                assertEquals(listOf("writer", "reader", "reader", "related"), requests)
+            }
+        } finally {
+            ActionHookRuntime.testScriptEvaluator = null
+            scope.cancel()
+        }
     }
 
     @Test fun wireReaderPostsUncachedTypedIdsWithoutConfiguredAmbientParameters() = runBlocking {

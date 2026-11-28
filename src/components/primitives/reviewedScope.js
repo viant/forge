@@ -50,7 +50,7 @@ function principal(context) {
     return (live ? live.peek() : context?.authorization)?.principal;
 }
 
-export function captureDialogReview(context, dialogId, parameters, props) {
+export function captureDialogReview(context, dialogId, parameters, props, selectionCurrent) {
     const dialogs = context?.metadata?.dialogs;
     if (!Array.isArray(dialogs)) return;
     const plans = plansFor(dialogs).get(dialogId);
@@ -67,7 +67,7 @@ export function captureDialogReview(context, dialogId, parameters, props) {
     // Unlike launch args used for form binding, this evidence is neither mutable by
     // a draft nor carried through persistence and restoration.
     Object.defineProperty(props, reviewKey, {value: {
-        values, keys, subject: actor.subject, issuer: actor.issuer ?? null, tenantId: actor.tenantId ?? null,
+        values, keys, selectionCurrent, subject: actor.subject, issuer: actor.issuer ?? null, tenantId: actor.tenantId ?? null,
     }});
 }
 
@@ -84,7 +84,8 @@ export function reviewedActorCurrent(context, props) {
 export function reviewedScopeCurrent(context, matches, props) {
     const review = props?.[reviewKey], plan = planFor(matches);
     if (!plan || !review?.keys.has(plan.key)) return false;
-    const current = reviewedActorCurrent(context, props) && plan.fields.every(({parameter, source, dataSourceRef, path}) => {
+    const current = reviewedActorCurrent(context, props) && review.selectionCurrent?.() !== false &&
+        plan.fields.every(({parameter, source, dataSourceRef, path}) => {
             const owner = dataSourceRef ? context.Context?.(dataSourceRef) : context;
             const value = resolveSelectorParts(owner?.signals?.[source]?.peek?.(), path, true);
             const original = review.values.get(parameter);

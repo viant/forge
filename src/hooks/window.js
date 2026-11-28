@@ -831,7 +831,8 @@ export function useWindowHandlers(windowId) {
 
 
     const openDialog = (props = {}) => {
-        const { execution = {}, parameters = {} } = props;
+        const { preparedReview, ...presentation } = props;
+        const { execution = {}, parameters = {} } = presentation;
         const { args = [] } = execution;
 
         if (args.length === 0) throw new Error('args[0] (dialog id) required');
@@ -889,8 +890,9 @@ export function useWindowHandlers(windowId) {
             ? explicitParameters
             : inboundParams;
 
-        const presentationProps = {...props, ...options, parameters};
-        captureDialogReview(props.context || getWindowContext(windowId), dialogId, argsObj, presentationProps);
+        const presentationProps = {...presentation, ...options, parameters};
+        captureDialogReview(props.context || getWindowContext(windowId), dialogId, preparedReview?.parameters ?? argsObj,
+            presentationProps, preparedReview?.selectionCurrent);
 
         // Set dialog signal (open + props + args) in a single write to avoid reactive cycles
         try {
@@ -910,7 +912,7 @@ export function useWindowHandlers(windowId) {
         } catch (_) {
             // Fallback to legacy helper
             openViewDialog(dialogSignal, {
-                ...props,
+                ...presentation,
                 ...options,
                 parameters,
             });

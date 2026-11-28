@@ -1399,7 +1399,8 @@ public actor ForgeRuntime {
         outbound: PendingDialog? = nil,
         waiter: CheckedContinuation<[String: JSONValue]?, Never>? = nil,
         selectionFence: DialogSelectionFence? = nil,
-        expected: DialogState? = nil
+        expected: DialogState? = nil,
+        reviewArguments: [String: JSONValue]? = nil
     ) async -> UUID? {
         let key = "\(windowID)Dialog\(dialogID)"
         let sig = await signals.dialog(dialogID: key)
@@ -1435,7 +1436,7 @@ public actor ForgeRuntime {
         }
         session.id = id
         if let dialog, !dialog.reviewedPlans.isEmpty, let metadata {
-            session.review = ReviewedDialogPresentation(dialog.reviewedPlans, authorization: metadata.authorizationSnapshot, arguments: parameters)
+            session.review = ReviewedDialogPresentation(dialog.reviewedPlans, authorization: metadata.authorizationSnapshot, arguments: reviewArguments ?? parameters)
         }
         session.selectionFence = selectionFence
         if let waiter {
