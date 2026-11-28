@@ -61,6 +61,9 @@ data class MutationCommandDef(
     internal val checksReceipt get() = receiptWhen != null || receiptIdentity != null
     @kotlinx.serialization.Transient
     internal val receiptDefinitionError = when {
+        receiptIdentity?.validEnvelope == false -> "receiptIdentity.envelopeField requires a distinct, safe top-level field name."
+        receiptIdentity?.envelopeField != null && reconcile?.resultPath != null ->
+            "receiptIdentity.envelopeField cannot be combined with reconcile.resultPath."
         receiptIdentity?.valid == false -> "receiptIdentity requires safe identity fields and exactly one of generated, submittedRows or submittedValues."
         rejectedWhen != null && !checksReceipt -> "rejectedWhen requires receiptWhen or receiptIdentity."
         receiptWhen != null && acceptedReceipt == null || rejectedWhen != null && rejectedReceipt == null ->

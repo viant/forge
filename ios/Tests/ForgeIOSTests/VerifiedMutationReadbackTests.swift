@@ -59,7 +59,7 @@ final class VerifiedMutationReadbackTests: XCTestCase {
         ]))
     }
 
-    private func footer(generated: Bool, timeoutMs: Int = 30_000, settledFormPatch: String? = nil) throws -> ActionDef {
+    private func footer(generated: Bool, timeoutMs: Int = 30_000, settledFormPatch: String? = nil, envelopeField: String? = nil, conflictingPath: Bool = false) throws -> ActionDef {
         var verify: [String: Any] = [
             "idsParameter": "acknowledgedIds", "fields": ["name": "label", "absent": "missingInReader"],
             "scope": [
@@ -68,11 +68,14 @@ final class VerifiedMutationReadbackTests: XCTestCase {
             ],
         ]
         if generated { verify["submittedRows"] = "items" }
-        let receiptIdentity: [String: Any] = generated ? ["field": "id", "generated": true] : ["field": "id", "submittedRows": "items"]
+        var receiptIdentity: [String: Any] = generated ? ["field": "id", "generated": true] : ["field": "id", "submittedRows": "items"]
+        receiptIdentity["envelopeField"] = envelopeField
+        var reconcile: [String: Any] = ["mode": "refetch", "dataSourceRef": "reader", "identityField": "key", "verify": verify]
+        if envelopeField == nil || conflictingPath { reconcile["resultPath"] = "0.data" }
         var command: [String: Any] = [
                 "commandId": "submit", "dataSourceRef": "writer", "prepare": "submit", "timeoutMs": timeoutMs,
                 "receiptIdentity": receiptIdentity,
-                "reconcile": ["mode": "refetch", "dataSourceRef": "reader", "identityField": "key", "resultPath": "0.data", "verify": verify],
+                "reconcile": reconcile,
             "resultState": ["writerWarning": ["0.warning"]], "successState": ["completed": true], "refresh": [["dataSourceRef": "related"]],
         ]
         if let settledFormPatch { command["settledFormPatch"] = settledFormPatch }
@@ -191,6 +194,76 @@ final class VerifiedMutationReadbackTests: XCTestCase {
         XCTAssertEqual(state["completed"], .bool(true))
         let dialog = await runtime.dialogState(windowID: id, dialogID: "edit")
         XCTAssertFalse(dialog.open)
+    }
+
+    func testStrictReceiptAcceptsBothShapesAndRetriesOnlyReadback() async throws {
+        for receipt in [writerReceipt().rows, [["id": JSONValue.number(42), "warning": .string("retained")]]] {
+            let (runtime, id, journal) = try await seeded()
+            let action = try footer(generated: false, envelopeField: "data")
+            let row = goodRow
+            await runtime.registerDataSourceLoader { request in
+                let attempt = await journal.record(request)
+                switch request.dataSourceRef {
+                case "writer": return .init(rows: receipt)
+                case "reader":
+                    XCTAssertEqual(request.resolvedInputs["acknowledgedIds"], .array([.number(42)]))
+                    if attempt == 1 { throw URLError(.timedOut) }
+                    return .init(rows: [row])
+                default: return .init()
+                }
+            }
+            let failed = await submit(runtime, id, action)
+            XCTAssertEqual(failed?.status, "verification_failed")
+            XCTAssertEqual(failed?.writerRecords, receipt.map(JSONValue.object))
+            let verified = await submit(runtime, id, action)
+            XCTAssertEqual(verified?.status, "succeeded")
+            XCTAssertEqual(verified?.writerRecords, receipt.map(JSONValue.object))
+            XCTAssertEqual(verified?.readbackRows, [row])
+            let calls = await journal.requests.map(\.dataSourceRef)
+            XCTAssertEqual(calls, ["writer", "reader", "reader", "related"])
+            let fields = await runtime.windowFormJSONValue(windowID: id)
+            XCTAssertEqual(fields["writerWarning"], .string("retained"))
+        }
+    }
+
+    func testStrictReceiptRejectsAmbiguousShapesAndConfiguration() async throws {
+        let flat: [String: JSONValue] = ["id": .number(42)]
+        let wrapper = writerReceipt().rows[0]
+        let malformed: [[[String: JSONValue]]] = [
+            [flat, wrapper], [wrapper, wrapper], [wrapper.merging(flat) { old, _ in old }],
+            [wrapper.merging(["id": .null]) { old, _ in old }],
+            [["data": .object(flat)]], [["data": .array([.string("42")])]],
+            [["data": .array([.object(wrapper)])]],
+            [["data": .array([.object(flat), .object(flat)])]],
+            [["data": .array([.object(["id": .string("42")])])]], [["data": .array([.object([:])])]],
+        ]
+        for rows in malformed {
+            let (runtime, id, journal) = try await seeded()
+            let action = try footer(generated: false, envelopeField: "data")
+            await runtime.registerDataSourceLoader { request in
+                _ = await journal.record(request)
+                return .init(rows: rows)
+            }
+            let failed = await submit(runtime, id, action)
+            XCTAssertEqual(failed?.status, "indeterminate")
+            let state = await runtime.mutationCommandState(windowID: id, command: try XCTUnwrap(action.footerCommand))
+            XCTAssertFalse(state.retryAllowed)
+            _ = await submit(runtime, id, action)
+            let calls = await journal.requests.map(\.dataSourceRef)
+            XCTAssertEqual(calls, ["writer"])
+        }
+        for (field, conflict) in [("data.nested", false), ("__proto__", false), ("id", false), ("data", true)] {
+            let (runtime, id, journal) = try await seeded()
+            let action = try footer(generated: false, envelopeField: field, conflictingPath: conflict)
+            await runtime.registerDataSourceLoader { request in
+                _ = await journal.record(request)
+                return .init()
+            }
+            let failed = await submit(runtime, id, action)
+            XCTAssertEqual(failed?.status, "invalid_payload")
+            let calls = await journal.requests
+            XCTAssertTrue(calls.isEmpty)
+        }
     }
 
     func testSettledFormPatchUsesOriginalReceiptOnFailureAndReadOnlyRetry() async throws {
@@ -460,12 +533,12 @@ final class VerifiedMutationReadbackTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [VerifiedReadbackURLProtocol.self]
         let session = URLSession(configuration: configuration)
-        for method in ["POST", "GET", "DELETE"] {
+        for (method, envelopeField) in [("POST", nil as String?), ("POST", "data"), ("GET", nil), ("DELETE", nil)] {
             let runtime = ForgeRuntime(windowMetadataBaseURL: URL(string: "https://fixture.test")!, session: session)
             let window = await runtime.openWindowInline(key: "items", title: "Items", metadata: try metadata(httpReaderMethod: method))
             _ = await runtime.presentDialog(windowID: window.id, dialogID: "edit")
             await runtime.setWindowFormValue(windowID: window.id, values: ["tenantId": .number(9), "division": .string("A")], bumpPrefillRevision: false)
-            let result = await submit(runtime, window.id, try footer(generated: true))
+            let result = await submit(runtime, window.id, try footer(generated: true, envelopeField: envelopeField))
             if method == "POST" {
                 XCTAssertEqual(result?.status, "succeeded", result?.error ?? "")
                 XCTAssertEqual(result?.readbackRows, [goodRow])

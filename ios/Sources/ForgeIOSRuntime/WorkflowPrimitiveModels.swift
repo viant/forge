@@ -24,13 +24,15 @@ public struct MutationReceiptIdentityDef: Codable, Sendable {
     public let submittedValues: String?
     public let submittedField: String?
     public let generated: Bool?
+    public let envelopeField: String?
 
-    public init(field: String, submittedRows: String? = nil, submittedField: String? = nil, generated: Bool? = nil, submittedValues: String? = nil) {
+    public init(field: String, submittedRows: String? = nil, submittedField: String? = nil, generated: Bool? = nil, submittedValues: String? = nil, envelopeField: String? = nil) {
         self.field = field
         self.submittedRows = submittedRows
         self.submittedValues = submittedValues
         self.submittedField = submittedField
         self.generated = generated
+        self.envelopeField = envelopeField
     }
 }
 
@@ -135,7 +137,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         refresh: [RefreshSpec] = [],
         settledFormPatch: String? = nil
     ) {
-        self.beforeValidationError = Self.validateBefore(before, root: commandId ?? dataSourceRef, fields: clearFormFields, successFormState: successFormState, receiptWhen: receiptWhen, rejectedWhen: rejectedWhen, receiptIdentity: receiptIdentity)
+        self.beforeValidationError = Self.validateBefore(before, root: commandId ?? dataSourceRef, fields: clearFormFields, successFormState: successFormState, receiptWhen: receiptWhen, rejectedWhen: rejectedWhen, receiptIdentity: receiptIdentity, reconcile: reconcile)
         self.before = before
         self.group = group
         self.commandId = commandId
@@ -213,10 +215,16 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         return UInt32(parts[0]).map(String.init) == parts[0] && parts.dropFirst().allSatisfy(isPlainID)
     }
 
-    private static func identityError(_ identity: MutationReceiptIdentityDef?) -> String? {
+    private static func identityError(_ identity: MutationReceiptIdentityDef?, reconcile: ReconcileSpec?) -> String? {
         guard let identity else { return nil }
         func safe(_ path: String) -> Bool { !path.isEmpty && path.components(separatedBy: ".").allSatisfy(isPlainID) }
         guard safe(identity.field), identity.submittedField.map(safe) ?? true else { return "receiptIdentity requires safe field paths." }
+        if let envelopeField = identity.envelopeField {
+            guard isPlainID(envelopeField), identity.field.split(separator: ".").first.map(String.init) != envelopeField else {
+                return "receiptIdentity.envelopeField requires a distinct, safe top-level field name."
+            }
+            guard reconcile?.resultPath == nil else { return "receiptIdentity.envelopeField cannot be combined with reconcile.resultPath." }
+        }
         if identity.generated == true {
             guard identity.submittedRows == nil, identity.submittedValues == nil, identity.submittedField == nil else {
                 return "Generated receiptIdentity cannot specify submitted values, rows or field."
@@ -231,7 +239,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         return nil
     }
 
-    private static func validateBefore(_ steps: [MutationBeforeStepDef]?, root: String, fields: [String], successFormState: [String: JSONValue], receiptWhen: DashboardConditionDef?, rejectedWhen: DashboardConditionDef?, receiptIdentity: MutationReceiptIdentityDef?) -> String? {
+    private static func validateBefore(_ steps: [MutationBeforeStepDef]?, root: String, fields: [String], successFormState: [String: JSONValue], receiptWhen: DashboardConditionDef?, rejectedWhen: DashboardConditionDef?, receiptIdentity: MutationReceiptIdentityDef?, reconcile: ReconcileSpec?) -> String? {
         var seen = Set<String>()
         for field in fields where !isPlainID(field) || !seen.insert(field).inserted {
             return "Fields cleared by a command must be distinct, top-level names."
@@ -241,13 +249,13 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
             guard !seen.contains(field) else { return "successFormState and clearFormFields cannot target the same field." }
         }
         if let error = writerReceiptError(receiptWhen, rejectedWhen, receiptIdentity) { return error }
-        if let error = identityError(receiptIdentity) { return error }
+        if let error = identityError(receiptIdentity, reconcile: reconcile) { return error }
         guard let steps else { return nil }
         var ids = Set([root])
         for step in steps {
             if step.command.reviewedScope != nil || step.cleanup?.reviewedScope != nil { return "Only a root dialog command can declare reviewedScope." }
             if let error = writerReceiptError(step.command.receiptWhen, step.command.rejectedWhen, step.command.receiptIdentity) { return error }
-            if let error = identityError(step.command.receiptIdentity) { return error }
+            if let error = identityError(step.command.receiptIdentity, reconcile: step.command.reconcile) { return error }
             if step.cleanup?.receiptIdentity != nil { return "Cleanup commands do not support receiptIdentity." }
             if step.cleanup?.rejectedWhen != nil { return "Cleanup commands do not support rejectedWhen." }
             if let condition = step.cleanup?.receiptWhen, !isReceiptCondition(condition) { return "Cleanup conditions may read only their invocation records." }
@@ -354,7 +362,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         indeterminateState = try values.decodeIfPresent([String: JSONValue].self, forKey: .indeterminateState) ?? [:]
         reconcile = try values.decodeIfPresent(ReconcileSpec.self, forKey: .reconcile)
         refresh = try values.decodeIfPresent([RefreshSpec].self, forKey: .refresh) ?? []
-        beforeValidationError = Self.validateBefore(before, root: commandId ?? dataSourceRef, fields: clearFormFields, successFormState: successFormState, receiptWhen: receiptWhen, rejectedWhen: rejectedWhen, receiptIdentity: receiptIdentity)
+        beforeValidationError = Self.validateBefore(before, root: commandId ?? dataSourceRef, fields: clearFormFields, successFormState: successFormState, receiptWhen: receiptWhen, rejectedWhen: rejectedWhen, receiptIdentity: receiptIdentity, reconcile: reconcile)
     }
 }
 

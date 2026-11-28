@@ -19,7 +19,7 @@ export async function runVerificationProbe(operation, {signal, current, attempts
     return null;
 }
 
-export function createFieldVerification(windowId, {key, editor, matches, joinPending = false, onChange, onSettled}) {
+export function createFieldVerification(windowId, {key, editor, matches, joinPending = false, retainCancellation = false, onChange, onSettled}) {
     const owner = context => context?.signals?.windowControl;
     function read(context) {
         const entry = owner(context)?.[receipts]?.get(key);
@@ -70,7 +70,7 @@ export function createFieldVerification(windowId, {key, editor, matches, joinPen
                 Object.assign(entry, {status:'complete', result});
             } catch (error) {
                 if (!entry.current()) return null;
-                if (canceled(error)) {
+                if (canceled(error) && !retainCancellation) {
                     invalidate(context);
                     return null;
                 }

@@ -226,6 +226,92 @@ class VerifiedMutationReadbackTest {
         }
     }
 
+    private fun Fixture.strictCommand(): MutationCommandDef = command.copy(
+        receiptIdentity = checkNotNull(command.receiptIdentity).copy(envelopeField = "data"),
+        reconcile = checkNotNull(command.reconcile).copy(resultPath = null)
+    )
+
+    @Test fun strictReceiptAcceptsBothWireShapesAndRetriesOnlyReadback() = runBlocking {
+        val flat = mapOf("id" to 42, "warning" to "retained")
+        for (receipt in listOf(listOf(flat), listOf(acknowledged))) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            MockWebServer().use { server ->
+                try {
+                    val raw = JsonUtil.anyToElement(receipt).jsonArray
+                    server.enqueue(MockResponse().setBody("""{"data":$raw}"""))
+                    server.enqueue(MockResponse().setResponseCode(503))
+                    server.enqueue(MockResponse().setBody("""{"data":[{"key":42,"tenant":9,"division":"A","label":null}]}"""))
+                    server.enqueue(MockResponse().setBody("""{"data":[]}"""))
+                    server.start()
+                    val f = Fixture(scope, server)
+                    val command = f.strictCommand()
+                    val failed = f.submit(inputs(), cmd = command).await()
+                    assertEquals("verification_failed", failed.status, failed.error)
+                    assertEquals(raw, failed.writerRecords)
+                    val verified = f.submit(inputs(99), retry = failed.invocationId, cmd = command).await()
+                    assertEquals("succeeded", verified.status, verified.error)
+                    assertEquals(raw, verified.writerRecords)
+                    assertEquals(4, server.requestCount)
+                    val requests = List(4) { server.takeRequest() }
+                    assertEquals(listOf("writer", "reader", "reader", "related"), requests.map {
+                        checkNotNull(it.path).substringAfter("/datasources/").substringBefore("/")
+                    })
+                    for (reader in requests.subList(1, 3)) {
+                        val payload = JsonUtil.json.parseToJsonElement(reader.body.readUtf8()).jsonObject
+                        assertEquals(JsonArray(listOf(JsonPrimitive(42))), payload["inputs"]?.jsonObject?.get("acknowledgedIds"))
+                    }
+                } finally { scope.cancel() }
+            }
+        }
+    }
+
+    @Test fun strictReceiptRejectsAmbiguousShapesAndConfiguration() = runBlocking {
+        val flat = mapOf("id" to 42)
+        val malformed = listOf(
+            listOf(flat, acknowledged), listOf(acknowledged, acknowledged),
+            listOf(acknowledged + flat), listOf(acknowledged + ("id" to null)),
+            listOf(mapOf("data" to flat)), listOf(mapOf("data" to listOf("42"))),
+            listOf(mapOf("data" to listOf(acknowledged))), listOf(mapOf("data" to listOf(flat, flat))),
+            listOf(mapOf("data" to listOf(mapOf("id" to "42")))), listOf(mapOf("data" to listOf(emptyMap<String, Any?>())))
+        )
+        for (rows in malformed) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                val f = Fixture(scope)
+                val command = f.strictCommand()
+                val requests = CopyOnWriteArrayList<String>()
+                f.runtime.registerDataSourceLoader { request ->
+                    requests += request.dataSourceRef
+                    ForgeRuntime.DataSourceFetchResult(rows = rows)
+                }
+                val failed = f.submit(inputs(), cmd = command).await()
+                assertEquals("indeterminate", failed.status)
+                assertFalse(f.state().retryAllowed)
+                f.submit(inputs(), retry = failed.invocationId, cmd = command).await()
+                f.submit(inputs(), cmd = command).await()
+                assertEquals(listOf("writer"), requests)
+            } finally { scope.cancel() }
+        }
+        for ((field, path) in listOf("data.nested" to null, "__proto__" to null, "id" to null, "data" to "0.data")) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                val f = Fixture(scope)
+                val strict = f.strictCommand()
+                val command = strict.copy(
+                    receiptIdentity = checkNotNull(strict.receiptIdentity).copy(envelopeField = field),
+                    reconcile = checkNotNull(strict.reconcile).copy(resultPath = path)
+                )
+                val requests = CopyOnWriteArrayList<String>()
+                f.runtime.registerDataSourceLoader { request ->
+                    requests += request.dataSourceRef
+                    ForgeRuntime.DataSourceFetchResult()
+                }
+                assertEquals("invalid", f.submit(inputs(), cmd = command).await().status)
+                assertTrue(requests.isEmpty())
+            } finally { scope.cancel() }
+        }
+    }
+
     @Test fun wireReaderPostsUncachedTypedIdsWithoutConfiguredAmbientParameters() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         MockWebServer().use { server ->

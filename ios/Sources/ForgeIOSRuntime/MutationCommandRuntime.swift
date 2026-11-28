@@ -33,6 +33,17 @@ private func mutationIdentitySet(_ rows: [JSONValue], field: String?) -> Set<Mut
     return ids
 }
 
+private func strictReceiptIdentityRows(_ rows: [JSONValue], envelopeField: String, identityField: String) -> [JSONValue]? {
+    if rows.count == 1, let wrapper = rows.first, let enveloped = wrapper.objectValue?[envelopeField] {
+        guard resourceResolveValue(wrapper, components: identityField.split(separator: "."), strictIndices: true) == nil,
+              let unwrapped = enveloped.arrayValue,
+              unwrapped.allSatisfy({ $0.objectValue.map { $0[envelopeField] == nil } == true }) else { return nil }
+        return unwrapped
+    }
+    guard rows.allSatisfy({ $0.objectValue.map { $0[envelopeField] == nil } == true }) else { return nil }
+    return rows
+}
+
 public enum MutationCommandPhase: String, Codable, Sendable {
     case idle
     case validating
@@ -1381,7 +1392,9 @@ extension ForgeRuntime {
             }
             var verification = input.verification
             if !compensating, let identity = command.receiptIdentity {
-                let identityRows = if verification != nil, let path = command.reconcile?.resultPath {
+                let identityRows = if let envelopeField = identity.envelopeField {
+                    rows.flatMap { strictReceiptIdentityRows($0, envelopeField: envelopeField, identityField: identity.field) }
+                } else if verification != nil, let path = command.reconcile?.resultPath {
                     rows.flatMap { Self.readbackValue(.array($0), path: path)?.arrayValue }
                 } else { rows }
                 let actual = identityRows.flatMap { mutationIdentitySet($0, field: identity.field) }

@@ -446,6 +446,10 @@ function validateWriterReceipt(command) {
     (spec.submittedField != null && (spec.submittedRows == null || !validIdentityPath(spec.submittedField))))) {
     throw new Error('receiptIdentity requires a safe field and either generated or a submitted row selector.');
   }
+  if (spec?.envelopeField != null && (!validFormField(spec.envelopeField)
+      || spec.field.split('.')[0] === spec.envelopeField || command.reconcile?.resultPath !== undefined)) {
+    throw new Error('receiptIdentity.envelopeField requires a distinct top-level field and cannot be combined with reconcile.resultPath.');
+  }
   validateReadback(command);
   if (command.rejectedWhen != null && command.receiptWhen == null && command.receiptIdentity == null)
     throw new Error('rejectedWhen requires receiptWhen or receiptIdentity.');
@@ -647,11 +651,25 @@ async function verifyReadback(readback, acknowledgements, command, id, signal) {
   return parameterSnapshot(records);
 }
 
+// Preserve the outer rows for receipt conditions and settlement warnings.
+function receiptRows(rows, command) {
+  const spec = command.receiptIdentity;
+  if (!spec?.envelopeField) {
+    return command.reconcile?.verify && command.reconcile.resultPath !== undefined
+      ? identityValue(rows, command.reconcile.resultPath.split('.')) : rows;
+  }
+  const wrapperKey = spec.envelopeField;
+  const claimsWrapper = row => row != null && typeof row === 'object' && Object.hasOwn(row, wrapperKey);
+  if (!Array.isArray(rows) || !rows.some(claimsWrapper)) return rows;
+  if (rows.length !== 1 || identityValue(rows[0], spec.field.split('.')) !== undefined) return undefined;
+  const nested = rows[0][wrapperKey];
+  return Array.isArray(nested) && !nested.some(claimsWrapper) ? nested : undefined;
+}
+
 function classifyWriterReceipt(writer, command, expected) {
   if ((!command.receiptIdentity && !command.receiptWhen) || writer.status !== 'succeeded') return writer;
   const rows = writer.records;
-  const identityRows = command.reconcile?.verify && command.reconcile.resultPath !== undefined
-    ? identityValue(rows, command.reconcile.resultPath.split('.')) : rows;
+  const identityRows = receiptRows(rows, command);
   const rejected = command.rejectedWhen ? receiptCondition(command.rejectedWhen, rows) : false;
   if (rejected === true) {
     const message = rows[0]?.message;

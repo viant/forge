@@ -155,7 +155,7 @@ it('retains a producer rejection across host rerenders, then scopes feedback to 
 
 let readbackFixture = 0;
 async function mountReadback({generated = false, resultPath = '0.data', settle, missingSettlementHandler = false,
-    keepOpen = false, writeReply} = {}) {
+    keepOpen = false, writeReply, envelopeField} = {}) {
     const id = 'verified-footer-' + ++readbackFixture;
     const host = document.createElement('div'); document.body.append(host);
     const root = createRoot(host);
@@ -180,6 +180,10 @@ async function mountReadback({generated = false, resultPath = '0.data', settle, 
             fields: {label: 'title'},
         }},
     };
+    if (envelopeField) {
+        command.receiptIdentity.envelopeField = envelopeField;
+        delete command.reconcile.resultPath;
+    }
     const dialogs = [{id: 'form', title: 'Edit', dataSourceRef: 'draft', fetchOnOpen: false,
         content: {dataSourceRef: 'draft', fetchData: false},
         actions: [{id: 'save', label: 'Apply', close: !keepOpen, mutationCommand: command}, {id: 'cancel', label: 'Dismiss', close: true}]}];
@@ -351,6 +355,27 @@ it('verifies the generated identity with the submitted row', async () => {
         expect(v.invocations.map(r => r.dataSourceRef)).toEqual(['write', 'read']);
         expect(v.invocations[1].options.inputParameters.keys).toEqual([19]);
     } finally {await v.close();}
+});
+
+it('admits flat identities or one complete envelope and preserves the original writer rows', async () => {
+    const flat = [{key: 7, marker: 'accepted'}, {key: 8}];
+    const wrapped = {marker: 'accepted', records: flat, messages: ['retained warning']};
+    for (const [rows, valid] of [[flat, true], [[wrapped], true], [[wrapped, wrapped], false],
+        [[wrapped, flat[0]], false], [[{...wrapped, key: 7}], false],
+        [[{...wrapped, records: [{key: 7, records: []}, {key: 8}]}], false],
+        [[{...wrapped, records: [flat[0], flat[0]]}], false]]) {
+        const evidence = [];
+        const v = await mountReadback({envelopeField: 'records', keepOpen: true,
+            settle: ({result}) => {evidence.push(result); return null;}, writeReply: () => ({rows})});
+        try {
+            v.setReply(() => ({rows: v.stored().map(row => ({...row, title: null}))}));
+            await turn(() => v.buttons('Apply').click());
+            await until(() => getCommandState(v.draft, v.command).phase === (valid ? 'succeeded' : 'indeterminate'));
+            expect(v.invocations.map(call => call.dataSourceRef)).toEqual(valid ? ['write', 'read'] : ['write']);
+            if (valid) expect(evidence[0].writerRecords).toEqual(rows);
+            else expect(evidence).toEqual([]);
+        } finally {await v.close();}
+    }
 });
 
 it('does not substitute outer records for a missing explicit receipt path', async () => {

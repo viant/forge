@@ -72,7 +72,7 @@ data class MutationCommandResult(
 )
 
 private sealed interface MutationWriterOutcome {
-    data class Succeeded(val records: JsonArray? = null) : MutationWriterOutcome
+    data class Succeeded(val records: JsonArray? = null, val identityRows: JsonArray? = null) : MutationWriterOutcome
     data class Indeterminate(val cause: Throwable? = null, val message: String? = null) : MutationWriterOutcome
     data class Failed(val message: String, val cause: Throwable? = null) : MutationWriterOutcome
 }
@@ -973,7 +973,7 @@ class MutationCommandRuntime {
         }
         if (verification != null && writer is MutationWriterOutcome.Succeeded && (!lease.reviewed || lease.admitted())) {
             val records = checkNotNull(writer.records)
-            val identities = checkNotNull(verifiedIdentityRows(command, records))
+            val identities = checkNotNull(writer.identityRows)
             lease.rootAcknowledged = true
             val pending = AcknowledgedReadback(lease, source, target, verification, readTransport, invocationId, records, identities)
             mutex.withLock {
@@ -1413,12 +1413,18 @@ private fun confirmedWriterOutcome(command: MutationCommandDef, rows: JsonArray,
         return MutationWriterOutcome.Failed(message?.takeIf { it.isString && it.content.isNotBlank() }?.content
             ?: "The producer rejected the write.")
     }
-    if (rejected == false && (accepts == null || accepts(rows) == true) && command.receiptIdentity?.let { identity -> verifiedIdentityRows(command, rows)?.let { identity.matches(it, submittedIds) } == true } != false)
-        return MutationWriterOutcome.Succeeded(rows)
+    if (rejected == false && (accepts == null || accepts(rows) == true)) {
+        val identity = command.receiptIdentity ?: return MutationWriterOutcome.Succeeded(rows)
+        val identityRows = verifiedIdentityRows(command, identity, rows)
+        if (identityRows != null && identity.matches(identityRows, submittedIds)) {
+            return MutationWriterOutcome.Succeeded(rows, identityRows)
+        }
+    }
     return MutationWriterOutcome.Indeterminate(message = "The producer did not confirm the write. Verify its outcome before retrying.")
 }
 
-private fun verifiedIdentityRows(command: MutationCommandDef, rows: JsonArray): JsonArray? {
+private fun verifiedIdentityRows(command: MutationCommandDef, identity: MutationReceiptIdentityDef, rows: JsonArray): JsonArray? {
+    identity.envelopeField?.let { return identity.normalizeRows(rows, it) }
     val reconcile = command.reconcile ?: return rows
     val path = reconcile.resultPath.takeIf { reconcile.verify != null } ?: return rows
     return readbackValue(rows, path) as? JsonArray

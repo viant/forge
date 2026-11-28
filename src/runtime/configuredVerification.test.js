@@ -8,9 +8,9 @@ import {
 } from '../core/store/signals.js';
 
 function deferred() {
-    let resolve;
-    const promise = new Promise(done => { resolve = done; });
-    return {promise, resolve};
+    let resolve, reject;
+    const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+    return {promise, resolve, reject};
 }
 
 const verified = {status: 'verified', accept: true};
@@ -99,6 +99,32 @@ test('deduplicates in-flight blur, runs each existing reader request, and owns o
     assert.equal(f.invoke('validate', {values: {record: 2, requests: f.requests}}), 'required');
     assert.equal(f.invoke('validate', {values: {record: 1, requests: [{...f.requests[0], xml: null}, f.requests[1]]}}), 'required');
     assert.equal(f.writes.length, 0);
+});
+
+test('one synchronous cancellation belongs to one grouped review until a new verify', async t => {
+    const f = fixture(t, {spec: {retries: {}}});
+    const verified = f.invoke('verify');
+    f.fetches[0].resolve(warning('first'));
+    await f.waitForFetch(1);
+    f.fetches[1].resolve(warning('second'));
+    await verified;
+    f.dialogs[0].resolve({acknowledged: false});
+    assert.equal(await f.invoke('review'), false);
+    assert.equal(await f.invoke('review'), false);
+    assert.equal(f.dialogs.length, 1);
+    assert.equal(f.invoke('validate'), 'confirm');
+});
+
+test('a live grouped submit can receive the original cancellation while blur uses safe feedback', async t => {
+    const f = fixture(t);
+    const cause = Object.assign(new Error('fixture cancelled'), {name: 'AbortError'});
+    const submission = f.invoke('verify', {propagateCancellation: true});
+    const blur = f.invoke('verify');
+    f.fetches[0].reject(cause);
+    await assert.rejects(submission, error => error === cause);
+    assert.equal(await blur, false);
+    assert.equal(f.invoke('validate'), 'Verification cancelled.');
+    assert.equal(f.fetches.length, 1);
 });
 
 test('blocks confirmed warning groups when a member fails', async t => {

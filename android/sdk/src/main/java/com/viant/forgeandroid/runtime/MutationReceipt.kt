@@ -14,11 +14,13 @@ data class MutationReceiptIdentityDef(
     val submittedRows: String? = null,
     val submittedField: String? = null,
     val generated: Boolean? = null,
-    val submittedValues: String? = null
+    val submittedValues: String? = null,
+    val envelopeField: String? = null
 ) {
     @Transient private val returnedPath = field.split('.')
     @Transient private val rowsPath = (submittedRows ?: submittedValues)?.split('.')
     @Transient private val submittedPath = submittedField?.split('.') ?: returnedPath
+    internal val validEnvelope get() = envelopeField?.let { safeFormField(it) && it != returnedPath.first() } ?: true
     internal val valid get() = returnedPath.all(::safeFormField) && submittedPath.all(::safeFormField) &&
         when {
             generated == true -> submittedRows == null && submittedField == null && submittedValues == null
@@ -31,6 +33,16 @@ data class MutationReceiptIdentityDef(
         val rows = SelectorUtil.resolveParts(parameters, path, null, strictArrayIndex = true)
         return keys(rows, submittedPath.takeIf { submittedValues == null })
             ?: throw InvalidSubmittedIdentity("The submitted rows must contain distinct, nonblank string or safe integer identities.")
+    }
+
+    internal fun normalizeRows(rows: JsonArray, envelopeField: String): JsonArray? {
+        val wrapper = rows.singleOrNull() as? JsonObject
+        if (wrapper != null && envelopeField in wrapper) {
+            if (SelectorUtil.resolveParts(wrapper, returnedPath, SelectorUtil.Missing, strictArrayIndex = true) !== SelectorUtil.Missing) return null
+            val nested = wrapper[envelopeField] as? JsonArray ?: return null
+            return nested.takeIf { it.all { row -> row is JsonObject && envelopeField !in row } }
+        }
+        return rows.takeIf { it.all { row -> row is JsonObject && envelopeField !in row } }
     }
 
     internal fun matches(rows: JsonArray, submitted: Set<Any>?): Boolean {

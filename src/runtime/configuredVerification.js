@@ -91,13 +91,17 @@ function operations(windowId, spec) {
             } catch (_) { return false; }
         }
         if (!multiple) return confirm();
-        entry.review ??= Promise.resolve().then(confirm).finally(() => { entry.review = null; });
+        if (!entry.review) {
+            entry.reviewOpen = true;
+            entry.review = Promise.resolve().then(confirm).finally(() => { entry.reviewOpen = false; });
+        }
         return entry.review;
     }
-    const receipt = createFieldVerification(windowId, {key: spec.state, editor: binding, matches, joinPending: true,
+    const receipt = createFieldVerification(windowId, {key: spec.state, editor: binding, matches, joinPending: true, retainCancellation: multiple,
         onChange: publish, onSettled(context, entry) {
             if (entry.status === 'failed') {
-                entry.outcome = {status: 'error', errors: [messages.failed]};
+                const cancelled = multiple && (entry.error?.name === 'AbortError' || entry.error?.code === 'request_superseded');
+                entry.outcome = {status: 'error', errors: [cancelled ? (messages.cancelled || 'Verification cancelled.') : messages.failed]};
             } else {
                 entry.outcome = entry.result;
                 if (!multiple && spec.resultField && Object.hasOwn(entry.outcome, 'fieldValue')) {
@@ -113,14 +117,14 @@ function operations(windowId, spec) {
             if (entry.outcome.confirmationRequired) void review({context});
         }
     });
-    async function verify({context}) {
+    async function verify({context, propagateCancellation = false}) {
         if (spec.prepare && call(context, spec.prepare) === false) return false;
         const snapshot = form(context);
         const input = request(context, snapshot);
         if (!input || input === invalidGroup) return false;
         if (multiple) {
             const previous = receipt.read(context);
-            if (previous?.review && matches(previous.input, snapshot, input)) return true;
+            if (previous?.reviewOpen && matches(previous.input, snapshot, input)) return true;
         }
         const owner = {context, request: input, record: snapshot[spec.record]};
         if (multiple) owner.generation = generation(context);
@@ -153,6 +157,10 @@ function operations(windowId, spec) {
             }
             return groupOutcome(results, messages.invalid || messages.failed);
         });
+        if (multiple && propagateCancellation && entry?.current() && entry.status === 'failed' &&
+            (entry.error?.name === 'AbortError' || entry.error?.code === 'request_superseded')) {
+            throw entry.error;
+        }
         return !!entry?.current() && entry.status === 'complete' && entry.outcome.status !== 'error';
     }
     return {
