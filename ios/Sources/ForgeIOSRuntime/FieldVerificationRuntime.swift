@@ -22,6 +22,7 @@ struct FieldVerificationSpec: Decodable, Equatable, Sendable {
     let record: String
     let identity: [String]
     let multipleRequests: Bool?
+    let reuseVerified: Bool?
     let resultField: String?
     let retryBy: String
     let retries: [String: Int]
@@ -258,13 +259,17 @@ extension ForgeRuntime {
               let values = scope.snapshot(spec.form)?.form,
               let request = try? scope.verificationRequest(spec, values: values) else { return false }
         let record = values[spec.record]
+        if spec.reuseVerified == true, let entry = await currentVerification(key, context: context),
+           entry.status == "verified", entry.record == record, spec.identifies(entry.request, request) {
+            return true
+        }
         if spec.multipleRequests == true, let previous = fieldVerifications[context.windowID]?[key],
            previous.reviewing, spec.identifies(previous.request, request),
            await currentVerification(key, context: context, id: previous.id) != nil {
             return true
         }
         var selectionFences: [DialogSelectionFence] = []
-        let transportRevision = spec.multipleRequests == true ? dataSourceTransportRevision : nil
+        let transportRevision = spec.multipleRequests == true || spec.reuseVerified == true ? dataSourceTransportRevision : nil
         if spec.multipleRequests == true {
             let refs = context.dataSourceRef == spec.form ? [spec.form] : [spec.form, context.dataSourceRef]
             for ref in refs {
@@ -280,7 +285,7 @@ extension ForgeRuntime {
         if let previous = fieldVerifications[context.windowID]?[key], let pending = previous.probe,
            previous.outcome == nil, previous.authority == scope.metadata.verificationAuthority,
            previous.spec == spec, previous.record == record, spec.identifies(previous.request, request) {
-            if spec.multipleRequests != true {
+            if spec.multipleRequests != true && spec.reuseVerified != true {
                 return await pending.value
             }
             if await currentVerification(key, context: context, id: previous.id) != nil {

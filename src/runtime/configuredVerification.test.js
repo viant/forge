@@ -199,3 +199,54 @@ test('singleton still verifies one request and writes the configured output', as
     assert.equal(f.writes[0].derived, 'value');
     assert.equal(f.fetches.length, 1);
 });
+
+test('an opted-in reachability check reuses a positive result only in its original scope', async t => {
+    const f = fixture(t, {multiple: false, spec: {
+        browserProbe: {urlField: 'url'}, identity: ['url', 'owner'], reuseVerified: true
+    }});
+    const request = {url: 'http://example.test/media', owner: 7};
+    const browser = t.mock.method(globalThis, 'fetch', async () => ({type: 'opaque', status: 0}));
+    f.form.value = {record: 1, requests: [request]};
+    assert.deepEqual(await Promise.all([f.invoke('verify'), f.invoke('verify')]), [true, true]);
+    assert.equal(await f.invoke('verify'), true);
+    assert.equal(f.invoke('validate'), '');
+    assert.equal(browser.mock.callCount(), 1);
+    const [url, options] = browser.mock.calls[0].arguments;
+    assert.equal(url, 'https://example.test/media');
+    assert.equal(options.mode, 'no-cors');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(f.fetches.length, 0);
+    assert.equal(f.decisions.length, 0);
+
+    f.form.value = {record: 1, requests: [{...request, owner: 8}]};
+    assert.equal(f.invoke('validate'), 'required');
+    assert.equal(await f.invoke('verify'), true);
+    clearDeniedDataSourceState(f.readerId, new Error('denied'));
+    assert.equal(f.invoke('validate'), 'required');
+    assert.equal(browser.mock.callCount(), 2);
+});
+
+test('a timed out browser attempt falls back once and remains owned by its original draft', async t => {
+    const f = fixture(t, {multiple: false, spec: {
+        browserProbe: {urlField: 'url', timeoutMs: 10}, retries: {}, reuseVerified: true
+    }});
+    const request = {url: 'http://example.test/media'};
+    f.form.value = {record: 1, requests: [request]};
+    const browser = t.mock.method(globalThis, 'fetch', (_url, {signal}) => new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), {once: true});
+    }));
+    const pending = f.invoke('verify');
+    await f.waitForFetch(0);
+    assert.deepEqual(f.fetches[0].parameters, {request});
+    assert.equal(browser.mock.calls[0].arguments[1].signal.aborted, true);
+    f.fetches[0].resolve({status: 'error', accept: false, errors: ['unreachable']});
+    assert.equal(await pending, false);
+    assert.equal(f.invoke('validate'), 'unreachable');
+
+    const next = f.invoke('verify');
+    f.form.value = {record: 2, requests: [request]};
+    assert.equal(await next, false);
+    assert.equal(browser.mock.calls[1].arguments[1].signal.aborted, true);
+    assert.equal(f.fetches.length, 1, 'a replaced draft cannot trigger the fallback');
+    assert.equal(f.invoke('validate'), 'required');
+});

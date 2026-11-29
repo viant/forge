@@ -62,7 +62,7 @@ final class FieldVerificationRuntimeTests: XCTestCase {
     })
     """#
 
-    private func metadata(subject: String = "one", role: String = "editor", URI: String = "/verify", expiry: String = "first", group: Bool = false) throws -> WindowMetadata {
+    private func metadata(subject: String = "one", role: String = "editor", URI: String = "/verify", expiry: String = "first", group: Bool = false, reuseVerified: Bool = false) throws -> WindowMetadata {
         func descriptor(_ form: String, _ state: String) -> [String: Any] {
             var value: [String: Any] = ["form":form,"reader":"proof","request":"Edit.request","result":"Edit.result",
                 "state":state,"dialog":"warning","parameter":"request","record":"id","identity":["mode","url"],
@@ -77,6 +77,7 @@ final class FieldVerificationRuntimeTests: XCTestCase {
                 value.removeValue(forKey: "resultField")
                 value["identity"] = ["mode", "url", "xml"]
             }
+            if reuseVerified { value["reuseVerified"] = true }
             return value
         }
         let raw: [String: Any] = [
@@ -105,9 +106,9 @@ final class FieldVerificationRuntimeTests: XCTestCase {
         }
     }
 
-    private func seeded(group: Bool = false) async throws -> (ForgeRuntime, ForgeRuntime.WindowState, VerificationTransport, WindowMetadata) {
+    private func seeded(group: Bool = false, reuseVerified: Bool = false) async throws -> (ForgeRuntime, ForgeRuntime.WindowState, VerificationTransport, WindowMetadata) {
         let runtime = ForgeRuntime()
-        let metadata = try metadata(group: group)
+        let metadata = try metadata(group: group, reuseVerified: reuseVerified)
         let window = await runtime.openWindowInline(key: "example", title: "Example", metadata: metadata)
         let transport = VerificationTransport()
         await runtime.registerDataSourceLoader { await transport.load($0) }
@@ -304,6 +305,28 @@ final class FieldVerificationRuntimeTests: XCTestCase {
         XCTAssertEqual(validation, .string("Verify"))
         let rejected = try await submitEdit(runtime, windowID: window.id)
         XCTAssertEqual(rejected.status, "invalid_payload")
+    }
+
+    func testOptedInPositiveReceiptIsReusedForTheSameNativeForm() async throws {
+        let (runtime, window, transport, _) = try await seeded(reuseVerified: true)
+        let source = "edit"
+        let context = ExecutionContext(windowID: window.id, dataSourceRef: source)
+        let verify = ExecutionDef(action: "window.verifyConfiguredField", args: [source])
+        let positive: [String: JSONValue] = ["accept": .bool(true), "status": .string("verified")]
+        await transport.configure([positive, positive, positive])
+        let first: [String: JSONValue] = ["id": .number(7), "url": .string("source"), "eligible": .bool(true)]
+        await runtime.setDataSourceForm(windowID: window.id, dataSourceRef: source, values: first)
+        let original = await runtime.execute(verify, context: context)
+        let repeated = await runtime.execute(verify, context: context)
+        XCTAssertEqual(original, .bool(true))
+        XCTAssertEqual(repeated, .bool(true))
+        let originalRequests = await transport.requests.count
+        XCTAssertEqual(originalRequests, 1)
+        await runtime.setDataSourceForm(windowID: window.id, dataSourceRef: source, values: first.merging(["id": .number(8)]) { _, new in new })
+        let differentRecord = await runtime.execute(verify, context: context)
+        let finalRequests = await transport.requests.count
+        XCTAssertEqual(differentRecord, .bool(true))
+        XCTAssertEqual(finalRequests, 2)
     }
 
     func testActorOrReaderReplacementCannotPublishAnInFlightReceipt() async throws {

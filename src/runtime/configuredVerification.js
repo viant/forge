@@ -4,6 +4,31 @@ import {createFieldVerification, runVerificationProbe} from './fieldVerification
 
 const invalidGroup = Symbol('invalid verification group');
 
+async function browserReached(value, timeout, signal) {
+    if (typeof value !== 'string' || typeof globalThis.fetch !== 'function' || signal.aborted) return false;
+    try {
+        const url = new URL(value);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    } catch (_) {
+        return false;
+    }
+    const probe = new AbortController();
+    const cancel = () => probe.abort();
+    signal.addEventListener('abort', cancel, {once: true});
+    const timer = setTimeout(cancel, timeout);
+    try {
+        await globalThis.fetch(value.replace(/^http:/, 'https:'), {
+            mode: 'no-cors', credentials: 'omit', signal: probe.signal
+        });
+        return !probe.signal.aborted;
+    } catch (_) {
+        return false;
+    } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', cancel);
+    }
+}
+
 function requestGroup(requests, identity, checkDuplicates) {
     if (requests == null) return null;
     if (!Array.isArray(requests)) return invalidGroup;
@@ -46,10 +71,13 @@ function groupOutcome(results, fallback) {
 
 function operations(windowId, spec) {
     const multiple = spec.multipleRequests === true;
+    const browserProbe = !multiple && !spec.resultField && !spec.outputSource && spec.browserProbe;
+    const reuseVerified = spec.reuseVerified === true;
     const retries = spec.retries || {};
     const binding = context => context.identity?.dataSourceRef === spec.form ? context : context.Context(spec.form);
     const form = context => binding(context)?.signals?.form?.peek?.() || {};
     const generation = context => binding(context)?.signals?.formStatus?.peek?.()?.version;
+    const authorization = context => context.signals.authorization?.peek?.() ?? context.authorization;
     const call = (context, name, input) => context.lookupHandler(name)({...input, context});
     const request = (context, values, checkDuplicates = true) => {
         const output = call(context, spec.request, {form: values});
@@ -60,9 +88,10 @@ function operations(windowId, spec) {
     const messages = spec.messages;
     function matches(input, values, candidate = request(input.context, values, false)) {
         return candidate && candidate !== invalidGroup && values[spec.record] === input.record
+            && (!input.reader || protectedDataSourceEpoch(input.reader) === input.readerEpoch)
+            && (!(browserProbe || reuseVerified) || equal(input.authorization, authorization(input.context)))
             && (multiple
                 ? generation(input.context) === input.generation
-                    && (!input.reader || protectedDataSourceEpoch(input.reader) === input.readerEpoch)
                     && equal(candidate.identity, input.request.identity)
                 : spec.identity.every(field => candidate[field] === input.request[field]));
     }
@@ -122,19 +151,24 @@ function operations(windowId, spec) {
         const snapshot = form(context);
         const input = request(context, snapshot);
         if (!input || input === invalidGroup) return false;
-        if (multiple) {
+        if (multiple || reuseVerified) {
             const previous = receipt.read(context);
-            if (previous?.reviewOpen && matches(previous.input, snapshot, input)) return true;
+            if ((previous?.reviewOpen || (reuseVerified && previous?.outcome?.status === 'verified'))
+                && matches(previous.input, snapshot, input)) return true;
         }
         const owner = {context, request: input, record: snapshot[spec.record]};
+        if (browserProbe || reuseVerified) owner.authorization = authorization(context);
         if (multiple) owner.generation = generation(context);
         const entry = await receipt.run(context, owner, async ({current, signal}) => {
             const reader = context.Context(spec.reader);
             const fetch = reader?.handlers?.dataSource?.fetchRecords;
             if (typeof fetch !== 'function') throw new Error('Verification service is unavailable');
-            if (multiple) {
-                owner.reader = reader.identity?.dataSourceId;
+            if (multiple || reuseVerified || browserProbe) {
+                owner.reader = reader?.identity?.dataSourceId;
                 owner.readerEpoch = protectedDataSourceEpoch(owner.reader);
+            }
+            if (browserProbe && await browserReached(input[browserProbe.urlField], browserProbe.timeoutMs ?? 1000, signal)) {
+                return {status: 'verified'};
             }
             function probe(request) {
                 const retry = Object.hasOwn(retries, request[spec.retryBy]) ? retries[request[spec.retryBy]] : 1;

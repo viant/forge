@@ -31,6 +31,7 @@ private data class VerificationDescriptor(
     val record: String,
     val identity: List<String>,
     val multipleRequests: Boolean = false,
+    val reuseVerified: Boolean = false,
     val outputSource: String? = null,
     val resultField: String? = null,
     val retryBy: String? = null,
@@ -77,7 +78,7 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
         fun owns(): Boolean = entries[spec.state] === this && window.metadata.peek() === metadata &&
             window.signals.ownsMetadata(window.windowId, window.metadata) &&
             editor.sourceForm() != null && !selectionChanged &&
-            (!spec.multipleRequests || runtime.selectionReadTransport === readTransport) &&
+            (!(spec.multipleRequests || spec.reuseVerified) || runtime.selectionReadTransport === readTransport) &&
             selections.all { (signal, value) -> signal.peek() == value }
 
         fun watchEdits() {
@@ -270,19 +271,19 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
     private suspend fun verify(spec: VerificationDescriptor, metadata: WindowMetadata,
         source: DataSourceContext, editor: DataSourceContext): Boolean {
         if (spec.prepare?.let { hook(source, it, emptyMap(), effects = true) } == false) return false
-        val readTransport = if (spec.multipleRequests) runtime.selectionReadTransport else null
+        val readTransport = if (spec.multipleRequests || spec.reuseVerified) runtime.selectionReadTransport else null
         val selections = if (spec.multipleRequests) setOf(editor.selection, source.selection).associateWith { it.peek() } else emptyMap()
         val snapshot = editor.form.peek()
         val input = candidate(spec, source, snapshot) ?: return false
         val previous = entries[spec.state]
         if (spec.multipleRequests && previous?.review?.isActive == true && previous.editor.form === editor.form &&
             matches(spec, previous.candidate, input) && previous.current()) return true
-        if (previous != null && previous.outcome == null && previous.editor.form === editor.form &&
+        if (previous != null && canReuse(previous) && previous.editor.form === editor.form &&
             matches(spec, previous.candidate, input) && previous.current()) return previous.completion.await()
         val created = Receipt(spec, metadata, editor, source, input, snapshot, selections, readTransport)
         val selected = synchronized(entries) {
             val active = entries[spec.state]
-            if (active !== previous && active != null && active.outcome == null && active.editor.form === editor.form &&
+            if (active !== previous && active != null && canReuse(active) && active.editor.form === editor.form &&
                 active.owns() && matches(spec, active.candidate, input)) active
             else {
                 active?.retire()
@@ -319,6 +320,9 @@ internal class ConfiguredFieldVerification(private val runtime: ForgeRuntime, pr
         }
         return selected.completion.await()
     }
+
+    private fun canReuse(receipt: Receipt): Boolean =
+        receipt.outcome == null || (receipt.spec.reuseVerified && receipt.outcome?.get("status") == "verified")
 
     private fun entryFailure(entry: Receipt, failure: Exception) {
         // Report a bounded diagnostic; details from a remote tool or hook may contain field values.

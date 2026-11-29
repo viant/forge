@@ -137,6 +137,27 @@ class ConfiguredFieldVerificationTest {
         }
     }
 
+    @Test fun optedInPositiveReceiptIsReusedForTheSameNativeForm() = runBlocking {
+        withTimeout(10_000) {
+            val runtime = ForgeRuntime(emptyMap(), scope)
+            val window = open(runtime, reuseVerified = true)
+            val editor = window.context("edit")
+            val calls = mutableListOf<ForgeRuntime.DataSourceFetchRequest>()
+            runtime.registerDataSourceLoader {
+                calls += it
+                ForgeRuntime.DataSourceFetchResult(response = raw("""{"accept":true,"status":"verified"}"""))
+            }
+            editor.setForm(mapOf("id" to 7L, "value" to "same"))
+            repeat(2) { assertNotNull(runtime.execute(verify("edit"), editor)).join() }
+            assertEquals("verified", window.peekWindowForm()["editStateStatus"])
+            assertEquals(1, calls.size)
+            editor.setFormField("id", 8L)
+            assertNotNull(runtime.execute(verify("edit"), editor)).join()
+            assertEquals("verified", window.peekWindowForm()["editStateStatus"])
+            assertEquals(2, calls.size)
+        }
+    }
+
     @Test fun detachedPhysicalReadKeepsV1EnvelopeAndObjectResult() = runBlocking {
         withTimeout(10_000) {
             MockWebServer().use { server ->
@@ -284,14 +305,14 @@ class ConfiguredFieldVerificationTest {
     private fun raw(source: String) = JsonObject(mapOf("data" to JsonUtil.json.parseToJsonElement(source)))
     private fun verify(key: String) = ExecutionDef(event = "onBlur", handler = "window.verifyConfiguredField", args = listOf(key))
 
-    private fun open(runtime: ForgeRuntime, reader: ServiceDef? = null, group: Boolean = false): WindowContext {
+    private fun open(runtime: ForgeRuntime, reader: ServiceDef? = null, group: Boolean = false, reuseVerified: Boolean = false): WindowContext {
         fun descriptor(form: String): ResourceFieldBindingDef {
             val requestShape = if (group && form == "create") """"multipleRequests":true,"""
                 else """"resultField":"fallback","outputSource":"value","""
             return ResourceFieldBindingDef(defaultValue = JsonUtil.json.parseToJsonElement("""
           {"form":"$form","reader":"reader","request":"Fixture.request","result":"Fixture.result",
            "state":"${form}State","dialog":"warning","parameter":"request","record":"id","identity":["value","xml"],
-           $requestShape
+           $requestShape "reuseVerified":$reuseVerified,
            "retryBy":"value","retries":{"warning":2},"delay":200,
            "messages":{"failed":"Check failed","pending":"Still checking","confirm":"Acknowledge first","required":"Review first"}}
             """.trimIndent()))
