@@ -408,13 +408,14 @@ class ForgeRuntime(
 
     internal suspend fun activatePlainFooter(window: WindowContext, dialogId: String, action: ActionDef, source: DataSourceContext?) {
         require(action.mutationCommand == null) { "Command footers must use the mutation executor." }
+        val presentation = window.dialogSignal(dialogId).peek()
         val args = mapOf("dialogId" to dialogId, "windowId" to window.windowId)
         var completed = true
         for (event in action.on) {
             val result = execEngine.evaluate(event, source, args, applyEffects = true)
             if (result == false || result == null) completed = false
         }
-        if (action.close && completed) closeDialogPublic(window.windowId, dialogId)
+        if (action.close && completed) closeDialog(window.windowId, dialogId, expected = presentation, footerAction = action.id)
     }
 
     suspend fun evaluate(
@@ -697,7 +698,8 @@ class ForgeRuntime(
     }
 
     @Synchronized
-    internal fun closeDialog(windowId: String, dialogId: String, expected: DialogState? = null, result: Map<String, Any?>? = null) {
+    internal fun closeDialog(windowId: String, dialogId: String, expected: DialogState? = null, result: Map<String, Any?>? = null,
+        footerAction: String? = null) {
         val dialogKey = "${windowId}Dialog$dialogId"
         val sig = signals.dialog("${windowId}Dialog$dialogId")
         val current = sig.peek()
@@ -706,12 +708,19 @@ class ForgeRuntime(
         pendingDialogs.remove(dialogKey)
         // Publishing the closed state can synchronously reopen this key and register a new waiter.
         current.reviewedScope?.settleBeforeClose()
+        val refreshes = current.reviewedScope?.takeRefreshes(footerAction).orEmpty()
         current.verifiedSelection?.dispose()
         val closed = current.copy(open = false, verifiedSelection = null, reviewedScope = null)
         waiter?.closed = closed
         sig.set(closed)
         waiter?.result?.complete(result)
         if (current.open) scope.launch { mutationCommands.retireReadbacks(windowId, current) }
+        if (refreshes.isNotEmpty()) scope.launch {
+            for (refresh in refreshes) {
+                if (sig.peek() !== closed) break
+                refresh { sig.peek() === closed }
+            }
+        }
     }
 
     fun closeDialogPublic(windowId: String, dialogId: String) {

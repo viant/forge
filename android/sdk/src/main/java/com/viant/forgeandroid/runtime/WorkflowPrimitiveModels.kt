@@ -191,7 +191,8 @@ data class ReadbackScopeBinding(val field: String, val parameter: ParameterDef, 
 data class RefreshSpec(
     val dataSourceRef: String,
     val bypassCache: Boolean = false,
-    val clearSelection: Boolean = false
+    val clearSelection: Boolean = false,
+    val afterDialogAction: String? = null
 )
 
 @Serializable data class PrimitiveSelectionSpec(val mode: String? = null, val min: Int? = null, val max: Int? = null, val disabledWhen: DashboardConditionDef? = null, val every: DashboardConditionDef? = null, val any: DashboardConditionDef? = null, val none: DashboardConditionDef? = null)

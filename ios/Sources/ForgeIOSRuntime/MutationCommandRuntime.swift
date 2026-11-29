@@ -323,11 +323,14 @@ extension ForgeRuntime {
             return MutationCommandResult(accepted: false, status: "invalid")
         }
         let context = ExecutionContext(windowID: windowID, dataSourceRef: sourceDataSourceRef)
+        let presentationID = pendingDialogScope("\(windowID)Dialog\(dialogID)").id
         let args: [String: JSONValue] = ["dialogId": .string(dialogID), "windowId": .string(windowID)]
         for execution in action.on where execution.event == nil || execution.event == "onClick" {
             if await execute(execution, context: context, args: args) == .bool(false) { return nil }
         }
-        if action.close { await closeDialogPublic(windowID: windowID, dialogID: dialogID) }
+        if action.close, let presentationID {
+            await closeDialog(windowID: windowID, dialogID: dialogID, presentationID: presentationID, footerAction: action.id)
+        }
         return nil
     }
 
@@ -391,6 +394,13 @@ extension ForgeRuntime {
 
         let dialogSignal = if let dialogID { await signals.dialog(dialogID: "\(windowID)Dialog\(dialogID)") } else { nil as Signal<DialogState>? }
         let originalPresentation = await dialogSignal?.peek().presentationID
+        if command.refresh.contains(where: { $0.afterDialogAction != nil }),
+           (command.reconcile?.verify == nil || command.reviewedScope == nil || originalPresentation == nil) {
+            let message = "Deferred refresh requires a live reviewed dialog with verified readback."
+            guardedMutationCommands.remove(key)
+            await publishMutationState(key, .init(phase: .failed, error: message, message: message, writerStatus: .notInvoked))
+            return .init(accepted: false, status: "invalid_payload", error: message)
+        }
         let selectionFence: DialogSelectionFence?
         if command.reconcile?.verify != nil || command.reviewedScope != nil, let dialogID, let originalPresentation {
             let presentation = pendingDialogScope("\(windowID)Dialog\(dialogID)")
@@ -696,7 +706,8 @@ extension ForgeRuntime {
                 if await current(), Self.mutationReadbackMatches(rows, verification: verification) {
                     acknowledgedDialogMutations.removeValue(forKey: operation.key)
                     return await completeMutation(operation: operation, rows: acknowledged.rows, submitted: acknowledged.submitted,
-                        submittedSuccessFields: acknowledged.submittedSuccessFields, dialogID: acknowledged.dialogID, readbackRows: rows, verificationCurrent: current)
+                        submittedSuccessFields: acknowledged.submittedSuccessFields, dialogID: acknowledged.dialogID, readbackRows: rows,
+                        verifiedReadback: verification, verificationCurrent: current)
                 }
             } catch {
                 if Task.isCancelled || isForgeCancellationError(error) {
@@ -897,12 +908,28 @@ extension ForgeRuntime {
     private func completeMutation(operation: MutationOperation, rows: [JSONValue]?, submitted: [String: JSONValue],
                                   submittedSuccessFields: [String: JSONValue], dialogID: String?,
                                   readbackRows: [[String: JSONValue]]? = nil,
+                                  verifiedReadback: MutationReadback? = nil,
                                   verificationCurrent: (@Sendable () async -> Bool)? = nil) async -> MutationCommandResult {
         let command = operation.root, windowID = operation.windowID, targetRef = command.dataSourceRef
         let sourceDataSourceRef = operation.source, admitted = operation.authorization, footer = operation.footer
         let key = operation.key, invocationId = operation.id, submittedFiles = operation.submittedFiles
         let steps = command.before ?? []
         var warnings: [MutationCommandWarning] = []
+        if let verifiedReadback, let verificationCurrent, let dialogID, let presentationID = operation.presentationID,
+           let rules = command.reviewedScope {
+            let deferred = command.refresh.filter { $0.afterDialogAction != nil }
+            if !deferred.isEmpty, await verificationCurrent() {
+                let reviewKey = command.commandId ?? command.dataSourceRef
+                for spec in deferred {
+                    armVerifiedDialogRefresh(key: "\(windowID)Dialog\(dialogID)", presentationID: presentationID, spec: spec) { runtime, review in
+                        guard !review.invalidated.contains(reviewKey),
+                              let scope = await runtime.mutationScope(windowID: windowID, source: sourceDataSourceRef),
+                              scope.metadata.authorizationSnapshot == admitted, scope.admitsReviewed(rules, review: review) else { return false }
+                        return Self.readbackScopeValues(verifiedReadback.spec, reader: verifiedReadback.reader, scope: scope) == verifiedReadback.scopeValues
+                    }
+                }
+            }
+        }
         let formPatch = await applySuccessFormState(operation, dialogID: dialogID, submitted: submittedSuccessFields)
         if await completionIsCurrent(operation) {
             warnings = await synchronizeMutationUI(
@@ -1561,7 +1588,7 @@ extension ForgeRuntime {
             }
         }
         var clearedSource = false
-        for refresh in command.refresh {
+        for refresh in command.refresh where refresh.afterDialogAction == nil {
             if let presentation, presentation.root.reviewedScope != nil, await !reviewIsCurrent(presentation) { break }
             if command.group != nil, let presentation {
                 let ref = refresh.dataSourceRef

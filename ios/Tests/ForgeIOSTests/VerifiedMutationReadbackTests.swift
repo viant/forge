@@ -50,7 +50,7 @@ final class VerifiedMutationReadbackTests: XCTestCase {
             sources["prepareReader"] = [:]
             dialog["dataSourceRef"] = "draft"
             dialog["fetchOnOpen"] = false
-            dialog["actions"] = [try JSONSerialization.jsonObject(with: JSONEncoder().encode(preparedFooter))]
+            dialog["actions"] = [try JSONSerialization.jsonObject(with: JSONEncoder().encode(preparedFooter)), ["id": "done", "close": true]]
         }
         return try JSONDecoder().decode(WindowMetadata.self, from: JSONSerialization.data(withJSONObject: [
             "view": ["content": [:]], "authorizationSnapshot": ["principal": ["subject": actor]],
@@ -123,6 +123,53 @@ final class VerifiedMutationReadbackTests: XCTestCase {
 
     private func writerReceipt() -> ForgeRuntime.DataSourceFetchResult {
         .init(rows: [["data": .array([.object(["id": .number(42)])]), "warning": .string("retained")]])
+    }
+
+    func testVerifiedRefreshOnlyRunsOnDoneForTheOriginalDialogScope() async throws {
+        let action = try JSONDecoder().decode(ActionDef.self, from: Data("""
+            {"id":"save","mutationCommand":{"dataSourceRef":"writer","prepare":"submit",
+            "reviewedScope":[{"parameter":"owner","source":"windowForm","field":"tenantId"}],
+            "receiptIdentity":{"field":"id","generated":true},
+            "reconcile":{"mode":"refetch","dataSourceRef":"reader","identityField":"key","resultPath":"0.data",
+            "verify":{"idsParameter":"ids","scope":[{"field":"tenant","parameter":{"name":"owner","in":"windowForm","location":"tenantId"}}]}},
+            "refresh":[{"dataSourceRef":"related","bypassCache":true,"afterDialogAction":"done"}]}}
+            """.utf8))
+        let done = try JSONDecoder().decode(ActionDef.self, from: Data(#"{"id":"done","close":true}"#.utf8))
+        for scenario in ["done", "chrome", "scope changed", "replaced"] {
+            let runtime = ForgeRuntime()
+            let id = await runtime.openWindowInline(key: "items", title: "Items", metadata: try metadata(preparedFooter: action)).id
+            let journal = ReadbackJournal(), receipt = writerReceipt(), row = goodRow
+            await runtime.registerDataSourceLoader { request in
+                _ = await journal.record(request)
+                switch request.dataSourceRef {
+                case "writer": return receipt
+                case "reader": return .init(rows: [row])
+                default:
+                    let dialog = await runtime.dialogState(windowID: id, dialogID: "edit")
+                    XCTAssertFalse(dialog.open)
+                    XCTAssertTrue(request.bypassCache)
+                    return .init()
+                }
+            }
+            await runtime.setWindowFormValue(windowID: id, values: ["tenantId": .number(9)])
+            _ = await runtime.presentDialog(windowID: id, dialogID: "edit", parameters: ["owner": .number(9)])
+            let result = await submit(runtime, id, action)
+            XCTAssertEqual(result?.status, "succeeded", scenario + ": " + (result?.error ?? ""))
+            let before = await journal.requests.map(\.dataSourceRef)
+            XCTAssertEqual(before, ["writer", "reader"], scenario)
+            if scenario == "scope changed" {
+                await runtime.setWindowFormValue(windowID: id, values: ["tenantId": .number(10)])
+            }
+            if scenario == "chrome" || scenario == "replaced" {
+                await runtime.closeDialogPublic(windowID: id, dialogID: "edit")
+            }
+            if scenario == "replaced" {
+                _ = await runtime.presentDialog(windowID: id, dialogID: "edit", parameters: ["owner": .number(9)])
+            }
+            if scenario != "chrome" { _ = await submit(runtime, id, done) }
+            let after = await journal.requests.map(\.dataSourceRef)
+            XCTAssertEqual(after, before + (scenario == "done" ? ["related"] : []), scenario)
+        }
     }
 
     func testSingletonScopeIsForwardedUnchangedAndComparedWithTheRowScalar() async throws {

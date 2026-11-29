@@ -16,6 +16,21 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 	if root.SettledFormPatch != "" && (strings.TrimSpace(root.SettledFormPatch) != root.SettledFormPatch || root.Reconcile == nil || root.Reconcile.Verify == nil) {
 		return fmt.Errorf("%s.settledFormPatch requires a named handler and verified readback", owner)
 	}
+	for _, refresh := range root.Refresh {
+		if refresh.AfterDialogAction == "" {
+			continue
+		}
+		if fallbackID == "" || root.Reconcile == nil || root.Reconcile.Verify == nil || len(root.ReviewedScope) == 0 ||
+			strings.TrimSpace(refresh.AfterDialogAction) != refresh.AfterDialogAction || refresh.ClearSelection ||
+			strings.TrimSpace(refresh.DataSourceRef) == "" {
+			return fmt.Errorf("%s.refresh.afterDialogAction requires a dialog footer with verified readback, reviewedScope and a reader, without clearing selection", owner)
+		}
+		if checkSources {
+			if _, ok := window.DataSource[refresh.DataSourceRef]; !ok {
+				return fmt.Errorf("%s.refresh.afterDialogAction references unknown datasource %s", owner, refresh.DataSourceRef)
+			}
+		}
+	}
 	if root.Reconcile != nil && root.Reconcile.Verify != nil {
 		if err := validateReadbackVerification(window, owner, root, checkSources); err != nil {
 			return err

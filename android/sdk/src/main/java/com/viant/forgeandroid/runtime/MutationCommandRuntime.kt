@@ -151,6 +151,10 @@ class MutationCommandRuntime {
             return retryReadback(runtime, window, pending)
         }
         if (retryVerificationInvocationId != null) return MutationCommandResult(false, "suppressed")
+        if (command.refresh.any { it.afterDialogAction != null } &&
+            (command.reconcile?.verify == null || review == null || presentation == null)) {
+            return MutationCommandResult(false, "invalid_payload", error = "Deferred refresh requires a live reviewed dialog with verified readback.")
+        }
         command.readbackDefinitionError()?.let { return MutationCommandResult(false, "invalid_payload", error = it) }
         command.groupDefinitionError?.let { return MutationCommandResult(false, "invalid", error = it) }
         command.group?.firstOrNull { it.command.dataSourceRef.trim() !in window.metadata.peek()?.dataSources.orEmpty() }?.let {
@@ -1116,7 +1120,7 @@ class MutationCommandRuntime {
         }
         mutex.withLock { if (readbacks[lease.key] === pending) readbacks.remove(lease.key) }
         return completeWriter(runtime, window, pending.source, pending.target, lease.root, lease, pending.invocationId,
-            pending.records, null, readbackRows = result, verificationCurrent = ::current).also { outcome ->
+            pending.records, null, readbackRows = result, verificationCurrent = ::current, verifiedReadback = verification).also { outcome ->
             if (outcome.status == "succeeded") pending.presentation?.verifiedSelection?.disposeAfterVerification()
         }
     }
@@ -1155,11 +1159,28 @@ class MutationCommandRuntime {
     private suspend fun completeWriter(runtime: ForgeRuntime, window: WindowContext, source: DataSourceContext,
         target: DataSourceContext, command: MutationCommandDef, lease: CommandLease, invocationId: String,
         records: JsonArray?, transport: String?, readbackRows: List<Map<String, Any?>>? = null,
-        verificationCurrent: (() -> Boolean)? = null): MutationCommandResult {
+        verificationCurrent: (() -> Boolean)? = null, verifiedReadback: PreparedMutationReadback? = null): MutationCommandResult {
         val targetRef = target.dataSourceRef
         if (verificationCurrent?.invoke() == false) {
             lease.settle(MutationCommandState())
             return MutationCommandResult(true, "superseded", invocationId)
+        }
+        val review = lease.origin?.reviewedScope
+        val rules = command.reviewedScope
+        if (verifiedReadback != null && review != null && rules != null && verificationCurrent?.invoke() == true) {
+            for (refresh in command.refresh) {
+                val action = refresh.afterDialogAction ?: continue
+                review.armRefresh(action, refresh.dataSourceRef) { closed ->
+                    fun current() = closed() && window.signals.ownsMetadata(window.windowId, window.metadata) &&
+                        window.metadata.peek()?.authorizationSnapshot == lease.authorization &&
+                        review.matches(lease.key, rules, runtime, window) &&
+                        verifiedReadback.scopeMatches(source, runtime.parameterResolver)
+                    if (current()) {
+                        val destination = window.contextOrNull(refresh.dataSourceRef)
+                        destination?.refreshAndAwait(refresh.bypassCache, checkRefreshDependencies = true, currentOwner = ::current)
+                    }
+                }
+            }
         }
         val formConflict = if (command === lease.root && command.successFormState.isNotEmpty()) {
             synchronized(runtime) {
@@ -1345,6 +1366,7 @@ class MutationCommandRuntime {
             }
         }
         command.refresh.forEach { refresh ->
+            if (refresh.afterDialogAction != null) return@forEach
             if (!current()) return warnings + MutationCommandWarning("refresh", message = "Authorization context changed before refresh.")
             runCatching {
                 val context = window.contextOrNull(refresh.dataSourceRef)

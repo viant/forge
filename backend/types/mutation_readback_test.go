@@ -87,3 +87,42 @@ func TestVerifiedReadbackRejectsMutationHTTPMethod(t *testing.T) {
 		t.Fatalf("verification reader with DELETE method: %v", err)
 	}
 }
+
+func TestVerifiedRefreshRequiresClosingFooter(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		edit func(*types.Window, *types.MutationCommand)
+		want string
+	}{
+		{"verified footer", func(*types.Window, *types.MutationCommand) {}, ""},
+		{"unverified", func(_ *types.Window, c *types.MutationCommand) { c.Reconcile.Verify = nil }, "verified readback"},
+		{"unreviewed", func(_ *types.Window, c *types.MutationCommand) { c.ReviewedScope = nil }, "reviewedScope"},
+		{"unknown reader", func(w *types.Window, _ *types.MutationCommand) { delete(w.DataSource, "roster") }, "unknown datasource"},
+		{"wrong footer", func(w *types.Window, _ *types.MutationCommand) { w.Dialogs[0].Actions[1].Close = false }, "separate closing footer"},
+		{"selection reset", func(_ *types.Window, c *types.MutationCommand) { c.Refresh[0].ClearSelection = true }, "without clearing selection"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			command := &types.MutationCommand{
+				DataSourceRef:   "publish",
+				ReceiptIdentity: &types.ReceiptIdentity{Field: "id", Generated: true},
+				ReviewedScope:   []types.ReviewedScopeMatch{{Parameter: "owner", Source: "windowForm", Field: "owner"}},
+				Refresh:         []types.RefreshSpec{{DataSourceRef: "roster", AfterDialogAction: "done"}},
+				Reconcile: &types.ReconcileSpec{Mode: "refetch", DataSourceRef: "draft", Verify: &types.ReadbackVerification{
+					IDsParameter: "ids", Scope: []types.ReadbackScope{{Field: "owner", Parameter: &types.Parameter{Name: "owner", In: "windowForm", Location: "owner"}}},
+				}},
+			}
+			window := orderedFooter(command)
+			window.DataSource["roster"] = types.DataSource{}
+			window.Dialogs[0].Actions = append(window.Dialogs[0].Actions, types.Item{ID: "done", Close: true})
+			test.edit(window, command)
+			err := types.ValidateResourceModels(window)
+			if test.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("got %v, expected %q", err, test.want)
+			}
+		})
+	}
+}

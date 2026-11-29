@@ -127,3 +127,18 @@ export function releaseReviewedPending(props) {
     const pending = props?.[reviewKey]?.pending;
     if (pending?.size) Array.from(pending).reverse().forEach(release => release());
 }
+
+export function armReviewedRefresh(props, action, source, refresh) {
+    const review = props?.[reviewKey];
+    if (!review) return;
+    review.refreshes ??= new Map();
+    if (!review.refreshes.has(action)) review.refreshes.set(action, new Map());
+    review.refreshes.get(action).set(source, refresh);
+}
+
+export function takeReviewedRefreshes(props, action) {
+    const review = props?.[reviewKey];
+    const refreshes = review?.refreshes?.get(action);
+    if (review) delete review.refreshes;
+    return refreshes?.values() ?? [];
+}

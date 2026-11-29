@@ -9,7 +9,7 @@ import {
 import { getWindowContext } from "../core/context/registry.js";
 import { resolveSelector } from "../utils/selector.js";
 import { resolveParameters } from './parameters.js';
-import {captureDialogReview, releaseReviewedPending} from '../components/primitives/reviewedScope.js';
+import {captureDialogReview, releaseReviewedPending, takeReviewedRefreshes} from '../components/primitives/reviewedScope.js';
 import { resolveScopedWindowKey, scopedWindowProviderIdentity } from '../utils/windowResourceKey.js';
 import {buildStandaloneDashboardDocument, downloadDashboardHtml} from "../core/ui/dashboardExport.js";
 import {getBusSignal, getDashboardFilterSignal, getDashboardSelectionSignal} from "../core/store/signals.js";
@@ -26,7 +26,9 @@ const dialogArgs = (dialogSignal) => {
 
 
 const closeViewDialog = (dialogSignal) => {
-    releaseReviewedPending(dialogSignal.peek()?.props);
+    const props = dialogSignal.peek()?.props;
+    releaseReviewedPending(props);
+    takeReviewedRefreshes(props);
     dialogSignal.value = {...dialogSignal.peek(), open: false};
 }
 

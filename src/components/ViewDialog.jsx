@@ -15,6 +15,7 @@ import {evaluatePlainVisibleWhen, trackVisibleWhen} from './visibleWhen.js';
 import {dialogCloseDisabledWhen, isDialogCloseDisabled} from './dialogClose.js';
 import {consumeDialogFocusRevision, dialogFocusRevision, dialogFreshFormSeed, shouldFetchDialogOnOpen, shouldInitializeDialogRevision} from './viewDialogFreshState.js';
 import MutationCommand from './primitives/MutationCommand.jsx';
+import {takeReviewedRefreshes} from './primitives/reviewedScope.js';
 import DisabledActionShell from './DisabledActionShell.jsx';
 
 export function resolveViewDialogDataSourceContext(context, reference, selectionMode = '') {
@@ -464,14 +465,20 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs}) 
         return ()=>context.services?.hostWindow?.setDialogOpen?.(dialog.id,false);
     },[context,dialog.id,dialogOpen]);
 
-    const handleClose = (canClose = () => true) => {
+    const handleClose = (canClose = () => true, actionId) => {
         if (isDialogCloseDisabled(dialog, dsCtx)) return false;
+        const presentation = handlers.dialog.callerProps();
         const close = () => {
             if (typeof canClose === 'function' && !canClose()) return false;
+            if (actionId && (!handlers.dialog.isOpen() || handlers.dialog.callerProps() !== presentation)) return false;
+            const refreshes = actionId ? takeReviewedRefreshes(presentation, actionId) : [];
             // This path has already dispatched onClose. Programmatic closes
             // still use the open-state transition or unmount effect.
             previousOpenRef.current = false;
             handlers.dialog.close();
+            for (const refresh of refreshes) {
+                refresh().catch(error => log.warn('deferred refresh failed', {code: error?.code, status: error?.status}));
+            }
             return true;
         };
         if (!events.onClose.isDefined()) return close();
@@ -630,7 +637,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs}) 
                             onOperateInvoke={(event)=>events.actions?.[action.id]?.onClick?.executeStrict?.({event,action:action.id,context:dsCtx})}
                             context={dsCtx}
                             disabled={dialogActionDisabled(action)}
-                            onClose={handleClose}
+                            onClose={canClose => handleClose(canClose, action.id)}
                             invokeBeforeClose={events.actions?.[action.id]?.onClick?.isDefined?.() === true}
                             onInvoke={(e) => {
                                 const handler = events.actions[action.id]

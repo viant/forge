@@ -4779,6 +4779,9 @@
     "RefreshSpec": {
       "additionalProperties": true,
       "properties": {
+        "afterDialogAction": {
+          "type": "string"
+        },
         "bypassCache": {
           "type": "boolean"
         },

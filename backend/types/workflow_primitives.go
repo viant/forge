@@ -131,6 +131,8 @@ type RefreshSpec struct {
 	DataSourceRef  string `json:"dataSourceRef" yaml:"dataSourceRef"`
 	BypassCache    bool   `json:"bypassCache,omitempty" yaml:"bypassCache,omitempty"`
 	ClearSelection bool   `json:"clearSelection,omitempty" yaml:"clearSelection,omitempty"`
+	// AfterDialogAction defers this refresh until the named footer dismisses the verified presentation.
+	AfterDialogAction string `json:"afterDialogAction,omitempty" yaml:"afterDialogAction,omitempty"`
 }
 
 type EditableCollection struct {

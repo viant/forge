@@ -1,6 +1,6 @@
 import {submittedFileRevision, fileRevisionMatches} from '../../runtime/formFileSelection.js';
 import equal from 'fast-deep-equal';
-import {trackReviewedPending, reviewedScopeCurrent} from './reviewedScope.js';
+import {armReviewedRefresh, trackReviewedPending, reviewedScopeCurrent} from './reviewedScope.js';
 import {extractData, isDeferredCacheHitEnvelope} from '../dataSourceExtract.js';
 import {withoutAuthorizationValidationHints} from '../../runtime/canonicalDelivery.js';
 import {resolveParameters} from '../../hooks/parameters.js';
@@ -231,6 +231,7 @@ async function synchronizeUI(context, target, command, writerResponse = null, au
     } catch (error) { warnings.push({stage: 'reconcile', error}); }
   }
   for (const refresh of command.refresh || []) {
+    if (refresh.afterDialogAction) continue;
     if (!authorizationIsCurrent()) return [...warnings, {stage: 'authorization', error: new Error('Authorization context changed before UI synchronization.')}];
     try {
       const dataContext = context?.Context?.(refresh.dataSourceRef);
@@ -1208,6 +1209,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   const ordered = Array.isArray(command.before) && command.before.length > 0;
   const clearFields = Array.isArray(command.clearFormFields) && command.clearFormFields.length > 0;
   const reviewed = command.reviewedScope != null;
+  const deferredRefreshes = command.refresh?.filter(refresh => refresh.afterDialogAction) || [];
   const closesDialog = Boolean(lifecycle.dialogId) && typeof lifecycle.closeOnSuccess === 'function';
   const needsExactReceipt = grouped || ordered || clearFields || closesDialog || command.receiptWhen != null || command.receiptIdentity != null;
   let submittedFields;
@@ -1297,6 +1299,9 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       }
     }
     if (reviewed && !reviewCurrent()) return superseded(false);
+    if (deferredRefreshes.length && (!command.reconcile?.verify || !reviewed || !dialogSignal || !presentationCurrent())) {
+      throw new Error('Deferred refresh requires a live reviewed dialog with verified readback.');
+    }
     if (needsExactReceipt || lifecycle.dialogId) originalScope = scopeSnapshot();
     if (command.settledFormPatch != null) {
       const name = command.settledFormPatch;
@@ -1474,6 +1479,20 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     const completeSuccess = async (readbackRows) => {
       const effectCurrent = readback ? readbackScopeCurrent : uiIsCurrent;
       let warnings = [];
+      if (readbackRows && deferredRefreshes.length && effectCurrent()) {
+        for (const {afterDialogAction, dataSourceRef, bypassCache} of deferredRefreshes) {
+          armReviewedRefresh(dialogProps, afterDialogAction, dataSourceRef, async () => {
+            if (dialogSignal.peek()?.props !== dialogProps || dialogSignal.peek()?.open ||
+                !authorizationIsCurrent() || !reviewedScopeCurrent(origin || context, command.reviewedScope, dialogProps)) return;
+            if (!equal(readback.scope, readbackScope(readback.spec, context))) return;
+            const destination = context.Context(dataSourceRef);
+            await destination.handlers.dataSource.fetchCollection({
+              invocationId: invocationID(),
+              ...(bypassCache ? {cache: {bypassCache: true}} : {}),
+            });
+          });
+        }
+      }
       if (effectCurrent()) clearSubmittedFields(context, submittedFields, warnings);
       let formChanged = false;
       if (formPatch && effectCurrent()) {

@@ -141,6 +141,10 @@ public actor ForgeRuntime {
     var mutationTransportOwners: [String: String] = [:]
 
     var handlers: [String: ForgeHandler] = [:]
+    private struct DeferredDialogRefresh {
+        let spec: RefreshSpec
+        let current: @Sendable (ForgeRuntime, ReviewedDialogPresentation) async -> Bool
+    }
     private struct DialogPresentation {
         var review: ReviewedDialogPresentation?
         var pendingRetirement: Task<Void,Never>?
@@ -148,6 +152,7 @@ public actor ForgeRuntime {
         var outbound: PendingDialog?
         var selectionFence: DialogSelectionFence?
         var waiter: CheckedContinuation<[String: JSONValue]?, Never>?
+        var refreshes: [String: [String: DeferredDialogRefresh]] = [:]
     }
     private var pendingDialogs: [String: DialogPresentation] = [:]
     var selectionPreparationOwners: [String: UUID] = [:]
@@ -1374,6 +1379,13 @@ public actor ForgeRuntime {
         return (dialog?.id, dialog?.outbound, dialog?.selectionFence)
     }
 
+    func armVerifiedDialogRefresh(key: String, presentationID: UUID, spec: RefreshSpec,
+                                  current: @escaping @Sendable (ForgeRuntime, ReviewedDialogPresentation) async -> Bool) {
+        guard let action = spec.afterDialogAction, pendingDialogs[key]?.id == presentationID,
+              pendingDialogs[key]?.review != nil else { return }
+        pendingDialogs[key]?.refreshes[action, default: [:]][spec.dataSourceRef] = .init(spec: spec, current: current)
+    }
+
     func waitForDialog(_ key: String) async -> [String: JSONValue]? {
         return await withCheckedContinuation { continuation in
             pendingDialogs[key]?.waiter?.resume(returning: nil)
@@ -1456,7 +1468,8 @@ public actor ForgeRuntime {
         return id
     }
 
-    func closeDialog(windowID: String, dialogID: String, presentationID: UUID? = nil, payload: [String: JSONValue]? = nil) async {
+    func closeDialog(windowID: String, dialogID: String, presentationID: UUID? = nil, payload: [String: JSONValue]? = nil,
+                     footerAction: String? = nil) async {
         let key = "\(windowID)Dialog\(dialogID)"
         let sig = await signals.dialog(dialogID: key)
         if let presentationID, pendingDialogs[key]?.id != presentationID { return }
@@ -1474,6 +1487,19 @@ public actor ForgeRuntime {
         session?.waiter?.resume(returning: payload)
         if let previous, previous.open, pendingDialogs[key]?.id == nil {
             await dispatchDialogLifecycle("onClose", windowID: windowID, dialogID: dialogID, parameters: previous.args)
+        }
+        if let footerAction, let presentationID, previous?.presentationID == presentationID,
+           let review = session?.review, let refreshes = session?.refreshes[footerAction] {
+            for refresh in refreshes.values {
+                let current: @Sendable () async -> Bool = {
+                    guard await refresh.current(self, review) else { return false }
+                    let closed = await sig.peek()
+                    return !closed.open && closed.lastClosedPresentationID == presentationID
+                }
+                guard await current() else { break }
+                _ = await refreshDataSourceRows(windowID: windowID, dataSourceRef: refresh.spec.dataSourceRef,
+                    bypassCache: refresh.spec.bypassCache, current: current, checkRefreshDependencies: true)
+            }
         }
     }
 

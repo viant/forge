@@ -47,6 +47,7 @@ class ReviewedDialogScope private constructor(
 ) {
     private val retired = ConcurrentHashMap.newKeySet<String>()
     private val pending = LinkedHashSet<() -> Unit>()
+    private val refreshes = mutableMapOf<String, MutableMap<String, suspend (() -> Boolean) -> Unit>>()
     @Volatile private var ending = false
 
     @Synchronized internal fun trackPending(settle: () -> Unit) { pending.add(settle) }
@@ -60,11 +61,25 @@ class ReviewedDialogScope private constructor(
     }
 
     internal fun current(key: String, bindings: List<MutationReviewedScopeDef>, runtime: ForgeRuntime, window: WindowContext): Boolean {
-        if (ending || key in retired || !ownsPresentation(window) || !ownsActor(window)) return false
+        return !ending && ownsPresentation(window) && matches(key, bindings, runtime, window)
+    }
+
+    internal fun matches(key: String, bindings: List<MutationReviewedScopeDef>, runtime: ForgeRuntime, window: WindowContext): Boolean {
+        if (key in retired || !ownsActor(window)) return false
         return bindings.all { binding ->
             val original = arguments[binding.parameter]
             binding.valid && original != null && sameMutationValue(original, value(binding.currentValue(runtime, window)))
         }
+    }
+
+    @Synchronized internal fun armRefresh(action: String, source: String, refresh: suspend (() -> Boolean) -> Unit) {
+        if (!ending) refreshes.getOrPut(action) { linkedMapOf() }[source] = refresh
+    }
+
+    @Synchronized internal fun takeRefreshes(action: String?): List<suspend (() -> Boolean) -> Unit> {
+        val requested = refreshes[action]?.values?.toList().orEmpty()
+        refreshes.clear()
+        return requested
     }
 
     internal fun ownsPresentation(window: WindowContext) = window.dialogSignal(dialogId).peek().let { it.open && it.reviewedScope === this }

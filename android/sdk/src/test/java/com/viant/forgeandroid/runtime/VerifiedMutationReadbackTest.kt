@@ -16,7 +16,8 @@ class VerifiedMutationReadbackTest {
     private val confirmed = mapOf("key" to 42, "tenant" to 9, "division" to "A", "label" to null)
     private fun inputs(id: Int = 42) = mapOf("items" to listOf(mapOf("id" to id, "name" to null)))
 
-    private class Fixture(val scope: CoroutineScope, server: MockWebServer? = null, readerMethod: String = "POST", withSettlement: Boolean = false, requiredRefresh: Boolean? = null) {
+    private class Fixture(val scope: CoroutineScope, server: MockWebServer? = null, readerMethod: String = "POST", withSettlement: Boolean = false,
+        requiredRefresh: Boolean? = null, private val deferredRefresh: Boolean = false) {
         val runtime = ForgeRuntime(if (server == null) emptyMap() else mapOf("fixture" to EndpointConfig(server.url("/").toString())), scope)
         private val settlement = if (withSettlement) """
              "actions":{"code":"({settle:({context,result,form})=>({settlement:result.status,invocation:result.invocationId,receipt:result.writerRecords[0].warning,readCount:result.readbackRows.length,prior:form.settlement||null,owner:context.signals.authorization.peek().principal.subject,errorPresent:!!result.error?.message})})"},
@@ -24,6 +25,9 @@ class VerifiedMutationReadbackTest {
         private val refreshBinding = requiredRefresh?.let {
             """"parameters":[{"name":"owner","in":"input","location":"related.parameters.owner","required":$it}],"""
         }.orEmpty()
+        private val review = if (deferredRefresh) """"reviewedScope":[{"parameter":"owner","source":"windowForm","field":"tenantId"}],""" else ""
+        private val refresh = if (deferredRefresh) ""","afterDialogAction":"done","bypassCache":true""" else ""
+        private val done = if (deferredRefresh) """,{"id":"done","close":true}""" else ""
         val metadata = JsonUtil.json.decodeFromJsonElement(WindowMetadata.serializer(), normalizeWindowMetadataJson(
             JsonUtil.json.parseToJsonElement("""
             {"namespace":"Items","view":{"content":{}},"authorizationSnapshot":{"principal":{"subject":"owner"}},
@@ -34,8 +38,9 @@ class VerifiedMutationReadbackTest {
                            "params":{"ambient":"excluded"},"parameters":[{"name":"ambient","in":"windowForm","location":"tenantId","to":"query"}]},
                  "related":{"autoFetch":false,${refreshBinding}"service":{"endpoint":"fixture","uri":"/v1/api/datasources/related/fetch","method":"POST"}}},
              "dialogs":[{"id":"edit","dataSourceRef":"draft","fetchOnOpen":false,
-               "actions":[{"id":"submit","label":"Apply","close":true,
+               "actions":[{"id":"submit","label":"Apply","close":${!deferredRefresh},
                 "mutationCommand":{"commandId":"submit","dataSourceRef":"writer","serializationGroup":"editor","confirm":"Apply?",
+                 $review
                  "receiptIdentity":{"field":"id","submittedRows":"items"},
                  "reconcile":{"mode":"refetch","dataSourceRef":"reader","identityField":"key","resultPath":"0.data",
                    "verify":{"idsParameter":"acknowledgedIds","fields":{"name":"label","absent":"missingInReader"},"scope":[
@@ -43,22 +48,55 @@ class VerifiedMutationReadbackTest {
                      {"field":"division","parameter":{"name":"division","in":"windowForm","location":"division","to":"reader"}}
                    ]}},
                  "resultState":{"writerWarning":["0.warning"]},"successState":{"completed":true},
-                 "refresh":[{"dataSourceRef":"related"}]}}]}]}
+                 "refresh":[{"dataSourceRef":"related"$refresh}]}}$done]}]}
             """.trimIndent())))
         val id = runtime.openWindowInline("items", "Items", metadata = metadata).windowId
         val window = runtime.windowContext(id)
         val source = window.context("draft")
-        val action = metadata.dialogs.single().actions.single()
+        val action = metadata.dialogs.single().actions.first()
         val command = checkNotNull(action.footerCommand())
         init { setScope(); open() }
         fun setScope(tenant: Any? = 9) = runtime.setWindowFormValues(id, mapOf("tenantId" to tenant, "division" to "A"))
-        fun open() = runtime.openDialog(id, "edit", emptyMap())
+        fun open() = runtime.openDialog(id, "edit", if (deferredRefresh) mapOf("owner" to 9) else emptyMap())
         fun close() = runtime.closeDialogPublic(id, "edit")
         fun submit(extras: Map<String, Any?>, retry: String? = null, cmd: MutationCommandDef = command,
             confirm: suspend (String) -> Boolean = { true }) =
             startControlMutation(runtime, window, source, cmd, extras, scope, "edit", closeOnSuccess = action.close,
                 retryVerificationInvocationId = retry, confirm = confirm)
         suspend fun state() = runtime.mutationCommands.state(id, command)
+    }
+
+    @Test fun verifiedRefreshOnlyRunsOnDoneForTheOriginalDialogScope() = runBlocking {
+        for (scenario in listOf("done", "chrome", "scope changed", "replaced")) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                val f = Fixture(scope, deferredRefresh = true)
+                val requests = CopyOnWriteArrayList<String>()
+                val refreshed = CompletableDeferred<Unit>()
+                f.runtime.registerDataSourceLoader { request ->
+                    requests += request.dataSourceRef
+                    ForgeRuntime.DataSourceFetchResult(rows = when (request.dataSourceRef) {
+                        "writer" -> listOf(acknowledged)
+                        "reader" -> listOf(confirmed)
+                        else -> {
+                            assertFalse(f.window.dialogSignal("edit").peek().open)
+                            assertTrue(request.bypassCache)
+                            refreshed.complete(Unit)
+                            emptyList()
+                        }
+                    })
+                }
+                val result = f.submit(inputs()).await()
+                assertEquals("succeeded", result.status, "$scenario: ${result.error}")
+                assertEquals(listOf("writer", "reader"), requests.toList(), scenario)
+                if (scenario == "scope changed") f.setScope(10)
+                if (scenario == "chrome" || scenario == "replaced") f.close()
+                if (scenario == "replaced") f.open()
+                if (scenario != "chrome") f.runtime.activatePlainFooter(f.window, "edit", f.metadata.dialogs.single().actions.last(), f.source)
+                if (scenario == "done") withTimeout(3_000) { refreshed.await() }
+                assertEquals(listOf("writer", "reader") + (if (scenario == "done") listOf("related") else emptyList()), requests.toList(), scenario)
+            } finally { scope.cancel() }
+        }
     }
 
     @Test fun commandRefreshChecksOnlyExplicitlyRequiredInputs() = runBlocking {

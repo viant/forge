@@ -492,19 +492,22 @@ public struct RefreshSpec: Codable, Sendable {
     public let dataSourceRef: String
     public let bypassCache: Bool
     public let clearSelection: Bool
+    public let afterDialogAction: String?
 
-    public init(dataSourceRef: String, bypassCache: Bool = false, clearSelection: Bool = false) {
+    public init(dataSourceRef: String, bypassCache: Bool = false, clearSelection: Bool = false, afterDialogAction: String? = nil) {
         self.dataSourceRef = dataSourceRef
         self.bypassCache = bypassCache
         self.clearSelection = clearSelection
+        self.afterDialogAction = afterDialogAction
     }
 
-    private enum CodingKeys: String, CodingKey { case dataSourceRef, bypassCache, clearSelection }
+    private enum CodingKeys: String, CodingKey { case dataSourceRef, bypassCache, clearSelection, afterDialogAction }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         dataSourceRef = try values.decode(String.self, forKey: .dataSourceRef)
         bypassCache = try values.decodeIfPresent(Bool.self, forKey: .bypassCache) ?? false
         clearSelection = try values.decodeIfPresent(Bool.self, forKey: .clearSelection) ?? false
+        afterDialogAction = try values.decodeIfPresent(String.self, forKey: .afterDialogAction)
     }
 }
 

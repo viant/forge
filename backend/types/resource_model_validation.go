@@ -130,7 +130,8 @@ func validateResourceModels(window *Window, validateDataSources bool) error {
 		return err
 	}
 	for index := range window.Dialogs {
-		for _, action := range window.Dialogs[index].Actions {
+		dialog := &window.Dialogs[index]
+		for _, action := range dialog.Actions {
 			if command := action.MutationCommand; command != nil && command.ReviewedScope != nil {
 				if err := validateReviewedScope(window, command.ReviewedScope, validateDataSources); err != nil {
 					return fmt.Errorf("dialog %s action %s: %w", window.Dialogs[index].Id, action.ID, err)
@@ -138,6 +139,23 @@ func validateResourceModels(window *Window, validateDataSources bool) error {
 			}
 			if err := validatePreparationSteps(window, "dialog "+window.Dialogs[index].Id+" action "+action.ID, action.ID, action.MutationCommand, validateDataSources); err != nil {
 				return err
+			}
+			if command := action.MutationCommand; command != nil {
+				for _, refresh := range command.Refresh {
+					if refresh.AfterDialogAction == "" {
+						continue
+					}
+					hasClosingFooter := false
+					for _, footer := range dialog.Actions {
+						if footer.ID == refresh.AfterDialogAction && footer.Close && footer.MutationCommand == nil {
+							hasClosingFooter = true
+							break
+						}
+					}
+					if !hasClosingFooter {
+						return fmt.Errorf("dialog %s action %s: refresh.afterDialogAction requires a separate closing footer %q", dialog.Id, action.ID, refresh.AfterDialogAction)
+					}
+				}
 			}
 			if err := validateCommandResultState(action.MutationCommand); err != nil {
 				return fmt.Errorf("dialog %s action %s: %w", window.Dialogs[index].Id, action.ID, err)
