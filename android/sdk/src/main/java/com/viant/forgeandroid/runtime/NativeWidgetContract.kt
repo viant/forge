@@ -82,4 +82,9 @@ object NativeWidgetContract {
     }
     fun options(item: ItemDef): List<Pair<JsonElement, String>> = (item.properties["enum"] as? JsonArray ?: item.enumValues.takeIf { it.isNotEmpty() }?.let(::JsonArray))?.map { it to text(it) }
         ?: item.options.mapNotNull { option -> option.rawValue?.let { it to (option.label ?: text(it)) } }
+
+    fun visibleOptions(options: List<OptionDef>, evaluate: (DashboardConditionDef) -> Boolean): List<OptionDef> =
+        options.filter { option ->
+            (option.visibleWhen?.let(evaluate) ?: true) && !(option.hiddenWhen?.let(evaluate) ?: false)
+        }
 }

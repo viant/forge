@@ -18,6 +18,7 @@ struct NativeWidgetView: View {
     var presetSyncKey: String = ""
     var onPresetSync: ((JSONValue) -> Void)? = nil
     var loadedOptions: [(JSONValue, String)]? = nil
+    var conditionalOptions: [(JSONValue, String)]? = nil
     var onBlur: (() -> Void)? = nil
     @Environment(\.forgeThemeAppearance) private var themeAppearance
     @FocusState private var focused: Bool
@@ -99,15 +100,15 @@ struct NativeWidgetView: View {
         case "checkbox", "toggle", "switch", "booleanpill":
             Toggle(label, isOn: Binding(get: { NativeWidgetContract.truthy(value) }, set: { onChange(.bool($0)) }))
         case "select", "radio":
-            let options = loadedOptions ?? NativeWidgetContract.options(item)
+            let options = loadedOptions ?? conditionalOptions ?? NativeWidgetContract.options(item)
             Picker(label, selection: Binding(get: { options.firstIndex { NativeWidgetContract.equivalent($0.0, value) } ?? -1 }, set: { if options.indices.contains($0) { onChange(options[$0].0) } })) {
                 Text(value == nil || value == .null ? "Select" : NativeWidgetContract.text(value)).tag(-1)
                 ForEach(options.indices, id: \.self) { index in Text(options[index].1).tag(index) }
             }.accessibilityLabel(label)
         case "treemultiselect":
-            NativeTreeChoices(options: NativeWidgetContract.options(item), selected: value?.arrayValue ?? [], separator: item.properties["separator"]?.stringValue ?? "_", enabled: !unavailable, onChange: { onChange(.array($0)) })
+            NativeTreeChoices(options: conditionalOptions ?? NativeWidgetContract.options(item), selected: value?.arrayValue ?? [], separator: item.properties["separator"]?.stringValue ?? "_", enabled: !unavailable, onChange: { onChange(.array($0)) })
         case "multiselect":
-            let options = NativeWidgetContract.options(item)
+            let options = conditionalOptions ?? NativeWidgetContract.options(item)
             let selected = value?.arrayValue ?? []
             ForEach(options.indices, id: \.self) { index in
                 Toggle(options[index].1, isOn: Binding(get: { selected.contains { NativeWidgetContract.equivalent($0, options[index].0) } }, set: { included in
@@ -139,7 +140,7 @@ struct NativeWidgetView: View {
             dateControl(label: "End", raw: range["end"]?.stringValue ?? "", time: false) { next in var result = range; result["end"] = .string(next); onChange(.object(result)) }
             if let start = range["start"]?.stringValue, let end = range["end"]?.stringValue, start > end { Text("Start must not be after end").foregroundStyle(.red) }
         case "daterangepreset":
-            let options = NativeWidgetContract.options(item)
+            let options = conditionalOptions ?? NativeWidgetContract.options(item)
             Picker(label, selection: Binding(get: { text }, set: { if $0 != "custom" { onChange(.string($0)) } })) {
                 ForEach(options.indices, id: \.self) { index in Text(options[index].1).tag(NativeWidgetContract.text(options[index].0)) }
             }

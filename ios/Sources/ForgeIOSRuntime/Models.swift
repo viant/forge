@@ -3690,18 +3690,24 @@ public struct OptionDef: Codable, Sendable {
     public let value: String?
     public let label: String?
     public let `default`: Bool?
+    public let visibleWhen: DashboardConditionDef?
+    public let hiddenWhen: DashboardConditionDef?
 
     enum CodingKeys: String, CodingKey {
         case value
         case label
         case `default`
+        case visibleWhen, hiddenWhen
     }
 
-    public init(value: String? = nil, label: String? = nil, default: Bool? = nil) {
+    public init(value: String? = nil, label: String? = nil, default: Bool? = nil,
+                visibleWhen: DashboardConditionDef? = nil, hiddenWhen: DashboardConditionDef? = nil) {
         self.rawValue = value.map(JSONValue.string)
         self.value = value
         self.label = label
         self.default = `default`
+        self.visibleWhen = visibleWhen
+        self.hiddenWhen = hiddenWhen
     }
 
     public init(from decoder: Decoder) throws {
@@ -3710,12 +3716,16 @@ public struct OptionDef: Codable, Sendable {
         value = rawValue.map { NativeWidgetContract.text($0) }
         label = try container.decodeIfPresent(String.self, forKey: .label)
         `default` = try container.decodeIfPresent(Bool.self, forKey: .default)
+        visibleWhen = try container.decodeIfPresent(DashboardConditionDef.self, forKey: .visibleWhen)
+        hiddenWhen = try container.decodeIfPresent(DashboardConditionDef.self, forKey: .hiddenWhen)
     }
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(rawValue, forKey: .value)
         try container.encodeIfPresent(label, forKey: .label)
         try container.encodeIfPresent(`default`, forKey: .default)
+        try container.encodeIfPresent(visibleWhen, forKey: .visibleWhen)
+        try container.encodeIfPresent(hiddenWhen, forKey: .hiddenWhen)
     }
 }
 

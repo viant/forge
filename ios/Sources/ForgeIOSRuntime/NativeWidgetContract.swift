@@ -29,9 +29,9 @@ public enum NativeWidgetContract {
         }
         return lhs == rhs
     }
-    public static func initialValue(_ item: ItemDef) -> JSONValue? {
+    public static func initialValue(_ item: ItemDef, declared: [OptionDef]? = nil) -> JSONValue? {
         if let value = item.value ?? item.properties["default"] { return value }
-        let defaults = item.options.filter { $0.default == true }.compactMap(\.rawValue)
+        let defaults = (declared ?? item.options).filter { $0.default == true }.compactMap(\.rawValue)
         return ["multiselect", "treemultiselect", "chiplist"].contains(kind(item)) ? (defaults.isEmpty ? nil : .array(defaults)) : defaults.first
     }
     public static func presentationDisabled(_ item: ItemDef) -> Bool {
@@ -95,9 +95,15 @@ public enum NativeWidgetContract {
         }
         return .string(text)
     }
-    public static func options(_ item: ItemDef) -> [(JSONValue, String)] {
+    public static func visibleOptions(_ options: [OptionDef], evaluate: (DashboardConditionDef) -> Bool) -> [OptionDef] {
+        options.filter { option in
+            (option.visibleWhen.map(evaluate) ?? true) && !(option.hiddenWhen.map(evaluate) ?? false)
+        }
+    }
+
+    public static func options(_ item: ItemDef, declared: [OptionDef]? = nil) -> [(JSONValue, String)] {
         if let values = item.properties["enum"]?.arrayValue { return values.map { ($0, text($0)) } }
-        return item.options.compactMap { option in
+        return (declared ?? item.options).compactMap { option in
             guard let value = option.rawValue else { return nil }
             return (value, option.label ?? text(value))
         }

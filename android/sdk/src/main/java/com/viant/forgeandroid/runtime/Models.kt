@@ -1299,7 +1299,9 @@ data class OptionDef(
     val value: String? = null,
     val label: String? = null,
     val default: Boolean? = null,
-    val rawValue: JsonElement? = value?.let { JsonPrimitive(it) }
+    val rawValue: JsonElement? = value?.let { JsonPrimitive(it) },
+    val visibleWhen: DashboardConditionDef? = null,
+    val hiddenWhen: DashboardConditionDef? = null,
 )
 
 @Serializable

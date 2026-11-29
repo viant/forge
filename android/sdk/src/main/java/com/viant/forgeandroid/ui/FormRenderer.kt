@@ -350,25 +350,27 @@ private fun FormItemRenderer(
             runtime.evaluate(execution, dataSourceContext, mapOf("item" to item)) as? Boolean ?: true
         }
     }
-    val metadataVisible = com.viant.forgeandroid.runtime.evaluateDashboardCondition(
-        condition = item.visibleWhen,
+    val selectionValues = mapOf("selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex)
+    fun allows(condition: com.viant.forgeandroid.runtime.DashboardConditionDef?) = com.viant.forgeandroid.runtime.evaluateDashboardCondition(
+        condition = condition,
         metrics = metrics,
         filters = input.filter,
         form = form,
         windowForm = windowForm,
         collection = collection,
         input = boundInput,
-        selectionValues = mapOf(
-            "selected" to selection.selected,
-            "selection" to selection.selection,
-            "rowIndex" to selection.rowIndex
-        ),
+        selectionValues = selectionValues,
         authorization = authorization
     )
-    if (!callbackVisible || !metadataVisible) return
+    if (!callbackVisible || !allows(item.visibleWhen)) return
     val conditionDisabled = item.disabled == true || item.readOnly == true ||
         itemConditionDisables(item, metrics, input.filter, form, windowForm, collection, selection, authorization, boundInput)
-    val renderItem = if (conditionDisabled && item.disabled != true) item.copy(disabled = true) else item
+    val options = if (item.options.any { it.visibleWhen != null || it.hiddenWhen != null }) {
+        com.viant.forgeandroid.runtime.NativeWidgetContract.visibleOptions(item.options, ::allows)
+    } else item.options
+    val renderItem = if (options !== item.options || (conditionDisabled && item.disabled != true)) {
+        item.copy(disabled = if (conditionDisabled) true else item.disabled, options = options)
+    } else item
 
     LaunchedEffect(dataSourceContext.dataSourceRef) {
         if (dataSourceContext.dataSourceRef != context.dataSourceRef &&
@@ -394,7 +396,7 @@ private fun FormItemRenderer(
             "input" -> boundInput
             else -> form
         }
-        val widgetValue = if (rawWidgetValue == null && !com.viant.forgeandroid.runtime.NativeWidgetContract.hasValue(owner, key)) com.viant.forgeandroid.runtime.NativeWidgetContract.initialValue(item) else com.viant.forgeandroid.runtime.JsonUtil.anyToElement(rawWidgetValue)
+        val widgetValue = if (rawWidgetValue == null && !com.viant.forgeandroid.runtime.NativeWidgetContract.hasValue(owner, key)) com.viant.forgeandroid.runtime.NativeWidgetContract.initialValue(renderItem) else com.viant.forgeandroid.runtime.JsonUtil.anyToElement(rawWidgetValue)
     LaunchedEffect(item, widgetValue, metrics) {
         if (com.viant.forgeandroid.runtime.NativeWidgetContract.kind(item) == "daterangepreset") {
             com.viant.forgeandroid.runtime.NativeDateRangePreset.patch(item, com.viant.forgeandroid.runtime.NativeWidgetContract.text(widgetValue), metrics)?.let { patch ->
@@ -441,23 +443,23 @@ private fun FormItemRenderer(
                 }
                 "radio" -> {
                     val compactPresentation = LocalForgePresentationDensity.current == ForgePresentationDensity.Compact
-                    if (compactPresentation && item.options.size > 5) {
+                    if (compactPresentation && options.size > 5) {
                         SelectMenuItem(
                             label = item.label ?: key,
-                            options = item.options.map { option ->
+                            options = options.map { option ->
                                 option.value.orEmpty() to (option.label ?: option.value.orEmpty())
                             },
                             selectedValue = value,
                             onSelect = { optVal -> setScopedItemValue(runtime, dataSourceContext, item, key, optVal) }
                         )
                     } else if ((compactPresentation || item.appearance?.trim()?.equals("segmented", ignoreCase = true) == true) &&
-                        item.options.isNotEmpty()
+                        options.isNotEmpty()
                     ) {
                         SegmentedOptionRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 2.dp),
-                            options = item.options.map { option ->
+                            options = options.map { option ->
                                 option.value.orEmpty() to (option.label ?: option.value.orEmpty())
                             },
                             selectedValue = value,
@@ -468,7 +470,7 @@ private fun FormItemRenderer(
                     } else {
                         Column(modifier = Modifier.padding(4.dp)) {
                             Text(item.label ?: key)
-                            item.options.forEach { option ->
+                            options.forEach { option ->
                                 val optVal = option.value ?: ""
                                 RowRadio(option.label ?: optVal, value == optVal) {
                                     setScopedItemValue(runtime, dataSourceContext, item, key, optVal)
@@ -480,7 +482,7 @@ private fun FormItemRenderer(
                 "select", "dropdown" -> {
                     SelectMenuItem(
                         label = item.label ?: key,
-                        options = item.options.map { option ->
+                        options = options.map { option ->
                             option.value.orEmpty() to (option.label ?: option.value.orEmpty())
                         },
                         selectedValue = value,
@@ -501,7 +503,7 @@ private fun FormItemRenderer(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 4.dp),
-                            options = item.options.map { option ->
+                            options = options.map { option ->
                                 option.value.orEmpty() to (option.label ?: option.value.orEmpty())
                             },
                             selectedValues = selectedValues.toSet(),

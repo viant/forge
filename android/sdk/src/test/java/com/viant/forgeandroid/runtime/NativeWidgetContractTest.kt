@@ -69,6 +69,29 @@ class NativeWidgetContractTest {
             NativeWidgetContract.displayText(buildJsonObject { put("name", "Pacific Time"); put("utcOffset", -8); put("utcDstOffset", -7) })
         )
     }
+    @Test fun staticOptionsApplyCurrentVisibilityAndPreservePredicateMetadata() {
+        val original = JsonUtil.json.decodeFromString(ItemDef.serializer(), """
+            {"type":"select","options":[
+              {"value":7,"label":"Common"},
+              {"value":"extra","default":true,"visibleWhen":{"source":"authorization","field":"principal.features","contains":"extra"}},
+              {"value":false,"hiddenWhen":{"source":"authorization","field":"principal.roles","contains":"limited"}}
+            ]}
+        """.trimIndent())
+        val item = JsonUtil.json.decodeFromString(ItemDef.serializer(), JsonUtil.json.encodeToString(ItemDef.serializer(), original))
+        fun values(features: List<String>, roles: List<String>): List<JsonElement> {
+            val authorization = mapOf("principal" to mapOf("features" to features,"roles" to roles))
+            val options = NativeWidgetContract.visibleOptions(item.options) { condition ->
+                evaluateDashboardCondition(condition, authorization = authorization)
+            }
+            val filtered = item.copy(options = options)
+            assertEquals(if ("extra" in features) JsonPrimitive("extra") else null, NativeWidgetContract.initialValue(filtered))
+            return NativeWidgetContract.options(filtered).map { it.first }
+        }
+        assertEquals(listOf(JsonPrimitive(7),JsonPrimitive(false)), values(emptyList(),emptyList()))
+        assertEquals(listOf(JsonPrimitive(7),JsonPrimitive("extra")), values(listOf("extra"),listOf("limited")))
+        assertEquals(listOf(JsonPrimitive(7)), values(emptyList(),listOf("limited")))
+    }
+
     @Test fun draftBaselineResetAndSaveContract() {
         val initial = mapOf("id" to 1, "name" to "Before")
         val edited = mapOf("id" to 1, "name" to "After")

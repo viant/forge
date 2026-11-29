@@ -136,6 +136,28 @@ final class NativeWidgetContractTests: XCTestCase {
         XCTAssertEqual(kinds["number"], "select")
     }
 
+    func testStaticOptionsApplyCurrentVisibilityAndPreservePredicateMetadata() throws {
+        let json = #"""
+        {"type":"select","options":[
+          {"value":7,"label":"Common"},
+          {"value":"extra","default":true,"visibleWhen":{"source":"authorization","field":"principal.features","contains":"extra"}},
+          {"value":false,"hiddenWhen":{"source":"authorization","field":"principal.roles","contains":"limited"}}
+        ]}
+        """#
+        let original = try JSONDecoder().decode(ItemDef.self, from: Data(json.utf8))
+        let item = try JSONDecoder().decode(ItemDef.self, from: JSONEncoder().encode(original))
+        func values(features: [String], roles: [String]) -> [JSONValue] {
+            let options = NativeWidgetContract.visibleOptions(item.options) { condition in
+                DashboardRuntime.evaluateDashboardCondition(condition, authorization: ["principal": ["features": features, "roles": roles]])
+            }
+            XCTAssertEqual(NativeWidgetContract.initialValue(item, declared: options), features.contains("extra") ? .string("extra") : nil)
+            return NativeWidgetContract.options(item, declared: options).map(\.0)
+        }
+        XCTAssertEqual(values(features: [], roles: []), [.number(7), .bool(false)])
+        XCTAssertEqual(values(features: ["extra"], roles: ["limited"]), [.number(7), .string("extra")])
+        XCTAssertEqual(values(features: [], roles: ["limited"]), [.number(7)])
+    }
+
     func testRootWidgetAttributesAreNotLostWhenMetadataIsExported() throws {
         let item = try JSONDecoder().decode(ItemDef.self, from: Data(#"{"id":"amount","widget":"currency","default":12,"min":0,"accept":".csv","timeZone":"America/Los_Angeles"}"#.utf8))
         let encoded = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(item)).objectValue!

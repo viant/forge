@@ -176,7 +176,8 @@ public struct MenuListRenderer: View {
             else if NativeWidgetContract.kind(item) == "label" { labelItem(item) }
             else {
                 let file = formFileChoice(for: item)
-                NativeWidgetView(item: item, value: resolvedItemValue(item) ?? NativeWidgetContract.initialValue(item), onChange: { value in
+                let declared = item.options.contains { $0.visibleWhen != nil || $0.hiddenWhen != nil } ? visibleOptions(for: item) : nil
+                NativeWidgetView(item: item, value: resolvedItemValue(item) ?? NativeWidgetContract.initialValue(item, declared: declared), onChange: { value in
                     if NativeWidgetContract.kind(item) == "daterangepreset", let runtime, let window,
                        let patch = NativeDateRangePreset.patch(item: item, value: value, metrics: metricsValuesByDataSource[resolveItemDataSourceRef(item) ?? ""] ?? [:]) {
                         Task {
@@ -197,7 +198,8 @@ public struct MenuListRenderer: View {
                     if windowFormValues[start] != patch[start] || windowFormValues[end] != patch[end] {
                         Task { await runtime.setWindowFormValue(windowID: window.windowID, values: patch, bumpPrefillRevision: false) }
                     }
-                }, loadedOptions: loadedOptions(for: item), onBlur: { notifyItemBlur(item) })
+                }, loadedOptions: loadedOptions(for: item), conditionalOptions: declared.map { NativeWidgetContract.options(item, declared: $0) },
+                    onBlur: { notifyItemBlur(item) })
             }
         }.disabled(NativeWidgetContract.presentationDisabled(item) || conditionDisables(item))
     }
@@ -345,10 +347,11 @@ public struct MenuListRenderer: View {
     @ViewBuilder
     private func optionGroupItem(_ item: ItemDef) -> some View {
         let title = item.label ?? item.title ?? item.id ?? "Control"
+        let options = visibleOptions(for: item)
         let selectedValue = resolvedItemDisplayValue(item)
             ?? item.value?.displayString
-            ?? item.options.first(where: { $0.default == true })?.value
-            ?? item.options.first?.value
+            ?? options.first(where: { $0.default == true })?.value
+            ?? options.first?.value
             ?? ""
 
         VStack(alignment: .leading, spacing: 10) {
@@ -358,7 +361,7 @@ public struct MenuListRenderer: View {
                     .foregroundStyle(.secondary)
             }
             LazyVGrid(columns: optionColumns(for: item), alignment: .leading, spacing: 6) {
-                ForEach(item.options, id: \.value) { option in
+                ForEach(options, id: \.value) { option in
                     let optionValue = option.value ?? ""
                     let optionLabel = option.label ?? optionValue
                     let isSelected = optionValue == selectedValue
@@ -396,10 +399,11 @@ public struct MenuListRenderer: View {
     @ViewBuilder
     private func selectMenuItem(_ item: ItemDef) -> some View {
         let title = item.label ?? item.title ?? item.id ?? "Select"
+        let options = visibleOptions(for: item)
         let selectedValue = resolvedItemDisplayValue(item)
             ?? item.value?.displayString
-            ?? item.options.first(where: { $0.default == true })?.value
-            ?? item.options.first?.value
+            ?? options.first(where: { $0.default == true })?.value
+            ?? options.first?.value
             ?? ""
 
         VStack(alignment: .leading, spacing: 6) {
@@ -410,7 +414,7 @@ public struct MenuListRenderer: View {
                 get: { selectedValue },
                 set: { applyItemValue(.string($0), for: item) }
             )) {
-                ForEach(item.options, id: \.value) { option in
+                ForEach(options, id: \.value) { option in
                     Text(option.label ?? option.value ?? "").tag(option.value ?? "")
                 }
             }
@@ -482,7 +486,7 @@ public struct MenuListRenderer: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 38), spacing: 6)], alignment: .leading, spacing: 6) {
-                ForEach(item.options, id: \.value) { option in
+                ForEach(visibleOptions(for: item), id: \.value) { option in
                     let value = option.value ?? ""
                     let isSelected = selected.contains(value)
                     Button {
@@ -1077,6 +1081,10 @@ public struct MenuListRenderer: View {
 
     private func isVisible(_ item: ItemDef) -> Bool {
         evaluateCondition(item.visibleWhen, for: item)
+    }
+
+    private func visibleOptions(for item: ItemDef) -> [OptionDef] {
+        NativeWidgetContract.visibleOptions(item.options) { evaluateCondition($0, for: item) }
     }
 
     private func conditionDisables(_ item: ItemDef) -> Bool {
