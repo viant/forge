@@ -61,6 +61,24 @@ limits the frozen region to half the viewport so scrolling data remains reachabl
 Headers remain in the table's scroll context. Horizontal-scroll affordances are
 separate from page navigation.
 
+## Editing rows in a dashboard table
+
+For a fixed set of rows, set `allowRemove` to `false` on the table. Omitting it keeps the existing remove action. Set `editor.disabledWhen` on a column to disable its editor for a particular row or while a window operation is pending. For example, this table keeps each row and allows quantity changes only when the row is unlocked and the window is ready.
+
+```yaml
+kind: dashboard.editableTable
+allowRemove: false
+columns:
+  - key: quantity
+    label: Quantity
+    editor:
+      type: number
+      disabledWhen:
+        any:
+          - {source: row, field: locked, equals: true}
+          - {source: windowForm, field: saving, equals: true}
+```
+
 ## One toolbar
 
 Navigation is placed in the toolbar center by the Basic table renderer. Put

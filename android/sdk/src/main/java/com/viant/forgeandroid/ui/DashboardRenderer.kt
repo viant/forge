@@ -56,11 +56,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -77,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import com.viant.forgeandroid.runtime.ColumnDef
 import com.viant.forgeandroid.runtime.ContainerDef
 import com.viant.forgeandroid.runtime.DataSourceContext
+import com.viant.forgeandroid.runtime.DashboardConditionDef
 import com.viant.forgeandroid.runtime.DashboardFilterItemDef
 import com.viant.forgeandroid.runtime.DashboardReportRuntimeBlockSummary
 import com.viant.forgeandroid.runtime.DashboardReportRuntimeDiagnostic
@@ -134,6 +137,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 import java.util.Locale
 
@@ -274,9 +278,34 @@ private fun DashboardEditableFeedTable(
     container: ContainerDef
 ) {
     val rows by context.collection.flow.collectAsState(initial = context.collection.peek())
+    val disabledConditions = remember(container.columns) {
+        container.columns.mapNotNull { column ->
+            val condition = (column.editor as? JsonObject)?.get("disabledWhen") as? JsonObject
+                ?: return@mapNotNull null
+            val decoded = runCatching {
+                JsonUtil.json.decodeFromJsonElement<DashboardConditionDef>(condition)
+            }.getOrNull() ?: return@mapNotNull null
+            column to EditableFeedCondition(decoded, decoded.referencesWindowForm())
+        }.toMap()
+    }
+    val observesWindowForm = remember(disabledConditions) { disabledConditions.values.any { it.usesWindowForm } }
+    val windowForm = if (observesWindowForm) {
+        context.window.windowFormSignal().flow.collectAsState(initial = context.window.peekWindowForm())
+    } else null
+    val allowRemove by rememberUpdatedState(container.allowRemove != false)
+    val removeRow: (Int) -> Unit = { index ->
+        if (allowRemove) {
+            dispatchEditableFeedPatch(
+                runtime, context, FeedPatchOperation(context.dataSourceRef, "remove", "/collection/$index")
+            )
+        }
+    }
+
     var query by remember(context.dataSourceRef) { mutableStateOf("") }
-    val indexedRows = rows.withIndex().filter { (_, row) ->
-        query.isBlank() || row.values.any { it?.toString()?.contains(query, ignoreCase = true) == true }
+    val indexedRows = remember(rows, query) {
+        rows.withIndex().filter { (_, row) ->
+            query.isBlank() || row.values.any { it?.toString()?.contains(query, ignoreCase = true) == true }
+        }
     }
     if (container.quickFilter == true) {
         val filterLabel = "Filter selected ${container.title?.lowercase().orEmpty().ifBlank { "rows" }}"
@@ -320,10 +349,10 @@ private fun DashboardEditableFeedTable(
             Text("No rows available.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (LocalForgePresentationDensity.current == ForgePresentationDensity.Compact) {
-            CompactEditableFeedTable(runtime, context, container, indexedRows)
+            CompactEditableFeedTable(
+                runtime, context, container, indexedRows, disabledConditions, windowForm, allowRemove, removeRow
+            )
         } else indexedRows.forEach { indexed ->
-            val rowIndex = indexed.index
-            val row = indexed.value
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -331,33 +360,13 @@ private fun DashboardEditableFeedTable(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                container.columns.forEach columnLoop@{ column ->
-                    val field = dashboardTableColumnKey(column) ?: return@columnLoop
-                    EditableFeedCell(
-                        column = column,
-                        value = row[field],
-                        onChange = { value ->
-                            dispatchEditableFeedPatch(
-                                runtime,
-                                context,
-                                FeedPatchOperation(
-                                    dataSourceRef = context.dataSourceRef,
-                                    op = "replace",
-                                    path = "/collection/$rowIndex/${escapeFeedPointer(field)}",
-                                    value = value
-                                )
-                            )
-                        }
-                    )
+                container.columns.forEach { column ->
+                    EditableFeedRowCell(runtime, context, column, indexed, disabledConditions[column], windowForm)
                 }
-                OutlinedButton(onClick = {
-                    dispatchEditableFeedPatch(
-                        runtime,
-                        context,
-                        FeedPatchOperation(context.dataSourceRef, "remove", "/collection/$rowIndex")
-                    )
-                }) {
-                    Text(container.removeRowLabel?.takeIf(String::isNotBlank) ?: "Remove")
+                if (allowRemove) {
+                    OutlinedButton(onClick = { removeRow(indexed.index) }) {
+                        Text(container.removeRowLabel?.takeIf(String::isNotBlank) ?: "Remove")
+                    }
                 }
             }
         }
@@ -369,7 +378,11 @@ private fun CompactEditableFeedTable(
     runtime: ForgeRuntime,
     context: DataSourceContext,
     container: ContainerDef,
-    indexedRows: List<IndexedValue<Map<String, Any?>>>
+    indexedRows: List<IndexedValue<Map<String, Any?>>>,
+    disabledConditions: Map<ColumnDef, EditableFeedCondition>,
+    windowForm: State<Map<String, Any?>>?,
+    allowRemove: Boolean,
+    removeRow: (Int) -> Unit
 ) {
     if (indexedRows.isEmpty()) return
     val horizontalState = rememberScrollState()
@@ -407,7 +420,9 @@ private fun CompactEditableFeedTable(
                         val field = dashboardTableColumnKey(column).orEmpty()
                         Text(text = column.label ?: field, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = LocalForgeThemeAppearance.current?.text ?: Color(0xFF475467), modifier = Modifier.width(compactEditableColumnWidth(column)).padding(horizontal = 10.dp))
                     }
-                    Text("Actions", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = LocalForgeThemeAppearance.current?.text ?: Color(0xFF475467), modifier = Modifier.width(actionWidth).padding(horizontal = 10.dp))
+                    if (allowRemove) {
+                        Text("Actions", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = LocalForgeThemeAppearance.current?.text ?: Color(0xFF475467), modifier = Modifier.width(actionWidth).padding(horizontal = 10.dp))
+                    }
                 }
             }
             indexedRows.forEach { indexed ->
@@ -417,34 +432,24 @@ private fun CompactEditableFeedTable(
                     verticalAlignment = Alignment.Top
                 ) {
                     frozenColumn?.let { column ->
-                        val field = dashboardTableColumnKey(column).orEmpty()
                         Box(modifier = Modifier.width(frozenWidth).fillMaxHeight().background(LocalForgeThemeAppearance.current?.surface ?: Color(0xFFFAFBFC)).padding(horizontal = 6.dp, vertical = 6.dp)) {
-                            EditableFeedCell(column = column, value = indexed.value[field], showLabel = false, onChange = { value ->
-                                dispatchEditableFeedPatch(runtime, context, FeedPatchOperation(context.dataSourceRef, "replace", "/collection/${indexed.index}/${escapeFeedPointer(field)}", value))
-                            })
+                            EditableFeedRowCell(runtime, context, column, indexed, disabledConditions[column], windowForm, showLabel = false)
                         }
                     }
                     Row(modifier = Modifier.weight(1f).horizontalScroll(horizontalState).padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-                    scrollingColumns.forEach columnLoop@{ column ->
-                        val field = dashboardTableColumnKey(column) ?: return@columnLoop
-                        Box(modifier = Modifier.width(compactEditableColumnWidth(column)).padding(horizontal = 6.dp)) {
-                            EditableFeedCell(
-                                column = column,
-                                value = indexed.value[field],
-                                showLabel = false,
-                                onChange = { value ->
-                                    dispatchEditableFeedPatch(runtime, context, FeedPatchOperation(context.dataSourceRef, "replace", "/collection/${indexed.index}/${escapeFeedPointer(field)}", value))
+                        scrollingColumns.forEach columnLoop@{ column ->
+                            if (dashboardTableColumnKey(column) == null) return@columnLoop
+                            Box(modifier = Modifier.width(compactEditableColumnWidth(column)).padding(horizontal = 6.dp)) {
+                                EditableFeedRowCell(runtime, context, column, indexed, disabledConditions[column], windowForm, showLabel = false)
+                            }
+                        }
+                        if (allowRemove) {
+                            Box(modifier = Modifier.width(actionWidth).padding(horizontal = 6.dp)) {
+                                IconButton(onClick = { removeRow(indexed.index) }) {
+                                    Icon(Icons.Filled.Delete, contentDescription = container.removeRowLabel?.takeIf(String::isNotBlank) ?: "Remove row")
                                 }
-                            )
+                            }
                         }
-                    }
-                    Box(modifier = Modifier.width(actionWidth).padding(horizontal = 6.dp)) {
-                        IconButton(onClick = {
-                            dispatchEditableFeedPatch(runtime, context, FeedPatchOperation(context.dataSourceRef, "remove", "/collection/${indexed.index}"))
-                        }) {
-                            Icon(Icons.Filled.Delete, contentDescription = container.removeRowLabel?.takeIf(String::isNotBlank) ?: "Remove row")
-                        }
-                    }
                     }
                 }
             }
@@ -489,10 +494,57 @@ private fun compactEditableColumnWidth(column: ColumnDef): androidx.compose.ui.u
     }
 }
 
+private data class EditableFeedCondition(
+    val predicate: DashboardConditionDef,
+    val usesWindowForm: Boolean,
+)
+
+private fun DashboardConditionDef.referencesWindowForm(): Boolean =
+    source.equals("windowForm", ignoreCase = true) ||
+        (!source.equals("row", ignoreCase = true) && (selector ?: field ?: key)?.startsWith("windowForm.") == true) ||
+        all.any { it.referencesWindowForm() } ||
+        any.any { it.referencesWindowForm() } ||
+        not?.referencesWindowForm() == true
+
+@Composable
+private fun EditableFeedRowCell(
+    runtime: ForgeRuntime,
+    context: DataSourceContext,
+    column: ColumnDef,
+    indexed: IndexedValue<Map<String, Any?>>,
+    disabledWhen: EditableFeedCondition?,
+    windowForm: State<Map<String, Any?>>?,
+    showLabel: Boolean = true,
+) {
+    val field = dashboardTableColumnKey(column) ?: return
+    val enabled = disabledWhen == null || !evaluateDashboardCondition(
+        disabledWhen.predicate,
+        row = indexed.value,
+        windowForm = if (disabledWhen.usesWindowForm) windowForm?.value.orEmpty() else emptyMap(),
+    )
+    val currentCondition by rememberUpdatedState(disabledWhen)
+    EditableFeedCell(column, indexed.value[field], enabled, showLabel) { value ->
+        val latestRow = context.collection.peek().getOrNull(indexed.index) ?: return@EditableFeedCell
+        val condition = currentCondition
+        if (condition != null && evaluateDashboardCondition(
+                condition.predicate,
+                row = latestRow,
+                windowForm = if (condition.usesWindowForm) context.window.peekWindowForm() else emptyMap(),
+            )
+        ) return@EditableFeedCell
+        dispatchEditableFeedPatch(
+            runtime, context, FeedPatchOperation(
+                context.dataSourceRef, "replace", "/collection/${indexed.index}/${escapeFeedPointer(field)}", value
+            )
+        )
+    }
+}
+
 @Composable
 private fun EditableFeedCell(
     column: ColumnDef,
     value: Any?,
+    enabled: Boolean,
     showLabel: Boolean = true,
     onChange: (Any?) -> Unit
 ) {
@@ -512,13 +564,13 @@ private fun EditableFeedCell(
     val config = editor as? JsonObject
     when ((config?.get("type") as? JsonPrimitive)?.contentOrNull?.lowercase()) {
         "boolean" -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = value == true, onCheckedChange = onChange)
+            Checkbox(checked = value == true, onCheckedChange = onChange, enabled = enabled)
             if (showLabel) Text(label)
         }
         "select" -> {
-            var expanded by remember(field, value) { mutableStateOf(false) }
+            var expanded by remember(field, value, enabled) { mutableStateOf(false) }
             Box {
-                OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().then(if (!showLabel) Modifier.height(42.dp) else Modifier)) {
+                OutlinedButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().then(if (!showLabel) Modifier.height(42.dp) else Modifier)) {
                     Text(if (showLabel) "$label: ${value?.toString().orEmpty().ifBlank { "Select" }}" else value?.toString().orEmpty().ifBlank { "Select" })
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -539,6 +591,7 @@ private fun EditableFeedCell(
                 .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
                 .ifEmpty { listOf("hour", "day", "week") },
             onValueChange = onChange,
+            enabled = enabled,
             modifier = Modifier.fillMaxWidth()
         )
         else -> {
@@ -553,6 +606,7 @@ private fun EditableFeedCell(
                 CompactDashboardTextAreaSurface(
                     value = textValue,
                     onValueChange = updateValue,
+                    enabled = enabled,
                     placeholder = (config?.get("placeholder") as? JsonPrimitive)?.contentOrNull,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -560,6 +614,7 @@ private fun EditableFeedCell(
                 CompactDashboardTextInputSurface(
                     value = textValue,
                     onValueChange = updateValue,
+                    enabled = enabled,
                     placeholder = (config?.get("placeholder") as? JsonPrimitive)?.contentOrNull,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -567,6 +622,7 @@ private fun EditableFeedCell(
                 OutlinedTextField(
                     value = textValue,
                     onValueChange = updateValue,
+                    enabled = enabled,
                     label = if (showLabel) ({ Text(label) }) else null,
                     placeholder = {
                         (config?.get("placeholder") as? JsonPrimitive)?.contentOrNull?.let { Text(it) }
@@ -609,10 +665,11 @@ private fun CompactDashboardFrequencyEditor(
     value: String,
     units: List<String>,
     onValueChange: (Any?) -> Unit,
+    enabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val parts = dashboardFrequencyParts(value, units)
-    var unitMenuExpanded by remember(value, units) { mutableStateOf(false) }
+    var unitMenuExpanded by remember(value, units, enabled) { mutableStateOf(false) }
     val commit: (DashboardFrequencyParts) -> Unit = { onValueChange(formatDashboardFrequency(it)) }
     Row(
         modifier = modifier,
@@ -622,6 +679,7 @@ private fun CompactDashboardFrequencyEditor(
         CompactDashboardTextInputSurface(
             value = parts.count,
             onValueChange = { commit(parts.copy(count = it)) },
+            enabled = enabled,
             placeholder = "—",
             modifier = Modifier.width(62.dp).height(42.dp),
         )
@@ -629,11 +687,13 @@ private fun CompactDashboardFrequencyEditor(
         CompactDashboardTextInputSurface(
             value = parts.interval,
             onValueChange = { commit(parts.copy(interval = it)) },
+            enabled = enabled,
             modifier = Modifier.width(52.dp).height(42.dp),
         )
         Box(modifier = Modifier.weight(1f)) {
             OutlinedButton(
                 onClick = { unitMenuExpanded = true },
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth().height(42.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
             ) {
@@ -661,12 +721,14 @@ private fun CompactDashboardTextInputSurface(
     onValueChange: (String) -> Unit,
     placeholder: String? = null,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     backgroundColor: Color = Color.White,
 ) {
     val shape = RoundedCornerShape(10.dp)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
+        enabled = enabled,
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
         modifier = modifier
@@ -694,11 +756,13 @@ private fun CompactDashboardTextAreaSurface(
     onValueChange: (String) -> Unit,
     placeholder: String? = null,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val shape = RoundedCornerShape(10.dp)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
+        enabled = enabled,
         singleLine = false,
         minLines = 1,
         maxLines = 2,

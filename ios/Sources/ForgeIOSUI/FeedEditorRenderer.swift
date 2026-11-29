@@ -8,6 +8,7 @@ struct FeedEditableTableView: View {
 
     @State private var rows: [[String: JSONValue]] = []
     @State private var query = ""
+    @State private var windowForm: (id: String, values: [String: JSONValue])?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -42,6 +43,12 @@ struct FeedEditableTableView: View {
             }
         }
         .task(id: subscriptionKey) { await observeRows() }
+        .task(id: windowFormSubscriptionID) {
+            guard let runtime, let id = windowFormSubscriptionID else { return }
+            for await values in await runtime.windowFormUpdates(windowID: id) {
+                windowForm = (id, values)
+            }
+        }
     }
 
     private var frozenColumn: ColumnDef? {
@@ -71,7 +78,9 @@ struct FeedEditableTableView: View {
                         ForEach(scrollingColumns) { column in
                             feedHeader(column).frame(width: feedColumnWidth(column, availableWidth: availableWidth), height: headerHeight)
                         }
-                        Text("").frame(width: 46, height: headerHeight)
+                        if container.allowRemove != false {
+                            Color.clear.frame(width: 46, height: headerHeight)
+                        }
                     }
                     ForEach(filteredRows, id: \.offset) { indexed in
                         let rowHeight = feedRowHeight(indexed.element, columns: container.columns)
@@ -80,14 +89,16 @@ struct FeedEditableTableView: View {
                                 editableCell(column, row: indexed)
                                     .frame(width: feedColumnWidth(column, availableWidth: availableWidth), height: rowHeight)
                             }
-                            Button(role: .destructive) {
-                                dispatch(FeedPatchOperation(dataSourceRef: dataSourceRef, op: "remove", path: "/collection/\(indexed.offset)"))
-                            } label: {
-                                Image(systemName: "trash").frame(width: 32, height: 32)
+                            if container.allowRemove != false {
+                                Button(role: .destructive) {
+                                    removeRow(at: indexed.offset)
+                                } label: {
+                                    Image(systemName: "trash").frame(width: 32, height: 32)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(container.removeRowLabel?.nonEmptyFeedText ?? "Remove row")
+                                .frame(width: 46, height: rowHeight)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(container.removeRowLabel?.nonEmptyFeedText ?? "Remove row")
-                            .frame(width: 46, height: rowHeight)
                         }
                     }
                 }
@@ -127,16 +138,37 @@ struct FeedEditableTableView: View {
             column: column,
             value: row.element[field],
             onChange: { value in
-                dispatch(FeedPatchOperation(
-                    dataSourceRef: dataSourceRef,
-                    op: "replace",
-                    path: "/collection/\(row.offset)/\(escapeFeedPointer(field))",
-                    value: value
-                ))
+                replaceCell(column, at: row.offset, with: value)
             }
         )
+        .disabled(!isCellEnabled(column, row: row.element, windowForm: observedWindowForm))
         .padding(6)
         .background(feedTablePastelColor(key: container.id, rowIndex: row.offset, header: false))
+    }
+
+    private var windowFormSubscriptionID: String? {
+        guard container.columns.contains(where: { $0.editorDisablement?.usesWindowForm == true }) else { return nil }
+        return window?.windowID
+    }
+
+    private var observedWindowForm: [String: JSONValue]? {
+        guard let windowForm, windowForm.id == window?.windowID else { return nil }
+        return windowForm.values
+    }
+
+    private func replaceCell(_ column: ColumnDef, at index: Int, with value: JSONValue) {
+        guard let runtime, let window, rows.indices.contains(index) else { return }
+        Task {
+            try? await dispatchEditableFeedCellPatch(
+                runtime: runtime, windowID: window.windowID, dataSourceRef: dataSourceRef,
+                column: column, rowIndex: index, value: value
+            )
+        }
+    }
+
+    private func removeRow(at index: Int) {
+        guard container.allowRemove != false, rows.indices.contains(index) else { return }
+        dispatch(FeedPatchOperation(dataSourceRef: dataSourceRef, op: "remove", path: "/collection/\(index)"))
     }
 
     private var dataSourceRef: String { container.dataSourceRef?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
@@ -160,6 +192,44 @@ struct FeedEditableTableView: View {
             try? await dispatchEditableFeedPatchAndEmit(runtime: runtime, windowID: window.windowID, operation: operation)
         }
     }
+}
+
+func isCellEnabled(_ column: ColumnDef, row: [String: JSONValue], windowForm: [String: JSONValue]?) -> Bool {
+    guard column.editor != .bool(false) else { return false }
+    guard let disablement = column.editorDisablement else { return true }
+    if windowForm == nil && disablement.usesWindowForm { return false }
+    return !DashboardRuntime.evaluateDashboardCondition(disablement.condition, valueForCondition: { leaf in
+        let scope: [String: JSONValue]
+        switch leaf.source?.lowercased() {
+        case "row": scope = row
+        case "windowform": scope = windowForm ?? [:]
+        default: return nil
+        }
+        return SelectorUtil.resolve(JSONValue.object(scope), selector: leaf.field ?? leaf.selector ?? leaf.key)
+    })
+}
+
+func dispatchEditableFeedCellPatch(
+    runtime: ForgeRuntime,
+    windowID: String,
+    dataSourceRef: String,
+    column: ColumnDef,
+    rowIndex: Int,
+    value: JSONValue
+) async throws {
+    guard column.editor != .bool(false), let field = feedColumnKey(column), !field.isEmpty else { return }
+    if let disablement = column.editorDisablement {
+        let rows = await runtime.dataSourceCollection(windowID: windowID, dataSourceRef: dataSourceRef)
+        guard rows.indices.contains(rowIndex) else { return }
+        let form = disablement.usesWindowForm ? await runtime.windowFormJSONValue(windowID: windowID) : nil
+        guard isCellEnabled(column, row: rows[rowIndex], windowForm: form) else { return }
+    }
+    try await dispatchEditableFeedPatchAndEmit(runtime: runtime, windowID: windowID, operation: FeedPatchOperation(
+        dataSourceRef: dataSourceRef,
+        op: "replace",
+        path: "/collection/\(rowIndex)/\(escapeFeedPointer(field))",
+        value: value
+    ))
 }
 
 func dispatchEditableFeedPatchAndEmit(

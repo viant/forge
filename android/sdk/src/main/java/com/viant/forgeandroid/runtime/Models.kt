@@ -231,7 +231,8 @@ data class ContainerDef(
     val selectFirst: Boolean? = null,
     val fetchData: Boolean? = null,
     val target: JsonElement? = null,
-    val targetOverrides: Map<String, JsonElement> = emptyMap()
+    val targetOverrides: Map<String, JsonElement> = emptyMap(),
+    val allowRemove: Boolean? = null
 )
 
 @Serializable

@@ -757,6 +757,7 @@ public struct ContainerDef: Codable, Sendable, Identifiable {
     public let editableRows: Bool?
     public let quickFilter: Bool?
     public let allowAdd: Bool?
+    public let allowRemove: Bool?
     public let addRow: JSONValue?
     public let removeRowLabel: String?
     public let lookup: JSONValue?
@@ -847,7 +848,7 @@ public struct ContainerDef: Codable, Sendable, Identifiable {
         case density
         case editableRows
         case quickFilter
-        case allowAdd
+        case allowAdd, allowRemove
         case addRow
         case removeRowLabel
         case lookup
@@ -944,6 +945,7 @@ public struct ContainerDef: Codable, Sendable, Identifiable {
         editableRows: Bool? = nil,
         quickFilter: Bool? = nil,
         allowAdd: Bool? = nil,
+        allowRemove: Bool? = nil,
         addRow: JSONValue? = nil,
         removeRowLabel: String? = nil,
         lookup: JSONValue? = nil,
@@ -1033,6 +1035,7 @@ public struct ContainerDef: Codable, Sendable, Identifiable {
         self.editableRows = editableRows
         self.quickFilter = quickFilter
         self.allowAdd = allowAdd
+        self.allowRemove = allowRemove
         self.addRow = addRow
         self.removeRowLabel = removeRowLabel
         self.lookup = lookup
@@ -1137,6 +1140,7 @@ public struct ContainerDef: Codable, Sendable, Identifiable {
         editableRows = try container.decodeIfPresent(Bool.self, forKey: .editableRows)
         quickFilter = try container.decodeIfPresent(Bool.self, forKey: .quickFilter)
         allowAdd = try container.decodeIfPresent(Bool.self, forKey: .allowAdd)
+        allowRemove = try container.decodeIfPresent(Bool.self, forKey: .allowRemove)
         addRow = try container.decodeIfPresent(JSONValue.self, forKey: .addRow)
         removeRowLabel = try container.decodeIfPresent(String.self, forKey: .removeRowLabel)
         lookup = try container.decodeIfPresent(JSONValue.self, forKey: .lookup)
@@ -1230,6 +1234,7 @@ public struct ContainerDef: Codable, Sendable, Identifiable {
         try container.encodeIfPresent(editableRows, forKey: .editableRows)
         try container.encodeIfPresent(quickFilter, forKey: .quickFilter)
         try container.encodeIfPresent(allowAdd, forKey: .allowAdd)
+        try container.encodeIfPresent(allowRemove, forKey: .allowRemove)
         try container.encodeIfPresent(addRow, forKey: .addRow)
         try container.encodeIfPresent(removeRowLabel, forKey: .removeRowLabel)
         try container.encodeIfPresent(lookup, forKey: .lookup)
@@ -4640,6 +4645,7 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
     public let icon: String?
     public let cellVisual: JSONValue?
     public let editor: JSONValue?
+    package let editorDisablement: (condition: DashboardConditionDef, usesWindowForm: Bool)?
     public let on: [ExecutionDef]
     public let target: JSONValue?
     public let targetOverrides: [String: JSONValue]
@@ -4700,6 +4706,7 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
         self.icon = icon
         self.cellVisual = cellVisual
         self.editor = editor
+        self.editorDisablement = Self.decodeEditorDisablement(editor)
         self.on = on
         self.target = target
         self.targetOverrides = targetOverrides
@@ -4724,6 +4731,7 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
             self.icon = nil
             self.cellVisual = nil
             self.editor = nil
+            self.editorDisablement = nil
             self.on = []
             self.target = nil
             self.targetOverrides = [:]
@@ -4748,9 +4756,24 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
         icon = try container.decodeIfPresent(String.self, forKey: .icon)
         cellVisual = try container.decodeIfPresent(JSONValue.self, forKey: .cellVisual)
         editor = try container.decodeIfPresent(JSONValue.self, forKey: .editor)
+        editorDisablement = Self.decodeEditorDisablement(editor)
         on = try container.decodeIfPresent([ExecutionDef].self, forKey: .on) ?? []
         target = try container.decodeIfPresent(JSONValue.self, forKey: .target)
         targetOverrides = try container.decodeIfPresent([String: JSONValue].self, forKey: .targetOverrides) ?? [:]
+    }
+
+    private static func decodeEditorDisablement(_ editor: JSONValue?) -> (DashboardConditionDef, Bool)? {
+        guard let raw = editor?.objectValue?["disabledWhen"], raw != .null,
+              let data = try? JSONEncoder().encode(raw),
+              let condition = try? JSONDecoder().decode(DashboardConditionDef.self, from: data) else { return nil }
+        func usesWindowForm(_ condition: DashboardConditionDef?) -> Bool {
+            guard let condition else { return false }
+            return condition.source?.lowercased() == "windowform"
+                || condition.all.contains(where: usesWindowForm)
+                || condition.any.contains(where: usesWindowForm)
+                || usesWindowForm(condition.not)
+        }
+        return (condition, usesWindowForm(condition))
     }
 
     public func encode(to encoder: Encoder) throws {

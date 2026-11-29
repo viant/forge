@@ -2568,6 +2568,7 @@ internal func dashboardContainerInheritingDataSource(
         editableRows: container.editableRows,
         quickFilter: container.quickFilter,
         allowAdd: container.allowAdd,
+        allowRemove: container.allowRemove,
         addRow: container.addRow,
         removeRowLabel: container.removeRowLabel,
         lookup: container.lookup,
