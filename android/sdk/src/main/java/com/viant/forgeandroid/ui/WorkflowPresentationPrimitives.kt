@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.viant.forgeandroid.runtime.ContainerDef
 import com.viant.forgeandroid.runtime.DataSourceContext
 import com.viant.forgeandroid.runtime.DraftFormSpec
+import com.viant.forgeandroid.runtime.draftSchemaFailure
 import com.viant.forgeandroid.runtime.ExecutionDef
 import com.viant.forgeandroid.runtime.MutationWriterStatus
 import com.viant.forgeandroid.runtime.DetailViewFieldSpec
@@ -329,6 +330,10 @@ private fun DraftFormActions(
         wasLoading = control.loading
     }
     val isDirty = if (spec.dirtyWhen == null) draftState.dirty(form) else dirty
+    val schemas = window.metadata.peek()?.schemas.orEmpty()
+    val schemaFailure = remember(spec.validation, form, schemas) {
+        draftSchemaFailure(spec.validation, form, schemas)
+    }
     var confirmationVisible by remember { mutableStateOf(false) }
     fun reset() {
         context.setForm(draftState.baseline)
@@ -345,12 +350,15 @@ private fun DraftFormActions(
                 runtime, window, context, submit,
                 labelOverride = spec.saveLabel ?: submit.label,
                 extras = draftState.submitExtras(form),
-                externallyDisabled = !valid || !isDirty || control.loading,
+                externallyDisabled = !valid || !isDirty || control.loading || schemaFailure != null,
                 draftForm = spec,
                 onSettled = { result -> if (result.status == "succeeded") draftState = draftState.accepted(form) }
             )
         }
         if (isDirty) Text("Unsaved changes", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (isDirty && schemaFailure != null) {
+        Text(schemaFailure.message ?: "Draft schema validation failed.", color = MaterialTheme.colorScheme.error)
     }
     if (confirmationVisible) {
         AlertDialog(
@@ -403,7 +411,16 @@ private suspend fun validateDraftSubmission(runtime: ForgeRuntime, source: DataS
             authorization = metadata?.authorizationSnapshot?.mapValues { JsonUtil.elementToAny(it.value) }.orEmpty())) {
         return rejected("The form cannot be submitted in its current state.")
     }
-    val handler = spec.validate?.takeIf(String::isNotBlank) ?: return null
+    draftSchemaFailure(spec.validation, submitted, metadata?.schemas.orEmpty())?.let {
+        return rejected(it.message ?: "Draft schema validation failed.", it)
+    }
+    val handler = spec.validate?.takeIf(String::isNotBlank)
+    if (handler == null) {
+        if (spec.validation != null && (metadata !== window.metadata.peek() || submitted != source.form.peek())) {
+            return rejected("The form changed. Review it before saving.")
+        }
+        return null
+    }
     val execution = ExecutionDef(handler = handler)
     if (!runtime.canProjectMetadataExecution(execution, source)) return rejected("Form validation is unavailable.")
     val result = try {

@@ -802,10 +802,15 @@ public final class DraftFormSpec: Codable, @unchecked Sendable {
     public let validWhen: DashboardConditionDef?
     public let submitWhen: DashboardConditionDef?
     public let validate: String?
+    public let validation: DraftFormValidationSpec?
     public let dirtyWhen: DashboardConditionDef?
     public let confirmDiscard: String?
     public let onReset: String?
     public let submit: MutationCommandDef?
+}
+
+public struct DraftFormValidationSpec: Codable, Sendable, Equatable {
+    public let schemaRef: String?
 }
 
 public final class QueryToolbarSpec: Codable, @unchecked Sendable {

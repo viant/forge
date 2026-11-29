@@ -224,7 +224,23 @@ data class PreparedSelectionDef(
 @Serializable data class ResponsiveDataGridStateSpec(val columns: List<String> = emptyList(), val stickyColumns: List<String>? = null, val columnOverrides: Map<String, Map<String, JsonElement>> = emptyMap(), val density: String? = null, val rowLayout: String? = null, val readOnlyCards: Boolean = false, val style: Map<String, JsonElement> = emptyMap())
 @Serializable data class HistoryDiffSpec(val dataSourceRef: String? = null, val identityField: String? = null, val beforeField: String? = null, val afterField: String? = null, val ignoreFields: List<String> = emptyList(), val fieldLabels: Map<String, String> = emptyMap(), val redactFields: List<String> = emptyList(), val arrayStrategy: String? = null, val recordLabelField: String? = null)
 @Serializable data class ScheduleEditorSpec(val dataSourceRef: String? = null, val startField: String? = null, val endField: String? = null, val timeZoneField: String? = null, val allowOverlap: Boolean? = null, val minDuration: String? = null, val allowAdd: Boolean? = null, val allowRemove: Boolean? = null, val ambiguousTimePolicy: String? = null, val mutation: MutationCommandDef? = null)
-@Serializable data class DraftFormSpec(val dataSourceRef: String? = null, val saveLabel: String? = null, val resetLabel: String? = null, val validWhen: DashboardConditionDef? = null, val dirtyWhen: DashboardConditionDef? = null, val confirmDiscard: String? = null, val onReset: String? = null, val submit: MutationCommandDef? = null, val validate: String? = null, val submitWhen: DashboardConditionDef? = null)
+@Serializable
+data class DraftFormSpec(
+    val dataSourceRef: String? = null,
+    val saveLabel: String? = null,
+    val resetLabel: String? = null,
+    val validWhen: DashboardConditionDef? = null,
+    val dirtyWhen: DashboardConditionDef? = null,
+    val confirmDiscard: String? = null,
+    val onReset: String? = null,
+    val submit: MutationCommandDef? = null,
+    val validate: String? = null,
+    val submitWhen: DashboardConditionDef? = null,
+    val validation: DraftFormValidationDef? = null,
+)
+
+@Serializable
+data class DraftFormValidationDef(val schemaRef: String? = null)
 @Serializable data class QueryToolbarSpec(val dataSourceRef: String? = null, val items: List<ItemDef> = emptyList(), val density: String? = null, val layout: String? = null)
 @Serializable data class StableTabsSpec(val defaultSelectedTabId: String? = null, val dataSourceFetchMode: String? = null, val appearance: String? = null, val compact: Boolean = false, val keepVisitedTabPanelsMounted: Boolean = false, val renderActiveTabPanelOnly: Boolean? = null)
 @Serializable data class ResourceHeaderSpec(val dataSourceRef: String? = null, val titleField: String? = null, val subtitleField: String? = null, val fields: List<ResourceHeaderFieldSpec> = emptyList(), val actions: List<ResourceHeaderActionSpec> = emptyList())

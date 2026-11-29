@@ -1,5 +1,6 @@
 package com.viant.forgeandroid.runtime
 
+import com.viant.forgeandroid.ui.startControlMutation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -12,6 +13,45 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MutationCommandRuntimeTest {
+    @Test
+    fun `native draft schema validates submitted form before writer dispatch`() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val runtime = ForgeRuntime(emptyMap(), scope)
+        val checks = listOf(ResourceInvariantDef(
+            assertion = DashboardConditionDef(field = "title", notEmpty = true),
+            message = "Enter a title.",
+        ))
+        val metadata = WindowMetadata(
+            view = ViewDef(content = ContentDef()),
+            dataSources = mapOf("draft" to DataSourceDef(), "writer" to DataSourceDef()),
+            schemas = mapOf("draft" to ResourceSchemaDef(type = "object", invariants = checks)),
+        )
+        val window = runtime.windowContext(runtime.openWindowInline("draft-schema", metadata = metadata).windowId)
+        val source = window.context("draft")
+        val spec = JsonUtil.json.decodeFromString<DraftFormSpec>(
+            """{"validation":{"schemaRef":"draft"},"submit":{"dataSourceRef":"writer"}}"""
+        )
+        val command = requireNotNull(spec.submit)
+        var writes = 0
+        runtime.registerDataSourceLoader { request ->
+            if (request.dataSourceRef == "writer") writes++
+            ForgeRuntime.DataSourceFetchResult()
+        }
+        suspend fun submit(form: Map<String, Any?>, draft: DraftFormSpec = spec): MutationCommandResult {
+            source.setForm(form)
+            return startControlMutation(runtime, window, source, command, mapOf("data" to form),
+                scope, null, draftForm = draft, confirm = { true }).await()
+        }
+        val invalid = submit(mapOf("title" to ""))
+        assertFalse(invalid.accepted)
+        assertTrue(invalid.error.orEmpty().contains("Enter a title."))
+        val missing = submit(mapOf("title" to "Available"), spec.copy(validation = DraftFormValidationDef("missing")))
+        assertEquals("Draft validation schema is unavailable: missing.", missing.error)
+        assertEquals(0, writes)
+        assertEquals("succeeded", submit(mapOf("title" to "Available")).status)
+        assertEquals(1, writes)
+    }
+
     @Test
     fun `window state receives the writer result and preserves false and null`() = runBlocking {
         val runtime = ForgeRuntime(emptyMap(), CoroutineScope(Dispatchers.Unconfined))

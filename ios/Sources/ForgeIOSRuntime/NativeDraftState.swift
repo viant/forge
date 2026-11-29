@@ -22,6 +22,18 @@ extension ForgeRuntime {
 
 extension MutationScope {
     func draftValidationMessage(_ spec: DraftFormSpec, form: [String: JSONValue]) -> String {
+        if let validation = spec.validation {
+            let ref = validation.schemaRef?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let schemas = metadata.schemas
+            guard !ref.isEmpty, schemas[ref]?.type?.lowercased() == "object" else {
+                return "Draft validation schema is unavailable: \(ref.isEmpty ? "(missing schemaRef)" : ref)."
+            }
+            do {
+                try ResourceModelRuntime.validate(value: .object(form), schemaRef: ref, schemas: schemas)
+            } catch {
+                return error.localizedDescription
+            }
+        }
         guard let name = spec.validate, !name.isEmpty else { return "" }
         do {
             let result = try invoke(name, props: ["form": .object(form)])

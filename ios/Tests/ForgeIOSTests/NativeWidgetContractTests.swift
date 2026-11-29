@@ -3,6 +3,43 @@ import XCTest
 @testable import ForgeIOSUI
 
 final class NativeWidgetContractTests: XCTestCase {
+    func testDraftSchemaGuardsNativeMutationBeforeCallingNamedValidation() async throws {
+        let data = Data(#"""
+        {
+          "view":{"content":{"id":"draft","fetchData":false}},
+          "dataSource":{"draft":{"autoFetch":false},"writer":{"autoFetch":false}},
+          "actions":{"code":"({checkDraft: ({form}) => form.title === 'Reserved' ? 'Choose another title.' : ''})"},
+          "schemas":{"draft":{"type":"object","invariants":[
+            {"assert":{"field":"title","notEmpty":true},"message":"Enter a title."}
+          ]}}
+        }
+        """#.utf8)
+        let metadata = try JSONDecoder().decode(WindowMetadata.self, from: data)
+        let draft = try JSONDecoder().decode(DraftFormSpec.self, from:
+            Data(#"{"validation":{"schemaRef":"draft"},"validate":"checkDraft","submit":{"dataSourceRef":"writer"}}"#.utf8))
+        let runtime = ForgeRuntime()
+        let window = await runtime.openWindowInline(key: "draft-schema", title: "Draft", metadata: metadata)
+
+        let invalid: [String: JSONValue] = ["title": .string("")]
+        await runtime.setDataSourceForm(windowID: window.id, dataSourceRef: "draft", values: invalid)
+        let rejected = await runtime.executeMutationCommand(windowID: window.id, sourceDataSourceRef: "draft",
+            command: try XCTUnwrap(draft.submit), extras: NativeDraftState.submitExtras(invalid), draftForm: draft)
+        XCTAssertFalse(rejected.accepted)
+        XCTAssertTrue(rejected.error?.contains("Enter a title.") == true)
+
+        let reserved = await runtime.draftValidationMessage(windowID: window.id, source: "draft", spec: draft,
+            form: ["title": .string("Reserved")])
+        XCTAssertEqual(reserved, "Choose another title.")
+        let valid = await runtime.draftValidationMessage(windowID: window.id, source: "draft", spec: draft,
+            form: ["title": .string("Available")])
+        XCTAssertEqual(valid, "")
+
+        let unavailable = try JSONDecoder().decode(DraftFormSpec.self, from:
+            Data(#"{"validation":{"schemaRef":"missing"}}"#.utf8))
+        let message = await runtime.draftValidationMessage(windowID: window.id, source: "draft", spec: unavailable, form: [:])
+        XCTAssertEqual(message, "Draft validation schema is unavailable: missing.")
+    }
+
     func testNativeChartTypeNormalizationMatchesSharedAliasesAndDefault() {
         XCTAssertEqual(normalizeNativeChartType(nil), "line")
         XCTAssertEqual(normalizeNativeChartType("Horizontal-Bar"), "horizontal_bar")

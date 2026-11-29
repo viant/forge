@@ -476,6 +476,8 @@ private struct DraftFormActions: View {
     let dirty: Bool
 
     private struct ValidationInput: Equatable {
+        let schema: DraftFormValidationSpec?
+        let handler: String?
         let form: [String: JSONValue]
         let baseline: [String: JSONValue]
         let windowForm: [String: JSONValue]
@@ -485,10 +487,11 @@ private struct DraftFormActions: View {
     @State private var validatedInput: ValidationInput?
     @State private var validationMessage = ""
     private var validationInput: ValidationInput {
-        ValidationInput(form: form, baseline: baseline, windowForm: windowForm, authorization: authorization)
+        ValidationInput(schema: spec.validation, handler: spec.validate, form: form, baseline: baseline, windowForm: windowForm, authorization: authorization)
     }
+    private var hasValidation: Bool { spec.validation != nil || spec.validate != nil }
     private var isValid: Bool {
-        valid && (spec.validate == nil || (validatedInput == validationInput && validationMessage.isEmpty))
+        valid && (!hasValidation || (validatedInput == validationInput && validationMessage.isEmpty))
     }
 
     @State private var draftState = NativeDraftState()
@@ -512,7 +515,7 @@ private struct DraftFormActions: View {
                     labelOverride: spec.saveLabel ?? submit.label,
                     extras: NativeDraftState.submitExtras(form),
                     externallyDisabled: !isValid || !isDirty || reading,
-                    draftForm: spec.validate == nil && spec.submitWhen == nil ? nil : spec,
+                    draftForm: hasValidation || spec.submitWhen != nil ? spec : nil,
                     onSettled: { result in if result.status == "succeeded" { draftState.baseline = form } }
                 )
             }
@@ -528,7 +531,7 @@ private struct DraftFormActions: View {
         .onAppear { if draftState.baseline == nil { draftState.baseline = form } }
         .onChange(of: baseline) { draftState.baseline = form }
         .task(id: validationInput) {
-            guard spec.validate != nil else { return }
+            guard hasValidation else { return }
             let input = validationInput
             let message = await runtime.draftValidationMessage(windowID: window.windowID, source: dataSourceRef, spec: spec, form: input.form)
             guard !Task.isCancelled else { return }
