@@ -95,6 +95,11 @@ func WindowDescriptorFingerprint(raw json.RawMessage) (string, error) {
 	return identity.ContentFingerprint(canonical), nil
 }
 func WindowVariantFingerprint(variant WindowResourceVariant) (string, error) {
+	_, fingerprint, err := canonicalVariantFingerprint(variant)
+	return fingerprint, err
+}
+
+func canonicalVariantFingerprint(variant WindowResourceVariant) (WindowResourceVariant, string, error) {
 	copy := variant
 	if variant.Window != nil {
 		window := *variant.Window
@@ -105,13 +110,13 @@ func WindowVariantFingerprint(variant WindowResourceVariant) (string, error) {
 	for id, raw := range variant.DataSources {
 		canonical, err := CanonicalWindowDescriptor(raw)
 		if err != nil {
-			return "", err
+			return WindowResourceVariant{}, "", err
 		}
 		copy.DataSources[id] = canonical
 	}
 	raw, err := json.Marshal(copy)
 	if err != nil {
-		return "", err
+		return WindowResourceVariant{}, "", err
 	}
-	return identity.ContentFingerprint(raw), nil
+	return copy, identity.ContentFingerprint(raw), nil
 }
