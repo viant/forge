@@ -129,12 +129,15 @@ object ResourceModelRuntime {
                 return@forEach
             }
             if (binding.write == "-") return@forEach
-            val current = if (source.containsKey(field)) source[field] else binding.defaultValue?.let(JsonUtil::elementToAny)
+            val supplied = source.containsKey(field)
+            val current = if (supplied) source[field] else binding.defaultValue?.let(JsonUtil::elementToAny)
             val previous = prior[field]
-            val include = mode != "changed" || field in schema?.identity.orEmpty() || binding.alwaysWrite || (!binding.omitIfUnchanged && current != previous)
+            val explicitClear = scopedHook != null && supplied && current == null && !prior.containsKey(field)
+            val include = mode != "changed" || field in schema?.identity.orEmpty() || binding.alwaysWrite ||
+                (!binding.omitIfUnchanged && (current != previous || explicitClear))
             if (!include) return@forEach
             if (current == null) {
-                if (scopedHook != null && source.containsKey(field) && !binding.empty.equals("omit", true)) setPath(output, binding.write ?: field, null)
+                if (scopedHook != null && supplied && !binding.empty.equals("omit", true)) setPath(output, binding.write ?: field, null)
                 return@forEach
             }
             val transformed = when {

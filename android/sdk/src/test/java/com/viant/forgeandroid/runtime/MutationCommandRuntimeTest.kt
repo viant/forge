@@ -14,6 +14,50 @@ import kotlin.test.assertTrue
 
 class MutationCommandRuntimeTest {
     @Test
+    fun `sparse resource payload keeps explicit clears and omits untouched fields`() = runBlocking {
+        val runtime = ForgeRuntime(emptyMap(), CoroutineScope(Dispatchers.Unconfined))
+        val metadata = JsonUtil.json.decodeFromString<WindowMetadata>("""
+            {"view":{"content":{}},"dataSources":{"draft":{"autoFetch":false},"writer":{"autoFetch":false}},
+             "schemas":{"record":{"type":"object","identity":["id"],"properties":{
+               "id":{"type":"integer"},"title":{"type":"string"},
+               "description":{"type":"string","nullable":true},"caption":{"type":"string","nullable":true}}}},
+             "resourceModels":{"record":{"schemaRef":"record",
+               "write":{"dataSourceRef":"writer","inputPath":"record","mode":"changed"},
+               "fields":{"id":{},"title":{},"description":{"write":"details.description"},"caption":{"empty":"omit"}}}}}
+        """.trimIndent())
+        val command = JsonUtil.json.decodeFromString<MutationCommandDef>("""
+            {"commandId":"save-record","dataSourceRef":"writer","payload":{"modelRef":"record",
+              "baseline":{"scope":"extras","selector":"loaded"},
+              "fields":{"id":{"scope":"form","selector":"id"},"title":{"scope":"form","selector":"title"},
+                "description":{"scope":"form","selector":"description"},"caption":{"scope":"form","selector":"caption"}}}}
+        """.trimIndent())
+        val window = runtime.windowContext(runtime.openWindowInline("sparse", metadata = metadata).windowId)
+        val source = window.context("draft")
+        val requests = mutableListOf<Map<String, Any?>>()
+        runtime.registerDataSourceLoader { request ->
+            assertEquals("writer", request.dataSourceRef)
+            requests += request.input.parameters
+            ForgeRuntime.DataSourceFetchResult()
+        }
+        val baseline = mapOf("id" to 7, "title" to "Previous", "caption" to "Old caption")
+        val draft = mapOf("id" to 7, "title" to "New title")
+        suspend fun submit(previous: Map<String, Any?>, edits: Map<String, Any?>, expected: String) {
+            source.setForm(edits)
+            val result = runtime.mutationCommands.execute(runtime, window, source, command, extras = mapOf("loaded" to previous))
+            assertEquals("succeeded", result.status)
+            assertEquals(JsonUtil.json.parseToJsonElement(expected), JsonUtil.anyToElement(requests.last()))
+        }
+        val titleOnly = """{"record":{"id":7,"title":"New title"}}"""
+        val withClear = """{"record":{"id":7,"title":"New title","details":{"description":null}}}"""
+        submit(baseline, draft, titleOnly)
+        submit(baseline + ("description" to "Stored description"), draft, titleOnly)
+        submit(baseline + ("description" to "Stored description"), draft + ("description" to null), withClear)
+        submit(baseline + ("description" to null), draft + ("description" to null), titleOnly)
+        submit(baseline, draft + mapOf("description" to null, "caption" to null), withClear)
+        assertEquals(5, requests.size)
+    }
+
+    @Test
     fun `native draft schema validates submitted form before writer dispatch`() = runBlocking {
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val runtime = ForgeRuntime(emptyMap(), scope)
