@@ -1,5 +1,6 @@
 import equal from 'fast-deep-equal';
 import {protectedDataSourceEpoch} from '../core/store/signals.js';
+import {formatDataSourceError} from '../utils/dataSourceError.js';
 import {createFieldVerification, runVerificationProbe} from './fieldVerification.js';
 
 const invalidGroup = Symbol('invalid verification group');
@@ -27,6 +28,14 @@ async function browserReached(value, timeout, signal) {
         clearTimeout(timer);
         signal.removeEventListener('abort', cancel);
     }
+}
+
+function reachabilityFailure(error, fallback) {
+    const status = Number(error?.status);
+    if (error?.code === 'business_validation' || [401, 403, 408, 422].includes(status) || (status >= 500 && status < 600)) {
+        return formatDataSourceError(error) || fallback;
+    }
+    return fallback;
 }
 
 function requestGroup(requests, identity, checkDuplicates) {
@@ -130,7 +139,8 @@ function operations(windowId, spec) {
         onChange: publish, onSettled(context, entry) {
             if (entry.status === 'failed') {
                 const cancelled = multiple && (entry.error?.name === 'AbortError' || entry.error?.code === 'request_superseded');
-                entry.outcome = {status: 'error', errors: [cancelled ? (messages.cancelled || 'Verification cancelled.') : messages.failed]};
+                const failed = browserProbe ? reachabilityFailure(entry.error, messages.failed) : messages.failed;
+                entry.outcome = {status: 'error', errors: [cancelled ? (messages.cancelled || 'Verification cancelled.') : failed]};
             } else {
                 entry.outcome = entry.result;
                 if (!multiple && spec.resultField && Object.hasOwn(entry.outcome, 'fieldValue')) {

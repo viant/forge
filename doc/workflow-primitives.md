@@ -1083,6 +1083,8 @@ A configured field verifier can set `multipleRequests: true` when one edit requi
 
 A single-request verifier that only checks reachability can set `browserProbe: {urlField: url, timeoutMs: 1000}`. The browser attempts an HTTPS load without credentials. A completed request proves reachability, including an opaque response. Failure or timeout uses the configured reader with the original request. Native clients use the reader directly. Leave `resultField` and `outputSource` unset because a browser load supplies no field data.
 
+For this web path, a typed reader failure uses the existing datasource error formatter. An unclassified error uses the descriptor's `messages.failed` text so raw diagnostics stay out of the form.
+
 Set `reuseVerified: true` to reuse a positive verdict for the same record and request identity within the current form and authorization scope. A changed request, form invalidation, or changed authorization requires a fresh verdict. The window still uses the configured validation action before submission. Use the datasource mapping to forward only the producer's declared arguments.
 
 For a reader in a command’s `refresh` list, native SDKs honor explicitly required parameters before loading it. For example, declaring `required: true` on a picker’s owner ID lets a save refresh an initialized picker and skip one whose owner input is missing. Zero and false are valid inputs. A deferred refresh preserves the writer acknowledgement and the reader’s existing collection.

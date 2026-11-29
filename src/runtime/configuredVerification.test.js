@@ -226,6 +226,28 @@ test('an opted-in reachability check reuses a positive result only in its origin
     assert.equal(browser.mock.callCount(), 2);
 });
 
+test('an opted-in reachability check distinguishes typed reader failures without exposing raw diagnostics', async t => {
+    const f = fixture(t, {multiple: false, spec: {browserProbe: {urlField: 'url'}, retries: {}}});
+    f.form.value = {record: 1, requests: [{url: 'https://example.test/media'}]};
+    t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Network unavailable'); });
+    const privateDetail = 'Reader error with private request diagnostics.';
+    const errors = [
+        [Object.assign(new Error(privateDetail), {status: 503}), 'This data is temporarily unavailable. Retry in a moment.'],
+        [Object.assign(new Error(privateDetail), {status: 504}), 'The request timed out. Retry in a moment.'],
+        [Object.assign(new Error('This source is not supported.'), {status: 422, code: 'business_validation'}), 'This source is not supported.'],
+        [new Error(privateDetail), 'failed']
+    ];
+    for (const [index, [error, expected]] of errors.entries()) {
+        const pending = f.invoke('verify');
+        await f.waitForFetch(index);
+        f.fetches[index].reject(error);
+        assert.equal(await pending, false);
+        assert.equal(f.invoke('validate'), expected);
+        assert.equal(f.windowForm.peek().checkErrors, expected);
+    }
+    assert.equal(f.fetches.length, errors.length);
+});
+
 test('a timed out browser attempt falls back once and remains owned by its original draft', async t => {
     const f = fixture(t, {multiple: false, spec: {
         browserProbe: {urlField: 'url', timeoutMs: 10}, retries: {}, reuseVerified: true
