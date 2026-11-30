@@ -35,6 +35,8 @@ type ExecuteResourceRequest struct {
 	// PrioritySectionID is an advisory presentation hint, never a datasource
 	// selector. Only the admitted server definition determines section closure.
 	PrioritySectionID string `json:"prioritySectionId,omitempty"`
+	// SectionID selects one complete section for an interactive fill.
+	SectionID string `json:"sectionId,omitempty"`
 	// DatasetFetchMode defaults to complete for backward compatibility. Page
 	// returns one producer page and preserves its completeness metadata; complete
 	// follows only the continuation contract declared by the approved datasource.
@@ -62,6 +64,7 @@ const (
 )
 
 type ExecuteResourceResult struct {
+	Sections        []materializer.SectionNavigation     `json:"sections,omitempty"`
 	DependencyPins  map[string]identity.ResolvedResource `json:"-"`
 	DependencyToken string                               `json:"-"`
 	Resource        *identity.ResolvedResource           `json:"resource"`
@@ -338,6 +341,28 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 			return nil, err
 		}
 	}
+	presentationsForRequest := request.TablePresentations
+	if err := materializer.ValidateTablePresentations(executionSpec, presentationsForRequest); err != nil {
+		return nil, err
+	}
+	var navigation []materializer.SectionNavigation
+	if request.SectionID != "" {
+		if !request.FillOnly || request.TableBlockID != nil {
+			return nil, fmt.Errorf("section selection requires an interactive report fill")
+		}
+		plan := materializer.PlanInitialSection(executionSpec, request.SectionID)
+		if plan == nil || plan.SectionID != request.SectionID {
+			return nil, fmt.Errorf("report section is unavailable")
+		}
+		if request.DatasetIDs != nil && len(request.DatasetIDs) != len(plan.DatasetIDs) {
+			return nil, fmt.Errorf("section dataset selection is incomplete")
+		}
+		presentationsForRequest, err = plan.TablePresentations(presentationsForRequest)
+		if err != nil {
+			return nil, err
+		}
+		navigation, executionSpec = plan.Sections, plan.Spec
+	}
 	if decodeSpec(executionSpec, &spec) != nil || len(spec.Datasets) == 0 {
 		return nil, fmt.Errorf("report has no executable datasets")
 	}
@@ -355,13 +380,10 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 		providedParameters = providedReportParameterIDs(datasetParameters, declarations)
 	}
 
-	if err := materializer.ValidateTablePresentations(executionSpec, request.TablePresentations); err != nil {
-		return nil, err
-	}
 	pageSorts := map[string]string{}
 	consumedSorts := map[string]string{}
 	if request.DatasetFetchMode == DatasetFetchPage {
-		pageSorts, err = reportDatasetSorts(executionSpec, request.TablePresentations)
+		pageSorts, err = reportDatasetSorts(executionSpec, presentationsForRequest)
 		if err != nil {
 			return nil, err
 		}
@@ -479,7 +501,7 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 			return nil, identity.ErrResourceDenied
 		}
 	}
-	executionPresentations := reportPageTablePresentations(executionSpec, request.TablePresentations, consumedSorts)
+	executionPresentations := reportPageTablePresentations(executionSpec, presentationsForRequest, consumedSorts)
 	// Plans and effectiveDatasets share the bound argument maps. Resolve only
 	// comparison dates again after newly submitted aliases have been bound.
 	if err := applyReportPreviousPeriods(effectiveDatasets); err != nil {
@@ -644,7 +666,7 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 	if err != nil {
 		return nil, err
 	}
-	return &ExecuteResourceResult{DependencyPins: cloneDependencyPins(compiled.DependencyPins), DependencyToken: compiled.DependencyToken, Resource: cloneResolvedResource(pin), ReportSpec: cloneJSON(materializationSpec), ReportFill: artifacts.ReportFill, ReportPrint: artifacts.ReportPrint, Datasets: results}, nil
+	return &ExecuteResourceResult{Sections: navigation, DependencyPins: cloneDependencyPins(compiled.DependencyPins), DependencyToken: compiled.DependencyToken, Resource: cloneResolvedResource(pin), ReportSpec: cloneJSON(materializationSpec), ReportFill: artifacts.ReportFill, ReportPrint: artifacts.ReportPrint, Datasets: results}, nil
 }
 func reportDatasetArguments(base, parameters map[string]interface{}, descriptor *dsproto.DataSource, builderRaw json.RawMessage, scope *reportExecutionDatasetScope) (map[string]interface{}, error) {
 	args, err := cloneReportDatasetArguments(base, descriptor)

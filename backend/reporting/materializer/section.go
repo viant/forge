@@ -294,6 +294,18 @@ func MaterializeSection(ctx context.Context, plan *SectionPlan, payloads map[str
 		}
 		selected[id] = payload
 	}
+	choices, err := plan.TablePresentations(presentations)
+	if err != nil {
+		return nil, err
+	}
+	return MaterializePresented(ctx, plan.Spec, selected, choices, true)
+}
+
+// TablePresentations selects the choices for tables in this section.
+func (plan *SectionPlan) TablePresentations(presentations TablePresentations) (TablePresentations, error) {
+	if len(presentations) == 0 {
+		return nil, nil
+	}
 	var root struct {
 		Blocks []struct {
 			ID string `json:"id"`
@@ -308,5 +320,5 @@ func MaterializeSection(ctx context.Context, plan *SectionPlan, payloads map[str
 			choices[block.ID] = value
 		}
 	}
-	return MaterializePresented(ctx, plan.Spec, selected, choices, true)
+	return choices, nil
 }

@@ -310,3 +310,36 @@ func TestSectionSnapshotDoesNotWaitForOrMaterializeUnlistedBlocks(t *testing.T) 
 		t.Fatal(ctx.Err())
 	}
 }
+
+func TestPreparedInteractiveSectionExecutesOnlyItsDatasets(t *testing.T) {
+	var calls atomic.Int32
+	svc, req := sectionExecutionFixture(t, func(context.Context, string) error { calls.Add(1); return nil })
+	ctx := context.Background()
+	prepared, err := svc.PrepareReport(ctx, &CompileRequest{Resource: req.Resource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SectionID = "detail"
+	out, err := svc.ExecutePreparedReport(ctx, prepared, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 2 || len(out.Sections) != 2 || len(out.Datasets) != 2 || out.Datasets["daily"] == nil || out.Datasets["primary"] == nil {
+		t.Fatalf("unexpected section response: calls=%d navigation=%v", calls.Load(), out.Sections)
+	}
+	req.DatasetIDs = []string{"comparison", "primary"}
+	if _, err := svc.ExecutePreparedReport(ctx, prepared, req); err == nil || calls.Load() != 2 {
+		t.Fatal("out-of-section selection dispatched")
+	}
+	req.DatasetIDs = nil
+	req.SectionID = "unknown"
+	if _, err := svc.ExecutePreparedReport(ctx, prepared, req); err == nil || calls.Load() != 2 {
+		t.Fatal("unknown section dispatched")
+	}
+	req.SectionID = ""
+	req.FillOnly = false
+	out, err = svc.ExecutePreparedReport(ctx, prepared, req)
+	if err != nil || len(out.Datasets) != 3 || len(out.ReportPrint) == 0 || len(out.Sections) != 0 {
+		t.Fatalf("full output after section: %v", err)
+	}
+}
