@@ -103,6 +103,43 @@ final class DialogFooterMutationTests: XCTestCase {
         XCTAssertTrue(deniedCalls.isEmpty)
     }
 
+    func testFooterBindsAuthoredMetadataDefaultsWithoutForwardingThemToTheWriter() async throws {
+        let document = #"""
+        {
+          "namespace":"Records", "view":{"content":{}}, "dataSource":{"draft":{},"writer":{}},
+          "dialogs":[{"id":"editor","dataSourceRef":"draft","fetchOnOpen":false}],
+          "schemas":{"settings":{"type":"object","properties":{"catalog":{"type":"object"}}}},
+          "resourceModels":{"settings":{"schemaRef":"settings","fields":{"catalog":{"default":{
+            "policies":[{"enabled":false,"limit":0,"optional":null}]
+          }}}}},
+          "actions":{"code":"({prepare:({parameters})=>({body:parameters.catalog.policies[0],namespace:parameters.namespace})})"}
+        }
+        """#
+        let definition = #"""
+        {"id":"save","mutationCommand":{"dataSourceRef":"writer","prepare":"Records.prepare","parameters":[
+          {"name":"catalog","in":"metadata","location":"resourceModels.settings.fields.catalog.default"},
+          {"name":"namespace","in":"metadata","location":"namespace"}
+        ]}}
+        """#
+        let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(document.utf8))
+        let footer = try JSONDecoder().decode(ActionDef.self, from: Data(definition.utf8))
+        let runtime = ForgeRuntime()
+        let window = await runtime.openWindowInline(key: "records", title: "Records", metadata: metadata)
+        let capture = FooterWrites()
+        await runtime.registerDataSourceLoader { request in
+            await capture.record(request.dataSourceRef, request.input.parameters)
+            return .init(rows: [["id": .number(1)]])
+        }
+        let shown = await runtime.presentDialog(windowID: window.id, dialogID: "editor")
+        XCTAssertTrue(shown)
+        let result = await runtime.activateDialogFooter(windowID: window.id, dialogID: "editor", sourceDataSourceRef: "draft", action: footer)
+        XCTAssertEqual(result?.status, "succeeded", result?.error ?? "")
+        let calls = await capture.calls
+        XCTAssertEqual(calls.map(\.0), ["writer"])
+        XCTAssertEqual(calls.first?.1, ["body": .object(["enabled": .bool(false), "limit": .number(0), "optional": .null]),
+                                       "namespace": .string("Records")])
+    }
+
     func testSelectionChangeDuringConfirmationRejectsAndLegacyClickStillWorks() async throws {
         let (runtime,id,capture) = try await seeded()
         let result = await runtime.activateDialogFooter(windowID:id,dialogID:"editor",sourceDataSourceRef:"draft",action:try action(confirmation:"Apply selection?")) { _ in

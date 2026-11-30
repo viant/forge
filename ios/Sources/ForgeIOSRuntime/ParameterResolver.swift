@@ -460,7 +460,9 @@ public enum ParameterResolver {
         if fieldPath.isEmpty {
             return jsonValue(from: metadata)
         }
+        // Codable field names can differ from the Swift properties used by existing selectors.
         return jsonValue(any: SelectorUtil.resolve(metadata, selector: fieldPath))
+            ?? metadata.runtimeAuthoring.flatMap { resourceResolveValue($0, path: fieldPath) }
     }
 
     private static func resolveFromInput(
