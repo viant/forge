@@ -10,7 +10,7 @@ import TablePanel from "./TablePanel.jsx";
 import EditableCollection from "./primitives/EditableCollection.jsx";
 import AssignmentPicker from "./primitives/AssignmentPicker.jsx";
 import DerivedDataSource from "./primitives/DerivedDataSource.jsx";
-import MutationCommand from "./primitives/MutationCommand.jsx";
+import MutationCommand, {MutationCommandDialogContext} from "./primitives/MutationCommand.jsx";
 import StatusWorkflow from "./primitives/StatusWorkflow.jsx";
 import PreviewWorkbenchPanel from "./primitives/PreviewWorkbench.jsx";
 import PredicateCompositionPanel from "./primitives/PredicateCompositionEditor.jsx";
@@ -170,6 +170,7 @@ function ScopedChildContainer(props) {
 
 const ContainerContent = ({context, container, isActive, suppressTitle = false, dataSourceFetchMode = 'always', sizingMode: allocatedMode = 'fill'}) => {
     useSignals();
+    const dialogId = React.useContext(MutationCommandDialogContext);
     const sizingMode = resolveContainerSizing(container, allocatedMode);
     const rootSizingStyle = containerSizingStyle(container, sizingMode, {chrome: !!(container.card || container.section)});
     const isDashboardBlock = isSemanticDashboardBlock(container);
@@ -257,7 +258,8 @@ const ContainerContent = ({context, container, isActive, suppressTitle = false, 
         ? <DerivedDataSource container={container} context={effectiveContext}/>
         : null;
     const mutationCommandPanel = container.mutationCommand
-        ? <MutationCommand command={container.mutationCommand} context={effectiveContext}/>
+        ? <MutationCommand command={container.mutationCommand} context={effectiveContext}
+            dialogId={container.mutationCommand.settledFormPatchSource === 'receipt' ? dialogId : undefined}/>
         : null;
     const statusWorkflowPanel = container.statusWorkflow
         ? <StatusWorkflow container={container} context={effectiveContext}/>

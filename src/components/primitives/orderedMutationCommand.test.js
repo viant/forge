@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {executeCommand, getCommandState, resolveIndeterminateCommand} from './commandExecutor.js';
 import {getDialogSignal} from '../../core/store/signals.js';
+import {beginFileSelection, finishFileRead} from '../../runtime/formFileSelection.js';
+import {captureDialogReview} from './reviewedScope.js';
 
 const writer = (commandId, options) => ({commandId, dataSourceRef: commandId, ...options});
 const stage = (id, options) => ({command: writer(id, options), cleanup: writer('undo_' + id)});
@@ -64,6 +66,39 @@ test('steps expose only immutable invocation receipts and invoke each eligible w
   assert.equal(new Set(calls.map(call => call.options.invocationId)).size, 3);
 });
 
+test('a reviewed preparation checks its receipt and never invokes the final writer after rejection', async () => {
+  const {context, calls, windowForm} = fixture({a: () => [{status: 'rejected', message: 'The file was rejected.'}]});
+  const command = ordered([stage('a', {
+    receiptWhen: {source: 'collection', field: '0.status', equals: 'ready'},
+    rejectedWhen: {source: 'collection', field: '0.status', equals: 'rejected'},
+  })], {reviewedScope: [{parameter: 'ownerId', source: 'windowForm', field: 'ownerId'}]});
+  const dialogId = 'reviewed-stage';
+  const props = {ownerId: 7};
+  windowForm.value.ownerId = 7;
+  context.authorization = {principal: {subject: 'member'}};
+  context.metadata = {dialogs: [{id: dialogId, actions: [{mutationCommand: command}]}]};
+  captureDialogReview(context, dialogId, props, props);
+  getDialogSignal('testDialog' + dialogId).value = {open: true, props};
+  for (const ref of ['a', 'save']) {
+    const target = context.Context(ref).handlers.dataSource;
+    const fetch = target.fetchCollection;
+    target.fetchCollection = options => {
+      if (options.admitWriter) {
+        options.admitWriter();
+        target.setInputParameters(options.parameters);
+      }
+      return fetch(options);
+    };
+    target.fetchCollection.supportsReviewedDispatch = true;
+  }
+  const result = await executeCommand(context, command, {}, {dialogId});
+  assert.equal(result.status, 'failed');
+  assert.equal(result.failedStepId, 'a');
+  assert.match(result.error.message, /The file was rejected/);
+  assert.deepEqual(calls.map(call => call.ref), ['a']);
+  assert.equal(typeof calls[0].options.admitWriter, 'function');
+});
+
 test('definitive refusal compensates in reverse and preserves both causes', async () => {
   const primary = Object.assign(new Error('write conflict'), {status: 409});
   const secondary = new Error('cleanup denied');
@@ -106,6 +141,79 @@ test('changed eligibility during asynchronous prepare prevents the final write',
   const command = ordered([stage('a')], {prepare: 'prepare', validateWhen: {source: 'windowForm', field: 'capacity', equals: true}});
   assert.equal((await executeCommand(context, command)).status, 'invalid');
   assert.deepEqual(calls.map(call => call.ref), ['a', 'undo_a']);
+});
+
+test('a file selection during Stage supersedes Apply before its writer starts', async () => {
+  let releaseStage;
+  const staged = new Promise(resolve => {releaseStage = resolve;});
+  const {context, calls} = fixture({stage: () => staged});
+  const dialogId = 'staged-file';
+  getDialogSignal('testDialog' + dialogId).value = {open: true, props: {record: 7}};
+  const original = {attachment: {name: 'same.txt', data: 'AQ=='}};
+  context.signals.form = {peek: () => original};
+  let patchCalls = 0;
+  context.handlers = {dataSource: {setEditedFormData() {patchCalls++;}}};
+  context.lookupHandler = () => () => ({proof: 'example-proof'});
+  const command = ordered([{command: writer('stage')}], {
+    settledFormPatchSource: 'receipt', settledFormPatch: 'settle', settledFormPatchFields: ['attachment'],
+    receiptWhen: {source: 'collection', field: '0.confirmed', equals: true},
+  });
+  const pending = executeCommand(context, command, {}, {dialogId});
+  assert.deepEqual(calls.map(call => call.ref), ['stage']);
+  const ticket = beginFileSelection(context, {dataField: 'attachment'});
+  try {
+    releaseStage([{confirmed: true}]);
+    assert.equal((await pending).status, 'superseded');
+    assert.deepEqual(calls.map(call => call.ref), ['stage']);
+    assert.equal(patchCalls, 0);
+    assert.deepEqual(context.signals.form.peek(), original);
+  } finally {finishFileRead(ticket);}
+});
+
+test('an exact acknowledged receipt is discarded when another draft owns the dialog', async () => {
+  const dialogId = 'replacement-receipt';
+  const dialog = getDialogSignal('testDialog' + dialogId);
+  dialog.value = {open: true, props: {record: 7}};
+  const {context, calls} = fixture({save: () => {
+    dialog.value = {open: true, props: {record: 9}};
+    return [{key: 7}];
+  }});
+  let patchCalls = 0;
+  context.handlers = {dataSource: {setEditedFormData() {patchCalls++;}}};
+  context.lookupHandler = () => () => {patchCalls++; return {proof: 'example-proof'};};
+  const command = writer('save', {
+    settledFormPatchSource: 'receipt', settledFormPatch: 'settle', receiptIdentity: {field: 'key', generated: true},
+  });
+  const result = await executeCommand(context, command, {}, {dialogId});
+  assert.equal(result.status, 'succeeded');
+  assert.equal(getCommandState(context, command).writerStatus, 'succeeded');
+  assert.deepEqual(calls.map(call => call.ref), ['save']);
+  assert.equal(patchCalls, 0);
+});
+
+test('receipt settlement rejects incomplete or conflicting declarations before any writer is invoked', async () => {
+  const dialogId = 'receipt-validation';
+  getDialogSignal('testDialog' + dialogId).value = {open: true, props: {record: 7}};
+  const base = {settledFormPatchSource: 'receipt', settledFormPatch: 'settle', receiptIdentity: {field: 'key', generated: true}};
+  for (const [lifecycle, overrides] of [
+    [{}, {dialogId}],
+    [{dialogId}, {settledFormPatch: undefined}],
+    [{dialogId}, {receiptIdentity: undefined}],
+    [{dialogId}, {settledFormPatchFields: ['attachment', 'attachment']}],
+    [{dialogId}, {settledFormPatchFields: ['attachment.name']}],
+    [{dialogId}, {settledFormPatchSource: 'unsupported'}],
+    [{dialogId}, {group: [{command: writer('other')}]}],
+    [{dialogId}, {reconcile: {mode: 'refetch', dataSourceRef: 'read', verify: {
+      idsParameter: 'keys', scope: [{field: 'parent', parameter: {name: 'parent', in: 'windowForm', location: 'parent'}}],
+    }}}],
+  ]) {
+    const {context, calls} = fixture();
+    context.handlers = {dataSource: {setEditedFormData() {}}};
+    const result = await executeCommand(context, writer('save', {...base, ...overrides}), {}, lifecycle);
+    assert.equal(result.accepted, false);
+    assert.equal(result.status, 'failed');
+    assert.deepEqual(calls, []);
+  }
 });
 
 test('root confirmation cancellation and unavailable confirmation run no writers', async () => {

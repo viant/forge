@@ -74,8 +74,12 @@ type MutationCommand struct {
 	PendingState        map[string]interface{}      `json:"pendingState,omitempty" yaml:"pendingState,omitempty"`
 	// ResultState maps window form fields to ordered selectors in this invocation's normalized writer rows.
 	ResultState map[string][]string `json:"resultState,omitempty" yaml:"resultState,omitempty"`
-	// SettledFormPatch projects an acknowledged verification result into the submitting dialog.
+	// SettledFormPatch names the action that projects verified evidence into the submitting dialog.
 	SettledFormPatch string `json:"settledFormPatch,omitempty" yaml:"settledFormPatch,omitempty"`
+	// SettledFormPatchSource opts into a confirmed writer receipt instead of verified readback.
+	SettledFormPatchSource string `json:"settledFormPatchSource,omitempty" yaml:"settledFormPatchSource,omitempty"`
+	// SettledFormPatchFields protects submitted form values and file choices through receipt settlement.
+	SettledFormPatchFields []string `json:"settledFormPatchFields,omitempty" yaml:"settledFormPatchFields,omitempty"`
 	// SuccessFormState patches the submitting dialog's form after acknowledgement if
 	// its presentation, authorization and submitted field values are still current.
 	SuccessFormState   map[string]interface{} `json:"successFormState,omitempty" yaml:"successFormState,omitempty"`

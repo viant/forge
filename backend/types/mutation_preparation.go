@@ -13,8 +13,29 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 	if err := validateWriterReceipt(root, owner); err != nil {
 		return err
 	}
-	if root.SettledFormPatch != "" && (strings.TrimSpace(root.SettledFormPatch) != root.SettledFormPatch || root.Reconcile == nil || root.Reconcile.Verify == nil) {
-		return fmt.Errorf("%s.settledFormPatch requires a named handler and verified readback", owner)
+	verifiedReadback := root.Reconcile != nil && root.Reconcile.Verify != nil
+	switch root.SettledFormPatchSource {
+	case "":
+		if root.SettledFormPatch != "" && (strings.TrimSpace(root.SettledFormPatch) != root.SettledFormPatch || !verifiedReadback) {
+			return fmt.Errorf("%s.settledFormPatch requires a named handler and verified readback", owner)
+		}
+		if len(root.SettledFormPatchFields) != 0 {
+			return fmt.Errorf("%s.settledFormPatchFields requires receipt settlement", owner)
+		}
+	case "receipt":
+		if root.SettledFormPatch == "" || strings.TrimSpace(root.SettledFormPatch) != root.SettledFormPatch ||
+			(root.ReceiptWhen == nil && root.ReceiptIdentity == nil) || verifiedReadback || root.Group != nil {
+			return fmt.Errorf("%s receipt settlement requires a named settledFormPatch and explicit receipt check on one writer", owner)
+		}
+		seen := make(map[string]bool, len(root.SettledFormPatchFields))
+		for _, field := range root.SettledFormPatchFields {
+			if !validResourceSelector(field) || strings.Contains(field, ".") || seen[field] {
+				return fmt.Errorf("%s.settledFormPatchFields requires distinct, safe top-level field names", owner)
+			}
+			seen[field] = true
+		}
+	default:
+		return fmt.Errorf("%s.settledFormPatchSource must be receipt when specified", owner)
 	}
 	for _, refresh := range root.Refresh {
 		if refresh.AfterDialogAction == "" {
@@ -31,7 +52,7 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 			}
 		}
 	}
-	if root.Reconcile != nil && root.Reconcile.Verify != nil {
+	if verifiedReadback {
 		if err := validateReadbackVerification(window, owner, root, checkSources); err != nil {
 			return err
 		}
@@ -92,7 +113,8 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 		if command.ReviewedScope != nil {
 			return fmt.Errorf("%s: reviewedScope belongs on the root dialog footer", owner)
 		}
-		if command.SettledFormPatch != "" || command.Group != nil || len(command.Before) > 0 || len(command.ClearFormFields) > 0 || command.Confirm != "" || command.ConfirmSelection != nil || command.SerializationGroup != "" ||
+		if command.SettledFormPatch != "" || command.SettledFormPatchSource != "" || len(command.SettledFormPatchFields) > 0 ||
+			command.Group != nil || len(command.Before) > 0 || len(command.ClearFormFields) > 0 || command.Confirm != "" || command.ConfirmSelection != nil || command.SerializationGroup != "" ||
 			len(command.PendingState)+len(command.SuccessState)+len(command.SuccessFormState)+len(command.ResultState)+len(command.ErrorState)+len(command.IndeterminateState)+len(command.CleanupState) > 0 ||
 			len(command.Refresh) > 0 || command.Reconcile != nil {
 			return fmt.Errorf("%s: confirmation, sequencing and result lifecycle belong to the root command", location)

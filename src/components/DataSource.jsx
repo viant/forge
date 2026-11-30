@@ -36,6 +36,10 @@ import {createCursorPagingSession, cursorPagingAssociation, markCompletedCursorA
 
 export {hasResolvedDependencies};
 
+function snapshotIdentityRows(rows) {
+    if (!Array.isArray(rows)) return undefined;
+    return typeof structuredClone === 'function' ? structuredClone(rows) : JSON.parse(JSON.stringify(rows));
+}
 
 // Helper function to get a node by nodePath in a tree structure
 function getNodeByPath(nodes, path, selfReference) {
@@ -638,16 +642,20 @@ export default function DataSource({context, hasScheduledFetch}) {
                 settleDataSourceRequest(requestDataSourceId, requestId, null, payload);
                 return;
             }
-            if (!mountedRef.current) {
-                // A detached consumer cannot run its model or named row transforms.
-                // Only a plain, completed connector response can acknowledge a retained writer.
-                const validAcknowledgement = !resourceModelRef && !events.onFetch?.isDefined?.() && !isDeferredCacheHitEnvelope(payload);
-                settleUnmountedDataSourceResponse(requestDataSourceId, requestId, payload, validAcknowledgement);
-                return;
-            }
-            if (!isCurrentBindingGeneration(input.peek()?.bindingGeneration, bindingGeneration)) {
-                settleDataSourceRequest(requestDataSourceId, requestId, null, payload);
-                try { log.debug('[doFetchRecords] ignored stale binding generation', {ds: context?.identity?.dataSourceRef, bindingGeneration}); } catch (_) {}
+            const mounted = mountedRef.current;
+            if (!mounted || !isCurrentBindingGeneration(input.peek()?.bindingGeneration, bindingGeneration)) {
+                if (!mounted || resultMode === 'identityRecords') {
+                    // Retained writers can acknowledge only through the original raw response.
+                    // Detached consumers cannot run resource models or row hooks.
+                    const validAcknowledgement = !resourceModelRef && !events.onFetch?.isDefined?.() && !isDeferredCacheHitEnvelope(payload);
+                    settleUnmountedDataSourceResponse(requestDataSourceId, requestId, payload, validAcknowledgement, () => {
+                        const selected = aggregate ? collected : extractData(selectors, requestPaging, payload, true, true);
+                        return snapshotIdentityRows(selected.selectedRows);
+                    });
+                } else settleDataSourceRequest(requestDataSourceId, requestId, null, payload);
+                if (mounted) {
+                    try { log.debug('[doFetchRecords] ignored stale binding generation', {ds: context?.identity?.dataSourceRef, bindingGeneration}); } catch (_) {}
+                }
                 return;
             }
             try {
@@ -663,9 +671,7 @@ export default function DataSource({context, hasScheduledFetch}) {
                 ? collected
                 : extractData(selectors, requestPaging, payload, orderedRecords, resultMode === 'identityRecords');
             // Preserve producer evidence before resource mapping, hooks or pagination change the displayed rows.
-            const identityRows = resultMode === 'identityRecords' && Array.isArray(selectedRows)
-                ? (typeof structuredClone === 'function' ? structuredClone(selectedRows) : JSON.parse(JSON.stringify(selectedRows)))
-                : undefined;
+            const identityRows = resultMode === 'identityRecords' ? snapshotIdentityRows(selectedRows) : undefined;
             if (orderedRecords && isDeferredCacheHitEnvelope(payload)) throw new Error('Writer returned a deferred cache envelope.');
             if (cursorRequest) {
                 info = cursorSessionRef.current.finish(cursorRequest, info);

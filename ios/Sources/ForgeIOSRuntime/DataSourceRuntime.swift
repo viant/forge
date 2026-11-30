@@ -138,16 +138,26 @@ public actor DataSourceRuntime {
         }
     }
 
-    func applySubmittedFormPatch(dataSourceID: String, submitted: [String: JSONValue], patch: [String: JSONValue], files: [String: FormFileSelection], guardedFields: Set<String>, presentation: UUID?) -> SubmittedFormPatchDisposition {
-        fileSelections.withSnapshot(dataSourceID, fields: guardedFields, presentation: presentation) { choices in
-            guard choices == files else { return .conflict }
-            let decision = submittedFormPatchDisposition(formValues[dataSourceID] ?? [:], submitted: submitted, patch: patch)
-            if decision == .apply {
-                formValues[dataSourceID, default: [:]].merge(patch) { _, value in value }
-                publishForm(dataSourceID)
-            }
-            return decision
+    func applySubmittedFormPatch(dataSourceID: String, submitted: [String: JSONValue], patch: [String: JSONValue],
+                                 files: [String: FormFileSelection], guardedFields: Set<String>, guardedValueFields: Set<String>,
+                                 presentation: UUID?, receiptLifetime: DialogReceiptLifetime?,
+                                 receiptSelection: (state: SelectionState, fence: DialogSelectionFence?)?) -> SubmittedFormPatchDisposition {
+        if let receiptSelection,
+           selection(dataSourceID: dataSourceID) != receiptSelection.state || !dialogSelectionIsCurrent(receiptSelection.fence) {
+            return .unchanged
         }
+        func apply() -> SubmittedFormPatchDisposition {
+            fileSelections.withSnapshot(dataSourceID, fields: guardedFields, presentation: presentation) { choices in
+                guard choices == files else { return .conflict }
+                let decision = submittedFormPatchDisposition(formValues[dataSourceID] ?? [:], submitted: submitted, patch: patch, guardedValueFields: guardedValueFields)
+                if decision == .apply {
+                    formValues[dataSourceID, default: [:]].merge(patch) { _, value in value }
+                    publishForm(dataSourceID)
+                }
+                return decision
+            }
+        }
+        return receiptLifetime?.whileCurrent(apply) ?? apply()
     }
 
     func restoreForm(dataSourceID: String, ifCurrent current: [String:JSONValue], previous: [String:JSONValue]) -> Bool {
@@ -671,7 +681,8 @@ public actor DataSourceRuntime {
 enum SubmittedFormPatchDisposition: Sendable { case apply, unchanged, conflict }
 
 // Missing dictionary entries and explicit JSON null are distinct submitted values.
-func submittedFormPatchDisposition(_ form: [String: JSONValue], submitted: [String: JSONValue], patch: [String: JSONValue]) -> SubmittedFormPatchDisposition {
+func submittedFormPatchDisposition(_ form: [String: JSONValue], submitted: [String: JSONValue], patch: [String: JSONValue], guardedValueFields: Set<String>) -> SubmittedFormPatchDisposition {
+    guard guardedValueFields.allSatisfy({ form[$0] == submitted[$0] }) else { return .conflict }
     var changed = false
     for (key, value) in patch {
         guard form[key] == submitted[key] else { return .conflict }

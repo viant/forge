@@ -39,6 +39,13 @@ function plansFor(dialogs) {
     const byId = new Map();
     for (const dialog of dialogs) {
         const commands = (Array.isArray(dialog?.actions) ? dialog.actions : []).map(action => planFor(action?.mutationCommand?.reviewedScope)).filter(Boolean);
+        const visit = container => {
+            const command = container?.mutationCommand;
+            const plan = command?.settledFormPatchSource === 'receipt' && planFor(command.reviewedScope);
+            if (plan) commands.push(plan);
+            if (Array.isArray(container?.containers)) container.containers.forEach(visit);
+        };
+        visit(dialog?.content);
         if (commands.length) byId.set(dialog.id, commands);
     }
     dialogPlans.set(dialogs, byId);
@@ -81,14 +88,22 @@ export function reviewedActorCurrent(context, props) {
         (actor.tenantId ?? null) === review.tenantId);
 }
 
+function reviewedSignal(context, {dataSourceRef, source}) {
+    const owner = dataSourceRef ? context.Context?.(dataSourceRef) : context;
+    return owner?.signals?.[source];
+}
+
+export function reviewedScopeSignals(context, matches) {
+    return planFor(matches)?.fields.map(field => reviewedSignal(context, field)) || [];
+}
+
 export function reviewedScopeCurrent(context, matches, props) {
     const review = props?.[reviewKey], plan = planFor(matches);
     if (!plan || !review?.keys.has(plan.key)) return false;
     const current = reviewedActorCurrent(context, props) && review.selectionCurrent?.() !== false &&
-        plan.fields.every(({parameter, source, dataSourceRef, path}) => {
-            const owner = dataSourceRef ? context.Context?.(dataSourceRef) : context;
-            const value = resolveSelectorParts(owner?.signals?.[source]?.peek?.(), path, true);
-            const original = review.values.get(parameter);
+        plan.fields.every(field => {
+            const value = resolveSelectorParts(reviewedSignal(context, field)?.peek?.(), field.path, true);
+            const original = review.values.get(field.parameter);
             return usable(original) && usable(value) && equal(original, value);
         });
     if (!current) review.keys.delete(plan.key);

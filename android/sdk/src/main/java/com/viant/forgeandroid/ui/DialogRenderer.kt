@@ -125,10 +125,11 @@ fun DialogRenderer(runtime: ForgeRuntime, window: WindowContext, dialogs: List<D
                                     container.chart != null ||
                                     container.editor != null ||
                                     container.chat != null ||
+                                    container.mutationCommand?.settlesFromReceipt == true ||
                                     container.items.isNotEmpty() ||
                                     container.containers.isNotEmpty()
                                 ) {
-                                    CompositionLocalProvider(LocalFileDialogPresentation provides FileDialogPresentation(signal, state)) {
+                                    CompositionLocalProvider(LocalDialogPresentation provides DialogPresentation(signal, state, dialogId)) {
                                         ContainerRenderer(
                                             runtime = runtime,
                                             window = window,

@@ -6,31 +6,40 @@ public struct UIActionProjectionResult: Sendable, Equatable {
     public let returnedValue: Bool
 }
 
+struct ReceiptSettlementActionError: Error {
+    let message: String
+}
+
 /// Snapshot-only metadata UI execution. JavaScript can describe effects but has no host or network access.
 public enum UIActionProjection {
     public static func invoke(code: String, function: String, namespace: String?, source: String,
                               snapshots: [String: JSONValue], windowForm: [String: JSONValue],
                               props: [String: JSONValue], authorization: [String: JSONValue] = [:],
-                              windowKey: String = "", aliases: [String] = [], selectionPreparation: Bool = false, requirePlainPatch: Bool = false, snapshot: (@Sendable (String) -> JSONValue?)? = nil) throws -> UIActionProjectionResult {
+                              windowKey: String = "", aliases: [String] = [], selectionPreparation: Bool = false, requirePlainPatch: Bool = false,
+                              readOnlyResult: Bool = false, snapshot: (@Sendable (String) -> JSONValue?)? = nil) throws -> UIActionProjectionResult {
         var name = function
         if let namespace, name.hasPrefix(namespace + ".") { name.removeFirst(namespace.count + 1) }
         let wrapper = #"""
         (() => {
           const timers=[];
-          const setTimeout=(fn,delay=0)=>{if(delay!==0)throw new Error('Delayed UI action timers are unsupported');timers.push(fn);return timers.length;};
+          const errorPrototype=Error.prototype;
+          // The receipt action can call these helpers, so distinguish their errors from authored feedback.
+          let frameworkErrors;
+          const runtimeError=message=>{const error=new Error(message);frameworkErrors?.add(error);return error;};
+          const setTimeout=(fn,delay=0)=>{if(delay!==0)throw runtimeError('Delayed UI action timers are unsupported');timers.push(fn);return timers.length;};
           let activeEffects=null;
           const window={open:href=>{if(activeEffects)activeEffects.push({kind:'openURL',ref:null,value:{href}});return true;}};
           const module=(
         """# + code + #"""
           );
-          return {run:({name,source,snapshots,windowForm,props,authorization,aliases,windowKey,selectionPreparation,requirePlainPatch})=>{
+          return {run:({name,source,snapshots,windowForm,props,authorization,aliases,windowKey,selectionPreparation,requirePlainPatch,readOnlyResult})=>{
             const effects=[],contexts=Object.create(null);activeEffects=effects;
             const signal=(state,key,kind,ref)=>{const holder={peek:()=>state[key]};Object.defineProperty(holder,'value',{get:()=>state[key],set:value=>{state[key]=value;effects.push({kind,ref,value});}});return holder;};
             const windowState={value:windowForm},windowFormSignal=signal(windowState,'value','windowForm',null);
             const lookupHandler=key=>{
               const ns=aliases.find(alias=>typeof key==='string' && key.startsWith(alias+'.'));
               const method=ns ? key.slice(ns.length+1) : (typeof key==='string' && !key.includes('.') ? key : null);
-              if(!method || !Object.prototype.hasOwnProperty.call(module,method) || typeof module[method]!=='function')throw new Error('Missing action: '+key);
+              if(!method || !Object.prototype.hasOwnProperty.call(module,method) || typeof module[method]!=='function')throw runtimeError('Missing action: '+key);
               return module[method];
             };
             const preparationContext=()=>{
@@ -38,7 +47,7 @@ public enum UIActionProjection {
               for(const key of ['form','input','selection','authorization','windowForm']){
                 let value,captured=false;
                 const read=()=>{if(!captured){value=__forgeSnapshot(key);captured=true;}return value;};
-                signals[key]={peek:read,get value(){return read();},set value(_){throw new Error('Selection preparation cannot change a live signal.');}};
+                signals[key]={peek:read,get value(){return read();},set value(_){throw runtimeError('Selection preparation cannot change a live signal.');}};
               }
               return {identity:{dataSourceRef:source},metadata:{windowKey},signals,lookupHandler,get authorization(){return signals.authorization.peek();}};
             };
@@ -143,7 +152,25 @@ public enum UIActionProjection {
               contexts[ref]=ctx;return ctx;
             };
             const fn=module[name];if(typeof fn!=='function'||(requirePlainPatch&&!Object.hasOwn(module,name)))throw new Error('Missing UI action: '+name);
-            const result=fn({...props,context:selectionPreparation?preparationContext():contextFor(source)});if(result&&typeof result.then==='function')throw new Error('Async UI actions are unsupported');
+            if(readOnlyResult){
+              frameworkErrors=new WeakSet();
+              const freeze=value=>{
+                if(value!==null&&typeof value==='object'){for(const child of Object.values(value))freeze(child);Object.freeze(value);}
+              };
+              freeze(props.result);
+            }
+            const actionProps={...props,context:selectionPreparation?preparationContext():contextFor(source)};
+            let result;
+            try {
+              result=fn(actionProps);
+            } catch (error) {
+              if(readOnlyResult && error && typeof error==='object' && Object.getPrototypeOf(error)===errorPrototype && !frameworkErrors.has(error)) {
+                const message=Object.getOwnPropertyDescriptor(error,'message')?.value;
+                if(typeof message==='string')return {receiptActionError:message};
+              }
+              throw error;
+            }
+            if(result&&typeof result.then==='function')throw new Error('Async UI actions are unsupported');
             if(requirePlainPatch && result != null &&
                 (typeof result !== 'object' || ![Object.prototype,null].includes(Object.getPrototypeOf(result)))) {
               throw new Error('The settlement action must return a plain form patch.');
@@ -156,8 +183,13 @@ public enum UIActionProjection {
         let envelope = try ActionHookRuntime.invoke(code: wrapper, functionName: "run", props: .object([
             "name": .string(name), "source": .string(source), "selectionPreparation": .bool(selectionPreparation), "snapshots": .object(snapshots),
             "windowForm": .object(windowForm), "props": .object(props), "requirePlainPatch": .bool(requirePlainPatch),
+            "readOnlyResult": .bool(readOnlyResult),
             "authorization": .object(authorization), "windowKey": .string(windowKey), "aliases": .array(aliases.map(JSONValue.string))
         ]), snapshot: snapshot)?.objectValue ?? [:]
+        if let authoredMessage = envelope["receiptActionError"]?.stringValue,
+           let firstLine = authoredMessage.split(maxSplits: 1, omittingEmptySubsequences: false, whereSeparator: \.isNewline).first {
+            throw ReceiptSettlementActionError(message: firstLine.trimmingCharacters(in: .whitespaces))
+        }
         return UIActionProjectionResult(
             effects: envelope["effects"]?.arrayValue ?? [],
             result: envelope["result"] == .null ? nil : envelope["result"], returnedValue: envelope["returnedValue"]?.boolValue == true

@@ -163,16 +163,17 @@ class MutationCommandRuntime {
         if (command.invalidClearFields) return MutationCommandResult(false, "invalid", error = "clearFormFields requires distinct top-level form fields.")
         command.receiptDefinitionError?.let { return MutationCommandResult(false, "invalid", error = it) }
         command.successFormDefinitionError?.let { return MutationCommandResult(false, "invalid", error = it) }
+        command.receiptFormDefinitionError?.let { return MutationCommandResult(false, "invalid_payload", error = it) }
         if (command.settledFormPatch != null && (command.settledFormPatch.isBlank() ||
-                presentation?.open != true || !presentationCurrent() || command.reconcile?.verify == null)) {
-            return MutationCommandResult(false, "invalid_payload", error = "settledFormPatch requires a named action on a live dialog with verified readback.")
+                presentation?.open != true || !presentationCurrent() || (!command.settlesFromReceipt && command.reconcile?.verify == null))) {
+            val evidence = if (command.settlesFromReceipt) "a confirmed writer receipt" else "verified readback"
+            return MutationCommandResult(false, "invalid_payload", error = "settledFormPatch requires a named action on a live dialog with $evidence.")
         }
         val patchForm = command.successFormState.isNotEmpty()
         if (patchForm && (presentation?.open != true || !presentationCurrent())) {
             return MutationCommandResult(false, "invalid", error = "successFormState requires a current submitting dialog.")
         }
-        val fields = if (command.clearFormFields.isEmpty()) command.successFormState.keys
-            else if (!patchForm) command.clearFormFields else command.successFormState.keys + command.clearFormFields
+        val fields = command.successFormState.keys + command.clearFormFields + command.settledFormPatchFields
         val submittedFields = source.captureFormFields(fields)
         val submittingActor = if (patchForm) window.metadata.peek()?.authorizationSnapshot.orEmpty() else null
         val group = command.serializationGroup?.trim()?.takeIf(String::isNotEmpty)?.let { "${window.windowId}::$it" }
@@ -204,7 +205,7 @@ class MutationCommandRuntime {
         val closing = closeDialogId != null
         val selectionSensitive = ordered || grouped || command.clearFormFields.isNotEmpty() || closing || command.checksReceipt
         val scopeSensitive = selectionSensitive || scoped
-        val reviewedCaller = presentation?.verifiedSelection.takeIf { command.reconcile?.verify != null }
+        val reviewedCaller = presentation?.verifiedSelection.takeIf { command.reconcile?.verify != null || command.settlesFromReceipt }
         val selection = if (selectionSensitive && reviewedCaller == null) source.selection.peek() else null
         val ownerCurrent = {
             window.metadata.peek()?.authorizationSnapshot == admitted &&
@@ -225,6 +226,7 @@ class MutationCommandRuntime {
                     writerStatus = if (scoped) lease.last.writerStatus else outcome.writerStatus,
                     acknowledgedSteps = lease.acknowledgedSteps?.toMap().orEmpty())
             } else executeOne(runtime, window, source, command, extras, confirm, lease, eligible)
+            if (command.settlesFromReceipt && result.status == "superseded") lease.restorePending(window)
             if (result.accepted && lease.last.phase != MutationCommandPhase.Indeterminate &&
                 result.status in completedFormOutcomes) {
                 source.clearSubmittedFormFields(submitted) { lease.admitted() && lease.presentationCurrent() }
@@ -262,6 +264,7 @@ class MutationCommandRuntime {
         val authorization: Map<String, JsonElement>, originalOwner: () -> Boolean, originalAdmission: () -> Boolean
     ) {
         val reviewed = review != null
+        val guardedFormValues = root.settledFormPatchFields.toSet()
         @Volatile private var reviewedAcknowledged = false
         val presentationCurrent = {
             val current = currentPresentation()
@@ -270,6 +273,9 @@ class MutationCommandRuntime {
         }
         val ownerCurrent = if (!reviewed) originalOwner else { { presentationCurrent() && originalOwner() } }
         val admitted = if (!reviewed) originalAdmission else { { presentationCurrent() && originalAdmission() } }
+
+        fun receiptDraftCurrent(source: DataSourceContext): Boolean = !root.settlesFromReceipt ||
+            (presentationCurrent() && source.submittedFieldsCurrent(submittedFields, guardedFormValues))
 
         fun acknowledgeReview() {
             if (reviewed) {
@@ -643,7 +649,7 @@ class MutationCommandRuntime {
         lease: CommandLease): MutationCommandResult {
         val predicate = PhasePredicate(runtime, window, source, lease)
         fun eligible() = lease.admitted() && predicate.allows(root.validateWhen)
-        fun forwardEligible() = eligible() && lease.presentationCurrent()
+        fun forwardEligible() = eligible() && lease.presentationCurrent() && lease.receiptDraftCurrent(source)
         var receipts = emptyMap<String, Map<String, Any?>>()
         // Each confirmed invocation publishes a new receipt view. Later steps and cleanup share that view.
         var stepInputs = extras + ("steps" to receipts)
@@ -891,13 +897,15 @@ class MutationCommandRuntime {
             return MutationCommandResult(false, "invalid_payload", error = message)
         }
         val requiresWriterReceipt = lease.requiresReceipt || command.successFormState.isNotEmpty()
-        val reviewedDispatch = if (lease.reviewed) ReviewedWriterDispatch(lease.admitted) { lease.attempted = true } else null
+        val reviewedDispatch = if (lease.reviewed || (lease.root.settlesFromReceipt && !lease.cleaningUp)) {
+            ReviewedWriterDispatch({ lease.admitted() && (lease.cleaningUp || lease.receiptDraftCurrent(source)) }) { lease.attempted = true }
+        } else null
         val writer = try {
             // A confirmation or transport lease can suspend. Admit the exact reviewed selection
             // and enqueue its prepared input under the form's file-selection lock.
             val dispatch = if (lease.cleaningUp || lease.submittedFields.isEmpty()) target.dispatchCommand(parameters, requiresWriterReceipt, captured, rawReceipt = identity != null, reviewed = reviewedDispatch)
             else synchronized(source.form) {
-                if (source.submittedFilesCurrent(lease.submittedFields)) target.dispatchCommand(parameters, requiresWriterReceipt, captured, rawReceipt = identity != null, reviewed = reviewedDispatch) else null
+                if (source.submittedFieldsCurrent(lease.submittedFields, lease.guardedFormValues)) target.dispatchCommand(parameters, requiresWriterReceipt, captured, rawReceipt = identity != null, reviewed = reviewedDispatch) else null
             }
             if (dispatch == null) {
                 if (rootWriter) lease.rootDispatched = false
@@ -1182,6 +1190,12 @@ class MutationCommandRuntime {
                 }
             }
         }
+        val warnings = mutableListOf<MutationCommandWarning>()
+        if (command === lease.root && command.settlesFromReceipt && records != null) {
+            warnings += applySettledFormPatch(runtime, window, source, command, "succeeded", invocationId, records, current = {
+                lease.admitted() && lease.receiptDraftCurrent(source)
+            })
+        }
         val formConflict = if (command === lease.root && command.successFormState.isNotEmpty()) {
             synchronized(runtime) {
                 source.applySuccessFormState(command.successFormState, lease.submittedFields) {
@@ -1189,7 +1203,6 @@ class MutationCommandRuntime {
                 }
             }
         } else false
-        val warnings = mutableListOf<MutationCommandWarning>()
         val patch = command.successState.toMutableMap()
         for ((field, selectors) in command.resultState) {
             val value = selectors.firstNotNullOfOrNull { SelectorUtil.resolve(records, it) as? JsonElement }
@@ -1213,7 +1226,8 @@ class MutationCommandRuntime {
                 records, readbackRows, warnings = warnings, current = verificationCurrent)
         }
         val sync = if (warnings.isEmpty()) MutationSyncStatus.Succeeded else MutationSyncStatus.PartialFailure
-        val message = when {
+        val receiptWarning = if (command.settlesFromReceipt) warnings.firstOrNull { it.stage == "settledFormPatch" } else null
+        val message = receiptWarning?.message ?: when {
             warnings.isNotEmpty() -> "Saved. Some related data could not be refreshed."
             formConflict && lease.admitted() && lease.presentationCurrent() ->
                 "Saved the submitted version. Your newer changes are still in the form."
@@ -1245,23 +1259,25 @@ class MutationCommandRuntime {
             val form = source.peekForm()
             snapshotInputValue(form) to source.captureFormFields(form.keys)
         }
-        val result = JsonObject(mapOf(
-            "status" to JsonPrimitive(status),
-            "invocationId" to JsonPrimitive(invocationId),
-            "writerRecords" to (records ?: JsonArray(emptyList())),
-            "readbackRows" to JsonUtil.anyToElement(readbackRows.orEmpty()),
-            "warnings" to JsonArray(warnings.map { JsonObject(mapOf(
+        val result = JsonObject(buildMap {
+            put("status", JsonPrimitive(status))
+            put("invocationId", JsonPrimitive(invocationId))
+            put("writerRecords", records ?: JsonArray(emptyList()))
+            put("readbackRows", JsonUtil.anyToElement(readbackRows.orEmpty()))
+            put("warnings", JsonArray(warnings.map { JsonObject(mapOf(
                 "stage" to JsonPrimitive(it.stage), "error" to JsonObject(mapOf("message" to JsonPrimitive(it.message)))
-            )) }),
-            "error" to (error?.let { JsonObject(mapOf("message" to JsonPrimitive(it))) } ?: JsonNull)
-        ))
+            )) }))
+            put("error", error?.let { JsonObject(mapOf("message" to JsonPrimitive(it))) } ?: JsonNull)
+            if (command.settlesFromReceipt) put("commandId", command.commandId?.let(::JsonPrimitive) ?: JsonNull)
+        })
         val props = JsonObject(mapOf("result" to result, "form" to JsonUtil.anyToElement(form)))
         return try {
             val code = metadata.actions?.code?.takeIf(String::isNotBlank) ?: error("The settlement action is unavailable.")
             val projection = UIActionProjection.invoke(code, hook, metadata.actionNamespace(hook), source.dataSourceRef,
                 runtime.actionSnapshots(mapOf(source.dataSourceRef to source), draftSnapshot = true),
                 JsonUtil.anyToElement(window.peekWindowForm()) as JsonObject, props, JsonObject(metadata.authorizationSnapshot),
-                readOnly = true, windowKey = metadata.windowKey, actionNamespaces = metadata.actionNamespaces, draftSnapshot = true)
+                readOnly = true, windowKey = metadata.windowKey, actionNamespaces = metadata.actionNamespaces, draftSnapshot = true,
+                readOnlyResult = command.settlesFromReceipt)
             val value = projection.result
             if (value == null || value == JsonNull || !current()) return emptyList()
             require(value is JsonObject && value.keys.all { safeFormField(it) && it !in command.clearFormFields }) {
@@ -1277,9 +1293,11 @@ class MutationCommandRuntime {
             emptyList()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            val message = (failure as? ReceiptSettlementActionError)?.message
+                ?: "The settlement action $hook could not update the form."
             if (current()) listOf(MutationCommandWarning("settledFormPatch", source.dataSourceRef,
-                "The settlement action $hook could not update the form.")) else emptyList()
+                message)) else emptyList()
         }
     }
 

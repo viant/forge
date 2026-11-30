@@ -42,8 +42,22 @@ data class MutationCommandDef(
     val rejectedWhen: @Serializable(with = ReceiptConditionSerializer::class) DashboardConditionDef? = null,
     val receiptIdentity: MutationReceiptIdentityDef? = null,
     val group: List<MutationGroupMemberDef>? = null,
-    val reviewedScope: List<MutationReviewedScopeDef>? = null
+    val reviewedScope: List<MutationReviewedScopeDef>? = null,
+    val settledFormPatchSource: String? = null,
+    val settledFormPatchFields: List<String> = emptyList()
 ) {
+    internal val settlesFromReceipt get() = settledFormPatchSource == "receipt"
+    @kotlinx.serialization.Transient
+    internal val receiptFormDefinitionError: String? = when {
+        !settledFormPatchSource.isNullOrEmpty() && !settlesFromReceipt -> "settledFormPatchSource must be receipt when specified."
+        !settlesFromReceipt && settledFormPatchFields.isNotEmpty() -> "settledFormPatchFields requires receipt settlement."
+        settlesFromReceipt && (settledFormPatch.isNullOrBlank() || settledFormPatch != settledFormPatch.trim() ||
+            (receiptWhen == null && receiptIdentity == null) || reconcile?.verify != null || group != null) ->
+            "Receipt settlement requires a named settledFormPatch and explicit receipt check on one writer."
+        settledFormPatchFields.any { !safeFormField(it) } || settledFormPatchFields.toSet().size != settledFormPatchFields.size ->
+            "settledFormPatchFields requires distinct top-level form field names."
+        else -> null
+    }
     @kotlinx.serialization.Transient
     internal val invalidClearFields: Boolean = clearFormFields.isNotEmpty() &&
         (clearFormFields.any { !safeFormField(it) } || clearFormFields.toSet().size != clearFormFields.size)
@@ -117,7 +131,8 @@ private fun MutationCommandDef.hasPrivateLifecycle(): Boolean = !serializationGr
     !confirm.isNullOrBlank() || confirmSelection != null || reconcile != null || refresh.isNotEmpty() ||
     resultState.isNotEmpty() || pendingState.isNotEmpty() || successState.isNotEmpty() ||
     errorState.isNotEmpty() || indeterminateState.isNotEmpty() || cleanupState.isNotEmpty() ||
-    clearFormFields.isNotEmpty() || successFormState.isNotEmpty() || reviewedScope != null || settledFormPatch != null
+    clearFormFields.isNotEmpty() || successFormState.isNotEmpty() || reviewedScope != null || settledFormPatch != null ||
+    !settledFormPatchSource.isNullOrEmpty() || settledFormPatchFields.isNotEmpty()
 
 @Serializable
 data class MutationBeforeStepDef(

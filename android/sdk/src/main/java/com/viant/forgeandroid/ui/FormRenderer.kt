@@ -579,7 +579,7 @@ private fun FormItemRenderer(
                     val callback = selectionOnlyLookupCallback(item)
                     val selectionOnly = callback != null
                     val scope = if (selectionOnly) rememberCoroutineScope() else null
-                    val owner = LocalFileDialogPresentation.current
+                    val owner = LocalDialogPresentation.current
                     val open = {
                         if (scope == null) openLookup(runtime, dataSourceContext, lookup)
                         else scope.launch {

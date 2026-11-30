@@ -532,6 +532,241 @@ extension DialogFooterMutationTests {
 }
 
 extension DialogFooterMutationTests {
+    private func receiptPatchWindow(confirm: Bool = false, subject: String = "user") throws -> WindowMetadata {
+        let command: [String: Any] = [
+            "commandId": "stage", "dataSourceRef": "writer", "prepare": "stage",
+            "receiptWhen": ["source": "collection", "field": "0.status", "equals": "accepted"],
+            "rejectedWhen": ["source": "collection", "field": "0.status", "equals": "rejected"],
+            "settledFormPatch": "receive", "settledFormPatchSource": "receipt",
+            "settledFormPatchFields": ["file", "url"], "confirm": confirm ? "Stage?" : "",
+            "reviewedScope": [["parameter": "owner", "source": "windowForm", "field": "owner"]]
+        ]
+        let json: [String: Any] = [
+            "view": ["content": [:]], "dataSource": ["draft": [:], "writer": [:]],
+            "authorizationSnapshot": ["principal": ["subject": subject]],
+            "dialogs": [["id": "editor", "fetchOnOpen": false, "dataSourceRef": "draft",
+                        "content": ["containers": [["dataSourceRef": "draft", "mutationCommand": command]]]]],
+            "actions": ["code": #"""
+                ({
+                  stage: ({context}) => ({file: context.signals.form.peek().file}),
+                  receive: ({context, result}) => {
+                    if (result.status !== 'succeeded' || result.commandId !== 'stage' || result.readbackRows.length ||
+                        !Object.isFrozen(result.writerRecords) || !Object.isFrozen(result.writerRecords[0]))
+                      throw Error('Unexpected result');
+                    const row = result.writerRecords[0];
+                    if (row.writeContext) context.signals.form.value = {};
+                    if (!row.proof) throw Error('Receipt proof is missing.\nSecondary detail.');
+                    return {url: row.url, proof: row.proof, file: null};
+                  }
+                })
+                """#]
+        ]
+        return try JSONDecoder().decode(WindowMetadata.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    private func receiptPatchSetup(confirm: Bool = false) async throws -> (ForgeRuntime, String, UUID, MutationCommandDef) {
+        let runtime = ForgeRuntime(), metadata = try receiptPatchWindow(confirm: confirm)
+        let id = await runtime.openWindowInline(key: "files", title: "Files", metadata: metadata).id
+        let command = try XCTUnwrap(metadata.dialogs.first?.content?.containers.first?.mutationCommand)
+        await runtime.setWindowFormValue(windowID: id, values: ["owner": .string("original")], bumpPrefillRevision: false)
+        _ = await runtime.presentDialog(windowID: id, dialogID: "editor", parameters: ["owner": .string("original")])
+        let state = await runtime.dialogState(windowID: id, dialogID: "editor")
+        return (runtime, id, try XCTUnwrap(state.presentationID), command)
+    }
+
+    func testReceiptSettlementUsesEachAcknowledgedInvocationOnTheOriginalDraft() async throws {
+        let (runtime, id, presentation, command) = try await receiptPatchSetup()
+        let calls = FooterWrites()
+        await runtime.registerDataSourceLoader { request in
+            let file = request.input.parameters["file"]?.stringValue ?? "missing"
+            await calls.record(request.dataSourceRef, request.input.parameters)
+            return .init(rows: [["status": .string("accepted"), "url": .string("/items/" + file), "proof": .string("proof-" + file)]])
+        }
+        for name in ["first", "second"] {
+            let revision = runtime.beginFormFile(windowID: id, source: "draft", field: "file", presentation: presentation)
+            _ = try await runtime.editFormFile(windowID: id, source: "draft", field: "file", revision: revision, dialog: ("editor", presentation)) { .string(name) }
+            let result = await runtime.executeMutationCommand(windowID: id, sourceDataSourceRef: "draft",
+                command: command, dialogID: "editor", dialogPresentationID: presentation)
+            XCTAssertEqual(result.status, "succeeded", result.error ?? "")
+            XCTAssertTrue(result.warnings.isEmpty)
+            XCTAssertNil(result.readbackRows)
+            let form = await runtime.dataSourceForm(windowID: id, dataSourceRef: "draft")
+            XCTAssertEqual(form, ["file": .null, "url": .string("/items/" + name), "proof": .string("proof-" + name)])
+            let stored = await runtime.formJSONValue(windowID: id, dataSourceRef: "draft")
+            XCTAssertEqual(stored, form)
+            let dialog = await runtime.dialogState(windowID: id, dialogID: "editor")
+            XCTAssertEqual(dialog.presentationID, presentation)
+        }
+        let refs = await calls.calls.map(\.0)
+        XCTAssertEqual(refs, ["writer", "writer"])
+    }
+
+    func testReceiptSettlementReportsOnlyAnAuthoredWarningAndRetainsTheSubmittedFile() async throws {
+        for writeContext in [false, true] {
+            let (runtime, id, presentation, command) = try await receiptPatchSetup()
+            let calls = FooterWrites()
+            await runtime.registerDataSourceLoader { request in
+                await calls.record(request.dataSourceRef, request.input.parameters)
+                if request.input.parameters["file"] == .string("first") {
+                    return .init(rows: [["status": .string("accepted"), "url": .string("/first"), "proof": .string("original")]])
+                }
+                return .init(rows: [["status": .string("accepted"), "url": .string("/second"), "writeContext": .bool(writeContext)]])
+            }
+            for name in ["first", "second"] {
+                let revision = runtime.beginFormFile(windowID: id, source: "draft", field: "file", presentation: presentation)
+                _ = try await runtime.editFormFile(windowID: id, source: "draft", field: "file", revision: revision,
+                    dialog: ("editor", presentation)) { .string(name) }
+                let result = await runtime.executeMutationCommand(windowID: id, sourceDataSourceRef: "draft", command: command,
+                    dialogID: "editor", dialogPresentationID: presentation)
+                XCTAssertTrue(result.accepted)
+                XCTAssertEqual(result.status, "succeeded")
+                XCTAssertNil(result.error)
+                let state = await runtime.mutationCommandState(windowID: id, command: command)
+                XCTAssertEqual(state.writerStatus, .succeeded)
+                XCTAssertEqual(state.warnings, result.warnings)
+                if name == "first" {
+                    XCTAssertTrue(result.warnings.isEmpty)
+                    XCTAssertEqual(state.syncStatus, .succeeded)
+                } else {
+                    let message = writeContext ? "Saved. Some related data could not be refreshed." : "Receipt proof is missing."
+                    XCTAssertEqual(state.message, message)
+                    XCTAssertEqual(state.syncStatus, .partialFailure)
+                    let warning = writeContext ? "The settlement action receive could not update the form." : message
+                    XCTAssertEqual(result.warnings, [.init(stage: "settledFormPatch", dataSourceRef: "draft", message: warning)])
+                }
+            }
+            let form = await runtime.dataSourceForm(windowID: id, dataSourceRef: "draft")
+            let stored = await runtime.formJSONValue(windowID: id, dataSourceRef: "draft")
+            XCTAssertEqual(form, ["file": .string("second"), "url": .string("/first"), "proof": .string("original")])
+            XCTAssertEqual(stored, form)
+            let requests = await calls.calls
+            XCTAssertEqual(requests.map(\.0), ["writer", "writer"])
+            XCTAssertEqual(requests.map { $0.1["file"] }, [.string("first"), .string("second")])
+        }
+    }
+
+    func testReceiptSettlementProjectionKeepsTheAuthoredErrorTyped() {
+        let code = #"({receive:()=>{throw Error('Receipt proof is missing.\nSecondary detail.');}})"#
+        XCTAssertThrowsError(try UIActionProjection.invoke(code: code, function: "receive", namespace: nil,
+            source: "draft", snapshots: [:], windowForm: [:], props: [:], selectionPreparation: true,
+            requirePlainPatch: true, readOnlyResult: true)) { error in
+            XCTAssertEqual((error as? ReceiptSettlementActionError)?.message, "Receipt proof is missing.")
+        }
+        XCTAssertThrowsError(try UIActionProjection.invoke(code: code, function: "receive", namespace: nil,
+            source: "draft", snapshots: [:], windowForm: [:], props: [:], selectionPreparation: true,
+            requirePlainPatch: true)) { error in
+            guard case .exception = error as? ActionHookRuntimeError else { return XCTFail("Expected an action hook exception") }
+        }
+    }
+
+    func testReceiptSettlementPreservesDraftWhenTheAcknowledgementCannotApply() async throws {
+        for mode in ["replacement", "file-reading", "same-file", "edited", "actor", "scope", "selection", "rejected", "unknown"] {
+            let (runtime, id, presentation, command) = try await receiptPatchSetup()
+            let initial: [String: JSONValue] = ["file": .string("pending"), "url": .string("/before")]
+            await runtime.setDataSourceForm(windowID: id, dataSourceRef: "draft", values: initial)
+            let replacementMetadata = try receiptPatchWindow(subject: "other")
+            await runtime.registerDataSourceLoader { request in
+                XCTAssertEqual(request.dataSourceRef, "writer")
+                switch mode {
+                case "replacement":
+                    _ = await runtime.presentDialog(windowID: id, dialogID: "editor", parameters: ["owner": .string("original")])
+                    await runtime.setDataSourceForm(windowID: id, dataSourceRef: "draft", values: ["file": .string("replacement")])
+                case "file-reading":
+                    _ = runtime.beginFormFile(windowID: id, source: "draft", field: "file", presentation: presentation)
+                case "same-file":
+                    let revision = runtime.beginFormFile(windowID: id, source: "draft", field: "file", presentation: presentation)
+                    _ = try await runtime.editFormFile(windowID: id, source: "draft", field: "file", revision: revision, dialog: ("editor", presentation)) { .string("pending") }
+                case "edited":
+                    await runtime.setDataSourceForm(windowID: id, dataSourceRef: "draft", values: ["file": .string("pending"), "url": .null])
+                case "actor":
+                    _ = await runtime.updateWindowInline(id: id, title: "Files", metadata: replacementMetadata)
+                case "scope":
+                    await runtime.setWindowFormValue(windowID: id, values: ["owner": .string("other")], bumpPrefillRevision: false)
+                case "selection":
+                    await runtime.setDataSourceSelection(windowID: id, dataSourceRef: "draft", selected: initial.merging(["key": .number(2)]) { _, new in new })
+                case "rejected": return .init(rows: [["status": .string("rejected")]])
+                case "unknown": return .init(rows: [["status": .string("unknown")]])
+                default: break
+                }
+                return .init(rows: [["status": .string("accepted"), "url": .string("/receipt"), "proof": .string("received")]])
+            }
+            let result = await runtime.executeMutationCommand(windowID: id, sourceDataSourceRef: "draft",
+                command: command, dialogID: "editor", dialogPresentationID: presentation)
+            XCTAssertTrue(result.accepted, mode)
+            let expectedStatus: String
+            switch mode {
+            case "rejected": expectedStatus = "failed"
+            case "unknown": expectedStatus = "indeterminate"
+            case "replacement", "actor", "scope", "selection": expectedStatus = "superseded"
+            default: expectedStatus = "succeeded"
+            }
+            XCTAssertEqual(result.status, expectedStatus, mode)
+            var expected = initial
+            if mode == "edited" { expected["url"] = .null }
+            if mode == "replacement" { expected = ["file": .string("replacement")] }
+            if mode == "selection" { expected["key"] = .number(2) }
+            let form = await runtime.dataSourceForm(windowID: id, dataSourceRef: "draft")
+            XCTAssertEqual(form, expected, mode)
+            let stored = await runtime.formJSONValue(windowID: id, dataSourceRef: "draft")
+            XCTAssertEqual(stored, expected, mode)
+        }
+    }
+
+    func testReceiptSettlementDoesNotDispatchFromAChangedDraftOrRemovedPresentation() async throws {
+        let (runtime, id, presentation, command) = try await receiptPatchSetup(confirm: true)
+        let calls = FooterWrites()
+        await runtime.registerDataSourceLoader { request in
+            await calls.record(request.dataSourceRef, request.input.parameters)
+            return .init()
+        }
+        await runtime.setDataSourceForm(windowID: id, dataSourceRef: "draft", values: ["file": .string("pending")])
+        let changed = await runtime.executeMutationCommand(windowID: id, sourceDataSourceRef: "draft", command: command,
+            dialogID: "editor", dialogPresentationID: presentation, confirm: { _ in
+                await runtime.setDataSourceForm(windowID: id, dataSourceRef: "draft", values: ["file": .string("replacement")])
+                return true
+            })
+        XCTAssertEqual(changed.status, "invalid_payload")
+        _ = await runtime.presentDialog(windowID: id, dialogID: "editor", parameters: ["owner": .string("original")])
+        let removed = await runtime.executeMutationCommand(windowID: id, sourceDataSourceRef: "draft", command: command,
+            dialogID: "editor", dialogPresentationID: presentation, confirm: { _ in
+                XCTFail("A retired presentation reached confirmation")
+                return true
+            })
+        XCTAssertEqual(removed.status, "invalid_payload")
+        let refs = await calls.calls.map(\.0)
+        XCTAssertTrue(refs.isEmpty)
+    }
+
+    func testReceiptSettlementRejectsIncompatibleMetadataBeforeDispatch() async throws {
+        let defaultCommand = MutationCommandDef(dataSourceRef: "writer", settledFormPatchSource: "", settledFormPatchFields: [])
+        XCTAssertNil(defaultCommand.settledFormPatchValidationError)
+        let (runtime, id, presentation, command) = try await receiptPatchSetup()
+        let calls = FooterWrites()
+        await runtime.registerDataSourceLoader { request in
+            await calls.record(request.dataSourceRef, request.input.parameters)
+            return .init()
+        }
+        let spec = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any])
+        let invalid: [[String: Any]] = [
+            ["receiptWhen": NSNull(), "rejectedWhen": NSNull()],
+            ["settledFormPatchSource": "unsupported"],
+            ["settledFormPatch": " Editor.settle "],
+            ["settledFormPatchFields": ["file", "file"]],
+            ["settledFormPatchFields": ["nested.file"]],
+            ["group": [["command": ["commandId": "member", "dataSourceRef": "writer"]]]],
+            ["reconcile": ["mode": "refetch", "dataSourceRef": "draft", "verify": ["idsParameter": "ids", "scope": []]]]
+        ]
+        for overrides in invalid {
+            let data = try JSONSerialization.data(withJSONObject: spec.merging(overrides) { _, new in new })
+            let invalidCommand = try JSONDecoder().decode(MutationCommandDef.self, from: data)
+            let result = await runtime.executeMutationCommand(windowID: id, sourceDataSourceRef: "draft",
+                command: invalidCommand, dialogID: "editor", dialogPresentationID: presentation)
+            XCTAssertEqual(result.status, "invalid_payload")
+        }
+        let refs = await calls.calls.map(\.0)
+        XCTAssertTrue(refs.isEmpty)
+    }
+
     func testReplacementFileIntentsAtSaveReceipt() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".csv")
         try Data("key,value".utf8).write(to: url)

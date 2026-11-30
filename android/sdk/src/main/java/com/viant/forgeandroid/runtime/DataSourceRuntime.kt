@@ -1045,11 +1045,15 @@ class DataSourceContext(
         }
     }
 
-    internal fun submittedFilesCurrent(submitted: Map<String, SubmittedField>): Boolean {
+    internal fun submittedFieldsCurrent(submitted: Map<String, SubmittedField>, guardedValues: Set<String> = emptySet()): Boolean {
         if (submitted.isEmpty()) return true
         val owner = sourceForm()
         return synchronized(form) {
-            submitted.all { (field, captured) -> (owner?.revision(field) ?: 0L) == captured.fileRevision && !captured.pending }
+            val live = if (guardedValues.isEmpty()) emptyMap() else form.peek()
+            submitted.all { (field, captured) ->
+                (owner?.revision(field) ?: 0L) == captured.fileRevision && !captured.pending &&
+                    (field !in guardedValues || ((field in live) == captured.present && snapshotInputValue(live[field]) == captured.value))
+            }
         }
     }
 

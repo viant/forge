@@ -318,8 +318,16 @@ public struct DialogDef: Codable, Sendable, Identifiable {
     public let on: [ExecutionDef]
     let reviewedPlans: [String:[MutationReviewedScopeDef]]
 
-    private static func reviewedPlans(_ actions: [ActionDef]) -> [String:[MutationReviewedScopeDef]] {
+    private static func reviewedPlans(_ actions: [ActionDef], content: ContainerDef?) -> [String:[MutationReviewedScopeDef]] {
         var plans: [String:[MutationReviewedScopeDef]] = [:]
+        func collect(_ container: ContainerDef) {
+            if let command = container.mutationCommand, command.settledFormPatchSource == "receipt",
+               let rules = command.reviewedScope {
+                plans[command.commandId ?? command.dataSourceRef] = rules
+            }
+            for child in container.containers { collect(child) }
+        }
+        if let content { collect(content) }
         for action in actions {
             guard let command = action.mutationCommand, let rules = command.reviewedScope else { continue }
             let name = command.commandId?.isEmpty == false ? command.commandId : action.id
@@ -355,7 +363,7 @@ public struct DialogDef: Codable, Sendable, Identifiable {
         self.fetchOnOpen = fetchOnOpen
         self.content = content
         self.on = on
-        reviewedPlans = Self.reviewedPlans(actions)
+        reviewedPlans = Self.reviewedPlans(actions, content: content)
         self.actions = actions
         self.properties = properties
         self.style = style
@@ -399,7 +407,7 @@ public struct DialogDef: Codable, Sendable, Identifiable {
         content = try container.decodeIfPresent(ContainerDef.self, forKey: .content)
         on = try container.decodeIfPresent([ExecutionDef].self, forKey: .on) ?? []
         actions = try container.decodeIfPresent([ActionDef].self, forKey: .actions) ?? []
-        reviewedPlans = Self.reviewedPlans(actions)
+        reviewedPlans = Self.reviewedPlans(actions, content: content)
         properties = try container.decodeIfPresent([String: JSONValue].self, forKey: .properties) ?? [:]
         style = try container.decodeIfPresent([String: String].self, forKey: .style) ?? [:]
         target = try container.decodeIfPresent(JSONValue.self, forKey: .target)

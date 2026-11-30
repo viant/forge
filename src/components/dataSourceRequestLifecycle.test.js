@@ -28,6 +28,17 @@ assert.equal(retainMutationAcknowledgement('source', 'validation', modeledWrite)
 settleUnmountedDataSourceResponse('source', 'validation', {}, false);
 await assert.rejects(modeledWrite, {code: 'request_superseded'});
 
+const identity = beginDataSourceRequest('source', 'identity', 'window', 'identityRecords');
+assert.equal(retainMutationAcknowledgement('source', 'identity', identity), true);
+const wrappedIdentity = [{data: [{id: 7}]}];
+settleUnmountedDataSourceResponse('source', 'identity', {rows: wrappedIdentity}, true, () => wrappedIdentity);
+assert.deepEqual(await identity, wrappedIdentity);
+
+const foreignIdentity = beginDataSourceRequest('source', 'identity-read', 'window', 'identityRecords');
+assert.equal(retainMutationAcknowledgement('source', 'identity-read', identity), false);
+settleUnmountedDataSourceResponse('source', 'identity-read', {}, true, () => assert.fail('Unowned receipt was selected'));
+await assert.rejects(foreignIdentity, {code: 'request_superseded'});
+
 const revoked = beginDataSourceRequest('source', 'old', 'original-window');
 assert.equal(retainMutationAcknowledgement('source', 'old', revoked), true);
 assert.equal(invalidateWindowDataSourceRequests('original-window'), 1);

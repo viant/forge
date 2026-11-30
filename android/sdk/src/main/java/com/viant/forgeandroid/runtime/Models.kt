@@ -1322,7 +1322,15 @@ data class DialogDef(
     val fetchOnOpen: Boolean? = null
 ) {
     @kotlinx.serialization.Transient
-    internal val reviewedParameters = actions.flatMap { it.mutationCommand?.reviewedScope.orEmpty() }.distinctBy { it.parameter }
+    internal val reviewedParameters = (actions.asSequence().flatMap { it.mutationCommand?.reviewedScope.orEmpty() } +
+        receiptDialogScopes(content)).distinctBy { it.parameter }.toList()
+}
+
+private fun receiptDialogScopes(container: ContainerDef?): Sequence<MutationReviewedScopeDef> = sequence {
+    if (container == null) return@sequence
+    val command = container.mutationCommand
+    if (command?.settlesFromReceipt == true) yieldAll(command.reviewedScope.orEmpty())
+    for (child in container.containers) yieldAll(receiptDialogScopes(child))
 }
 
 @Serializable

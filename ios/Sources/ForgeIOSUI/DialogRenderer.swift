@@ -290,7 +290,8 @@ private struct WindowDialogHost: View {
                     let disabled = presentation?.disabled ?? (action.disabledWhen != nil || action.mutationCommand?.validateWhen != nil)
                     if let command = action.footerCommand {
                         MutationCommandButton(runtime: runtime, window: window, sourceDataSourceRef: dialogDataSourceRef, command: command,
-                            labelOverride: action.label ?? action.id ?? command.label, externallyDisabled: disabled, dialogFooter: (dialogID, action))
+                            labelOverride: action.label ?? action.id ?? command.label, externallyDisabled: disabled, dialogFooter: (dialogID, action),
+                            receiptDialog: command.settledFormPatchSource == "receipt" ? observer.state.presentationID.map { (dialogID, $0) } : nil)
                     } else {
                         Button(action.label ?? action.id ?? "Action") {
                             Task { _ = await runtime.activateDialogFooter(windowID: window.windowID, dialogID: dialogID, sourceDataSourceRef: dialogDataSourceRef, action: action) }

@@ -182,17 +182,17 @@ internal fun NativeWidgetView(sourceItem: ItemDef, value: JsonElement?, onChange
     }
 }
 
-internal class FileDialogPresentation(private val signal: Signal<DialogState>, private val presented: DialogState) {
+internal class DialogPresentation(private val signal: Signal<DialogState>, private val presented: DialogState, val id: String? = null) {
     fun isCurrent() = presented.open && signal.peek() === presented
 }
-internal val LocalFileDialogPresentation = staticCompositionLocalOf<FileDialogPresentation?> { null }
+internal val LocalDialogPresentation = staticCompositionLocalOf<DialogPresentation?> { null }
 
 @Composable
 private fun NativeFileInput(item: ItemDef, value: JsonElement?, enabled: Boolean, source: DataSourceContext?,
     field: String?, onChange: (JsonElement) -> Unit, setError: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val dialog = LocalFileDialogPresentation.current
+    val dialog = LocalDialogPresentation.current
     val owner = if (field != null) source?.sourceForm() else null
     var currentPicker by remember { mutableStateOf<(() -> Boolean)?>(null) }
     var readJob by remember { mutableStateOf<Job?>(null) }

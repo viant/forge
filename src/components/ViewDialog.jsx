@@ -14,7 +14,7 @@ import { buildQuickFilterSeed, mergeQuickFilterValue, withoutQuickFilterParamete
 import {evaluatePlainVisibleWhen, trackVisibleWhen} from './visibleWhen.js';
 import {dialogCloseDisabledWhen, isDialogCloseDisabled} from './dialogClose.js';
 import {consumeDialogFocusRevision, dialogFocusRevision, dialogFreshFormSeed, shouldFetchDialogOnOpen, shouldInitializeDialogRevision} from './viewDialogFreshState.js';
-import MutationCommand from './primitives/MutationCommand.jsx';
+import MutationCommand, {MutationCommandDialogContext} from './primitives/MutationCommand.jsx';
 import {takeReviewedRefreshes} from './primitives/reviewedScope.js';
 import DisabledActionShell from './DisabledActionShell.jsx';
 
@@ -613,18 +613,20 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs}) 
                 {/* Inline quick-search input above the content for a friendlier UX */}
                 <DialogQuickSearch dsCtx={dsCtx} dialog={dialog} quickFilterSpecs={quickFilterSpecs} />
                 <div className={contentClassName} style={contentStyle}>
-                    <LayoutRenderer
-                        context={dsCtx}
-                        container={{
-                            dataSourceRef: resolvedDataSourceRef,
-                            ...dialog.content,
-                            // The open effect owns this read after binding caller
-                            // arguments. Keep distinct child sources independent.
-                            ...(fetchOnOpen && (!dialog.content?.dataSourceRef || dialog.content.dataSourceRef === resolvedDataSourceRef)
-                                ? {fetchData: false} : {}),
-                        }}
-                        sizingMode="content"
-                    />
+                    <MutationCommandDialogContext.Provider value={dialog.id}>
+                        <LayoutRenderer
+                            context={dsCtx}
+                            container={{
+                                dataSourceRef: resolvedDataSourceRef,
+                                ...dialog.content,
+                                // The open effect owns this read after binding caller
+                                // arguments. Keep distinct child sources independent.
+                                ...(fetchOnOpen && (!dialog.content?.dataSourceRef || dialog.content.dataSourceRef === resolvedDataSourceRef)
+                                    ? {fetchData: false} : {}),
+                            }}
+                            sizingMode="content"
+                        />
+                    </MutationCommandDialogContext.Provider>
                 </div>
             </DialogBody>
             <DialogFooter actions={

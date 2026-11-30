@@ -14,6 +14,7 @@ struct WorkflowPresentationPrimitives: View {
 
     @State private var operationPresentation: [String:(visible:Bool,disabled:Bool)] = [:]
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.forgeDialogPresentation) private var dialogPresentation
 
     private var record: [String: JSONValue] {
         WorkflowPrimitiveRuntime.presentationRecord(form: form, collection: collection, metrics: metrics)
@@ -254,7 +255,8 @@ struct WorkflowPresentationPrimitives: View {
                 runtime: runtime,
                 window: window,
                 sourceDataSourceRef: container.dataSourceRef ?? command.dataSourceRef,
-                command: command
+                command: command,
+                receiptDialog: command.settledFormPatchSource == "receipt" ? dialogPresentation : nil
             )
         }
     }
@@ -576,6 +578,7 @@ struct MutationCommandButton: View {
     var extras: [String: JSONValue] = [:]
     var externallyDisabled: Bool = false
     var dialogFooter: (id: String, action: ActionDef)? = nil
+    var receiptDialog: (id: String, presentation: UUID)? = nil
     var draftForm: DraftFormSpec? = nil
     var onSettled: ((MutationCommandResult) -> Void)? = nil
 
@@ -612,11 +615,10 @@ struct MutationCommandButton: View {
                     .foregroundStyle(state.phase == .failed ? .red : .secondary)
             }
         }
-        .task(id: command.commandId ?? command.dataSourceRef) {
+        .task(id: (command.commandId ?? command.dataSourceRef) + (receiptDialog?.presentation.uuidString ?? "")) {
             for await next in await runtime.mutationCommandUpdates(windowID: window.windowID, command: command) {
-                if let dialogFooter,
-                   command.reconcile?.verify != nil || command.group != nil || (!dialogFooter.action.close && command.before?.isEmpty != false && command.clearFormFields.isEmpty),
-                   await runtime.dialogState(windowID: window.windowID, dialogID: dialogFooter.id).presentationID != activatedPresentation {
+                if let scopedDialogID,
+                   await runtime.dialogState(windowID: window.windowID, dialogID: scopedDialogID).presentationID != activatedPresentation {
                     state = next.guarded ? MutationCommandState(phase: next.phase, guarded: true, retryAllowed: false,
                         message: next.phase == .indeterminate || next.phase == .partialFailure || next.phase == .verificationFailed
                             ? "A previous submission needs verification before retrying." : "Another submission is in progress.") : MutationCommandState()
@@ -625,6 +627,13 @@ struct MutationCommandButton: View {
                 }
             }
         }
+    }
+
+    private var scopedDialogID: String? {
+        if let receiptDialog { return receiptDialog.id }
+        guard let dialogFooter, command.reconcile?.verify != nil || command.group != nil
+            || (!dialogFooter.action.close && command.before?.isEmpty != false && command.clearFormFields.isEmpty) else { return nil }
+        return dialogFooter.id
     }
 
     private var effectiveConfirmation: String? {
@@ -645,7 +654,9 @@ struct MutationCommandButton: View {
     private func execute() {
         let retryVerificationInvocationId = state.phase == .verificationFailed ? state.invocationId : nil
         Task {
-            let origin = if let dialogFooter {
+            let origin: UUID? = if let receiptDialog {
+                receiptDialog.presentation
+            } else if let dialogFooter {
                 await runtime.dialogState(windowID: window.windowID, dialogID: dialogFooter.id).presentationID
             } else { nil as UUID? }
             activatedPresentation = origin
@@ -654,6 +665,8 @@ struct MutationCommandButton: View {
             }
             let confirmation: @Sendable (String) async -> Bool = { _ in await askConfirmation() }
             let result = await dispatch(confirmation, retryVerificationInvocationId: retryVerificationInvocationId)
+            if let receiptDialog,
+               await runtime.dialogState(windowID: window.windowID, dialogID: receiptDialog.id).presentationID != origin { return }
             if let dialogFooter, command.group != nil || !dialogFooter.action.close,
                await runtime.dialogState(windowID: window.windowID, dialogID: dialogFooter.id).presentationID != origin { return }
             onSettled?(result)
@@ -662,11 +675,12 @@ struct MutationCommandButton: View {
 
     private func dispatch(_ confirmation: (@Sendable (String) async -> Bool)?, retryVerificationInvocationId: String?) async -> MutationCommandResult {
         if let footer = dialogFooter {
-            return await runtime.activateDialogFooter(windowID: window.windowID, dialogID: footer.id, sourceDataSourceRef: sourceDataSourceRef, action: footer.action, retryVerificationInvocationId: retryVerificationInvocationId, confirm: confirmation)
+            return await runtime.activateDialogFooter(windowID: window.windowID, dialogID: footer.id, sourceDataSourceRef: sourceDataSourceRef, action: footer.action, retryVerificationInvocationId: retryVerificationInvocationId, dialogPresentationID: receiptDialog?.presentation, confirm: confirmation)
                 ?? MutationCommandResult(accepted: false, status: "invalid")
         }
         return await runtime.executeMutationCommand(windowID: window.windowID, sourceDataSourceRef: sourceDataSourceRef,
-            command: command, extras: extras, retryVerificationInvocationId: retryVerificationInvocationId, draftForm: draftForm, confirm: confirmation)
+            command: command, extras: extras, dialogID: receiptDialog?.id, dialogPresentationID: receiptDialog?.presentation,
+            retryVerificationInvocationId: retryVerificationInvocationId, draftForm: draftForm, confirm: confirmation)
     }
 }
 

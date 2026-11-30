@@ -305,7 +305,10 @@ internal fun WorkflowPresentationPrimitives(
         }
 
         if (container.mutationCommand != null && context != null) {
-            MutationCommandButton(runtime, window, context, container.mutationCommand)
+            val command = container.mutationCommand
+            val dialog = LocalDialogPresentation.current.takeIf { command.settlesFromReceipt }
+            MutationCommandButton(runtime, window, context, command,
+                externallyDisabled = command.settlesFromReceipt && dialog?.isCurrent() != true, dialogId = dialog?.id)
         }
     }
 }

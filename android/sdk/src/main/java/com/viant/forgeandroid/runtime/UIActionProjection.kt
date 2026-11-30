@@ -4,6 +4,7 @@ import kotlinx.serialization.json.*
 
 data class UIActionEffect(val kind: String, val ref: String?, val value: JsonElement)
 data class UIActionProjectionResult(val effects: List<UIActionEffect>, val result: JsonElement?)
+internal class ReceiptSettlementActionError(message: String) : IllegalArgumentException(message)
 
 /** Snapshot-only metadata UI execution. The wrapper can describe effects but cannot access host APIs. */
 object UIActionProjection {
@@ -21,7 +22,8 @@ object UIActionProjection {
         actionNamespaces: List<String> = emptyList(),
         verification: JsonObject = JsonObject(emptyMap()),
         hookMetadata: JsonObject = JsonObject(emptyMap()),
-        draftSnapshot: Boolean = false
+        draftSnapshot: Boolean = false,
+        readOnlyResult: Boolean = false
     ): UIActionProjectionResult {
         val name = namespace?.takeIf { functionName.startsWith("$it.") }
             ?.let { functionName.removePrefix("$it.") } ?: functionName
@@ -37,7 +39,7 @@ object UIActionProjection {
               const module = (
             $code
               );
-              return { run: ({name, source, snapshots, windowForm, props, authorization, readOnly, windowKey, actionNamespaces, verification, hookMetadata, draftSnapshot}) => {
+              return { run: ({name, source, snapshots, windowForm, props, authorization, readOnly, windowKey, actionNamespaces, verification, hookMetadata, draftSnapshot, readOnlyResult}) => {
                 const effects = [], contexts = {}; activeEffects = effects;
                 const signal = (state, key, kind, ref) => {
                   const holder = {peek: () => state[key]};
@@ -167,7 +169,22 @@ object UIActionProjection {
                   return {identity:{dataSourceRef:source},metadata:{windowKey},authorization,signals,lookupHandler};
                 };
                 const fn=module[name];if(typeof fn!=='function'||(draftSnapshot&&!Object.hasOwn(module,name)))throw new Error('Missing UI action: '+name);
-                const result=fn({...props,context:draftSnapshot?draftContext():contextFor(source)});
+                if(readOnlyResult){
+                  const freeze=value=>{
+                    if(value!==null&&typeof value==='object'){for(const child of Object.values(value))freeze(child);Object.freeze(value);}
+                  };
+                  freeze(props.result);
+                }
+                const args={...props,context:draftSnapshot?draftContext():contextFor(source)};
+                let result;
+                try { result=fn(args); }
+                catch (error) {
+                  if (readOnlyResult && error instanceof Error && Object.getPrototypeOf(error)===Error.prototype && typeof error.message==='string') {
+                    const message=error.message.split(/\r?\n/,1)[0].trim();
+                    if (message) return {receiptActionError:message};
+                  }
+                  throw error;
+                }
                 if(result&&typeof result.then==='function')throw new Error('Async UI actions are unsupported');
                 if(draftSnapshot && result != null &&
                     (typeof result !== 'object' || ![Object.prototype,null].includes(Object.getPrototypeOf(result)))) {
@@ -182,8 +199,11 @@ object UIActionProjection {
         val envelope = ActionHookRuntime.invoke(
             wrapper,
             "run",
-            JsonObject(mapOf("name" to JsonPrimitive(name), "source" to JsonPrimitive(source), "snapshots" to snapshots, "windowForm" to windowForm, "props" to props, "authorization" to authorization, "readOnly" to JsonPrimitive(readOnly), "windowKey" to (windowKey?.let(::JsonPrimitive) ?: JsonNull), "actionNamespaces" to JsonUtil.anyToElement(actionNamespaces), "verification" to verification, "hookMetadata" to hookMetadata, "draftSnapshot" to JsonPrimitive(draftSnapshot)))
+            JsonObject(mapOf("name" to JsonPrimitive(name), "source" to JsonPrimitive(source), "snapshots" to snapshots, "windowForm" to windowForm, "props" to props, "authorization" to authorization, "readOnly" to JsonPrimitive(readOnly), "windowKey" to (windowKey?.let(::JsonPrimitive) ?: JsonNull), "actionNamespaces" to JsonUtil.anyToElement(actionNamespaces), "verification" to verification, "hookMetadata" to hookMetadata, "draftSnapshot" to JsonPrimitive(draftSnapshot), "readOnlyResult" to JsonPrimitive(readOnlyResult)))
         ) as? JsonObject ?: return UIActionProjectionResult(emptyList(), null)
+        if (readOnlyResult) (envelope["receiptActionError"] as? JsonPrimitive)?.contentOrNull?.let {
+            throw ReceiptSettlementActionError(it)
+        }
         val effects = (envelope["effects"] as? JsonArray).orEmpty().mapNotNull { raw ->
             val obj = raw as? JsonObject ?: return@mapNotNull null
             val kind = (obj["kind"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null

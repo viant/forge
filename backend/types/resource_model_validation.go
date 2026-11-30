@@ -126,7 +126,7 @@ func validateResourceModels(window *Window, validateDataSources bool) error {
 		}
 	}
 	validateSelection := selectionPreparationValidator(window, validateDataSources)
-	if err := validateContainerResourceModels(window, window.View.Content, validateDataSources, validateSelection); err != nil {
+	if err := validateContainerResourceModels(window, window.View.Content, false, validateDataSources, validateSelection); err != nil {
 		return err
 	}
 	for index := range window.Dialogs {
@@ -161,7 +161,7 @@ func validateResourceModels(window *Window, validateDataSources bool) error {
 				return fmt.Errorf("dialog %s action %s: %w", window.Dialogs[index].Id, action.ID, err)
 			}
 		}
-		if err := validateContainerResourceModels(window, window.Dialogs[index].Content, validateDataSources, validateSelection); err != nil {
+		if err := validateContainerResourceModels(window, dialog.Content, true, validateDataSources, validateSelection); err != nil {
 			return fmt.Errorf("dialog %s: %w", window.Dialogs[index].Id, err)
 		}
 	}
@@ -426,7 +426,7 @@ func validateAssociationDestinations(name string, schema ResourceSchema, model R
 	return nil
 }
 
-func validateContainerResourceModels(window *Window, container *Container, validateDataSources bool, validateSelection func(string, *EditableCollectionOperation) error) error {
+func validateContainerResourceModels(window *Window, container *Container, inDialog, validateDataSources bool, validateSelection func(string, *EditableCollectionOperation) error) error {
 	if container == nil {
 		return nil
 	}
@@ -510,11 +510,17 @@ func validateContainerResourceModels(window *Window, container *Container, valid
 		if err := validateCommandResultState(command); err != nil {
 			return fmt.Errorf("container %s: %w", container.ID, err)
 		}
+		receiptInDialog := inDialog && command == container.MutationCommand && command.SettledFormPatchSource == "receipt"
 		if command.ReviewedScope != nil {
-			return fmt.Errorf("container %s: reviewedScope requires a dialog footer command", container.ID)
+			if !receiptInDialog {
+				return fmt.Errorf("container %s: reviewedScope requires a dialog footer or a dialog receipt command", container.ID)
+			}
+			if err := validateReviewedScope(window, command.ReviewedScope, validateDataSources); err != nil {
+				return fmt.Errorf("container %s: %w", container.ID, err)
+			}
 		}
-		if command.SettledFormPatch != "" {
-			return fmt.Errorf("container %s: settledFormPatch requires a dialog footer command", container.ID)
+		if command.SettledFormPatch != "" && !receiptInDialog {
+			return fmt.Errorf("container %s: settledFormPatch requires a dialog footer or a dialog receipt command", container.ID)
 		}
 		if len(command.SuccessFormState) > 0 {
 			return fmt.Errorf("container %s: successFormState requires a dialog footer command", container.ID)
@@ -530,11 +536,11 @@ func validateContainerResourceModels(window *Window, container *Container, valid
 		}
 	}
 	for index := range container.Containers {
-		if err := validateContainerResourceModels(window, &container.Containers[index], validateDataSources, validateSelection); err != nil {
+		if err := validateContainerResourceModels(window, &container.Containers[index], inDialog, validateDataSources, validateSelection); err != nil {
 			return err
 		}
 	}
-	if err := validateContainerResourceModels(window, container.Footer, validateDataSources, validateSelection); err != nil {
+	if err := validateContainerResourceModels(window, container.Footer, false, validateDataSources, validateSelection); err != nil {
 		return err
 	}
 	return nil

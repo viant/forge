@@ -1,5 +1,18 @@
 import Foundation
 
+// The dialog actor retires the presentation synchronously. Form actors use
+// the same lifetime while committing a receipt for that presentation.
+final class DialogReceiptLifetime: @unchecked Sendable {
+    private let lock = NSLock()
+    private var active = true
+
+    func retire() { lock.withLock { active = false } }
+
+    func whileCurrent(_ apply: () -> SubmittedFormPatchDisposition) -> SubmittedFormPatchDisposition {
+        lock.withLock { active ? apply() : .unchanged }
+    }
+}
+
 extension ForgeRuntime {
     public func dialogState(windowID: String, dialogID: String) async -> DialogState {
         let signal = await signals.dialog(dialogID: "\(windowID)Dialog\(dialogID)")

@@ -11,6 +11,8 @@ import {findDialogSignal, protectedWindowEpoch} from '../../core/store/signals.j
 import {getLogger} from '../../utils/logger.js';
 const mutationLog = getLogger('mutation');
 
+export const MutationCommandDialogContext = React.createContext(undefined);
+
 function useBoundMutationCommandState(context, command) {
   const [state, setState] = React.useState(() => {
     const current = getMutationCommandState(context, command);
@@ -51,7 +53,7 @@ export default function MutationCommand({command, context, extras = {}, disabled
     ? (!valid ? command?.invalidMessage || command?.tooltip : command?.tooltip)
     : '';
   const busy = state.guarded === true || ['validating', 'confirming', 'pending'].includes(state.phase);
-  const scopedFooter = dialogId && (command.reconcile?.verify || command.group || (!closeOnSuccess && !command.before?.length && !command.clearFormFields?.length));
+  const scopedFooter = dialogId && (command.settledFormPatchSource === 'receipt' || command.reconcile?.verify || command.group || (!closeOnSuccess && !command.before?.length && !command.clearFormFields?.length));
   const dialog = scopedFooter && findDialogSignal(`${context?.identity?.windowId}Dialog${dialogId}`);
   const presentation = dialog?.peek?.()?.props;
   const activatedPresentation = React.useRef(null);

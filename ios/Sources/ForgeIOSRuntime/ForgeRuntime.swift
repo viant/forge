@@ -147,6 +147,7 @@ public actor ForgeRuntime {
     }
     private struct DialogPresentation {
         var review: ReviewedDialogPresentation?
+        var receiptLifetime: DialogReceiptLifetime?
         var pendingRetirement: Task<Void,Never>?
         var id: UUID?
         var outbound: PendingDialog?
@@ -310,6 +311,7 @@ public actor ForgeRuntime {
             mutationSerializationOwners = mutationSerializationOwners.filter { $0.value != key }
         }
         for key in pendingDialogs.keys.filter({ $0.hasPrefix("\(id)Dialog") }) {
+            pendingDialogs[key]?.receiptLifetime?.retire()
             pendingDialogs.removeValue(forKey:key)?.waiter?.resume(returning:nil)
         }
         frozenNativeReportAdmissions.removeValue(forKey: id)
@@ -1379,6 +1381,14 @@ public actor ForgeRuntime {
         return (dialog?.id, dialog?.outbound, dialog?.selectionFence)
     }
 
+    func dialogReceiptLifetime(_ key: String, id: UUID) -> DialogReceiptLifetime? {
+        guard pendingDialogs[key]?.id == id, pendingDialogs[key]?.pendingRetirement == nil else { return nil }
+        if let lifetime = pendingDialogs[key]?.receiptLifetime { return lifetime }
+        let lifetime = DialogReceiptLifetime()
+        pendingDialogs[key]?.receiptLifetime = lifetime
+        return lifetime
+    }
+
     func armVerifiedDialogRefresh(key: String, presentationID: UUID, spec: RefreshSpec,
                                   current: @escaping @Sendable (ForgeRuntime, ReviewedDialogPresentation) async -> Bool) {
         guard let action = spec.afterDialogAction, pendingDialogs[key]?.id == presentationID,
@@ -1445,6 +1455,7 @@ public actor ForgeRuntime {
         let replacedID = session.id
         let replacedSelectionFence = session.selectionFence
         if session.id != nil {
+            session.receiptLifetime?.retire()
             session.waiter?.resume(returning: nil)
             session = DialogPresentation()
         }
@@ -1480,6 +1491,7 @@ public actor ForgeRuntime {
             await retirePendingFields(windowID: windowID, key: key, presentationID: previousID)
             guard pendingDialogs[key]?.id == previousID else { return }
         }
+        pendingDialogs[key]?.receiptLifetime?.retire()
         let session = pendingDialogs.removeValue(forKey: key)
         let previous = await sig.dismiss(presentationID: session?.id)
         if let selectionFence = session?.selectionFence { await dataSourceRuntime.releaseDialogSelection(selectionFence) }

@@ -27,11 +27,21 @@ class OrderedMutationCommandTest {
         cleanupState = buildJsonObject { put("cleaning", true) },
         indeterminateState = buildJsonObject { put("unknown", true) }, successState = buildJsonObject { put("busy", false); put("done", true) })
 
-    private inner class Fixture(scope: CoroutineScope, server: MockWebServer? = null) {
+    private inner class Fixture(scope: CoroutineScope, server: MockWebServer? = null, receiptCommand: MutationCommandDef? = null) {
         val runtime = ForgeRuntime(if (server == null) emptyMap() else mapOf("local" to EndpointConfig(server.url("/").toString())), scope)
         private val refs = listOf("source", "first", "second", "cleanFirst", "cleanSecond", "save", "unused")
         private val metadata = WindowMetadata(view = ViewDef(content = ContentDef()),
-            dialogs = listOf(DialogDef(id = "editor", dataSourceRef = "source", fetchOnOpen = false)),
+            dialogs = listOf(DialogDef(id = "editor", dataSourceRef = "source", fetchOnOpen = false,
+                content = receiptCommand?.let { ContainerDef(dataSourceRef = "source", mutationCommand = it) })),
+            authorizationSnapshot = if (receiptCommand == null) emptyMap() else mapOf(
+                "principal" to buildJsonObject { put("subject", "owner"); put("roles", JsonArray(emptyList())) }
+            ),
+            actions = receiptCommand?.let { ActionsDef("""({settle:({result}) => {
+                const item = result.writerRecords[0];
+                if (!Object.isFrozen(item)) throw new Error('Receipt must be read-only');
+                if (!item.proof) throw new Error('Receipt proof is missing.');
+                return {file:null, url:item.url, proof:item.proof, command:result.commandId};
+            }})""") },
             schemas = mapOf("receipt" to ResourceSchemaDef(type = "object", properties = fields, required = fields.keys.toList())),
             resourceModels = mapOf("receipt" to ResourceModelDef(schemaRef = "receipt", write = ResourceWriteBindingDef(dataSourceRef = "save", mode = "full"))),
             dataSources = refs.associateWith { ref -> DataSourceDef(autoFetch = false, service = if (server == null) null else ServiceDef(endpoint = "local", uri = "/$ref", method = "POST")) })
@@ -86,6 +96,89 @@ class OrderedMutationCommandTest {
         assertEquals(true, window.peekWindowForm()["done"])
         assertFalse("unused" in runtime.registeredWindowDataSources(window.windowId))
     } }
+
+    @Test fun confirmedReceiptPatchesOnlyItsOriginalDraftAndGuardsFileReplacement() = runBlocking {
+        ActionHookRuntime.testScriptEvaluator = { script ->
+            val js = QuickJs.create(Dispatchers.Default)
+            try { js.evaluate<String>(script) } finally { js.close() }
+        }
+        val command = child("save").copy(
+            before = listOf(stageA.copy(cleanup = null)), payload = receiptPayload("first"),
+            receiptWhen = DashboardConditionDef(source = "collection", field = "0.status", equals = JsonPrimitive("completed")),
+            rejectedWhen = DashboardConditionDef(source = "collection", field = "0.status", equals = JsonPrimitive("rejected")),
+            reviewedScope = listOf(MutationReviewedScopeDef("ownerId", "windowForm", "ownerId")),
+            pendingState = buildJsonObject { put("pendingUpload", true) },
+            successState = buildJsonObject { put("pendingUpload", false) },
+            errorState = buildJsonObject { put("pendingUpload", false) },
+            indeterminateState = buildJsonObject { put("pendingUpload", false) },
+            settledFormPatch = "settle", settledFormPatchSource = "receipt", settledFormPatchFields = listOf("file", "url")
+        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            for (scenario in listOf("succeeded", "replacement", "actorChanged", "reopened", "failed", "indeterminate", "invalidProof")) {
+                val f = Fixture(scope, receiptCommand = command)
+                f.window.signals.form(f.window.identity.windowFormId()).set(mapOf("ownerId" to 7, "pendingUpload" to false))
+                assertTrue(f.runtime.presentDialog(f.window.windowId, "editor", mapOf("ownerId" to 7)))
+                f.source.setForm(mapOf("file" to "selected", "url" to "before"))
+                var replacement: SourceForm.FileSelection? = null
+                f.loader { request ->
+                    if (request.dataSourceRef == "first") {
+                        if (scenario == "replacement" && replacement == null) replacement = f.source.sourceForm()!!.beginSelection("file")
+                        if (scenario == "actorChanged") {
+                            val metadata = checkNotNull(f.window.metadata.peek())
+                            f.window.metadata.set(metadata.copy(authorizationSnapshot = mapOf("principal" to buildJsonObject {
+                                put("subject", "owner"); put("roles", JsonArray(listOf(JsonPrimitive("READ_ONLY"))))
+                            })))
+                        }
+                        listOf(mapOf("token" to 7))
+                    } else {
+                        if (scenario == "reopened") {
+                            f.runtime.closeDialogPublic(f.window.windowId, "editor")
+                            assertTrue(f.runtime.presentDialog(f.window.windowId, "editor", mapOf("ownerId" to 7)))
+                            f.source.setForm(mapOf("file" to "new draft", "url" to "before"))
+                        }
+                        val status = when (scenario) { "failed" -> "rejected"; "indeterminate" -> "pending"; else -> "completed" }
+                        listOf(mapOf("status" to status, "url" to "https://fixture.invalid/asset", "proof" to "receipt-a".takeUnless { scenario == "invalidProof" }))
+                    }
+                }
+                assertFalse(f.execute(command).accepted)
+                assertTrue(f.calls.isEmpty())
+                val result = startControlMutation(f.runtime, f.window, f.source, command, emptyMap(), this, "editor") { true }.await()
+                assertEquals(if (scenario in listOf("replacement", "actorChanged")) listOf("first") else listOf("first", "save"), f.refs())
+                assertEquals(false, f.window.peekWindowForm()["pendingUpload"], scenario)
+                if (f.calls.size == 2) assertEquals(f.calls.first().input.parameters["id"], f.calls.last().input.parameters["invocation"])
+                val form = f.source.peekForm()
+                if (scenario == "succeeded") {
+                    assertEquals("succeeded", result.status)
+                    assertEquals(mapOf("file" to null, "url" to "https://fixture.invalid/asset", "proof" to "receipt-a", "command" to "save"), form)
+                } else {
+                    if (scenario in listOf("failed", "indeterminate")) assertEquals(scenario, result.status)
+                    assertEquals(if (scenario == "reopened") "new draft" else "selected", form["file"])
+                    assertEquals("before", form["url"])
+                    assertFalse(form.containsKey("proof"))
+                }
+                if (scenario == "replacement") {
+                    assertTrue(checkNotNull(replacement).settle(JsonPrimitive("replacement")))
+                    val retry = startControlMutation(f.runtime, f.window, f.source, command, emptyMap(), this, "editor") { true }.await()
+                    assertEquals("succeeded", retry.status)
+                    assertEquals(listOf("first", "first", "save"), f.refs())
+                    assertEquals(false, f.window.peekWindowForm()["pendingUpload"])
+                    assertEquals("receipt-a", f.source.peekForm()["proof"])
+                }
+                if (scenario == "invalidProof") {
+                    val state = f.runtime.mutationCommands.state(f.window.windowId, command)
+                    assertEquals("succeeded", result.status)
+                    assertEquals(MutationWriterStatus.Succeeded, state.writerStatus)
+                    assertEquals(MutationSyncStatus.PartialFailure, state.syncStatus)
+                    assertEquals("Receipt proof is missing.", state.message)
+                    assertEquals("Receipt proof is missing.", result.warnings.single().message)
+                }
+            }
+        } finally {
+            scope.cancel()
+            ActionHookRuntime.testScriptEvaluator = null
+        }
+    }
 
     @Test fun confirmedStagesCleanInReverseAndPrimaryCauseSurvivesCleanupFailure() = runBlocking { fixture {
         val rejection = IllegalArgumentException("version conflict")

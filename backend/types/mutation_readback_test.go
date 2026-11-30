@@ -7,6 +7,52 @@ import (
 	"github.com/viant/forge/backend/types"
 )
 
+func TestReceiptSettledFormPatchConfiguration(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		change func(*types.MutationCommand)
+		want   string
+	}{
+		{"confirmed receipt", func(*types.MutationCommand) {}, ""},
+		{"no watched fields", func(c *types.MutationCommand) { c.SettledFormPatchFields = nil }, ""},
+		{"missing receipt", func(c *types.MutationCommand) { c.ReceiptWhen = nil }, "explicit receipt check"},
+		{"missing hook", func(c *types.MutationCommand) { c.SettledFormPatch = "" }, "named settledFormPatch"},
+		{"duplicate watched field", func(c *types.MutationCommand) { c.SettledFormPatchFields = []string{"file", "file"} }, "distinct"},
+		{"unsafe watched field", func(c *types.MutationCommand) { c.SettledFormPatchFields = []string{"file.data"} }, "top-level"},
+		{"unspecified source", func(c *types.MutationCommand) { c.SettledFormPatchSource = ""; c.SettledFormPatch = "" }, "requires receipt settlement"},
+		{"unknown source", func(c *types.MutationCommand) { c.SettledFormPatchSource = "draft" }, "must be receipt"},
+		{"verified readback conflict", func(c *types.MutationCommand) {
+			c.Reconcile = &types.ReconcileSpec{Verify: &types.ReadbackVerification{}}
+		}, "explicit receipt check"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			command := &types.MutationCommand{
+				CommandID: "store", DataSourceRef: "publish", SettledFormPatch: "Editor.settle",
+				SettledFormPatchSource: "receipt", SettledFormPatchFields: []string{"file", "url"},
+				ReceiptWhen: map[string]interface{}{"source": "collection", "field": "0.status", "equals": "completed"},
+			}
+			test.change(command)
+			err := types.ValidateResourceModels(orderedFooter(command))
+			if test.want == "" && err != nil || test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
+				t.Fatalf("validation error = %v, want %q", err, test.want)
+			}
+			if test.want == "" {
+				window := orderedFooter(command)
+				window.Dialogs[0].Actions = nil
+				window.Dialogs[0].Content = &types.Container{Containers: []types.Container{{ID: "store", MutationCommand: command}}}
+				if err := types.ValidateResourceModels(window); err != nil {
+					t.Fatalf("nested dialog command: %v", err)
+				}
+				window.View.Content = window.Dialogs[0].Content
+				window.Dialogs = nil
+				if err := types.ValidateResourceModels(window); err == nil || !strings.Contains(err.Error(), "dialog receipt command") {
+					t.Fatalf("outside a dialog: %v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestVerifiedReadbackConfiguration(t *testing.T) {
 	for _, test := range []struct {
 		name   string

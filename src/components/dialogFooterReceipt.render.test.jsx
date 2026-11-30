@@ -2,7 +2,7 @@ import React, {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {signal} from '@preact/signals-react';
 import MutationCommand from './primitives/MutationCommand.jsx';
-import {it, expect} from 'vitest';
+import {it, expect, vi} from 'vitest';
 import WindowContent from './WindowContent.jsx';
 import {SettingProvider} from '../core/context/Setting.jsx';
 import {getWindowContext} from '../core/context/registry.js';
@@ -20,14 +20,17 @@ async function until(check) {
     expect(Boolean(check())).toBe(true);
 }
 
-for (const [outcome, writerInContent] of [['acknowledged', true], ['rejected', true], ['unknown', true], ['acknowledged', false]]) {
+for (const [outcome, writerInContent] of [['acknowledged', true], ['identity', true], ['rejected', true], ['unknown', true], ['acknowledged', false]]) {
     it('delivers the original ' + outcome + ' write without displaying its result in a replacement dialog (writer in content: ' + writerInContent + ')', async () => {
         const id = 'footer-receipt-' + outcome + '-' + writerInContent;
         const initial = {id: 'rows', dataSourceRef: 'rows', fetchData: false};
+        const identityReceipt = outcome === 'identity';
         const command = {
             commandId: 'update', dataSourceRef: 'write',
             parameters: [{name: 'rowId', in: 'input', location: 'draft.parameters.rowId'}],
-            pendingState: {busy: true}, successState: {busy: false}, errorState: {busy: false}, indeterminateState: {busy: false},
+            ...(identityReceipt ? {receiptIdentity: {field: 'id', generated: true}, successFormState: {confirmed: true}} : {
+                pendingState: {busy: true}, successState: {busy: false}, errorState: {busy: false}, indeterminateState: {busy: false},
+            }),
             refresh: [{dataSourceRef: 'rows', bypassCache: true, clearSelection: true}],
         };
         const dialog = {
@@ -66,18 +69,22 @@ for (const [outcome, writerInContent] of [['acknowledged', true], ['rejected', t
             await turn(() => open(2)); await until(() => button('Apply'));
             await turn(() => {owner.signals.selection.value={selected:{id:2},selection:[{id:2}],rowIndex:0};});
             expect(source.signals.input.peek().parameters.rowId).toBe(2);
-            expect(source.signals.windowForm.peek().busy).toBe(true);
+            if (!identityReceipt) expect(source.signals.windowForm.peek().busy).toBe(true);
             expect(getCommandState(source,command).writerStatus).toBe('pending');
             expect(feedback()).not.toBe('Completed');
 
             const before = invocations.filter(r=>r.dataSourceRef==='rows').length;
             if (outcome === 'acknowledged') await turn(() => resolveWrite({rows:[]}));
+            else if (outcome === 'identity') await turn(() => resolveWrite({rows:[{id:11}]}));
             else if (outcome === 'rejected') await turn(() => rejectWrite(Object.assign(new Error('Denied'),{status:403,code:'forbidden'})));
             else await turn(() => rejectWrite(Object.assign(new Error('Connection lost'),{code:'request_superseded'})));
-            const expected = {acknowledged:'succeeded',rejected:'failed',unknown:'indeterminate'}[outcome];
+            const expected = {acknowledged:'succeeded',identity:'succeeded',rejected:'failed',unknown:'indeterminate'}[outcome];
             await until(() => getCommandState(source,command).writerStatus === expected);
             expect(getCommandState(source,command).guarded).toBe(outcome === 'unknown');
-            expect(source.signals.windowForm.peek().busy).toBe(false);
+            if (identityReceipt) {
+                expect(source.signals.form.peek()?.confirmed).toBeUndefined();
+                expect(button('Apply').disabled).toBe(false);
+            } else expect(source.signals.windowForm.peek().busy).toBe(false);
             expect(source.signals.input.peek().parameters.rowId).toBe(2);
             expect(owner.signals.selection.peek().selected?.id).toBe(2);
             if (outcome === 'unknown') expect(feedback()).toMatch(/previous submission/i);
@@ -152,6 +159,194 @@ it('retains a producer rejection across host rerenders, then scopes feedback to 
         await turn(() => root.unmount()); host.remove(); removeSignalsForKey(id);
     }
 });
+
+const stagedReceipt = {confirmed: true, url: 'https://example.test/resource', proof: 'example-proof'};
+const originalAttachment = {name: 'source.txt', filename: 'source.txt', data: 'AQ=='};
+
+async function mountReceiptStage(scenario) {
+    const windowId = 'receipt-stage-' + scenario;
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const calls = [];
+    let completeStage;
+    const stageReply = new Promise(resolve => {completeStage = resolve;});
+    const stage = {
+        commandId: 'stage', dataSourceRef: 'stage', label: 'Stage',
+        settledFormPatch: 'example.settle', settledFormPatchSource: 'receipt',
+        settledFormPatchFields: ['attachment', 'url', 'proof'],
+        receiptWhen: {source: 'collection', field: '0.confirmed', equals: true},
+        rejectedWhen: {source: 'collection', field: '0.rejected', equals: true},
+        reviewedScope: [{parameter: 'parent', source: 'windowForm', field: 'parent'}],
+        parameters: [{name: 'attachment', in: 'form', location: 'draft.attachment'}],
+    };
+    const apply = {
+        commandId: 'apply', dataSourceRef: 'apply',
+        parameters: ['url', 'proof'].map(name => ({name, in: 'form', location: 'draft.' + name})),
+        validateWhen: {source: 'form', field: 'proof', notEmpty: true},
+        receiptWhen: {source: 'collection', field: '0.confirmed', equals: true},
+    };
+    const settle = vi.fn(({result}) => {
+        const [{url, proof}] = result.writerRecords;
+        return {url, proof};
+    });
+    const metadata = {
+        windowKey: 'editor', namespace: 'example',
+        authorizationSnapshot: {schemaVersion: 2, principal: {subject: 'operator', roles: [], features: []}},
+        actions: {code: '({settle: args => context.services.example.settle(args)})'},
+        dataSource: Object.fromEntries(['owner', 'draft', 'stage', 'apply'].map(ref => [ref, {
+            service: {endpoint: 'test', uri: '/' + ref, method: 'POST'}, autoFetch: false,
+            replayPendingFetchOnRestore: false, selectors: {data: 'rows'},
+            ...(ref === 'owner' && {selectionMode: 'multi', uniqueKey: [{field: 'id'}]}),
+        }])),
+        view: {content: {id: 'owner', dataSourceRef: 'owner', fetchData: false, containers: [
+            {id: 'stage-source', dataSourceRef: 'stage', fetchData: false},
+        ]}},
+        dialogs: [{id: 'form', title: 'Edit', dataSourceRef: 'draft', fetchOnOpen: false,
+            content: {dataSourceRef: 'draft', fetchData: false, containers: [
+                {id: 'stage-button', mutationCommand: stage},
+                {id: 'attachment-field', items: [{id: 'attachment', type: 'file'}]},
+            ]},
+            actions: [{id: 'save', label: 'Apply', mutationCommand: apply}, {id: 'dismiss', label: 'Dismiss', close: true}],
+        }],
+    };
+    const transport = async ({dataSourceRef, options, admitWriter}) => {
+        admitWriter?.();
+        calls.push([dataSourceRef, options.inputParameters]);
+        return dataSourceRef === 'stage' ? stageReply : {rows: [{confirmed: true}]};
+    };
+    transport.supportsReviewedDispatch = true;
+    await turn(() => root.render(<SettingProvider connectorConfig={{window: {service: {uri: '/window'}}}}
+        services={{dataConnectorTransport: transport, example: {settle}}}><WindowContent window={{windowId, windowKey: 'editor'}}
+        selectedMetadata={metadata}/></SettingProvider>));
+    const owner = getWindowContext(windowId).Context('owner');
+    const draft = owner.Context('draft');
+    const setSelection = id => {owner.signals.selection.value = {selected: {id}, selection: [{id}], rowIndex: 0};};
+    const open = (parent, attachment) => turn(() => {
+        owner.signals.windowForm.value = {parent};
+        setSelection(parent);
+        owner.handlers.window.openDialog({context: owner, parameters: {parent}, execution: {args: ['form', {awaitResult: false}]}});
+        draft.handlers.dataSource.setEditedFormData({values: {attachment}});
+    });
+    const button = label => [...document.querySelectorAll('[role=dialog] button')].find(node => node.textContent.trim() === label);
+    const close = async () => {
+        completeStage({rows: []});
+        await turn(() => root.unmount());
+        host.remove();
+        removeSignalsForKey(windowId);
+    };
+    return {calls, close, completeStage, open, owner, draft, button, stage, apply, settle, setSelection};
+}
+
+it('uses the Stage receipt to patch the originating draft before a separate Apply writer', async () => {
+    const fixture = await mountReceiptStage('apply');
+    const {calls, completeStage, open, draft, button, settle, apply} = fixture;
+    try {
+        await open(7, originalAttachment);
+        await until(() => button('Stage'));
+        expect(button('Apply').disabled).toBe(true);
+        await turn(() => button('Stage').click());
+        await until(() => calls.length === 1);
+        expect(settle).not.toHaveBeenCalled();
+        await turn(() => completeStage({rows: [{...stagedReceipt, rejected: false}]}));
+        await until(() => !button('Apply').disabled);
+        expect(settle).toHaveBeenCalledTimes(1);
+        const {result} = settle.mock.calls[0][0];
+        expect(result).toMatchObject({commandId: 'stage', invocationId: expect.any(String), status: 'succeeded',
+            writerRecords: [{...stagedReceipt, rejected: false}]});
+        expect(Object.isFrozen(result.writerRecords)).toBe(true);
+        expect(Object.isFrozen(result.writerRecords[0])).toBe(true);
+        await turn(() => button('Apply').click());
+        await until(() => getCommandState(draft, apply).phase === 'succeeded');
+        expect(calls).toEqual([
+            ['stage', {attachment: originalAttachment}], ['apply', {url: stagedReceipt.url, proof: stagedReceipt.proof}],
+        ]);
+        expect(draft.signals.form.peek()).toMatchObject({attachment: originalAttachment, url: stagedReceipt.url, proof: stagedReceipt.proof});
+    } finally {await fixture.close();}
+});
+
+for (const [scenario, settleReceipt, expectedMessage] of [
+    ['missing-proof', ({result}) => {
+        if (!result.writerRecords[0].proof) throw new Error('Receipt proof is missing.\nInternal details.');
+    }, 'Receipt proof is missing.'],
+    ['internal-exception', () => {throw new TypeError('Internal details.');}, 'Saved. Some related data could not be refreshed.'],
+    ['invalid-patch', () => [], 'Saved. Some related data could not be refreshed.'],
+]) {
+    it('shows the receipt settlement status in the originating dialog for ' + scenario, async () => {
+        const fixture = await mountReceiptStage(scenario);
+        const {calls, completeStage, open, draft, button, settle, stage} = fixture;
+        try {
+            settle.mockImplementationOnce(settleReceipt);
+            await open(7, originalAttachment);
+            await until(() => button('Stage'));
+            const submitted = draft.signals.form.peek();
+            await turn(() => button('Stage').click());
+            await until(() => calls.length === 1);
+            await turn(() => completeStage({rows: [{confirmed: true, rejected: false, url: stagedReceipt.url}]}));
+            await until(() => getCommandState(draft, stage).syncStatus === 'partial_failure');
+            expect(getCommandState(draft, stage)).toMatchObject({
+                phase: 'succeeded', writerStatus: 'succeeded', warnings: [{stage: 'settledFormPatch'}],
+            });
+            expect([...document.querySelectorAll('[role=dialog] .forge-mutation-command__status')]
+                .find(status => status.dataset.commandPhase === 'succeeded')?.textContent).toBe(expectedMessage);
+            expect(button('Apply').disabled).toBe(true);
+            expect(draft.signals.form.peek()).toEqual(submitted);
+            expect(settle).toHaveBeenCalledTimes(1);
+            expect(calls).toEqual([['stage', {attachment: originalAttachment}]]);
+        } finally {await fixture.close();}
+    });
+}
+
+for (const scenario of ['rejected', 'unknown', 'file-decode', 'replacement-dialog', 'closed', 'parent', 'parent-restored', 'selection', 'actor']) {
+    it('preserves the current draft when receipt settlement is ' + scenario, async () => {
+        const fixture = await mountReceiptStage(scenario);
+        const {calls, completeStage, open, owner, draft, button, settle, stage, setSelection} = fixture;
+        const replacement = {name: 'replacement.txt', filename: 'replacement.txt', data: 'Ag=='};
+        let finishRead;
+        try {
+            await open(7, originalAttachment);
+            await until(() => button('Stage'));
+            await turn(() => button('Stage').click());
+            await until(() => calls.length === 1);
+            if (scenario === 'file-decode') {
+                const input = document.querySelector('[role=dialog] input[type=file]');
+                const reading = new Promise(resolve => {finishRead = resolve;});
+                Object.defineProperty(input, 'files', {configurable: true, value: [{...replacement, size: 1, arrayBuffer: () => reading}]});
+                await turn(() => input.dispatchEvent(new Event('change', {bubbles: true})));
+                expect(draft.signals.form.peek().attachment).toEqual(originalAttachment);
+            }
+            if (scenario === 'replacement-dialog' || scenario === 'closed') {
+                await turn(() => button('Dismiss').click());
+                await until(() => !button('Stage'));
+                if (scenario === 'replacement-dialog') await open(9, replacement);
+            }
+            if (scenario === 'parent' || scenario === 'parent-restored') await turn(() => {owner.signals.windowForm.value = {parent: 9};});
+            if (scenario === 'parent-restored') await turn(() => {owner.signals.windowForm.value = {parent: 7};});
+            if (scenario === 'selection') await turn(() => setSelection(9));
+            if (scenario === 'actor') await turn(() => {
+                owner.authorization = {...owner.authorization, principal: {subject: 'replacement'}};
+            });
+            const row = scenario === 'rejected' ? {rejected: true, message: 'Invalid source'} : scenario === 'unknown'
+                ? {rejected: false} : {...stagedReceipt, rejected: false};
+            await turn(() => completeStage({rows: [row]}));
+            const outcome = {rejected: 'failed', unknown: 'indeterminate'}[scenario] || 'succeeded';
+            await until(() => !['pending', 'not_invoked'].includes(getCommandState(draft, stage).writerStatus));
+            const state = getCommandState(draft, stage);
+            expect(state.writerStatus, state.error?.message || state.message).toBe(outcome);
+            expect(settle).not.toHaveBeenCalled();
+            expect(draft.signals.form.peek()).not.toHaveProperty('url');
+            expect(draft.signals.form.peek()).not.toHaveProperty('proof');
+            if (scenario !== 'closed') expect(button('Apply').disabled).toBe(true);
+            if (scenario === 'file-decode') {
+                await turn(() => finishRead(Uint8Array.of(2).buffer));
+                await until(() => draft.signals.form.peek().attachment?.data === replacement.data);
+            }
+            expect(draft.signals.form.peek().attachment).toMatchObject(['file-decode', 'replacement-dialog'].includes(scenario)
+                ? replacement : originalAttachment);
+            expect(calls).toEqual([['stage', {attachment: originalAttachment}]]);
+        } finally {finishRead?.(new ArrayBuffer(1)); await fixture.close();}
+    });
+}
 
 let readbackFixture = 0;
 async function mountReadback({generated = false, resultPath = '0.data', settle, missingSettlementHandler = false,

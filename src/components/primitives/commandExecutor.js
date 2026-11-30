@@ -1,6 +1,6 @@
 import {submittedFileRevision, fileRevisionMatches} from '../../runtime/formFileSelection.js';
 import equal from 'fast-deep-equal';
-import {armReviewedRefresh, trackReviewedPending, reviewedScopeCurrent} from './reviewedScope.js';
+import {armReviewedRefresh, trackReviewedPending, reviewedScopeCurrent, reviewedScopeSignals} from './reviewedScope.js';
 import {extractData, isDeferredCacheHitEnvelope} from '../dataSourceExtract.js';
 import {withoutAuthorizationValidationHints} from '../../runtime/canonicalDelivery.js';
 import {resolveParameters} from '../../hooks/parameters.js';
@@ -567,9 +567,9 @@ const readbackParameterSignals = {
   dataSource: ['selection', 'form', 'filter', 'input'],
 };
 
-function watchReadbackScope(context, dialog, originSelection, scope, onChange) {
+function watchCommandScope(context, dialog, origin, scope, onChange, reviewedSignals = []) {
   const base = context.signals || {};
-  const signals = new Set([dialog, base.authorization, base.selection, originSelection]);
+  const signals = new Set([dialog, base.authorization, base.selection, origin?.selection, origin?.authorization, ...reviewedSignals]);
   for (const {parameter} of scope) {
     const compact = parameter.from?.includes(':') && parameter.to?.includes(':');
     const [ref, store] = compact ? parameter.from.split(':') : [parameter.location?.split?.('.')[0], parameter.in];
@@ -689,7 +689,8 @@ function childDefinitionError(part, ids) {
     return 'Preparation and cleanup commands require distinct command IDs and writer references.';
   }
   ids.add(part.commandId);
-  if (part.clearFormFields?.length || part.settledFormPatch != null || part.group != null || part.before?.length || part.confirm || part.confirmSelection ||
+  if (part.clearFormFields?.length || part.settledFormPatch != null || part.settledFormPatchSource != null || part.settledFormPatchFields != null ||
+      part.group != null || part.before?.length || part.confirm || part.confirmSelection ||
       part.serializationGroup || part.reconcile || part.refresh?.length ||
       ['pendingState', 'cleanupState', 'successState', 'successFormState', 'errorState', 'indeterminateState', 'resultState']
         .some(field => Object.keys(part[field] || {}).length)) {
@@ -917,7 +918,7 @@ function dispatchCommandWriter(target, command, input, id, requireRecords, start
     },
     Math.max(1000, Number(command.timeoutMs) || 30000),
     requireRecords,
-    presentationCurrent && !requireRecords ? {
+    presentationCurrent && (!requireRecords || command.receiptIdentity) ? {
       current: presentationCurrent,
       requireAcknowledgement: Boolean(admission) || Object.keys(command.successFormState || {}).length > 0,
       retain: completion => retainMutationAcknowledgement(target.identity?.dataSourceId, id, completion),
@@ -935,7 +936,7 @@ function dispatchCommandWriter(target, command, input, id, requireRecords, start
   });
 }
 
-async function invokePreparationStep(context, command, key, sequence, current, eligible = () => true, cleanup = false, reviewed = false) {
+async function invokePreparationStep(context, command, key, sequence, current, {eligible = () => true, cleanup = false, reviewed = false} = {}) {
   const id = command.commandId;
   let acquired = false,
     invoked = false,
@@ -1012,7 +1013,7 @@ async function unwindPreparation(context, root, sequence, key, current, presenta
   for (const command of sequence.cleanups.reverse()) {
     if (!current()) return true;
     try {
-      const receipt = await invokePreparationStep(context, command, key, sequence, current, undefined, true, root.reviewedScope != null);
+      const receipt = await invokePreparationStep(context, command, key, sequence, current, {cleanup: true, reviewed: root.reviewedScope != null});
       if (
         command.receiptWhen &&
         !evaluateCondition(command.receiptWhen, (leaf) => {
@@ -1124,18 +1125,22 @@ export function draftHookContext(context) {
   };
 }
 
-function applySettledFormPatch(context, name, {status, invocationId, writerRecords, readbackRows = [], warnings = [], error},
+function applySettledFormPatch(context, name, {status, invocationId, commandId, writerRecords, readbackRows = [], warnings = [], error},
                                current, clearFields) {
   if (!name || !current()) return;
+  let invokingReceiptHandler = false;
   try {
     const handler = context.lookupHandler?.(name);
     if (typeof handler !== 'function') throw new Error('The settledFormPatch handler is unavailable.');
     if (!current()) return;
     const form = submittingForm(context);
     const errorInfo = cause => cause == null ? null : {message: cause.message ?? String(cause)};
-    const result = {status, invocationId, writerRecords, readbackRows,
+    const result = {status, invocationId, ...(commandId != null && {commandId}), writerRecords, readbackRows,
       warnings: warnings.map(warning => ({stage: warning.stage, error: errorInfo(warning.error)})), error: errorInfo(error)};
-    const patch = handler({context: draftHookContext(context), result: parameterSnapshot(result), form: snapshotFormValue(form)});
+    const args = {context: draftHookContext(context), result: commandId != null ? frozenCopy(result) : parameterSnapshot(result), form: snapshotFormValue(form)};
+    invokingReceiptHandler = commandId != null;
+    const patch = handler(args);
+    invokingReceiptHandler = false;
     if (patch == null) return;
     if (patch instanceof Promise) patch.catch(() => {});
     if (typeof patch !== 'object' || typeof patch.then === 'function' ||
@@ -1147,23 +1152,37 @@ function applySettledFormPatch(context, name, {status, invocationId, writerRecor
     const captured = captureFormPatch(context, patch, clearFields, true, 'settledFormPatch', form);
     if (captured && submittedFileChoicesMatch(context, captured) && current()) applyFormPatch(context, captured);
   } catch (error) {
-    return {stage: 'settledFormPatch', error};
+    // A receipt adapter may throw an ordinary Error to explain why its acknowledged receipt cannot settle the form.
+    const message = invokingReceiptHandler && error instanceof Error && Object.getPrototypeOf(error) === Error.prototype &&
+      typeof error.message === 'string' ? error.message.split(/[\r\n\u2028\u2029]/, 1)[0].trim() : '';
+    return {stage: 'settledFormPatch', error, ...(message && {message})};
   }
 }
 
-function submittedFormFields(context, fields) {
+function submittedFormFields(context, fields, property = 'clearFormFields') {
   if (!fields?.length) return null;
   const submitted = new Map();
-  const form = context.signals?.form?.peek?.() ?? context.handlers?.dataSource?.peekFormData?.() ?? {};
+  const form = submittingForm(context);
   for (const field of fields) {
     if (!validFormField(field) || submitted.has(field)) {
-      throw new Error('clearFormFields requires distinct top-level form field names.');
+      throw new Error(property + ' requires distinct top-level form field names.');
     }
     // Published form edits replace values. Retain references to the submitted
     // values so this check never serializes or duplicates file contents.
-    submitted.set(field, {value: Object.hasOwn(form, field) ? form[field] : undefined, revision: submittedFileRevision(context, field)});
+    const present = Object.hasOwn(form, field);
+    submitted.set(field, {present, value: present ? form[field] : undefined, revision: submittedFileRevision(context, field)});
   }
   return submitted;
+}
+
+function submittedFormFieldsMatch(context, submitted) {
+  if (!submitted) return true;
+  const form = submittingForm(context);
+  for (const [field, {present, value, revision}] of submitted) {
+    if (present !== Object.hasOwn(form, field) || (present && !Object.is(value, form[field])) ||
+        !fileRevisionMatches(context, field, revision)) return false;
+  }
+  return true;
 }
 
 function submittedFileChoicesMatch(context, formPatch, clearFields) {
@@ -1209,10 +1228,12 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   const ordered = Array.isArray(command.before) && command.before.length > 0;
   const clearFields = Array.isArray(command.clearFormFields) && command.clearFormFields.length > 0;
   const reviewed = command.reviewedScope != null;
+  const receiptPatch = command.settledFormPatchSource === 'receipt';
   const deferredRefreshes = command.refresh?.filter(refresh => refresh.afterDialogAction) || [];
   const closesDialog = Boolean(lifecycle.dialogId) && typeof lifecycle.closeOnSuccess === 'function';
   const needsExactReceipt = grouped || ordered || clearFields || closesDialog || command.receiptWhen != null || command.receiptIdentity != null;
   let submittedFields;
+  let receiptFields;
   let formPatch;
   let sequence = null;
   let originalScope;
@@ -1222,11 +1243,14 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   let validationContext = context;
   let readback;
   let disposeReadbackWatch;
+  let disposeReceiptWatch;
+  let receiptScopeInvalidated = false;
   let scopeInvalidated = false;
   let scopeCaptured = false;
   const entry = stateEntry(context, key);
   const peek = signal => signal?.peek?.() ?? signal?.value;
-  const authority = () => JSON.stringify(peek(context?.signals?.authorization) ?? context?.authorization ?? null);
+  const authorityOf = candidate => peek(candidate?.signals?.authorization) ?? candidate?.authorization ?? null;
+  const authority = () => JSON.stringify(receiptPatch && origin ? [authorityOf(context), authorityOf(origin)] : authorityOf(context));
   const selection = () => {
     if (!needsExactReceipt) return null;
     const local = context?.signals?.selection;
@@ -1246,6 +1270,9 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   const presentationCurrent = () => !dialogSignal || (dialogSignal.peek()?.open === true && dialogSignal.peek().props === dialogProps);
   const reviewCurrent = () => !reviewed || (presentationCurrent() && reviewedScopeCurrent(context, command.reviewedScope, dialogProps));
   const uiIsCurrent = () => reviewCurrent() && authorizationIsCurrent() && presentationCurrent();
+  const receiptPresentationCurrent = () => !receiptScopeInvalidated && uiIsCurrent() && lifecycle.isPresent?.() !== false;
+  const receiptDraftCurrent = () => receiptPresentationCurrent() && submittedFormFieldsMatch(context, receiptFields);
+  const admissionCurrent = receiptPatch ? receiptDraftCurrent : uiIsCurrent;
   const readbackScopeCurrent = () => {
     if (scopeInvalidated || !uiIsCurrent() || lifecycle.isPresent?.() === false) return false;
     try { return equal(readback.scope, readbackScope(readback.spec, context)); }
@@ -1288,13 +1315,20 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   };
   try {
     if (command.clearFormFields != null && !Array.isArray(command.clearFormFields)) throw new Error('Expected an array of clearFormFields.');
+    if (command.settledFormPatchSource != null && command.settledFormPatchSource !== '' && !receiptPatch) {
+      throw new Error('Expected receipt as the settledFormPatchSource.');
+    }
+    if (command.settledFormPatchFields != null && (!Array.isArray(command.settledFormPatchFields) ||
+        (!receiptPatch && command.settledFormPatchFields.length))) {
+      throw new Error('settledFormPatchFields requires receipt mode and an array of top-level form field names.');
+    }
     validateWriterReceipt(command);
     if (grouped) validateCommandGroup(command);
     if (command.before != null && !Array.isArray(command.before)) throw new Error('Expected an array of preparation steps.');
     if (lifecycle.dialogId) {
       dialogSignal = findDialogSignal(`${windowId}Dialog${lifecycle.dialogId}`);
       dialogProps = dialogSignal?.peek()?.props;
-      if (command.reconcile?.verify && dialogProps?.context?.identity?.windowId === windowId) {
+      if ((command.reconcile?.verify || receiptPatch) && dialogProps?.context?.identity?.windowId === windowId) {
         origin = dialogProps?.context;
       }
     }
@@ -1303,7 +1337,19 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       throw new Error('Deferred refresh requires a live reviewed dialog with verified readback.');
     }
     if (needsExactReceipt || lifecycle.dialogId) originalScope = scopeSnapshot();
-    if (command.settledFormPatch != null) {
+    if (receiptPatch) {
+      const name = command.settledFormPatch;
+      if (typeof name !== 'string' || !name || name.trim() !== name ||
+          !dialogSignal || !presentationCurrent() || lifecycle.isPresent?.() === false ||
+          typeof context.handlers?.dataSource?.setEditedFormData !== 'function' ||
+          grouped || command.reconcile?.verify || (command.receiptWhen == null && command.receiptIdentity == null)) {
+        throw new Error('Receipt settlement requires a named patch on a live dialog and an explicit writer receipt without grouped writes or verified readback.');
+      }
+      disposeReceiptWatch = watchCommandScope(context, dialogSignal, origin?.signals, [], () => {
+        if (scopeCaptured && !receiptPresentationCurrent()) receiptScopeInvalidated = true;
+      }, reviewedScopeSignals(context, command.reviewedScope));
+      scopeCaptured = true;
+    } else if (command.settledFormPatch != null) {
       const name = command.settledFormPatch;
       if (typeof name !== 'string' || !name.trim() || !command.reconcile?.verify || !dialogSignal ||
           !presentationCurrent() || typeof context.handlers?.dataSource?.setEditedFormData !== 'function') {
@@ -1323,7 +1369,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
         throw new Error('The verification dialog is no longer open.');
       }
       readback = {spec, reader, schema, scope: readbackScope(spec, context)};
-      disposeReadbackWatch = watchReadbackScope(context, dialogSignal, origin?.signals?.selection, spec.verify.scope, () => {
+      disposeReadbackWatch = watchCommandScope(context, dialogSignal, {selection: origin?.signals?.selection}, spec.verify.scope, () => {
         if (scopeCaptured && !readbackScopeCurrent()) {
           scopeInvalidated = true;
           entry.verificationRetry?.invalidate();
@@ -1345,6 +1391,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       return {accepted: false, status: 'invalid', error};
     }
     submittedFields = submittedFormFields(context, command.clearFormFields);
+    if (receiptPatch) receiptFields = submittedFormFields(context, command.settledFormPatchFields, 'settledFormPatchFields');
     const formSynchronization = command.synchronizeForm === true && context?.signals?.form
       ? {expectedForm: parameterSnapshot(context.signals.form.peek?.() ?? context.signals.form.value)} : null;
     const baseParameters = mutationCommandTargetParameters(resolved, targetRef);
@@ -1382,31 +1429,31 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       return group;
     }
     if (sequence) {
-      if (!uiIsCurrent() || (confirmation && !rootEligible())) throw stepError('superseded','',new Error('Command eligibility changed before preparation.'));
+      if (!admissionCurrent() || (confirmation && !rootEligible())) throw stepError('superseded','',new Error('Command eligibility changed before preparation.'));
       validationContext = pendingValidationContext(context, command.pendingState, peek(context.signals?.windowForm) || {});
       beginPending();
       for (const step of command.before) {
-        if (!uiIsCurrent()) throw stepError('superseded',step.command.commandId,new Error('Command scope changed.'));
+        if (!admissionCurrent()) throw stepError('superseded',step.command.commandId,new Error('Command scope changed.'));
         if (step.when && !evaluatePlainVisibleWhen(step.when,context)) continue;
         publish(context,key,{phase:'preparing',guarded:true,pending:true,retryAllowed:false,invocationId:id,writerStatus:'not_invoked',message:step.command.label || 'Preparing…'});
         const stepEligible = () => rootEligible() && (!step.when || evaluatePlainVisibleWhen(step.when, context));
-        const receipt = await invokePreparationStep(context, step.command, key, sequence, uiIsCurrent, stepEligible, reviewed);
+        const receipt = await invokePreparationStep(context, step.command, key, sequence, admissionCurrent, {eligible: stepEligible, reviewed});
         sequence.receipts[step.command.commandId] = receipt;
         if (step.cleanup) sequence.cleanups.push(step.cleanup);
       }
-      if (!uiIsCurrent()) throw stepError('superseded','',new Error('Command scope changed after preparation.'));
+      if (!admissionCurrent()) throw stepError('superseded','',new Error('Command scope changed after preparation.'));
       preparationExtras = withStepReceipts(sequence);
       preparedSnapshot = preparedInputs(context,command,preparationExtras,sequence.base,baseParameters);
     }
     if (command.prepare) {
-      if (!uiIsCurrent()) {
+      if (!admissionCurrent()) {
         if (needsExactReceipt) throw stepError('superseded', '', new Error('Command scope changed before final preparation.'));
         return superseded(false);
       }
       publish(context, key, {phase: 'preparing', guarded: true, pending: false, retryAllowed: false, message: 'Preparing…', writerStatus: 'not_invoked'});
       preparedSnapshot = await prepareCommandParameters(context, command, preparedSnapshot, preparationExtras);
     }
-    if (!uiIsCurrent()) {
+    if (!admissionCurrent()) {
       if (needsExactReceipt) throw stepError('superseded', '', new Error('Command scope changed before the final write.'));
       return superseded(false);
     }
@@ -1435,7 +1482,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       if (!readbackScopeCurrent()) throw stepError('superseded', '', new Error('The verification scope changed before submission.'));
       readback.submitted = submittedReadbackRows(command, input);
     }
-    const response = await dispatchCommandWriter(target,command,input,id,needsExactReceipt || mapsResult,()=>{writerInvoked=true;}, needsExactReceipt, dialogSignal ? presentationCurrent : undefined, reviewed ? () => uiIsCurrent() && rootEligible() : undefined);
+    const response = await dispatchCommandWriter(target,command,input,id,needsExactReceipt || mapsResult,()=>{writerInvoked=true;}, needsExactReceipt, dialogSignal ? presentationCurrent : undefined, reviewed ? () => admissionCurrent() && rootEligible() : undefined);
     const writer = classifyWriterReceipt(response, command, input.expected);
     if (reviewed && writer.status === 'failed' && writer.error?.code === 'reviewed_scope_changed' && !writerInvoked) {
       if (sequence) throw stepError('superseded', '', writer.error);
@@ -1479,6 +1526,19 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     const completeSuccess = async (readbackRows) => {
       const effectCurrent = readback ? readbackScopeCurrent : uiIsCurrent;
       let warnings = [];
+      let receiptPatchMessage;
+      let formChanged = false;
+      if (receiptPatch) {
+        formChanged = receiptPresentationCurrent() && !submittedFormFieldsMatch(context, receiptFields);
+        // Match the submitted values before clearing any explicitly submitted fields.
+        const warning = applySettledFormPatch(context, command.settledFormPatch,
+          {status: 'succeeded', invocationId: id, commandId: key, writerRecords: writer.records},
+          receiptDraftCurrent, command.clearFormFields);
+        if (warning) {
+          warnings.push(warning);
+          receiptPatchMessage = warning.message;
+        }
+      }
       if (readbackRows && deferredRefreshes.length && effectCurrent()) {
         for (const {afterDialogAction, dataSourceRef, bypassCache} of deferredRefreshes) {
           armReviewedRefresh(dialogProps, afterDialogAction, dataSourceRef, async () => {
@@ -1494,9 +1554,8 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
         }
       }
       if (effectCurrent()) clearSubmittedFields(context, submittedFields, warnings);
-      let formChanged = false;
       if (formPatch && effectCurrent()) {
-        try { formChanged = !submittedFileChoicesMatch(context, formPatch, submittedFields) || !applyFormPatch(context, formPatch); }
+        try { formChanged = !submittedFileChoicesMatch(context, formPatch, submittedFields) || !applyFormPatch(context, formPatch) || formChanged; }
         catch (error) { warnings.push({stage: 'successFormState', error}); }
       }
       const successState = mapsResult ? Object.assign(Object.create(null), command.successState) : command.successState;
@@ -1548,7 +1607,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       }
       const syncStatus = warnings.length ? 'partial_failure' : 'succeeded';
       const successMessage = formChanged ? 'Saved the submitted version. Your newer changes are still in the form.' : 'Completed';
-      const message = warnings.length ? 'Saved. Some related data could not be refreshed.' : successMessage;
+      const message = receiptPatchMessage || (warnings.length ? 'Saved. Some related data could not be refreshed.' : successMessage);
       publish(context, key, {phase: 'succeeded', guarded: false, pending: false, retryAllowed: true, error: null, message, writerStatus: 'succeeded', syncStatus, warnings});
       if (!readback && effectCurrent()) notifyLifecycle(lifecycle, 'onSettled', result);
       return {accepted: true, ...result, ...(evidence && authorizationIsCurrent() && (!dialogSignal?.peek()?.open || effectCurrent()) ? evidence : {})};
@@ -1653,6 +1712,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     if (uiIsCurrent()) notifyLifecycle(lifecycle, 'onSettled', {status: 'failed', error, invocationId: id});
     return {accepted: writerInvoked, status: 'failed', error, invocationId: id};
   } finally {
+    disposeReceiptWatch?.();
     const current = getCommandState(context, command);
     if (priorPending) {
       if (presentationCurrent() && (!uiIsCurrent() || current.writerStatus === 'not_invoked')) priorPending.release();

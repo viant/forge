@@ -64,7 +64,7 @@ class SelectionOnlyLookupTest {
             f.draft.setForm(mapOf("retained" to "initial", "optional" to "previous", "nullable" to "set"))
             setScopedItemValue(f.runtime, f.draft, f.item, "label", "typed")
             assertFalse(f.draft.form.peek().containsKey("label"))
-            val owner = FileDialogPresentation(f.window.dialogSignal("editor"), f.window.dialogSignal("editor").peek())
+            val owner = DialogPresentation(f.window.dialogSignal("editor"), f.window.dialogSignal("editor").peek())
             val lookup = async { runSelectionOnlyLookup(f.runtime, f.draft, f.item, owner::isCurrent) }
             f.window.dialogSignal("picker").flow.first { it.open }
             f.draft.setFormField("retained", "latest")
@@ -106,7 +106,7 @@ class SelectionOnlyLookupTest {
             val original = mapOf("label" to "Previous")
             f.draft.setForm(original)
             for (mode in listOf("cancel", "picker_replaced", "parent_replaced", "actor_replaced", "window_closed")) {
-                val owner = FileDialogPresentation(f.window.dialogSignal("editor"), f.window.dialogSignal("editor").peek())
+                val owner = DialogPresentation(f.window.dialogSignal("editor"), f.window.dialogSignal("editor").peek())
                 val lookup = async { runSelectionOnlyLookup(f.runtime, f.draft, f.item, owner::isCurrent) }
                 f.window.dialogSignal("picker").flow.first { it.open }
                 f.commit(mapOf("id" to 12, "name" to "Obsolete"))

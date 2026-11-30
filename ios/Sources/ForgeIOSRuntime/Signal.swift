@@ -61,20 +61,25 @@ extension Signal where Value == [String: JSONValue] {
         if value != next { set(next) }
     }
 
-    func checkSubmittedFormPatch(submitted: [String: JSONValue], patch: [String: JSONValue]) -> SubmittedFormPatchDisposition {
-        submittedFormPatchDisposition(value, submitted: submitted, patch: patch)
+    func checkSubmittedFormPatch(submitted: [String: JSONValue], patch: [String: JSONValue], guardedValueFields: Set<String>) -> SubmittedFormPatchDisposition {
+        submittedFormPatchDisposition(value, submitted: submitted, patch: patch, guardedValueFields: guardedValueFields)
     }
 
-    func applySubmittedFormPatch(submitted: [String: JSONValue], patch: [String: JSONValue], id: String, files: FormFileSelections, original: [String: FormFileSelection], guardedFields: Set<String>, presentation: UUID) -> SubmittedFormPatchDisposition {
-        files.withSnapshot(id, fields: guardedFields, presentation: presentation) { choices in
-            guard choices == original else { return .conflict }
-            let decision = checkSubmittedFormPatch(submitted: submitted, patch: patch)
-            if decision == .apply {
-                value.merge(patch) { _, next in next }
-                publish()
+    func applySubmittedFormPatch(submitted: [String: JSONValue], patch: [String: JSONValue], id: String,
+                                 files: FormFileSelections, original: [String: FormFileSelection], guardedFields: Set<String>,
+                                 guardedValueFields: Set<String>, presentation: UUID, receiptLifetime: DialogReceiptLifetime?) -> SubmittedFormPatchDisposition {
+        func apply() -> SubmittedFormPatchDisposition {
+            files.withSnapshot(id, fields: guardedFields, presentation: presentation) { choices in
+                guard choices == original else { return .conflict }
+                let decision = checkSubmittedFormPatch(submitted: submitted, patch: patch, guardedValueFields: guardedValueFields)
+                if decision == .apply {
+                    value.merge(patch) { _, next in next }
+                    publish()
+                }
+                return decision
             }
-            return decision
         }
+        return receiptLifetime?.whileCurrent(apply) ?? apply()
     }
 }
 

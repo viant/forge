@@ -1091,7 +1091,27 @@ For a reader in a command’s `refresh` list, native SDKs honor explicitly requi
 
 For writers that return either flat records or one wrapped collection, set `receiptIdentity.envelopeField` to the wrapper’s row field. A singleton wrapper may carry sibling warning fields. A wrapper with its own row identity, extra outer records, nested wrappers, and missing or repeated identities leave the outcome unconfirmed. Identity checks and readback use the admitted rows; receipt conditions and settlement still receive the original writer records. Leave `reconcile.resultPath` unset when using this option.
 
+On Web, a dialog command can retain its raw identity acknowledgement when its datasource renderer detaches. Forge checks the original invocation's records and releases its writer after confirmation. Form, list and feedback effects still require the submitting presentation and scope. This detached path applies to direct, completed responses that can be checked without resource mapping, row hooks or a deferred cache result.
+
 A dialog footer that uses verified readback can declare `settledFormPatch: Editor.applyReadback`. Forge calls this synchronous handler after an acknowledged write reaches `succeeded` or `verification_failed`. It receives detached `form` and `result` snapshots. The result carries `status`, `invocationId`, `writerRecords`, `readbackRows`, `warnings`, and `error`. A handler can use the original receipt to display producer warnings even when the read fails. A successful verification retry supplies fresh rows while retaining the same write receipt.
+
+A command in a live dialog can use its confirmed writer receipt as the settlement evidence. Set `settledFormPatchSource: receipt`, name a `settledFormPatch` handler, and declare `receiptWhen` or `receiptIdentity`. This mode supports dialog footers and `mutationCommand` containers in the dialog body. The handler runs after a confirmed write and receives `result.commandId` and read-only `result.writerRecords` from that invocation. It returns the same plain top-level form patch as a verified-readback handler.
+
+Use `settledFormPatchFields` to name the draft values that must stay current through dispatch and settlement. Include the selected file field and any writable target field whose edits should supersede the response. Forge checks the original dialog, actor, reviewed scope, and selection. A file selection change takes effect before decoding completes. Merely watching a field preserves its value on rejection and while the outcome is unknown. The handler can clear the file together with the confirmed data in one patch. Existing `clearFormFields` has its own lifecycle.
+
+```yaml
+id: storeAttachment
+dataSourceRef: attachmentDraft
+mutationCommand:
+  commandId: storeAttachment
+  dataSourceRef: storeAttachment
+  receiptWhen: {source: collection, field: '0.status', equals: completed}
+  settledFormPatch: Editor.applyAttachmentReceipt
+  settledFormPatchSource: receipt
+  settledFormPatchFields: [file, attachmentUrl]
+```
+
+An ordered command can carry its preparation receipt to the writer through the existing `steps` bindings. Receipt settlement uses the final writer's acknowledgement and issues zero verification calls. Verified readback remains available on commands that require an authoritative reader before applying the result.
 
 Return a plain object of top-level form fields to update, or null for no update. Use fields owned by the result display and merge verified rows by their identities when the selection contains unchanged rows. Forge applies the patch only while the original presentation and scope are current. An invalid result or missing handler records a settlement warning and preserves the acknowledgement.
 

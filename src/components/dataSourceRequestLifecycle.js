@@ -30,19 +30,20 @@ export function reviewedWriterInput(dataSourceId, requestId) {
 }
 
 // Only the invocation that owns this promise can retain its acknowledgement
-// after a renderer unmounts. Reads and record-dependent transforms still
-// observe their existing supersession behavior.
+// after a renderer unmounts. Reads and transformed records still observe
+// their existing supersession behavior.
 export function retainMutationAcknowledgement(dataSourceId, requestId, completion) {
   const entry = pending.get(key(dataSourceId, requestId));
-  if (!entry || entry.promise !== completion || entry.result !== 'payload') return false;
+  if (!entry || entry.promise !== completion || !['payload', 'identityRecords'].includes(entry.result)) return false;
   entry.retainAcknowledgement = true;
   return true;
 }
 
-export function settleUnmountedDataSourceResponse(dataSourceId, requestId, payload, validAcknowledgement) {
-  const retained = pending.get(key(dataSourceId, requestId))?.retainAcknowledgement;
-  const error = retained && validAcknowledgement ? null : Object.assign(new Error('Datasource unmounted before request completion.'), {code: 'request_superseded'});
-  return settleDataSourceRequest(dataSourceId, requestId, error, payload);
+export function settleUnmountedDataSourceResponse(dataSourceId, requestId, payload, validAcknowledgement, selectIdentityRows) {
+  const entry = pending.get(key(dataSourceId, requestId));
+  const error = entry?.retainAcknowledgement && validAcknowledgement ? null : Object.assign(new Error('Datasource unmounted before request completion.'), {code: 'request_superseded'});
+  const identityRows = !error && entry.result === 'identityRecords' ? selectIdentityRows?.() : undefined;
+  return settleDataSourceRequest(dataSourceId, requestId, error, payload, undefined, identityRows);
 }
 
 export function requestedResultMode(dataSourceId, requestId) {
