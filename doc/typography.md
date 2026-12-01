@@ -1859,7 +1859,9 @@ Creation and Actions use spacing-4 (16px), including grouped operations.
 Pointer/touch adds no focus decoration; native keyboard modality retains the
 shared inset indicator in both modes. Baseline and legacy remain unchanged.
 
-Table Export reuses native MenuItem and the shared 8px panel gap. Blueprint’s
+Table Export reuses native MenuItem and the shared 4px opening gap.
+Dropdown option panels use 8px outer inset, 8px option padding and 2px between
+40px option rows. Trailing icons share the same 8px end padding. Blueprint’s
 300ms hover-close delay permits pointer transit to CSV/XLSX without a second
 listener, state owner or timing mechanism. Leaving both surfaces closes the
 submenu normally. Keep native option activation, disabled admission, Escape
