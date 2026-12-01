@@ -652,6 +652,7 @@ private fun CompactDataBoundaryEmptyState(message: String, modifier: Modifier) {
 
 internal fun isHeadlessDataBinding(container: ContainerDef): Boolean {
     if (container.className.orEmpty().split(' ').any { it == "forge-container-hidden" }) return true
+    if (container.kind?.trim() == "dashboard.editableTable" && container.columns.isNotEmpty()) return false
     return !container.dataSourceRef.isNullOrBlank() &&
         container.title.isNullOrBlank() && container.subtitle.isNullOrBlank() &&
         container.items.isEmpty() && container.containers.isEmpty() &&

@@ -11,6 +11,7 @@ import kotlin.test.assertTrue
 import com.viant.forgeandroid.runtime.ExecutionDef
 import com.viant.forgeandroid.runtime.ItemDef
 import com.viant.forgeandroid.runtime.ContainerDef
+import com.viant.forgeandroid.runtime.ColumnDef
 
 private object TestContainerRendererExtension : ForgeContainerRendererExtension {
     @Composable
@@ -23,6 +24,15 @@ class ContainerRendererRegistryTest {
         assertTrue(isHeadlessDataBinding(ContainerDef(id = "loader", dataSourceRef = "rows", fetchData = false)))
         assertTrue(isHeadlessDataBinding(ContainerDef(id = "hidden", className = "forge-container-hidden")))
         assertFalse(isHeadlessDataBinding(ContainerDef(id = "table", dataSourceRef = "rows", table = com.viant.forgeandroid.runtime.TableDef())))
+        val editableTable = ContainerDef(
+            id = "editable-table",
+            kind = "dashboard.editableTable",
+            dataSourceRef = "rows",
+            fetchData = false,
+            columns = listOf(ColumnDef(key = "budgetCappingType"))
+        )
+        assertFalse(isHeadlessDataBinding(editableTable))
+        assertTrue(isHeadlessDataBinding(editableTable.copy(className = "forge-container-hidden")))
     }
     @Test
     fun `editable controls with callbacks remain forms`() {
