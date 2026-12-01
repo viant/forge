@@ -1,7 +1,7 @@
 import React, {forwardRef, useEffect, useImperativeHandle, useRef} from 'react';
 import {Menu as BlueprintMenu, Popover as BlueprintPopover} from '@blueprintjs/core';
 import {anchoredPopoverProps, menuTriggerMinWidthModifier} from './anchoredPopoverProps.js';
-import {useForgeTheme} from './ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from './ThemeBoundary.jsx';
 import './popover.css';
 
 // Blueprint handles focus, dismissal and scroll; refresh placement when the viewport changes.
@@ -19,7 +19,7 @@ export default forwardRef(function Popover(props, ref) {
         };
     }, []);
     const {menu, ...popoverProps} = props;
-    const isDesignSystemMenu = theme?.themeId === 'design-system-2' && (menu || props.content?.type === BlueprintMenu);
+    const isDesignSystemMenu = usesSharedDesignSystem(theme) && (menu || props.content?.type === BlueprintMenu);
     const resolvedProps = isDesignSystemMenu ? {
         ...popoverProps,
         minimal: true,

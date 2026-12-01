@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 
 import {buildWorkspaceNavigationTrail, useDialogHandlers, useWindowHandlers} from './window.js';
 import {setWindowContext, clearWindowContext} from '../core/context/registry.js';
-import {activeWindows, getBusSignal, getDashboardFilterSignal, getDashboardSelectionSignal, getDialogSignal, getInputSignal, removeWindow} from '../core/store/signals.js';
+import {activeWindows, getMetadataSignal, getBusSignal, getDashboardFilterSignal, getDashboardSelectionSignal, getDialogSignal, getInputSignal, removeWindow} from '../core/store/signals.js';
+import {getOperationRevision, assertOperationTarget} from '../core/ui/operationRevision.js';
 import {mirrorQuickFilterDraft} from '../components/table/basic/QuickFilterHelpers.js';
 
 const windowId = 'W_test_dashboard';
@@ -395,3 +396,31 @@ activeWindows.value=[];
 assert.equal(navigationHandlers.openWindow({execution:{args:['disposed','Disposed']}}),undefined,'disposed scoped source cannot navigate');
 clearWindowContext(navigationOwnerId);
 console.log('openWindow ✓ carries same-namespace current delivered owner without copying source revision');
+
+// A dialog retains inputs and options, never the caller's live runtime graph.
+// Native operation snapshots must remain readable after large views are opened.
+{
+  const id='dialog-runtime-state', previous=activeWindows.peek();
+  const runtime={};let node=runtime;for(let i=0;i<5000;i++){node.child={};node=node.child;}
+  const context={identity:{windowId:id,dataSourceRef:'records'},runtime,Context(){return this;}};
+  try {
+    activeWindows.value=[{windowId:id,windowKey:'window://example/list',parameters:{}}];
+    getMetadataSignal(id).value={dataSource:{},dialogs:[{id:'picker'}]};
+    setWindowContext(id,context);
+    const handlers=useWindowHandlers(id);
+    handlers.openDialog({context,execution:{args:['picker',{multiple:false}]},parameters:{parentId:42}});
+    const state=getDialogSignal(id+'Dialogpicker');
+    const revision=getOperationRevision(id);
+    assert.ok(Number.isInteger(revision));
+    assert.deepEqual(state.peek().args,{parentId:42});
+    assert.equal(state.peek().props.multiple,false);
+    assert.equal(state.peek().props.context,context);
+    assert.equal(Object.keys(state.peek().props).includes('context'),false);
+    state.value={...state.peek(),args:{parentId:43}};
+    assert.notEqual(getOperationRevision(id),revision);
+    assert.throws(()=>assertOperationTarget({windowId:id,expectedRevision:revision}),/stale/);
+    handlers.closeDialog({dialogId:'picker'});
+    assert.ok(Number.isInteger(getOperationRevision(id)));
+  }finally{clearWindowContext(id);activeWindows.value=previous;}
+}
+console.log('openDialog ✓ excludes runtime context while preserving inputs and stale-operation checks');

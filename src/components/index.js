@@ -92,3 +92,5 @@ export {default as NavigationFlyout} from './NavigationFlyout.jsx';
 export {anchoredPopoverProps} from './anchoredPopoverProps.js';
 
 export {default as GuidedResult} from './GuidedResult.jsx';
+
+export {resolveComponentSystem, usesSharedDesignSystem} from '../utils/componentSystem.js';

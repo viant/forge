@@ -10,3 +10,5 @@ export {default as SelectControl} from './SelectControl.jsx';
 
 export {default as Popover} from './Popover.jsx';
 export {anchoredPopoverProps} from './anchoredPopoverProps.js';
+
+export {resolveComponentSystem, usesSharedDesignSystem} from '../utils/componentSystem.js';

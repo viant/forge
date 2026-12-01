@@ -145,6 +145,7 @@ const DialogQuickSearch = ({ dsCtx, dialog, quickFilterSpecs }) => {
     }, []);
 
     const dialogInputValue = dsCtx?.signals?.input?.value || {};
+    const currentFilterKey = JSON.stringify(dialogInputValue.filter || {});
     useEffect(() => {
         try {
             const next = {};
@@ -160,7 +161,10 @@ const DialogQuickSearch = ({ dsCtx, dialog, quickFilterSpecs }) => {
                 return next;
             });
         } catch (_) {}
-    }, [dialogInputValue, quickFilterSpecs]);
+    // Match the native quick-filter owner: fetch lifecycle updates do not
+    // replace a search draft while its debounce is still pending.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentFilterKey, quickFilterSpecs]);
 
     const applySearch = (field, text, debounceMs = 0) => {
         try {

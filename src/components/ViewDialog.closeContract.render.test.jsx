@@ -350,3 +350,68 @@ it.each([
         removeSignalsForKey(windowId);
     }
 });
+
+
+it('preserves an in-progress quick search when the initial dialog read settles', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    HTMLElement.prototype.scrollIntoView ||= function () {};
+    const windowId = 'dialog-early-search', host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host), requests = [];
+    let finishInitialRead;
+    const initialRead = new Promise(resolve => { finishInitialRead = resolve; });
+    const metadata = {
+        dataSource: {
+            home: {id: 'home', backend: {kind: 'inline', rows: []}},
+            choices: {id: 'choices', autoFetch: false, autoSelect: false,
+                backend: {kind: 'mcp_tool', method: 'fixture.choices'},
+                uniqueKey: [{field: 'id'}], selectors: {data: 'data'},
+                filterSet: [{name: 'quick', default: true, template: [{id: 'Name', operator: 'equal'}]}]},
+        },
+        view: {content: {id: 'home', dataSourceRef: 'home', fetchData: false}},
+        dialogs: [{id: 'picker', title: 'Select choice', dataSourceRef: 'choices',
+            properties: {quickFilters: [{field: 'Name', placeholder: 'Search names', debounceMs: 1000}]},
+            content: {id: 'picker-content', dataSourceRef: 'choices', containers: [
+                {id: 'picker-table', dataSourceRef: 'choices', fetchData: true,
+                    table: {columns: [{id: 'name', name: 'Name'}]}},
+            ]}}],
+    };
+    const flush = action => act(async () => {
+        action?.();
+        for (let i = 0; i < 30; i++) await Promise.resolve();
+        await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    const input = () => document.querySelector('input[placeholder="Search names"]');
+    const type = value => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input(), value);
+        input().dispatchEvent(new Event('input', {bubbles: true}));
+    };
+    try {
+        await flush(() => root.render(<SettingProvider endpoints={{}} services={{dataConnectorTransport: request => {
+            if (request.dataSourceRef !== 'choices') return Promise.resolve({data: []});
+            requests.push({filter: {...request.options.filter}});
+            return requests.length === 1 ? initialRead : Promise.resolve({data: [{id: 2, name: 'Typed choice'}]});
+        }}} connectorConfig={{window: {service: {uri: '/fixture'}}}}>
+            <WindowContent window={{windowId, windowKey: 'fixture'}} selectedMetadata={metadata}/>
+        </SettingProvider>));
+        const context = getWindowContext(windowId).Context('home');
+        await flush(() => context.handlers.window.openDialog({context, execution: {args: ['picker', {multiple: false}]}}));
+        expect(requests).toHaveLength(1);
+        await flush(() => type('Typed'));
+        expect(input().value).toBe('Typed');
+        await flush(() => finishInitialRead({data: [{id: 1, name: 'Initial choice'}]}));
+        expect(input().value).toBe('Typed');
+        expect(requests.every(request => Object.keys(request.filter).length === 0)).toBe(true);
+        await flush(() => input().dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})));
+        expect(requests.at(-1).filter).toEqual({Name: 'Typed'});
+        expect(input().value).toBe('Typed');
+        await flush(() => context.handlers.window.closeDialog({dialogId: 'picker'}));
+        await flush(() => context.handlers.window.openDialog({context, parameters: {Name: 'Fresh'}, execution: {args: ['picker', {multiple: false}]}}));
+        expect(input().value).toBe('Fresh');
+    } finally {
+        finishInitialRead({data: []});
+        await act(async () => root.unmount());
+        host.remove();
+        removeSignalsForKey(windowId);
+    }
+});

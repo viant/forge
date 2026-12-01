@@ -31,7 +31,7 @@
 .forge-segmented-control__option:disabled {
     cursor: not-allowed;
 }
-:is(.agently-workspace[data-forge-theme="design-system-2"], .agently-application[data-agently-theme="design-system-2"]) .forge-date-range-preset > .bp6-button {
+:is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) .forge-date-range-preset > .bp6-button {
     min-height: var(--forge-control-height, 40px);
     border: var(--forge-border-width, 1px) solid var(--forge-control-border);
     border-radius: var(--forge-control-radius, 8px);

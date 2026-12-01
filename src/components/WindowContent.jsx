@@ -1,7 +1,7 @@
 import {useWorkspaceRefresh,workspaceRefreshScopeIdentity} from '../runtime/useWorkspaceRefresh.js';
 import {windowFillsAllocatedSpace, showWindowSelectionFooter} from './windowPresentationPolicy.js';
 import {beginWindowStateAdoption, windowStateAdoptionCleared, completeWindowStateAdoption, rejectWindowStateAdoption} from '../runtime/windowStateAdoption.js';
-import {ForgeThemeBoundary, useForgeTheme} from './ThemeBoundary.jsx';
+import {ForgeThemeBoundary, useForgeTheme, usesSharedDesignSystem} from './ThemeBoundary.jsx';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {useSignals} from '@preact/signals-react/runtime';
 
@@ -140,7 +140,7 @@ function collectInitialWindowFormItemValues(node, initial) {
     }
 }
 
-function collectWindowFormDatePresets(items, presets, toolbar, themeId) {
+function collectWindowFormDatePresets(items, presets, toolbar, theme) {
     for (const item of Array.isArray(items) ? items : []) {
         if (item?.widget !== 'dateRangePreset' && item?.type !== 'dateRangePreset') continue;
         const scope = String(item.scope || '').trim();
@@ -149,7 +149,7 @@ function collectWindowFormDatePresets(items, presets, toolbar, themeId) {
         // A toolbar with a metric-derived calendar resolves it in its own
         // datasource context. Root window metrics may come from another source.
         if (toolbar && (properties.timeZoneSelector || properties.lifetimeStartSelector)) continue;
-        const binding = toolbar ? toolbarDateRangePresetField(item, themeId === 'design-system-2')
+        const binding = toolbar ? toolbarDateRangePresetField(item, usesSharedDesignSystem(theme))
             : item.bindingPath || item.dataField || item.id;
         presets.push({
             field: String(binding || '').trim(),
@@ -165,7 +165,7 @@ function collectWindowFormDatePresets(items, presets, toolbar, themeId) {
     }
 }
 
-function collectWindowFormDatePresetItems(node, presets, themeId) {
+function collectWindowFormDatePresetItems(node, presets, themeId, componentSystem) {
     if (!node || typeof node !== 'object') return;
     if (node.parameterEditor) {
         collectWindowFormDatePresets(node.parameterEditor.fields, presets);
@@ -174,14 +174,14 @@ function collectWindowFormDatePresetItems(node, presets, themeId) {
     collectWindowFormDatePresets(node.items, presets);
     if (node.table) {
         const {table} = resolveTableThemeOverrides(node.table, undefined, themeId);
-        collectWindowFormDatePresets(table.toolbar?.items, presets, true, themeId);
+        collectWindowFormDatePresets(table.toolbar?.items, presets, true, {themeId, componentSystem});
     }
-    for (const child of Array.isArray(node.containers) ? node.containers : []) collectWindowFormDatePresetItems(child, presets, themeId);
+    for (const child of Array.isArray(node.containers) ? node.containers : []) collectWindowFormDatePresetItems(child, presets, themeId, componentSystem);
 }
 
-export function compileWindowFormDatePresets(metadata, themeId) {
+export function compileWindowFormDatePresets(metadata, themeId, componentSystem) {
     const presets = [];
-    collectWindowFormDatePresetItems(metadata?.view?.content, presets, themeId);
+    collectWindowFormDatePresetItems(metadata?.view?.content, presets, themeId, componentSystem);
     return presets;
 }
 
@@ -904,8 +904,8 @@ function WindowContentInner({window, metadata, services}) {
     }), [parameters, metadata]);
     const windowFormSignal = useMemo(() => findFormSignal(`${windowId}:windowForm`), [windowId]);
     const windowViewSignal = useMemo(() => getViewSignal(windowId), [windowId]);
-    const themeId = useForgeTheme()?.themeId;
-    const datePresets = useMemo(() => compileWindowFormDatePresets(metadata, themeId), [metadata, themeId]);
+    const {themeId, componentSystem} = useForgeTheme() || {};
+    const datePresets = useMemo(() => compileWindowFormDatePresets(metadata, themeId, componentSystem), [metadata, themeId, componentSystem]);
 
     const hookContext = Context(windowId, metadata, defaultDataSourceRef, services);
     const existingContext = getWindowContext(windowId);

@@ -28,7 +28,7 @@ async function fixture(mode = 'light', themeId = 'design-system-2', options = {}
     const services = {tablePreferences: {get: async () => options.preferences || null, set: saved}};
     const columns = [{id: 'starred', name: '', icon: 'lucide:star', tooltip: 'Starred', width: 48, sticky: 'left'}, {id: 'id', name: 'ID', width: 100, sticky: 'left', sortable: true}, {id: 'name', name: 'Name', width: 200, sticky: 'left', sortable: true}, {id: 'hidden', name: 'Hidden', visible: false}, {id: 'group', name: 'Group', width: 120, sortable: true}, {id: 'email', name: 'Email', width: 230, type: 'editableText', readOnlyWhen: {source: 'row', field: 'editable', equals: false}}];
     columns.push(...(options.columns || []));
-    const render = theme => root.render(<SettingProvider endpoints={{}} connectorConfig={{}} services={services}><ForgeThemeProvider themeId={theme} mode={mode}><ForgeThemeBoundary><Basic context={context} container={{id: 'interaction-records', title: 'Records', fetchData: false, table: {presentation: 'list-page', fillRemainingWidth: options.fillRemainingWidth, toolbar: {items: options.toolbarItems || []}}}} columns={columns}/></ForgeThemeBoundary></ForgeThemeProvider></SettingProvider>);
+    const render = theme => root.render(<SettingProvider endpoints={{}} connectorConfig={{}} services={services}><ForgeThemeProvider themeId={theme} mode={mode} componentSystem="shared"><ForgeThemeBoundary><Basic context={context} container={{id: 'interaction-records', title: 'Records', fetchData: false, table: {presentation: 'list-page', fillRemainingWidth: options.fillRemainingWidth, toolbar: {items: options.toolbarItems || []}}}} columns={columns}/></ForgeThemeBoundary></ForgeThemeProvider></SettingProvider>);
     await act(async () => render(themeId));
     const order = () => [...host.querySelectorAll('thead th[data-column-id]')].map(node => node.dataset.columnId);
     const drag = async (from, to) => act(async () => {
@@ -98,14 +98,14 @@ it('keeps sorting, icon-only headers and inline read-only restrictions independe
     expect(names()).toEqual(['Zulu', 'Alpha']);
 });
 
-it('restores legacy presentation when switching away from DS2', async () => {
+it('keeps declared presentation and filter state when switching brand', async () => {
     const f = await fixture();
     await act(async () => {f.context.signals.input.value = {...f.context.signals.input.peek(), filter: {group: ['A']}};});
-    await act(async () => f.render('baseline'));
-    expect(host.querySelector('.forge-list-page')).toBeNull();
-    expect(host.querySelector('[draggable="true"]')).toBeNull();
-    expect(host.querySelector('.forge-list-page__filter-chip')).toBeNull();
-    expect(host.querySelector('th[data-column-id="starred"] svg')).toBeNull();
+    await act(async () => f.render('another-brand'));
+    expect(host.querySelector('.forge-list-page')).not.toBeNull();
+    expect(host.querySelector('[draggable="true"]')).not.toBeNull();
+    expect(host.querySelector('.forge-list-page__filter-chip')).not.toBeNull();
+    expect(host.querySelector('th[data-column-id="starred"] svg')).not.toBeNull();
 });
 
 it.each(['light', 'dark'])('excludes theme-hidden columns from layout and Customize without losing other-theme preferences (%s)', async mode => {

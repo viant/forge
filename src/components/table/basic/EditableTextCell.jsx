@@ -1,7 +1,7 @@
 import NativeControlTarget from '../../../runtime/NativeControlTarget.jsx';
 import {validateWidgetControlValue} from '../../../core/ui/controlActions.js';
 import React, {useEffect, useId, useState} from 'react';
-import {useForgeTheme} from '../../ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from '../../ThemeBoundary.jsx';
 import {getWidgetEntry} from '../../../runtime/widgetRegistry.jsx';
 import ControlWrapper from '../../../runtime/ControlWrapper.jsx';
 import {editableCellError, editableCellKind} from './editableCellValue.js';
@@ -12,8 +12,8 @@ import {renderTableLink} from './renderTableLink.jsx';
 import Button from '../../Button.jsx';
 
 export default function EditableTextCell({value, label, readOnly = false, disabled = false, onChange, operationContext, operationItem, operationControlId, operationRow, operationState, ...properties}) {
-    const isDesignSystem2 = useForgeTheme()?.themeId === 'design-system-2';
-    const kind = isDesignSystem2 ? editableCellKind(properties) : 'text';
+    const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
+    const kind = sharedDesignSystem ? editableCellKind(properties) : 'text';
     const text = kind === 'number' ? (value ?? (properties.nullable ? null : '')) : String(value ?? '');
     const generatedId = useId();
     const [draft, setDraft] = useState(text);
@@ -22,17 +22,17 @@ export default function EditableTextCell({value, label, readOnly = false, disabl
     const change = (event,strict=false) => {
         event.stopPropagation();
         if (readOnly || disabled) return;
-        if (isDesignSystem2 && !strict) setEditing(true);
+        if (sharedDesignSystem && !strict) setEditing(true);
         setDraft(event.target.value);
         return (strict && onChange?.operate?onChange.operate:onChange)?.(event);
     };
     const keyDown = event => {
             // Let the existing Blueprint modality owner observe native Tab
             // navigation in DS2. Editing keys remain isolated from the table.
-            if (!isDesignSystem2 || event.key !== 'Tab') event.stopPropagation();
+            if (!sharedDesignSystem || event.key !== 'Tab') event.stopPropagation();
     };
     let field;
-    if (isDesignSystem2) {
+    if (sharedDesignSystem) {
         const {type, validationError, ...fieldProperties} = properties;
         const {factory: Field, defaults, framework} = getWidgetEntry(kind === 'number' ? 'number' : 'text');
         const error = editing || properties['data-edit-state'] === 'pending' || validationError ? validationError || editableCellError(draft, properties) : null;
@@ -63,6 +63,6 @@ export default function EditableTextCell({value, label, readOnly = false, disabl
             readOnly={readOnly} disabled={disabled} onChange={change} onClick={event=>event.stopPropagation()} onKeyDown={keyDown}/>;
     }
     return <NativeControlTarget context={operationContext} item={operationItem || {type:'text'}} controlId={operationControlId} row={operationRow} invokeState={operationState} readOnly={readOnly} disabled={disabled} value={draft}
-        validate={value=>isDesignSystem2 ? editableCellError(value,properties) : validateWidgetControlValue(value,{item:{type:'text'},props:properties})}
+        validate={value=>sharedDesignSystem ? editableCellError(value,properties) : validateWidgetControlValue(value,{item:{type:'text'},props:properties})}
         actions={{setValue:({value})=>change({target:{value},stopPropagation(){}},true)}}>{field}</NativeControlTarget>;
 }

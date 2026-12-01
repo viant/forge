@@ -892,7 +892,11 @@ export function useWindowHandlers(windowId) {
             ? explicitParameters
             : inboundParams;
 
-        const presentationProps = {...presentation, ...options, parameters};
+        const {context: callerContext, ...presentationProps} = {...presentation, ...options, parameters};
+        // Keep native callback access without serializing the live runtime graph.
+        if (callerContext !== undefined) Object.defineProperty(presentationProps, 'context', {
+            value: callerContext, writable: true, configurable: true,
+        });
         captureDialogReview(props.context || getWindowContext(windowId), dialogId, preparedReview?.parameters ?? argsObj,
             presentationProps, preparedReview?.selectionCurrent);
 
@@ -913,11 +917,7 @@ export function useWindowHandlers(windowId) {
             };
         } catch (_) {
             // Fallback to legacy helper
-            openViewDialog(dialogSignal, {
-                ...presentation,
-                ...options,
-                parameters,
-            });
+            openViewDialog(dialogSignal, presentationProps);
         }
 
         const entryBase = {

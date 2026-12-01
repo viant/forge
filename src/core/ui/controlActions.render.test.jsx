@@ -17,7 +17,8 @@ import WindowContent from '../../components/WindowContent.jsx';
 import {SettingProvider} from '../context/Setting.jsx';
 import {getWindowContext,setWindowContext} from '../context/registry.js';
 import WindowManager from '../../components/WindowManager.jsx';
-import {activeWindows,selectedTabId,selectedWindowId} from '../store/signals.js';
+import {activeWindows,selectedTabId,selectedWindowId,removeWindow} from '../store/signals.js';
+import {buildSetFilterSignal} from '../../hooks/dataSource.js';
 import {runUICommand} from './commands.js';
 import {useControlEvents} from '../../hooks/event.js';
 import QuickSearch from '../../components/table/basic/QuickSearch.jsx';
@@ -26,7 +27,7 @@ import DraftForm from '../../components/primitives/DraftForm.jsx';
 import {invokeRegisteredControlAction,listRegisteredControlActions,readRegisteredControlActions} from './controlActions.js';
 let root,host;
 beforeEach(()=>{globalThis.IS_REACT_ACT_ENVIRONMENT=true;host=document.createElement('div');document.body.append(host);root=createRoot(host);});
-afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
+afterEach(async()=>{await act(async()=>{root.unmount();removeWindow('operate-render');});host.remove();});
 function fixture() {
  const form=signal({name:'old',locked:false}),changed=vi.fn();
  const context={identity:{windowId:'operate-render',dataSourceRef:'record'},signals:{form},metadata:{dataSource:{record:{}}},handlers:{dataSource:{getFormData:()=>form.peek(),peekFormData:()=>form.peek(),setFormField:({item,value})=>{form.value={...form.peek(),[item.dataField || item.id]:value};}}}};
@@ -57,7 +58,7 @@ it('mutation click follows native confirmation resolver and never writes on canc
  f.context.Context=()=>writer;f.context.signals.control=signal({});
  await act(async()=>root.render(<MutationCommand command={{commandId:'archive',dataSourceRef:'writer',confirm:'Archive selected?'}} context={f.context}/>));
  let opened;await act(async()=>{opened=await operate('archive','click');});expect(opened.status).toBe('awaiting_confirmation');expect(writes).toBe(0);expect(document.body.textContent).toContain('Archive selected?');
- await act(async()=>{await operate('archive:cancel','click');});expect(writes).toBe(0);
+ await act(async()=>{await expect(operate('archive:cancel','click')).rejects.toMatchObject({code:'cancelled'});});expect(writes).toBe(0);
  await act(async()=>{await operate('archive','click');});expect(writes).toBe(0);
  await act(async()=>{await operate('archive:confirm','click');});expect(writes).toBe(1);
 });
@@ -103,7 +104,7 @@ it('window close uses the normal dirty confirmation, preserves draft on cancel a
  setWindowContext('operate-render',{identity:{windowId:'operate-render'},metadata:{window:{confirmDiscardOnClose:'Discard unsaved?',dirtyDataSourceRefs:['record']}},Context:()=>source});
  await act(async()=>root.render(<WindowManager renderWindowContent={()=> <div>Editor</div>}/>));
  let result;await act(async()=>{result=await runUICommand({method:'ui.window.close',params:{windowId:'operate-render'}});});expect(result.status).toBe('awaiting_confirmation');expect(result.pendingConfirmation).toBe(true);expect(activeWindows.peek()).toHaveLength(1);
- await act(async()=>{await operate('window:close:cancel','click',{dataSourceRef:null});});expect(source.signals.form.peek().name).toBe('unsaved');expect(activeWindows.peek()).toHaveLength(1);
+ await act(async()=>{await expect(operate('window:close:cancel','click',{dataSourceRef:null})).rejects.toMatchObject({code:'cancelled'});});expect(source.signals.form.peek().name).toBe('unsaved');expect(activeWindows.peek()).toHaveLength(1);
  await act(async()=>{await runUICommand({method:'ui.window.close',params:{windowId:'operate-render'}});});await act(async()=>{result=await runUICommand({method:'ui.control.click',params:{windowId:'operate-render',controlId:'window:close:confirm'}});});expect(result.status).toBe('closed');expect(activeWindows.peek()).toHaveLength(0);
  await act(async()=>{activeWindows.value=[{windowId:'clean-close',windowKey:'clean',windowTitle:'Clean',inTab:true}];selectedTabId.value='clean-close';});
  await act(async()=>{result=await runUICommand({method:'ui.window.close',params:{windowId:'clean-close'}});});expect(result.status).toBe('closed');expect(activeWindows.peek()).toHaveLength(0);
@@ -182,10 +183,10 @@ it('date-range presets invoke native coherent preset/custom apply callbacks',asy
 });
 it('quick search invokes its normal commit and paging callback, preserving other criteria',async()=>{
  const f=fixture();f.context.signals.input=signal({filter:{Name:'old',Status:'Active'},page:4});
- const setFilter=vi.fn(({filter})=>{f.context.signals.input.value={...f.context.signals.input.peek(),filter};}),setPage=vi.fn(page=>{f.context.signals.input.value={...f.context.signals.input.peek(),page};});Object.assign(f.context.handlers.dataSource,{setFilter,setPage});
+ const setFilter=vi.fn(({filter})=>{f.context.signals.input.value=buildSetFilterSignal(f.context.signals.input.peek(),filter);}),setPage=vi.fn(page=>{f.context.signals.input.value={...f.context.signals.input.peek(),page};});Object.assign(f.context.handlers.dataSource,{setFilter,setPage});
  await act(async()=>root.render(<QuickSearch context={f.context} item={{id:'nameSearch',type:'quickSearch',dataField:'Name'}}/>));
- await act(async()=>{await operate('nameSearch','setValue',{value:'new'});});expect(setFilter).toHaveBeenCalledTimes(1);expect(f.context.signals.input.peek()).toEqual({filter:{Name:'new',Status:'Active'},page:1});
- await act(async()=>{await operate('nameSearch','setValue',{value:''});});expect(f.context.signals.input.peek()).toEqual({filter:{Status:'Active'},page:1});
+ await act(async()=>{await operate('nameSearch','setValue',{value:'new'});});expect(setFilter).toHaveBeenCalledTimes(1);expect(f.context.signals.input.peek()).toEqual({filter:{Name:'new',Status:'Active'},page:1,fetch:true});expect(setPage).not.toHaveBeenCalled();
+ await act(async()=>{await operate('nameSearch','setValue',{value:''});});expect(f.context.signals.input.peek()).toEqual({filter:{Status:'Active'},page:1,fetch:true});expect(setPage).not.toHaveBeenCalled();
 });
 it('registered dialog footer invokes actual guarded callbacks and retains dialog on rejected action',async()=>{
  const f=fixture(),close=vi.fn(),invoke=vi.fn(async()=>false);

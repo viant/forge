@@ -4,7 +4,7 @@ import {useSignals} from '@preact/signals-react/runtime';
 import {Icon} from '@blueprintjs/core';
 import {useDataSourceState} from "../../hooks/useDataSourceState.js";
 import Chart from "../Chart.jsx";
-import {useForgeTheme} from "../ThemeBoundary.jsx";
+import {useForgeTheme, usesSharedDesignSystem} from "../ThemeBoundary.jsx";
 import {getWidget} from "../../runtime/widgetRegistry.js";
 import SelectControl from "../SelectControl.jsx";
 import Typography from "../Typography.jsx";
@@ -409,7 +409,7 @@ export function DashboardKPITable({container, context}) {
 }
 
 export function DashboardFilters({container, context}) {
-    const themed = useForgeTheme()?.themeId === "design-system-2";
+    const themed = usesSharedDesignSystem(useForgeTheme());
     const DateField = getWidget("date");
     const items = container.dashboard?.filters?.items || container.items || [];
     const dashboardKey = context?.dashboardKey;

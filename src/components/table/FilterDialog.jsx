@@ -8,7 +8,7 @@ import SelectControl from '../SelectControl.jsx';
 import {typographyProps} from '../Typography.jsx';
 import Icon from '../Icon.jsx';
 import SoftSkeleton, {SoftBlock} from '../SoftSkeleton.jsx';
-import {useForgeTheme} from '../ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
 import { Checkbox, Dialog, Drawer, DialogBody, DialogFooter, InputGroup, Menu, MenuItem, ResizeSensor, Tooltip } from "@blueprintjs/core";
 import {normalizeSubmittedFilterValue} from './filterValue.js';
 
@@ -39,7 +39,7 @@ const FilterDialog = ({
                           presentation = 'dialog',
                       }) => {
     useSignals();
-    const isDesignSystem2 = useForgeTheme()?.themeId === 'design-system-2';
+    const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
     const visible = item => {
         if (isOpen) {
             trackVisibleWhen(item?.visibleWhen, context);
@@ -108,7 +108,7 @@ const FilterDialog = ({
     const Frame = drawer ? Drawer : Dialog;
     const activeField=visibleTemplate.find(field=>field.id===fieldId);
     const optionSources = new Map();
-    if (isOpen && isDesignSystem2 && drawer) for (const field of visibleTemplate) {
+    if (isOpen && sharedDesignSystem && drawer) for (const field of visibleTemplate) {
         if (field.optionsDataSourceRef && !optionSources.has(field.optionsDataSourceRef)) {
             optionSources.set(field.optionsDataSourceRef, context.Context(field.optionsDataSourceRef));
         }
@@ -158,7 +158,7 @@ const FilterDialog = ({
         if(Array.isArray(field.options)) {
             const multiple=String(field.type||'').endsWith('[]')||field.operator==='in';
             if(drawer&&multiple) {
-                const Choice = isDesignSystem2 ? TruncatedDrawerChoice : Checkbox;
+                const Choice = sharedDesignSystem ? TruncatedDrawerChoice : Checkbox;
                 const selected=Array.isArray(filterValues[field.id])?filterValues[field.id]:filterValues[field.id]?[filterValues[field.id]]:[];
                 const options=field.options.filter(option=>String(option.label??option.value).toLowerCase().includes(query.toLowerCase()));
                 const all=options.length>0&&options.every(option=>selected.includes(option.value));
@@ -218,7 +218,7 @@ const FilterDialog = ({
                 className={drawer ? 'forge-drawer-actions' : undefined}
                 actions={[
                     <Button key="cancel" variant={drawer?'ghost':'secondary'} onClick={onClose}>Cancel</Button>,
-                    (!drawer || !isDesignSystem2) && (!drawer || hasAppliedFilters)?<Button key="clear" variant="ghost" onClick={handleClearFilters}>Clear filters</Button>:null,
+                    (!drawer || !sharedDesignSystem) && (!drawer || hasAppliedFilters)?<Button key="clear" variant="ghost" onClick={handleClearFilters}>Clear filters</Button>:null,
                     <Button key="ok" variant="primary" disabled={drawer&&(!changed||optionsUnavailable)} onClick={handleApplyFilters}>{drawer?'Apply':'OK'}</Button>,
                 ]}
             />}

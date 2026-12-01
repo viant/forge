@@ -129,8 +129,7 @@ export function ResponsiveCardRows({rows, columns, context, identityColumns = ['
 export default function ResponsiveDataGrid({toolbarActions, sizingMode = 'fill', container, context, isActive}) {
   useSignals();
   const themeId = useForgeTheme()?.themeId;
-  const listPage = themeId === 'design-system-2'
-    && resolveTableThemeOverrides(container.table, [], themeId).table?.presentation === 'list-page';
+  const listPage = resolveTableThemeOverrides(container.table, [], themeId).table?.presentation === 'list-page';
   const host = React.useRef(null);
   const [target, setTarget] = React.useState('desktop');
   React.useEffect(() => {

@@ -11,7 +11,7 @@ let root, host;
 afterEach(async () => {if (root) await act(async () => root.unmount()); host?.remove(); root = null; host = null;});
 
 // Independently authored synthetic records exercise the native datasource path.
-it('applies the native list-page presentation only in DS2 and retains its existing select binding',async()=>{
+it('applies the declared list-page presentation across brands and retains its existing select binding',async()=>{
  const metadata={actions:{import:()=>({})},dataSource:{records:{autoFetch:false,cardinality:'collection',selectionMode:'multi',uniqueKey:[{field:'id'}]}}};
  const windowContext=Context('native-list-pattern-test',metadata,'records',{});
  windowContext.init();
@@ -28,7 +28,7 @@ it('applies the native list-page presentation only in DS2 and retains its existi
  const render=theme=><ForgeThemeProvider themeId={theme} mode="light"><ForgeThemeBoundary><BasicTable container={container} context={context} columns={[{id:'name',name:'Name'}]}/></ForgeThemeBoundary></ForgeThemeProvider>;
  try {
   await act(async()=>root.render(render('baseline')));
-  expect(host.querySelector('.forge-list-page')).toBeNull();
+  expect(host.querySelector('.forge-list-page')).not.toBeNull();
   expect(host.querySelector('.forge-toolbar-select-trigger')).not.toBeNull();
   await act(async()=>root.render(render('design-system-2')));
   expect(host.querySelector('.forge-list-page h1').textContent).toBe('Records');

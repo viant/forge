@@ -3,7 +3,7 @@ import Button from '../Button.jsx';
 import LookupPickerDialog from '../lookup/LookupPickerDialog.jsx';
 import {resolveSelector} from '../../utils/selector.js';
 import SelectControl from '../SelectControl.jsx';
-import {useForgeTheme} from '../ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
 import ArrayFields from '../primitives/ArrayFields.jsx';
 import {typographyProps} from '../Typography.jsx';
 import {getWidget, listWidgets} from '../../runtime/widgetRegistry.js';
@@ -150,7 +150,7 @@ function DatePresets({control, values, context, busy, onDatePreset, onDateRange,
 // transport. This component never constructs resource URIs or permission grants.
 export default function ReportFilterBar({controls = [], values = {}, onChange, onApply, onReset, loadChoices, loadLookupRows,
     scopeKey = '', context, onChoices, onDatePreset, onDateRange, onDateDraft, onDateTimeZone, busy = false, applyDisabled = false, error = '', placement = 'top', className = ''}) {
-    const themed = useForgeTheme()?.themeId === 'design-system-2';
+    const themed = usesSharedDesignSystem(useForgeTheme());
     const DateField = getWidget('date');
     if (!controls.length) return null;
     const apply=()=>{if(!busy&&!applyDisabled)onApply?.();};

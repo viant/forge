@@ -1923,3 +1923,76 @@ The [Table edit review bar](table-edit-review.md) is now a separate public
 `TableEditReview` component and catalog entry. Table and List Page specimens
 reuse it with their native handlers. Its dedicated state review does not migrate
 existing authored page toolbars or change their operation ownership.
+
+## Shared behavior and brand appearance
+
+A workspace's registered Global CSS package may opt into the existing shared
+component system once with the resource token --forge-component-system: shared.
+The host reads this prepared resource token and forwards componentSystem through
+ForgeThemeProvider. Individual theme profiles remain color, typography and visual
+values; switching profiles never selects another set of handlers or permissions.
+Owned portals inherit the same component system and selected appearance. Older
+packages retain the established compatibility boundary and native contracts.
+
+Author common table structure on the base table: presentation: list-page,
+operationToolbar, toolbar items, editable columns and native guards. The
+EditableCollection and ResponsiveDataGrid honor this declared presentation without
+a theme-name gate. Do not put operations, callbacks, validation, query controls,
+editing permissions or column availability in theme overrides. Existing legacy
+theme-override APIs remain supported; new page bindings use the common definition.
+A brand changes semantic visual values, while the producer keeps data access,
+authoritative save outcomes and eligibility. Reuse TableEditReview for the save
+lifecycle. Verify alternate brand identifiers in both modes and keep native
+read-only/disabled, error/retry, keyboard and compact-layout checks.
+
+
+The native page schema retains the existing base-table title, filterSets and
+operationToolbar, column displayName, status-badge appearance, and toolbar
+variant/minWidth. Explicit empty menuItems and filter options survive source
+compilation: an empty Actions owner differs from an absent menu, and an empty
+option list differs from a free-text filter. The schema remains lenient within
+its existing generic metadata maps; no theme or account validation is added.
+
+```yaml
+view:
+  content:
+    id: records
+    dataSourceRef: rows
+    editableCollection:
+      operations:
+        - {id: apply, handler: Records.apply}
+        - {id: revert, handler: Records.revert}
+    table:
+      presentation: list-page
+      operationToolbar:
+        editReview:
+          apply: apply
+          revert: revert
+          countField: changedCells
+          phaseField: savePhase
+      columns:
+        - {id: name, name: Name, type: editableText}
+```
+
+The producer continues to own save callbacks, eligibility, validation and the
+confirmed save phase. The shared component does not infer success or add a
+permission path. Chat/composer controls, dock placement, date initialization and
+row-command icons receive the same component-system context in every brand.
+`compileWindowFormDatePresets(metadata, themeId, componentSystem)` forwards that
+existing context; its two-argument legacy calls keep their native behavior.
+
+The component catalog inherits the host's native ForgeThemeProvider context and
+keeps its current specimen state across brand and mode changes. Its standalone
+preview retains the existing Design System 2.0 default when there is no host
+provider. Do not force an inner brand boundary inside shared specimens.
+
+Toolbar selects use the existing native `dataField` binding for their current
+value and change callback, including Starred view. The legacy `field`/`bind`
+aliases remain accepted. Common authored tables must not need an untyped theme
+override to retain the same field binding after native compilation.
+
+The native Item schema also preserves an authored `field` alias beside
+`dataField`. This retains the existing toolbar wire contract for older browser
+sessions during rollout; the producer does not synthesize aliases or change
+binding precedence. New common metadata should use canonical `dataField`, and
+retain an already-authored alias when older consumers still require it.

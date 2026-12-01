@@ -61,9 +61,9 @@ describe('document composer and task discovery', () => {
         } finally {vi.unstubAllGlobals();}
     });
 
-    it('keeps IME and newline entry, rejects blank/invalid sends and clears a sent draft', async () => {
+    it.each(['design-system-2','brand-one','brand-two'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('keeps IME, newlines and send behavior in %s %s', async (theme,mode) => {
         const submit = vi.fn();
-        await render(<Composer appearance="document" draftKey="a" onSubmit={submit}/>);
+        await render(<ForgeThemeProvider themeId={theme} mode={mode} componentSystem="shared"><ForgeThemeBoundary><Composer appearance="document" draftKey="a" onSubmit={submit}/></ForgeThemeBoundary></ForgeThemeProvider>);
         const input = host.querySelector('textarea'), send = host.querySelector('[data-testid=chat-composer-send]');
         expect(send.disabled).toBe(true);
         await change(input, '  '); await press(input, 'Enter'); expect(submit).not.toHaveBeenCalled();
@@ -526,15 +526,15 @@ describe('document composer and task discovery', () => {
         expect(attach).toHaveBeenCalledOnce();
     });
 
-    it('opens themed Tools options with native selection callbacks and keeps other profiles on their existing pickers', async () => {
+    it.each(['design-system-2','brand-one','brand-two'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('keeps native Tools callbacks and drafts in %s %s while preserving unmarked legacy pickers', async (profile,mode) => {
         const agent = vi.fn(), model = vi.fn(), reasoning = vi.fn();
-        const fixture = themeId => <ForgeThemeProvider themeId={themeId} mode="light"><ForgeThemeBoundary>
+        const fixture = (themeId,componentSystem) => <ForgeThemeProvider themeId={themeId} mode={mode} componentSystem={componentSystem}><ForgeThemeBoundary>
             <Composer appearance="document" draftKey="themed-tools"
                 agentOptions={[{value: 'a', label: 'Agent A'}, {value: 'b', label: 'Agent B'}, {value: 'c', label: 'Unavailable agent', disabled: true}]} agentValue="a" onAgentChange={agent}
                 modelOptions={[{value: 'm', label: 'Model M'}, {value: 'n', label: 'Model N'}]} modelValue="m" onModelChange={model}
                 reasoningOptions={[{value: 'low', label: 'Low'}, {value: 'high', label: 'High'}]} onReasoningChange={reasoning}/>
         </ForgeThemeBoundary></ForgeThemeProvider>;
-        await render(fixture('design-system-2'));
+        await render(fixture(profile,'shared'));
         await change(host.querySelector('textarea'), 'Keep this draft');
         const tools = host.querySelector('button[aria-label=Tools]');
         await click(tools);
@@ -543,7 +543,7 @@ describe('document composer and task discovery', () => {
         const trigger = label => panel().querySelector(`button[aria-label="${label}"]`);
         expect(panel().querySelector('select')).toBeNull();
         await click(trigger('Agent'));
-        expect(menu('Agent').closest('[data-forge-theme="design-system-2"]')).not.toBeNull();
+        expect(menu('Agent').closest('[data-forge-component-system="shared"]')).not.toBeNull();
         expect(menu('Agent').querySelector('[aria-selected=true]').textContent).toBe('Agent A');
         expect([...menu('Agent').querySelectorAll('[role=option]')].find(option => option.textContent === 'Unavailable agent').querySelector('[aria-disabled=true]')).not.toBeNull();
         await click([...menu('Agent').querySelectorAll('[role=option]')].find(option => option.textContent === 'Agent B').querySelector('a'));

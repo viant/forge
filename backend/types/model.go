@@ -659,8 +659,6 @@ type DashboardEditableTableColumn struct {
 	VisibleWhen map[string]interface{} `json:"visibleWhen,omitempty" yaml:"visibleWhen,omitempty"`
 }
 
-
-
 type DashboardEditableTableMobileCards struct {
 	Enabled        bool     `json:"enabled,omitempty" yaml:"enabled,omitempty"`
 	TitleField     string   `json:"titleField,omitempty" yaml:"titleField,omitempty"`
@@ -1403,7 +1401,11 @@ type Card struct {
 }
 
 type Table struct {
-	SavedViews *TableSavedViews `json:"savedViews,omitempty" yaml:"savedViews,omitempty"`
+	// Common renderer configuration; independent of brand/profile selection.
+	Title            string                 `json:"title,omitempty" yaml:"title,omitempty"`
+	FilterSets       []Filter               `json:"filterSets,omitempty" yaml:"filterSets,omitempty"`
+	OperationToolbar map[string]interface{} `json:"operationToolbar,omitempty" yaml:"operationToolbar,omitempty"`
+	SavedViews       *TableSavedViews       `json:"savedViews,omitempty" yaml:"savedViews,omitempty"`
 	// QueryDisabledWhen disables built-in search, paging and sorting controls.
 	QueryDisabledWhen    map[string]interface{}            `json:"queryDisabledWhen,omitempty" yaml:"queryDisabledWhen,omitempty"`
 	FillRemainingWidth   bool                              `json:"fillRemainingWidth,omitempty" yaml:"fillRemainingWidth,omitempty"`
@@ -1540,6 +1542,7 @@ type MediaPreviewOptions struct {
 }
 
 type Column struct {
+	DisplayName      string                     `json:"displayName,omitempty" yaml:"displayName,omitempty"`
 	MutationCommands []TableCellMutationCommand `json:"mutationCommands,omitempty" yaml:"mutationCommands,omitempty"`
 	// MutationCommand opts button cells into the shared writer lifecycle using the clicked row.
 	MutationCommand  *MutationCommand       `json:"mutationCommand,omitempty" yaml:"mutationCommand,omitempty"`
@@ -1597,6 +1600,7 @@ type TableCellMutationCommand struct {
 }
 
 type TableCellBadge struct {
+	Appearance   string                 `json:"appearance,omitempty" yaml:"appearance,omitempty"`
 	Label        string                 `json:"label,omitempty" yaml:"label,omitempty"`
 	Icon         string                 `json:"icon,omitempty" yaml:"icon,omitempty"`
 	Field        string                 `json:"field,omitempty" yaml:"field,omitempty"`
@@ -1622,7 +1626,7 @@ type TemplateItem struct {
 	Operator    string   `json:"operator" yaml:"operator"`
 	Type        string   `json:"type,omitempty" yaml:"type,omitempty"`
 	Width       int      `json:"width,omitempty" yaml:"width,omitempty"`
-	Options     []Option `json:"options,omitempty" yaml:"options,omitempty"`
+	Options     []Option `json:"options,omitzero" yaml:"options,omitempty"`
 	// OptionsDataSourceRef names the native source preparing these options.
 	// Its existing fetch state owns loading, retry and error presentation.
 	OptionsDataSourceRef string                 `json:"optionsDataSourceRef,omitempty" yaml:"optionsDataSourceRef,omitempty"`
@@ -1663,9 +1667,13 @@ type Binding struct {
 	MutationMode          string            `json:"mutationMode,omitempty" yaml:"mutationMode,omitempty"`
 }
 type Item struct {
-	EmptyText                    string `json:"emptyText,omitempty" yaml:"emptyText,omitempty"`
-	Accept                       string `json:"accept,omitempty" yaml:"accept,omitempty"`
-	ID                           string `json:"id" yaml:"id"`
+	// Field retains the existing toolbar binding alias; DataField is canonical.
+	Field                        string      `json:"field,omitempty" yaml:"field,omitempty"`
+	Variant                      string      `json:"variant,omitempty" yaml:"variant,omitempty"`
+	MinWidth                     interface{} `json:"minWidth,omitempty" yaml:"minWidth,omitempty"`
+	EmptyText                    string      `json:"emptyText,omitempty" yaml:"emptyText,omitempty"`
+	Accept                       string      `json:"accept,omitempty" yaml:"accept,omitempty"`
+	ID                           string      `json:"id" yaml:"id"`
 	Binding                      `yaml:",inline"`
 	Target                       *TargetSpec                       `json:"target,omitempty" yaml:"target,omitempty"`
 	TargetOverrides              map[string]map[string]interface{} `json:"targetOverrides,omitempty" yaml:"targetOverrides,omitempty"`
@@ -1722,7 +1730,7 @@ type Item struct {
 	Close               bool                   `json:"close,omitempty" yaml:"close,omitempty"`
 	MutationCommand     *MutationCommand       `json:"mutationCommand,omitempty" yaml:"mutationCommand,omitempty"`
 	Enabled             bool                   `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	MenuItems           []Item                 `json:"menuItems,omitempty" yaml:"menuItems,omitempty"`
+	MenuItems           []Item                 `json:"menuItems,omitzero" yaml:"menuItems,omitempty"`
 	On                  []*Execute             `json:"on,omitempty" yaml:"on,omitempty"` // For message-bus events
 	Link                *TableLink             `json:"link,omitempty" yaml:"link,omitempty"`
 	Lookup              *Lookup                `json:"lookup,omitempty" yaml:"lookup,omitempty"`

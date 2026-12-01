@@ -3,7 +3,7 @@ import NativeControlTarget from '../../../runtime/NativeControlTarget.jsx';
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {Button, InputGroup} from '@blueprintjs/core';
 import {useSignals} from '@preact/signals-react/runtime';
-import {useForgeTheme} from '../../ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from '../../ThemeBoundary.jsx';
 
 export function updateQuickSearch(context, field, value) {
     const current = context?.signals?.input?.peek?.() || {};
@@ -17,7 +17,7 @@ export function updateQuickSearch(context, field, value) {
 
 export default function QuickSearch({context, item, disabled = false, onCommit}) {
     useSignals();
-    const fieldAppearance = useForgeTheme()?.themeId === 'design-system-2' && item?.appearance === 'field';
+    const fieldAppearance = usesSharedDesignSystem(useForgeTheme()) && item?.appearance === 'field';
     const field = String(item?.dataField || item?.properties?.field || '').trim();
     const windowFormBinding = item?.scope === 'windowForm';
     const label = item?.properties?.label || 'Name contains';

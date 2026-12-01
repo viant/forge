@@ -1,5 +1,5 @@
 import React, {forwardRef, useImperativeHandle, useRef} from 'react';
-import {useForgeTheme} from './ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from './ThemeBoundary.jsx';
 import {revealScrollbar} from './scrollbarActivity.js';
 import './ScrollArea.css';
 
@@ -47,7 +47,7 @@ const ScrollArea = forwardRef(function ScrollArea({children, className = '', ...
         if (active.vertical) view.scrollTop = next;
         else view.scrollLeft = next;
     };
-    if (theme?.themeId !== 'design-system-2') return <div {...props} className={className} ref={viewport}>{children}</div>;
+    if (!usesSharedDesignSystem(theme)) return <div {...props} className={className} ref={viewport}>{children}</div>;
     return <div className="forge-scroll-area">
         <div {...props} className={`forge-scroll-area__viewport ${className}`} ref={viewport}>{children}</div>
         {['vertical', 'horizontal'].map(axis => <div className="forge-scroll-area__track" data-forge-scrollbar={axis} aria-hidden="true" key={axis}>
