@@ -1113,6 +1113,10 @@ mutationCommand:
 
 An ordered command can carry its preparation receipt to the writer through the existing `steps` bindings. Receipt settlement uses the final writer's acknowledgement and issues zero verification calls. Verified readback remains available on commands that require an authoritative reader before applying the result.
 
+A reviewed receipt-settlement command can declare `recovery: {dataSourceRef: attachmentSession, parameter: RequestId}` when its producer offers a read-only lookup by the exact request ID. The reader and the final writer must use the same named scalar parameter. Forge captures that value from the final prepared input. The reader must return at most one record and provide the same completion evidence that the command checks with `receiptWhen`. A query made with an obsolete or missing ID must return no completion evidence.
+
+An ambiguous final write enables **Check outcome** in the original dialog. It makes one uncached reader call with the captured parameter. A confirmed result follows the original settlement and synchronization path. Empty, unconfirmed, rejected and failed reads keep the write guarded. A new presentation, an actor or scope change, or a replacement of a watched value prevents the original form from receiving the result. Recovery sends no preparation or writer requests, and a confirmed writer receipt needs no recovery read.
+
 Return a plain object of top-level form fields to update, or null for no update. Use fields owned by the result display and merge verified rows by their identities when the selection contains unchanged rows. Forge applies the patch only while the original presentation and scope are current. An invalid result or missing handler records a settlement warning and preserves the acknowledgement.
 
 For a file field, choosing a replacement starts an edit immediately. The form

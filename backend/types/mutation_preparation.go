@@ -37,6 +37,32 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 	default:
 		return fmt.Errorf("%s.settledFormPatchSource must be receipt when specified", owner)
 	}
+	if recovery := root.Recovery; recovery != nil {
+		ref := recovery.DataSourceRef
+		if root.SettledFormPatchSource != "receipt" || root.ReceiptWhen == nil || root.ReceiptIdentity != nil || len(root.ReviewedScope) == 0 ||
+			strings.TrimSpace(ref) == "" || strings.TrimSpace(ref) != ref || ref == root.DataSourceRef ||
+			!validResourceSelector(recovery.Parameter) || strings.Contains(recovery.Parameter, ".") {
+			return fmt.Errorf("%s.recovery requires reviewed receipt settlement, a distinct reader and a named correlation parameter", owner)
+		}
+		for _, step := range root.Before {
+			if (step.Command != nil && step.Command.DataSourceRef == ref) || (step.Cleanup != nil && step.Cleanup.DataSourceRef == ref) {
+				return fmt.Errorf("%s.recovery cannot use a preparation or cleanup writer", owner)
+			}
+		}
+		if checkSources {
+			reader, ok := window.DataSource[ref]
+			if !ok {
+				return fmt.Errorf("%s.recovery references unknown datasource %s", owner, ref)
+			}
+			if reader.Service != nil {
+				switch strings.ToUpper(strings.TrimSpace(reader.Service.Method)) {
+				case "", "GET", "POST":
+				default:
+					return fmt.Errorf("%s.recovery requires a read transport for %s", owner, ref)
+				}
+			}
+		}
+	}
 	for _, refresh := range root.Refresh {
 		if refresh.AfterDialogAction == "" {
 			continue
@@ -114,7 +140,7 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 			return fmt.Errorf("%s: reviewedScope belongs on the root dialog footer", owner)
 		}
 		if command.SettledFormPatch != "" || command.SettledFormPatchSource != "" || len(command.SettledFormPatchFields) > 0 ||
-			command.Group != nil || len(command.Before) > 0 || len(command.ClearFormFields) > 0 || command.Confirm != "" || command.ConfirmSelection != nil || command.SerializationGroup != "" ||
+			command.Recovery != nil || command.Group != nil || len(command.Before) > 0 || len(command.ClearFormFields) > 0 || command.Confirm != "" || command.ConfirmSelection != nil || command.SerializationGroup != "" ||
 			len(command.PendingState)+len(command.SuccessState)+len(command.SuccessFormState)+len(command.ResultState)+len(command.ErrorState)+len(command.IndeterminateState)+len(command.CleanupState) > 0 ||
 			len(command.Refresh) > 0 || command.Reconcile != nil {
 			return fmt.Errorf("%s: confirmation, sequencing and result lifecycle belong to the root command", location)

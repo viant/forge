@@ -167,11 +167,13 @@ class DataSourceRuntime(
 
     /** Invoke the configured reader without publishing input, rows, lifecycle events, or auto-selection. */
     internal suspend fun readSelectionRows(window: WindowContext, ref: String, parameters: Map<String, Any?>, invocationId: String,
-        exact: Boolean = false, current: (() -> Boolean)? = null): List<Map<String, Any?>> {
+        exact: Boolean = false, current: (() -> Boolean)? = null, allowObjectResult: Boolean = false): List<Map<String, Any?>> {
         val (request, loaded, response) = detachedRead(window, ref, parameters, invocationId, exact, current)
         val rows = loaded?.rows ?: run {
             val records = collectionValue(checkNotNull(response), request.dataSource.selectors?.data, requireRecords = true)
-            require(records is List<*> && records.all { it is Map<*, *> }) { "The selection reader did not return an array of records." }
+            require((allowObjectResult && records is Map<*, *>) || (records is List<*> && records.all { it is Map<*, *> })) {
+                "The selection reader did not return records in the expected shape."
+            }
             normalizeCollection(records)
         }
         return if (exact) rows else applyResourceModel(request, rows)

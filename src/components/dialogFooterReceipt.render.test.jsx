@@ -163,7 +163,7 @@ it('retains a producer rejection across host rerenders, then scopes feedback to 
 const stagedReceipt = {confirmed: true, url: 'https://example.test/resource', proof: 'example-proof'};
 const originalAttachment = {name: 'source.txt', filename: 'source.txt', data: 'AQ=='};
 
-async function mountReceiptStage(scenario) {
+async function mountReceiptStage(scenario, recover) {
     const windowId = 'receipt-stage-' + scenario;
     const host = document.createElement('div');
     document.body.append(host);
@@ -179,6 +179,7 @@ async function mountReceiptStage(scenario) {
         rejectedWhen: {source: 'collection', field: '0.rejected', equals: true},
         reviewedScope: [{parameter: 'parent', source: 'windowForm', field: 'parent'}],
         parameters: [{name: 'attachment', in: 'form', location: 'draft.attachment'}],
+        ...(recover && {invocationParameter: 'RequestId', recovery: {dataSourceRef: 'session', parameter: 'RequestId'}}),
     };
     const apply = {
         commandId: 'apply', dataSourceRef: 'apply',
@@ -194,8 +195,8 @@ async function mountReceiptStage(scenario) {
         windowKey: 'editor', namespace: 'example',
         authorizationSnapshot: {schemaVersion: 2, principal: {subject: 'operator', roles: [], features: []}},
         actions: {code: '({settle: args => context.services.example.settle(args)})'},
-        dataSource: Object.fromEntries(['owner', 'draft', 'stage', 'apply'].map(ref => [ref, {
-            service: {endpoint: 'test', uri: '/' + ref, method: 'POST'}, autoFetch: false,
+        dataSource: Object.fromEntries(['owner', 'draft', 'stage', 'apply', ...(recover ? ['session'] : [])].map(ref => [ref, {
+            service: {endpoint: 'test', uri: '/' + ref, method: ref === 'session' ? 'GET' : 'POST'}, autoFetch: ref === 'session',
             replayPendingFetchOnRestore: false, selectors: {data: 'rows'},
             ...(ref === 'owner' && {selectionMode: 'multi', uniqueKey: [{field: 'id'}]}),
         }])),
@@ -213,6 +214,7 @@ async function mountReceiptStage(scenario) {
     const transport = async ({dataSourceRef, options, admitWriter}) => {
         admitWriter?.();
         calls.push([dataSourceRef, options.inputParameters]);
+        if (dataSourceRef === 'session') return recover(options);
         return dataSourceRef === 'stage' ? stageReply : {rows: [{confirmed: true}]};
     };
     transport.supportsReviewedDispatch = true;
@@ -237,6 +239,65 @@ async function mountReceiptStage(scenario) {
     };
     return {calls, close, completeStage, open, owner, draft, button, stage, apply, settle, setSelection};
 }
+
+it('checks an unconfirmed submission by its exact captured parameter and settles only once after confirmation', async () => {
+    const check = vi.fn().mockResolvedValueOnce({rows: [{confirmed: false, rejected: false}]})
+        .mockResolvedValueOnce({rows: [{...stagedReceipt, rejected: false}]});
+    const v = await mountReceiptStage('recover', check);
+    try {
+        await v.open(7, originalAttachment);
+        await until(() => v.button('Stage'));
+        await turn(() => v.button('Stage').click());
+        await until(() => v.calls.length === 1);
+        await turn(() => v.completeStage({rows: [{confirmed: false, rejected: false}]}));
+        await until(() => v.button('Check outcome'));
+        const unknown = getCommandState(v.draft, v.stage);
+        expect(unknown).toMatchObject({phase: 'indeterminate', guarded: true, writerStatus: 'indeterminate'});
+        const button = v.button('Check outcome');
+        await turn(() => {button.click(); button.click();});
+        await until(() => check.mock.calls.length === 1 && !v.button('Check outcome').disabled);
+        expect(getCommandState(v.draft, v.stage)).toMatchObject({phase: 'indeterminate', guarded: true});
+        expect(v.settle).not.toHaveBeenCalled();
+        await turn(() => v.button('Check outcome').click());
+        await until(() => getCommandState(v.draft, v.stage).phase === 'succeeded');
+        expect(v.calls).toEqual([
+            ['stage', {RequestId: unknown.invocationId, attachment: originalAttachment}],
+            ['session', {RequestId: unknown.invocationId}], ['session', {RequestId: unknown.invocationId}],
+        ]);
+        expect(check.mock.calls.map(([options]) => options.cache)).toEqual([{bypassCache: true}, {bypassCache: true}]);
+        expect(v.settle).toHaveBeenCalledTimes(1);
+        expect(v.settle.mock.calls[0][0].result.invocationId).toBe(unknown.invocationId);
+        expect(v.draft.signals.form.peek()).toMatchObject({url: stagedReceipt.url, proof: stagedReceipt.proof});
+    } finally {await v.close();}
+});
+
+it.each(['replacement dialog', 'replacement file'])('keeps the original guard when a recovery read outlives its %s', async replacement => {
+    let confirm;
+    const check = vi.fn().mockImplementation(() => new Promise(resolve => {confirm = resolve;}));
+    const v = await mountReceiptStage('recover-' + replacement.replace(' ', '-'), check);
+    try {
+        await v.open(7, originalAttachment);
+        await until(() => v.button('Stage'));
+        await turn(() => v.button('Stage').click());
+        await until(() => v.calls.length === 1);
+        await turn(() => v.completeStage({rows: [{confirmed: false, rejected: false}]}));
+        await until(() => v.button('Check outcome'));
+        await turn(() => v.button('Check outcome').click());
+        await until(() => check.mock.calls.length === 1);
+        const file = {name: 'replacement.txt'};
+        if (replacement === 'replacement dialog') {
+            await turn(() => v.button('Dismiss').click());
+            await v.open(8, file);
+        } else await turn(() => v.draft.handlers.dataSource.setEditedFormData({values: {attachment: file}}));
+        await turn(() => confirm({rows: [{...stagedReceipt, rejected: false}]}));
+        await until(() => !getCommandState(v.draft, v.stage).pending);
+        expect(v.settle).not.toHaveBeenCalled();
+        expect(v.button('Check outcome')).toBeUndefined();
+        expect(v.draft.signals.form.peek().attachment).toEqual(file);
+        expect(getCommandState(v.draft, v.stage)).toMatchObject({phase: 'indeterminate', guarded: true, pending: false});
+        expect(v.calls.map(([source]) => source)).toEqual(['stage', 'session']);
+    } finally {await v.close();}
+});
 
 it('uses the Stage receipt to patch the originating draft before a separate Apply writer', async () => {
     const fixture = await mountReceiptStage('apply');

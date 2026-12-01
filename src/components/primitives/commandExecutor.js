@@ -296,9 +296,10 @@ export function resolveIndeterminateCommand(context, command = {}, message = '')
   if (entry.unknownGroupTransports?.some(target => transportStates.get(stableContextOwner(target))?.commandKey !== key)) return false;
   if (entry.unknownTransport && !releaseTransport(entry.unknownTransport, key)) return false;
   delete entry.unknownTransport;
+  entry.recovery?.discard();
   for (const target of entry.unknownGroupTransports || []) releaseTransport(target, key);
   delete entry.unknownGroupTransports;
-  publish(context, key, {...(command.group && {members: {}, error: null, warnings: []}), phase: 'idle', guarded: false, pending: false, retryAllowed: true, message, writerStatus: 'idle', syncStatus: 'not_started'});
+  publish(context, key, {...(command.group && {members: {}, error: null, warnings: []}), phase: 'idle', guarded: false, pending: false, retryAllowed: true, recoveryAvailable: false, message, writerStatus: 'idle', syncStatus: 'not_started'});
   releaseSerialization(context, key);
   return true;
 }
@@ -560,6 +561,19 @@ export function discardCommandVerification(context, command, presentationToken) 
   if (retry && retry.presentationToken === presentationToken) retry.invalidate();
 }
 
+export function recoverIndeterminateCommand(context, command, presentationToken) {
+  const entry = stateEntry(context, commandGuardKey(command));
+  if (!entry?.recovery || entry.recovery.presentationToken !== presentationToken || entry.value.phase !== 'indeterminate' || entry.value.pending) {
+    return Promise.resolve({accepted: false, status: 'suppressed'});
+  }
+  return entry.recovery.run();
+}
+
+export function discardCommandRecovery(context, command, presentationToken) {
+  const recovery = stateEntry(context, commandGuardKey(command))?.recovery;
+  if (recovery && recovery.presentationToken === presentationToken) recovery.discard();
+}
+
 const readbackParameterSignals = {
   windowForm: ['windowForm'], windowform: ['windowForm'], form: ['form'], selection: ['selection'], metadata: ['metadata'],
   input: ['input'],
@@ -689,7 +703,7 @@ function childDefinitionError(part, ids) {
     return 'Preparation and cleanup commands require distinct command IDs and writer references.';
   }
   ids.add(part.commandId);
-  if (part.clearFormFields?.length || part.settledFormPatch != null || part.settledFormPatchSource != null || part.settledFormPatchFields != null ||
+  if (part.clearFormFields?.length || part.settledFormPatch != null || part.settledFormPatchSource != null || part.settledFormPatchFields != null || part.recovery != null ||
       part.group != null || part.before?.length || part.confirm || part.confirmSelection ||
       part.serializationGroup || part.reconcile || part.refresh?.length ||
       ['pendingState', 'cleanupState', 'successState', 'successFormState', 'errorState', 'indeterminateState', 'resultState']
@@ -1244,6 +1258,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   let readback;
   let disposeReadbackWatch;
   let disposeReceiptWatch;
+  let recoveryReader;
   let receiptScopeInvalidated = false;
   let scopeInvalidated = false;
   let scopeCaptured = false;
@@ -1309,7 +1324,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   let target = null;
   const postWriteFailure = error => {
     const warnings = [{stage: 'post_write', error}];
-    publish(context, key, {phase: 'succeeded', guarded: false, pending: false, retryAllowed: true, error: null, message: 'Saved. Some related data could not be refreshed.', writerStatus: 'succeeded', syncStatus: 'partial_failure', warnings});
+    publish(context, key, {phase: 'succeeded', guarded: false, pending: false, retryAllowed: true, recoveryAvailable: false, error: null, message: 'Saved. Some related data could not be refreshed.', writerStatus: 'succeeded', syncStatus: 'partial_failure', warnings});
     if ((readback ? readbackScopeCurrent : uiIsCurrent)()) notifyLifecycle(lifecycle, 'onSettled', {status: 'succeeded', warnings, invocationId: id});
     return {accepted: true, status: 'succeeded', warnings, invocationId: id};
   };
@@ -1337,6 +1352,19 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       throw new Error('Deferred refresh requires a live reviewed dialog with verified readback.');
     }
     if (needsExactReceipt || lifecycle.dialogId) originalScope = scopeSnapshot();
+    if (command.recovery != null) {
+      const {dataSourceRef: ref, parameter} = command.recovery;
+      const schema = context.metadata?.dataSource?.[ref];
+      const reader = context.Context?.(ref);
+      const method = String(schema?.service?.method || schema?.method || 'GET').trim().toUpperCase();
+      if (!receiptPatch || !reviewed || !command.receiptWhen || command.receiptIdentity != null || typeof ref !== 'string' || !ref || ref.trim() !== ref ||
+          ref === targetRef || reader === context.Context?.(targetRef) || !validFormField(parameter) ||
+          !schema || !['GET', 'POST'].includes(method) || !reader?.handlers?.dataSource?.fetchRecords ||
+          command.before?.some(step => step.command?.dataSourceRef === ref || step.cleanup?.dataSourceRef === ref)) {
+        throw new Error('Recovery requires reviewed receipt settlement, a distinct reader and a named correlation parameter.');
+      }
+      recoveryReader = {reader, schema, parameter};
+    }
     if (receiptPatch) {
       const name = command.settledFormPatch;
       if (typeof name !== 'string' || !name || name.trim() !== name ||
@@ -1346,7 +1374,10 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
         throw new Error('Receipt settlement requires a named patch on a live dialog and an explicit writer receipt without grouped writes or verified readback.');
       }
       disposeReceiptWatch = watchCommandScope(context, dialogSignal, origin?.signals, [], () => {
-        if (scopeCaptured && !receiptPresentationCurrent()) receiptScopeInvalidated = true;
+        if (scopeCaptured && !receiptPresentationCurrent()) {
+          receiptScopeInvalidated = true;
+          entry.recovery?.discard();
+        }
       }, reviewedScopeSignals(context, command.reviewedScope));
       scopeCaptured = true;
     } else if (command.settledFormPatch != null) {
@@ -1478,12 +1509,17 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     publish(context, key, {phase: 'pending', guarded: true, pending: true, retryAllowed: false, error: null, message: 'Saving…', invocationId: id, writerStatus: 'pending', syncStatus: 'not_started'});
     const mapsResult = Object.keys(command.resultState || {}).length > 0;
     const input = verifiedWriterInput(command, preparedSnapshot, id);
+    const {expected} = input;
+    const correlation = recoveryReader && input.parameters[recoveryReader.parameter];
+    if (recoveryReader && !(Number.isSafeInteger(correlation) || (typeof correlation === 'string' && correlation.trim()))) {
+      throw new Error('The final writer requires a correlation value for recovery.');
+    }
     if (readback) {
       if (!readbackScopeCurrent()) throw stepError('superseded', '', new Error('The verification scope changed before submission.'));
       readback.submitted = submittedReadbackRows(command, input);
     }
     const response = await dispatchCommandWriter(target,command,input,id,needsExactReceipt || mapsResult,()=>{writerInvoked=true;}, needsExactReceipt, dialogSignal ? presentationCurrent : undefined, reviewed ? () => admissionCurrent() && rootEligible() : undefined);
-    const writer = classifyWriterReceipt(response, command, input.expected);
+    let writer = classifyWriterReceipt(response, command, expected);
     if (reviewed && writer.status === 'failed' && writer.error?.code === 'reviewed_scope_changed' && !writerInvoked) {
       if (sequence) throw stepError('superseded', '', writer.error);
       releaseTransport(target, key);
@@ -1512,9 +1548,82 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       return {accepted: !reviewed || writerInvoked, status: 'failed', error: writer.error, invocationId: id};
     }
     if (writer.status === 'indeterminate') {
-      stateEntry(context,key).unknownTransport=target;
+      entry.unknownTransport = target;
+      const recoveryAvailable = Boolean(recoveryReader && writerInvoked && receiptDraftCurrent());
+      if (recoveryAvailable) {
+        const {reader, schema, parameter} = recoveryReader;
+        let controller;
+        const recovery = {
+          presentationToken: lifecycle.presentationToken,
+          discard() {
+            if (entry.recovery !== recovery) return;
+            delete entry.recovery;
+            controller?.abort();
+            disposeReceiptWatch?.();
+            disposeReceiptWatch = null;
+            publish(context, key, {pending: false, recoveryAvailable: false, message: 'The original submission is still unconfirmed.'});
+          },
+          async run() {
+            const current = () => entry.recovery === recovery && entry.value.invocationId === id && receiptDraftCurrent();
+            if (!current()) {
+              recovery.discard();
+              return {accepted: false, status: 'superseded'};
+            }
+            publish(context, key, {pending: true, message: 'Checking the original submission…'});
+            controller = new AbortController();
+            const signal = controller.signal;
+            let timer;
+            let cancel;
+            try {
+              const timeout = new Promise((_, reject) => {
+                cancel = () => reject(signal.reason);
+                signal.addEventListener('abort', cancel, {once: true});
+                timer = setTimeout(() => controller.abort(new DOMException('Recovery timed out.', 'TimeoutError')),
+                  Math.max(1000, Number(command.timeoutMs) || 30000));
+              });
+              const payload = await Promise.race([timeout, reader.handlers.dataSource.fetchRecords({
+                parameters: {[parameter]: correlation}, cache: {bypassCache: true}, invocationId: invocationID(), signal,
+              })]);
+              if (!current()) {
+                recovery.discard();
+                return {accepted: false, status: 'superseded'};
+              }
+              if (signal.aborted) throw signal.reason;
+              if (isDeferredCacheHitEnvelope(payload)) throw new Error('The reader did not return an authoritative response.');
+              const {records} = extractData(schema.selectors, undefined, payload);
+              const recovered = records.length === 1 && classifyWriterReceipt({status: 'succeeded', records}, command);
+              if (!recovered || recovered.status !== 'succeeded') throw new Error('The original submission is still unconfirmed.');
+              if (!releaseTransport(target, key)) throw new Error('The original submission is no longer available to recover.');
+              delete entry.unknownTransport;
+              delete entry.recovery;
+              transportAcquired = false;
+              writer = recovered;
+              writerSucceeded = true;
+              try { return await completeSuccess(); }
+              finally {
+                disposeReceiptWatch?.();
+                disposeReceiptWatch = null;
+                releaseSerialization(context, key);
+              }
+            } catch (error) {
+              if (writerSucceeded) return postWriteFailure(error);
+              if (!current()) {
+                recovery.discard();
+                return {accepted: false, status: 'superseded'};
+              }
+              publish(context, key, {pending: false, message: commandErrorMessage(error)});
+              return {accepted: true, status: 'indeterminate', invocationId: id, error};
+            } finally {
+              clearTimeout(timer);
+              if (cancel) signal.removeEventListener('abort', cancel);
+              controller = null;
+            }
+          },
+        };
+        entry.recovery = recovery;
+      }
       const warnings = [];
-      publish(context, key, {phase: 'indeterminate', guarded: true, pending: false, retryAllowed: false, error: null, message: writer.error.message, writerStatus: 'indeterminate', syncStatus: 'not_started', warnings});
+      publish(context, key, {phase: 'indeterminate', guarded: true, pending: false, retryAllowed: false, recoveryAvailable, error: null, message: writer.error.message, writerStatus: 'indeterminate', syncStatus: 'not_started', warnings});
       try { if (windowEffectsCurrent()) applyPrimitiveState(context, command.indeterminateState); } catch (error) {
         warnings.push({stage: 'indeterminateState', error});
         publish(context, key, {warnings});
@@ -1523,7 +1632,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       return {accepted: true, status: 'indeterminate', warnings, invocationId: id};
     }
     writerSucceeded = true;
-    const completeSuccess = async (readbackRows) => {
+    async function completeSuccess(readbackRows) {
       const effectCurrent = readback ? readbackScopeCurrent : uiIsCurrent;
       let warnings = [];
       let receiptPatchMessage;
@@ -1608,10 +1717,10 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       const syncStatus = warnings.length ? 'partial_failure' : 'succeeded';
       const successMessage = formChanged ? 'Saved the submitted version. Your newer changes are still in the form.' : 'Completed';
       const message = receiptPatchMessage || (warnings.length ? 'Saved. Some related data could not be refreshed.' : successMessage);
-      publish(context, key, {phase: 'succeeded', guarded: false, pending: false, retryAllowed: true, error: null, message, writerStatus: 'succeeded', syncStatus, warnings});
+      publish(context, key, {phase: 'succeeded', guarded: false, pending: false, retryAllowed: true, recoveryAvailable: false, error: null, message, writerStatus: 'succeeded', syncStatus, warnings});
       if (!readback && effectCurrent()) notifyLifecycle(lifecycle, 'onSettled', result);
       return {accepted: true, ...result, ...(evidence && authorizationIsCurrent() && (!dialogSignal?.peek()?.open || effectCurrent()) ? evidence : {})};
-    };
+    }
     if (!readback) return await completeSuccess();
 
     releaseTransport(target, key);
@@ -1712,7 +1821,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     if (uiIsCurrent()) notifyLifecycle(lifecycle, 'onSettled', {status: 'failed', error, invocationId: id});
     return {accepted: writerInvoked, status: 'failed', error, invocationId: id};
   } finally {
-    disposeReceiptWatch?.();
+    if (!entry.recovery) disposeReceiptWatch?.();
     const current = getCommandState(context, command);
     if (priorPending) {
       if (presentationCurrent() && (!uiIsCurrent() || current.writerStatus === 'not_invoked')) priorPending.release();

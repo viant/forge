@@ -137,6 +137,7 @@ public actor ForgeRuntime {
     var mutationCommandStates: [String: Signal<MutationCommandState>] = [:]
     var guardedMutationCommands: Set<String> = []
     var acknowledgedDialogMutations: [String: AcknowledgedDialogMutation] = [:]
+    var recoverableDialogMutations: [String: RecoverableDialogMutation] = [:]
     var mutationSerializationOwners: [String: String] = [:]
     var mutationTransportOwners: [String: String] = [:]
 
@@ -305,6 +306,7 @@ public actor ForgeRuntime {
 
     public func closeWindow(id: String) {
         for entry in fieldVerifications.removeValue(forKey: id)?.values ?? [:].values { entry.cancel() }
+        recoverableDialogMutations = recoverableDialogMutations.filter { $0.value.operation.windowID != id }
         for (key, acknowledged) in acknowledgedDialogMutations where acknowledged.operation.windowID == id {
             acknowledgedDialogMutations.removeValue(forKey: key)
             guardedMutationCommands.remove(key)

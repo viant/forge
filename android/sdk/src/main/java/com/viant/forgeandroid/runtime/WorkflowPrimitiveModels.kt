@@ -44,7 +44,8 @@ data class MutationCommandDef(
     val group: List<MutationGroupMemberDef>? = null,
     val reviewedScope: List<MutationReviewedScopeDef>? = null,
     val settledFormPatchSource: String? = null,
-    val settledFormPatchFields: List<String> = emptyList()
+    val settledFormPatchFields: List<String> = emptyList(),
+    val recovery: MutationRecoveryDef? = null
 ) {
     internal val settlesFromReceipt get() = settledFormPatchSource == "receipt"
     @kotlinx.serialization.Transient
@@ -91,6 +92,9 @@ data class MutationCommandDef(
 }
 
 @Serializable
+data class MutationRecoveryDef(val dataSourceRef: String, val parameter: String)
+
+@Serializable
 data class MutationGroupMemberDef(
     @SerialName("when") val condition: DashboardConditionDef? = null,
     val command: MutationCommandDef
@@ -132,7 +136,7 @@ private fun MutationCommandDef.hasPrivateLifecycle(): Boolean = !serializationGr
     resultState.isNotEmpty() || pendingState.isNotEmpty() || successState.isNotEmpty() ||
     errorState.isNotEmpty() || indeterminateState.isNotEmpty() || cleanupState.isNotEmpty() ||
     clearFormFields.isNotEmpty() || successFormState.isNotEmpty() || reviewedScope != null || settledFormPatch != null ||
-    !settledFormPatchSource.isNullOrEmpty() || settledFormPatchFields.isNotEmpty()
+    !settledFormPatchSource.isNullOrEmpty() || settledFormPatchFields.isNotEmpty() || recovery != null
 
 @Serializable
 data class MutationBeforeStepDef(
