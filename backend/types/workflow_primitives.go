@@ -50,7 +50,9 @@ type MutationCommand struct {
 	// ReceiptWhen requires the invocation's normalized rows to confirm the requested operation.
 	ReceiptWhen map[string]interface{} `json:"receiptWhen,omitempty" yaml:"receiptWhen,omitempty"`
 	// RejectedWhen identifies a definitive producer rejection on a root or preparation command with ReceiptWhen.
-	RejectedWhen map[string]interface{}    `json:"rejectedWhen,omitempty" yaml:"rejectedWhen,omitempty"`
+	RejectedWhen map[string]interface{} `json:"rejectedWhen,omitempty" yaml:"rejectedWhen,omitempty"`
+	// Recovery checks the original write through an authoritative reader when its receipt is unknown.
+	Recovery     *MutationRecovery         `json:"recovery,omitempty" yaml:"recovery,omitempty"`
 	Before       []MutationPreparationStep `json:"before,omitempty" yaml:"before,omitempty"`
 	CleanupState map[string]interface{}    `json:"cleanupState,omitempty" yaml:"cleanupState,omitempty"`
 
@@ -91,6 +93,12 @@ type MutationCommand struct {
 	// Prepare names an optional async handler that returns the final parameter map
 	// after confirmation and before the writer is invoked.
 	Prepare string `json:"prepare,omitempty" yaml:"prepare,omitempty"`
+}
+
+type MutationRecovery struct {
+	DataSourceRef string `json:"dataSourceRef" yaml:"dataSourceRef"`
+	// Parameter names the same scalar correlation parameter on the writer and the reader.
+	Parameter string `json:"parameter" yaml:"parameter"`
 }
 
 type SelectionConfirmation struct {

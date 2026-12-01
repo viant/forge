@@ -246,8 +246,9 @@ class ForgeRuntime(
         dataSourceRuntime.readSelectionRows(window, ref, parameters, invocationId)
 
     internal suspend fun readMutationVerificationRows(window: WindowContext, ref: String, parameters: Map<String, Any?>,
-        current: () -> Boolean) =
-        dataSourceRuntime.readSelectionRows(window, ref, parameters, java.util.UUID.randomUUID().toString(), exact = true, current = current)
+        current: () -> Boolean, allowObjectResult: Boolean = false) =
+        dataSourceRuntime.readSelectionRows(window, ref, parameters, java.util.UUID.randomUUID().toString(), exact = true,
+            current = current, allowObjectResult = allowObjectResult)
 
     internal suspend fun readFieldVerification(window: WindowContext, ref: String, parameters: Map<String, Any?>,
         current: () -> Boolean) =

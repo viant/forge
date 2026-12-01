@@ -107,6 +107,7 @@ public struct MutationCommandState: Codable, Sendable, Equatable {
     public let guarded: Bool
     public let pending: Bool
     public let retryAllowed: Bool
+    public let recoveryAvailable: Bool?
     public let error: String?
     public let message: String
     public let invocationId: String
@@ -128,12 +129,14 @@ public struct MutationCommandState: Codable, Sendable, Equatable {
         writerStatus: MutationWriterStatus = .idle,
         syncStatus: MutationSyncStatus = .notStarted,
         warnings: [MutationCommandWarning] = [],
-        members: [String: MutationGroupMemberOutcome]? = nil
+        members: [String: MutationGroupMemberOutcome]? = nil,
+        recoveryAvailable: Bool? = nil
     ) {
         self.phase = phase
         self.guarded = guarded
         self.pending = pending
         self.retryAllowed = retryAllowed
+        self.recoveryAvailable = recoveryAvailable
         self.error = error
         self.message = message
         self.failedStepId = failedStepId
@@ -209,6 +212,7 @@ private struct MutationDispatchFailure: Error {
     var invoked = false
     var lostScope = false
     var unknown = false
+    var recoveryParameters: [String: JSONValue]? = nil
 }
 
 private struct PreparedMutationWriter: Sendable {
@@ -257,6 +261,14 @@ struct AcknowledgedDialogMutation: Sendable {
     let dialogID: String?
     var retryable = true
     var verifying = true
+}
+
+struct RecoverableDialogMutation: Sendable {
+    let operation: MutationOperation
+    let parameters: [String: JSONValue]
+    let submitted: [String: JSONValue]
+    let submittedSuccessFields: [String: JSONValue]
+    var checking = false
 }
 
 private struct PreparedMutationGroupMember: Sendable {
@@ -309,11 +321,78 @@ extension ForgeRuntime {
         let key = mutationCommandKey(windowID: windowID, command: command)
         guard acknowledgedDialogMutations[key] == nil, let state = await mutationCommandStates[key]?.peek(),
               state.phase == .indeterminate || state.phase == .partialFailure else { return false }
+        recoverableDialogMutations.removeValue(forKey: key)
         guardedMutationCommands.remove(key)
         mutationTransportOwners = mutationTransportOwners.filter { $0.value != key }
         mutationSerializationOwners = mutationSerializationOwners.filter { $0.value != key }
         await mutationSignal(key).set(MutationCommandState(message: message))
         return true
+    }
+
+    public func checkMutationOutcome(windowID: String, source: String, command: MutationCommandDef, invocationId: String,
+                                     presentationID: UUID) async -> MutationCommandResult {
+        let key = mutationCommandKey(windowID: windowID, command: command)
+        guard let pending = recoverableDialogMutations[key], !pending.checking, pending.operation.id == invocationId,
+              pending.operation.source == source, pending.operation.presentationID == presentationID,
+              let recovery = pending.operation.root.recovery else { return .init(accepted: false, status: "suppressed") }
+        recoverableDialogMutations[key]?.checking = true
+        let operation = pending.operation
+        let current: @Sendable () async -> Bool = { await self.ownsMutationRecovery(operation) }
+        var message = "The original submission is still unconfirmed."
+        do {
+            guard let metadata = await windowMetadata(id: windowID), await current() else { throw scopeFailure() }
+            await publishMutationState(key, .init(phase: .indeterminate, guarded: true, pending: true, retryAllowed: false,
+                message: "Checking the original submission…", invocationId: invocationId, writerStatus: .indeterminate, recoveryAvailable: true))
+            let rows = try await readMutationVerification(operation, metadata: metadata, readerRef: recovery.dataSourceRef,
+                parameters: pending.parameters, allowObjectResult: true, current: current).map(JSONValue.object)
+            guard await current() else { throw scopeFailure() }
+            let transportKey = mutationTransportKey(windowID: windowID, dataSourceRef: operation.root.dataSourceRef)
+            if rows.count == 1, Self.classifyWriterReceipt(rows, accepted: operation.root.receiptWhen, rejected: operation.root.rejectedWhen) == nil,
+               mutationTransportOwners[transportKey] == key {
+                recoverableDialogMutations.removeValue(forKey: key)
+                defer {
+                    mutationTransportOwners.removeValue(forKey: transportKey)
+                    if acknowledgedDialogMutations[key] == nil {
+                        guardedMutationCommands.remove(key)
+                        mutationSerializationOwners = mutationSerializationOwners.filter { $0.value != key }
+                    }
+                }
+                return await completeMutation(operation: operation, rows: rows, submitted: pending.submitted,
+                    submittedSuccessFields: pending.submittedSuccessFields, dialogID: operation.dialogID)
+            }
+        } catch {
+            guard recoverableDialogMutations[key]?.operation.id == invocationId else { return .init(accepted: false, status: "superseded") }
+            if Task.isCancelled || isForgeCancellationError(error) {
+                message = "The outcome check was cancelled."
+            } else if await !receiptFormPatchIsCurrent(operation) {
+                await discardMutationRecovery(operation)
+                return .init(accepted: false, status: "superseded")
+            } else if (error as? URLError)?.code == .timedOut {
+                message = "The outcome check timed out."
+            } else if (error as NSError).domain == "Forge.DataSource.HTTP" {
+                message = "The outcome reader returned HTTP \((error as NSError).code)."
+            } else {
+                message = "The outcome reader could not return a receipt."
+            }
+        }
+        guard recoverableDialogMutations[key]?.operation.id == invocationId else { return .init(accepted: false, status: "superseded") }
+        recoverableDialogMutations[key]?.checking = false
+        await publishMutationState(key, .init(phase: .indeterminate, guarded: true, retryAllowed: false,
+            message: message, invocationId: invocationId, writerStatus: .indeterminate, recoveryAvailable: true))
+        return .init(accepted: true, status: "indeterminate", invocationId: invocationId, error: message)
+    }
+
+    private func ownsMutationRecovery(_ operation: MutationOperation) async -> Bool {
+        guard recoverableDialogMutations[operation.key]?.operation.id == operation.id,
+              await receiptFormPatchIsCurrent(operation) else { return false }
+        return recoverableDialogMutations[operation.key]?.operation.id == operation.id
+    }
+
+    private func discardMutationRecovery(_ operation: MutationOperation) async {
+        guard recoverableDialogMutations[operation.key]?.operation.id == operation.id else { return }
+        recoverableDialogMutations.removeValue(forKey: operation.key)
+        await publishMutationState(operation.key, .init(phase: .indeterminate, guarded: true, retryAllowed: false,
+            message: "The original submission is still unconfirmed.", invocationId: operation.id, writerStatus: .indeterminate))
     }
 
     public func activateDialogFooter(windowID: String, dialogID: String, sourceDataSourceRef: String, action: ActionDef,
@@ -427,6 +506,20 @@ extension ForgeRuntime {
             selectionFence = nil
         }
         let admittedMetadata = await windowMetadata(id: windowID)
+        if let recovery = command.recovery {
+            let ref = recovery.dataSourceRef
+            let reader = admittedMetadata?.dataSources[ref]
+            let method = (reader?.service?.method ?? reader?.method ?? "GET").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            guard receiptSettlement, command.reviewedScope?.isEmpty == false, command.receiptWhen != nil, command.receiptIdentity == nil,
+                  MutationCommandDef.isPlainID(recovery.parameter), !ref.isEmpty, ref == ref.trimmingCharacters(in: .whitespacesAndNewlines),
+                  ref != targetRef, reader != nil, ["GET", "POST"].contains(method),
+                  command.before?.contains(where: { $0.command.dataSourceRef == ref || $0.cleanup?.dataSourceRef == ref }) != true else {
+                let message = "Recovery requires reviewed receipt settlement, a distinct reader and a named correlation parameter."
+                guardedMutationCommands.remove(key)
+                await publishMutationState(key, .init(phase: .failed, error: message, message: message, writerStatus: .notInvoked))
+                return .init(accepted: false, status: "invalid_payload", error: message)
+            }
+        }
         let admitted = admittedMetadata?.authorizationSnapshot
         if command.reviewedScope != nil,
            await !reviewIsCurrent(command, windowID: windowID, source: sourceDataSourceRef,
@@ -644,13 +737,17 @@ extension ForgeRuntime {
             if command.reviewedScope != nil { await finishReviewedPending(operation, stale: await !reviewIsCurrent(operation)) }
             let cleanupUnconfirmed = warnings.contains { $0.stage == "cleanup" }
             let message = cleanupUnconfirmed ? "\(failure.message) Cleanup could not be confirmed." : failure.message
+            if writerStatus == .indeterminate, let parameters = failure.recoveryParameters, await receiptFormPatchIsCurrent(operation) {
+                recoverableDialogMutations[key] = .init(operation: operation, parameters: parameters, submitted: submitted,
+                    submittedSuccessFields: submittedSuccessFields)
+            }
             await publishMutationState(
                 key,
                 MutationCommandState(
                     phase: unresolved ? .indeterminate : .failed, guarded: unresolved || heldReview, retryAllowed: !unresolved && !heldReview,
                     error: failure.unknown ? nil : failure.message,
                     message: message, invocationId: invocationId, failedStepId: currentStep, writerStatus: writerStatus,
-                    warnings: warnings))
+                    warnings: warnings, recoveryAvailable: recoverableDialogMutations[key] != nil ? true : nil))
             return MutationCommandResult(
                 accepted: admittedWrites || failure.invoked, status: failure.status, invocationId: invocationId, failedStepId: currentStep,
                 error: failure.unknown ? nil : failure.message, warnings: warnings)
@@ -658,6 +755,10 @@ extension ForgeRuntime {
     }
 
     func releaseAcknowledgedDialogMutations(windowID: String, presentationID: UUID) async {
+        let recoveries = recoverableDialogMutations.values.filter {
+            $0.operation.windowID == windowID && $0.operation.presentationID == presentationID
+        }
+        for recovery in recoveries { await discardMutationRecovery(recovery.operation) }
         let retired = acknowledgedDialogMutations.filter {
             $0.value.operation.windowID == windowID && $0.value.operation.presentationID == presentationID
         }
@@ -728,7 +829,8 @@ extension ForgeRuntime {
                 message: "Verifying saved data…", invocationId: invocationId, writerStatus: .succeeded))
             do {
                 guard let metadata = await windowMetadata(id: operation.windowID), await current() else { throw scopeFailure(invoked: true) }
-                let rows = try await readMutationVerification(operation, metadata: metadata, verification: verification, current: current)
+                let rows = try await readMutationVerification(operation, metadata: metadata, readerRef: verification.reader,
+                    parameters: verification.readerParameters, current: current)
                 if await current(), Self.mutationReadbackMatches(rows, verification: verification) {
                     acknowledgedDialogMutations.removeValue(forKey: operation.key)
                     return await completeMutation(operation: operation, rows: acknowledged.rows, submitted: acknowledged.submitted,
@@ -781,12 +883,13 @@ extension ForgeRuntime {
     }
 
     private func readMutationVerification(_ operation: MutationOperation, metadata: WindowMetadata,
-                                          verification: MutationReadback, current: @escaping @Sendable () async -> Bool) async throws -> [[String: JSONValue]] {
+                                          readerRef: String, parameters: [String: JSONValue], allowObjectResult: Bool = false,
+                                          current: @escaping @Sendable () async -> Bool) async throws -> [[String: JSONValue]] {
         let race = MutationRace<Result<[[String: JSONValue]], Error>>()
         let reader = Task {
             do {
-                let rows = try await readPreparedSelection(windowID: operation.windowID, metadata: metadata, ref: verification.reader,
-                    parameters: verification.readerParameters, invocationId: UUID().uuidString, useExactParameters: true, current: current)
+                let rows = try await readPreparedSelection(windowID: operation.windowID, metadata: metadata, ref: readerRef,
+                    parameters: parameters, invocationId: UUID().uuidString, useExactParameters: true, allowObjectResult: allowObjectResult, current: current)
                 await race.resolve(.success(rows))
             } catch {
                 await race.resolve(.failure(error))
@@ -1409,6 +1512,13 @@ extension ForgeRuntime {
         }
         let input = try prepared ?? prepareMutationWriter(
             command, invocation: invocation, scope: scope, extras: extras, receipts: receipts, compensating: compensating)
+        let recoveryParameters: [String: JSONValue]?
+        if !child, let recovery = command.recovery {
+            guard let value = input.parameters[recovery.parameter], mutationIdentity(value, path: nil) != nil else {
+                throw MutationDispatchFailure(status: "invalid_payload", message: "The final writer requires a correlation value for recovery.")
+            }
+            recoveryParameters = [recovery.parameter: value]
+        } else { recoveryParameters = nil }
         guard await operationIsCurrent(operation) else { throw scopeFailure() }
         if ordered, !compensating, let fresh = await mutationScope(windowID: windowID, source: source) {
             guard await presentationIsCurrent(operation) else { throw scopeFailure() }
@@ -1485,15 +1595,16 @@ extension ForgeRuntime {
             throw MutationDispatchFailure(
                 status: "indeterminate",
                 message: "The writer outcome is unknown because the client stopped waiting or received no invocation receipt.", invoked: true,
-                unknown: true)
+                unknown: true, recoveryParameters: recoveryParameters)
         }
         switch outcome {
         case .notInvoked: throw scopeFailure()
         case .succeeded(let rows):
             if child && !grouped && operation.root.reviewedScope == nil, await !operationIsCurrent(operation) { throw scopeFailure(invoked: true) }
             if !compensating, (command.receiptWhen != nil || command.rejectedWhen != nil),
-               let failure = Self.classifyWriterReceipt(rows ?? [], accepted: command.receiptWhen, rejected: command.rejectedWhen) {
+               var failure = Self.classifyWriterReceipt(rows ?? [], accepted: command.receiptWhen, rejected: command.rejectedWhen) {
                 retainLease = failure.unknown
+                if failure.unknown { failure.recoveryParameters = recoveryParameters }
                 throw failure
             }
             var verification = input.verification

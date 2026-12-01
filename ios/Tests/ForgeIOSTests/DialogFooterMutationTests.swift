@@ -532,8 +532,8 @@ extension DialogFooterMutationTests {
 }
 
 extension DialogFooterMutationTests {
-    private func receiptPatchWindow(confirm: Bool = false, subject: String = "user") throws -> WindowMetadata {
-        let command: [String: Any] = [
+    private func receiptPatchWindow(confirm: Bool = false, subject: String = "user", recovery: Bool = false) throws -> WindowMetadata {
+        var command: [String: Any] = [
             "commandId": "stage", "dataSourceRef": "writer", "prepare": "stage",
             "receiptWhen": ["source": "collection", "field": "0.status", "equals": "accepted"],
             "rejectedWhen": ["source": "collection", "field": "0.status", "equals": "rejected"],
@@ -541,8 +541,12 @@ extension DialogFooterMutationTests {
             "settledFormPatchFields": ["file", "url"], "confirm": confirm ? "Stage?" : "",
             "reviewedScope": [["parameter": "owner", "source": "windowForm", "field": "owner"]]
         ]
+        if recovery {
+            command["invocationParameter"] = "RequestId"
+            command["recovery"] = ["dataSourceRef": "session", "parameter": "RequestId"]
+        }
         let json: [String: Any] = [
-            "view": ["content": [:]], "dataSource": ["draft": [:], "writer": [:]],
+            "view": ["content": [:]], "dataSource": ["draft": [:], "writer": [:], "session": [:]],
             "authorizationSnapshot": ["principal": ["subject": subject]],
             "dialogs": [["id": "editor", "fetchOnOpen": false, "dataSourceRef": "draft",
                         "content": ["containers": [["dataSourceRef": "draft", "mutationCommand": command]]]]],
@@ -564,14 +568,49 @@ extension DialogFooterMutationTests {
         return try JSONDecoder().decode(WindowMetadata.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
-    private func receiptPatchSetup(confirm: Bool = false) async throws -> (ForgeRuntime, String, UUID, MutationCommandDef) {
-        let runtime = ForgeRuntime(), metadata = try receiptPatchWindow(confirm: confirm)
+    private func receiptPatchSetup(confirm: Bool = false, recovery: Bool = false) async throws -> (ForgeRuntime, String, UUID, MutationCommandDef) {
+        let runtime = ForgeRuntime(), metadata = try receiptPatchWindow(confirm: confirm, recovery: recovery)
         let id = await runtime.openWindowInline(key: "files", title: "Files", metadata: metadata).id
         let command = try XCTUnwrap(metadata.dialogs.first?.content?.containers.first?.mutationCommand)
         await runtime.setWindowFormValue(windowID: id, values: ["owner": .string("original")], bumpPrefillRevision: false)
         _ = await runtime.presentDialog(windowID: id, dialogID: "editor", parameters: ["owner": .string("original")])
         let state = await runtime.dialogState(windowID: id, dialogID: "editor")
         return (runtime, id, try XCTUnwrap(state.presentationID), command)
+    }
+
+    func testRecoveryReadsTheOriginalCorrelationAndKeepsTheWriteGuardUntilConfirmation() async throws {
+        let (runtime, id, presentation, command) = try await receiptPatchSetup(recovery: true)
+        let calls = FooterWrites()
+        await runtime.setDataSourceForm(windowID: id, dataSourceRef: "draft", values: ["file": .string("pending")])
+        await runtime.registerDataSourceLoader { request in
+            await calls.record(request.dataSourceRef, request.input.parameters)
+            let count = await calls.calls.count
+            if count < 3 { return .init(rows: [["status": .string("working")]]) }
+            XCTAssertTrue(request.bypassCache)
+            return .init(rows: [["status": .string("accepted"), "url": .string("/item"), "proof": .string("proof")]])
+        }
+        let unknown = await runtime.executeMutationCommand(windowID: id, sourceDataSourceRef: "draft",
+            command: command, dialogID: "editor", dialogPresentationID: presentation)
+        XCTAssertEqual(unknown.status, "indeterminate")
+        let pending = await runtime.mutationCommandState(windowID: id, command: command)
+        XCTAssertEqual(pending.recoveryAvailable, true)
+        XCTAssertTrue(pending.guarded)
+        let wrong = await runtime.checkMutationOutcome(windowID: id, source: "draft", command: command,
+            invocationId: "other", presentationID: presentation)
+        XCTAssertEqual(wrong.status, "suppressed")
+        let waiting = await runtime.checkMutationOutcome(windowID: id, source: "draft", command: command,
+            invocationId: unknown.invocationId, presentationID: presentation)
+        XCTAssertEqual(waiting.status, "indeterminate")
+        let recovered = await runtime.checkMutationOutcome(windowID: id, source: "draft", command: command,
+            invocationId: unknown.invocationId, presentationID: presentation)
+        XCTAssertEqual(recovered.status, "succeeded")
+        let attempts = await calls.calls
+        XCTAssertEqual(attempts.map(\.0), ["writer", "session", "session"])
+        XCTAssertEqual(attempts[0].1["RequestId"], .string(unknown.invocationId))
+        XCTAssertEqual(attempts[1].1, ["RequestId": .string(unknown.invocationId)])
+        XCTAssertEqual(attempts[1].1, attempts[2].1)
+        let form = await runtime.dataSourceForm(windowID: id, dataSourceRef: "draft")
+        XCTAssertEqual(form, ["file": .null, "url": .string("/item"), "proof": .string("proof")])
     }
 
     func testReceiptSettlementUsesEachAcknowledgedInvocationOnTheOriginalDraft() async throws {

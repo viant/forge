@@ -25,14 +25,17 @@ export function dialogDataSourceRefs(dialog = {}, definitions = {}, primary = ''
                 }
                 continue;
             }
+            if (command && key === 'recovery') {
+                addDeferredRef(child?.dataSourceRef);
+                continue;
+            }
             walk(child, ['submit', 'mutationCommand', 'mutation', 'command'].includes(key));
         }
     }
     walk(dialog.content);
     for (const ref of refs) add(definitions[ref]?.dataSourceRef);
-    // A footer writer can be absent from the dialog body. Reuse window-owned
-    // sources and their ancestors so the dialog never installs a second consumer.
-    function addFooterRef(value) {
+    // Reuse window-owned sources and their ancestors for deferred command reads and writes.
+    function addDeferredRef(value) {
         let ref = typeof value === 'string' ? value.trim() : '';
         while (ref && ref !== primary && definitions[ref] && !refs.has(ref) && !owned.has(ref)) {
             refs.add(ref);
@@ -40,7 +43,7 @@ export function dialogDataSourceRefs(dialog = {}, definitions = {}, primary = ''
         }
     }
     for (const action of Array.isArray(dialog.actions) ? dialog.actions : []) {
-        visitCommandDataSourceRefs(action?.mutationCommand, addFooterRef);
+        visitCommandDataSourceRefs(action?.mutationCommand, addDeferredRef);
     }
     return [...refs];
 }

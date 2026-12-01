@@ -180,6 +180,52 @@ class OrderedMutationCommandTest {
         }
     }
 
+    @Test fun ambiguousFinalWriteRecoversOnlyThroughTheCapturedPreparationId() = runBlocking {
+        ActionHookRuntime.testScriptEvaluator = { script ->
+            val js = QuickJs.create(Dispatchers.Default)
+            try { js.evaluate<String>(script) } finally { js.close() }
+        }
+        val command = child("save").copy(
+            before = listOf(stageA.copy(cleanup = null)), payload = receiptPayload("first"),
+            receiptWhen = DashboardConditionDef(source = "collection", field = "0.status", equals = JsonPrimitive("completed")),
+            reviewedScope = listOf(MutationReviewedScopeDef("ownerId", "windowForm", "ownerId")),
+            settledFormPatch = "settle", settledFormPatchSource = "receipt", settledFormPatchFields = listOf("file", "url"),
+            recovery = MutationRecoveryDef("unused", "invocation"))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val f = Fixture(scope, receiptCommand = command)
+            f.window.signals.form(f.window.identity.windowFormId()).set(mapOf("ownerId" to 7))
+            assertTrue(f.runtime.presentDialog(f.window.windowId, "editor", mapOf("ownerId" to 7)))
+            val presentation = f.window.dialogSignal("editor").peek()
+            f.source.setForm(mapOf("file" to "selected", "url" to "before"))
+            f.loader { request ->
+                when (request.dataSourceRef) {
+                    "first" -> listOf(mapOf("token" to 7))
+                    "unused" -> if (f.calls.size < 4) listOf(mapOf("status" to "pending"))
+                        else listOf(mapOf("status" to "completed", "url" to "https://fixture.invalid/item", "proof" to "receipt"))
+                    else -> listOf(mapOf("status" to "pending"))
+                }
+            }
+            val unknown = startControlMutation(f.runtime, f.window, f.source, command, emptyMap(), this, "editor") { true }.await()
+            assertEquals("indeterminate", unknown.status)
+            assertTrue(f.runtime.mutationCommands.state(f.window.windowId, command).recoveryAvailable)
+            assertEquals("suppressed", f.runtime.mutationCommands.checkOutcome(f.runtime, f.window, f.source, command, "other", presentation).status)
+            assertEquals("indeterminate", f.runtime.mutationCommands.checkOutcome(f.runtime, f.window, f.source, command, unknown.invocationId, presentation).status)
+            assertTrue(f.runtime.mutationCommands.state(f.window.windowId, command).guarded)
+            assertEquals("succeeded", f.runtime.mutationCommands.checkOutcome(f.runtime, f.window, f.source, command, unknown.invocationId, presentation).status)
+            assertEquals(listOf("first", "save", "unused", "unused"), f.refs())
+            val staged = f.calls[0].input.parameters["id"]
+            assertEquals(staged, f.calls[1].input.parameters["invocation"])
+            assertEquals(mapOf("invocation" to staged), f.calls[2].input.parameters)
+            assertEquals(f.calls[2].input.parameters, f.calls[3].input.parameters)
+            assertEquals("receipt", f.source.peekForm()["proof"])
+            assertFalse(f.runtime.mutationCommands.state(f.window.windowId, command).guarded)
+        } finally {
+            ActionHookRuntime.testScriptEvaluator = null
+            scope.cancel()
+        }
+    }
+
     @Test fun confirmedStagesCleanInReverseAndPrimaryCauseSurvivesCleanupFailure() = runBlocking { fixture {
         val rejection = IllegalArgumentException("version conflict")
         val secondary = IllegalStateException("already removed")

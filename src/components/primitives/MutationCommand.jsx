@@ -5,7 +5,7 @@ import {Alert, Button} from '@blueprintjs/core';
 import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
 import {executeCommand, getMutationCommandState, resetMutationCommandState, subscribeMutationCommand} from './primitiveMutation.js';
 import {usePredicateSignals} from './usePredicateSignals.js';
-import {commandGuardKey, discardCommandVerification, retryCommandVerification, stableContextOwner} from './commandExecutor.js';
+import {commandGuardKey, discardCommandRecovery, discardCommandVerification, recoverIndeterminateCommand, retryCommandVerification, stableContextOwner} from './commandExecutor.js';
 import DisabledActionShell from '../DisabledActionShell.jsx';
 import {findDialogSignal, protectedWindowEpoch} from '../../core/store/signals.js';
 import {getLogger} from '../../utils/logger.js';
@@ -27,7 +27,9 @@ function useBoundMutationCommandState(context, command) {
   const authority = context?.signals?.authorization?.value ?? context?.authorization;
   const epoch = context?.identity?.protectedWindow ? protectedWindowEpoch(context.identity.windowId) : undefined;
   const verification = command?.reconcile?.verify ? command.reconcile : null;
-  const binding = React.useMemo(() => ({context, command}), [owner, key, command?.dataSourceRef, authority, epoch, verification]);
+  const recovery = command?.recovery;
+  const binding = React.useMemo(() => ({context, command}), [owner, key, command?.dataSourceRef, authority, epoch, verification,
+    recovery?.dataSourceRef, recovery?.parameter]);
   React.useLayoutEffect(() => {
     resetMutationCommandState(binding.context, binding.command);
     return subscribeMutationCommand(binding.context, binding.command, setState);
@@ -64,15 +66,18 @@ export default function MutationCommand({command, context, extras = {}, disabled
     return () => {
       liveBinding.current = null;
       if (binding.command.reconcile?.verify) discardCommandVerification(binding.context, binding.command, binding);
+      if (binding.command.recovery) discardCommandRecovery(binding.context, binding.command, binding);
     };
   }, [binding]);
   const retry = belongsHere && state.phase === 'verification_failed';
-  const triggerDisabled = retry ? disabled : blocked || busy;
+  const recover = belongsHere && state.phase === 'indeterminate' && state.recoveryAvailable === true;
+  const triggerDisabled = recover ? disabled || state.pending : retry ? disabled : blocked || busy;
   const statusMessage = !belongsHere ? (state.guarded ? (['indeterminate', 'partial_failure', 'verification_failed'].includes(state.phase)
     ? 'A previous submission needs verification before retrying.' : 'Another submission is in progress.') : '') : state.message || ({validating: 'Validating…', confirming: 'Awaiting confirmation…', preparing: 'Preparing…', pending: 'Saving…', indeterminate: 'Outcome unknown; refresh authoritative data before retrying.'}[state.phase]) || (state.guarded ? 'Working…' : '');
   const invoke = () => {
     mutationLog.debug('activate', {commandId: command?.commandId, dataSourceRef: command?.dataSourceRef, blocked, busy, phase: state.phase, guarded: getMutationCommandState(context, command).guarded});
     if (triggerDisabled) return;
+    if (recover) return recoverIndeterminateCommand(context, command, binding);
     if (retry) return retryCommandVerification(context, command, binding);
     activatedPresentation.current = {props: presentation, binding};
     commandPromise.current = executeCommand(context, command, extras, {onSettled, dialogId, closeOnSuccess, presentationToken: binding, isPresent: () => liveBinding.current === binding, confirm: (message) => new Promise((resolve) => {
@@ -96,9 +101,9 @@ export default function MutationCommand({command, context, extras = {}, disabled
   useRegisteredControlActions({...operationMeta,controlId:command?.commandId?`${command.commandId}:cancel`:null},()=>({visible:confirmOpen&&isLiveControlVisible(operationRoot.current),disabled:!confirmOpen,readOnly:false,actions:{click:()=>{settleConfirmation(false);return commandPromise.current;}}}),`${confirmOpen}`);
 
   return (
-    <div ref={operationRoot} style={{display:'contents'}}><DisabledActionShell reason={retry ? '' : blockedExplanation} label={command?.label || 'Action'} className="forge-mutation-command">
-      {retry ? <Button className={command?.className} data-forge-part="button" intent={command?.intent || undefined}
-        disabled={triggerDisabled} onClick={invoke}>Retry verification</Button> : renderTrigger ? renderTrigger({invoke, disabled: blocked || busy, pending: state.phase === 'pending'}) :
+    <div ref={operationRoot} style={{display:'contents'}}><DisabledActionShell reason={retry || recover ? '' : blockedExplanation} label={command?.label || 'Action'} className="forge-mutation-command">
+      {retry || recover ? <Button className={command?.className} data-forge-part="button" intent={command?.intent || undefined}
+        disabled={triggerDisabled} onClick={invoke}>{recover ? 'Check outcome' : 'Retry verification'}</Button> : renderTrigger ? renderTrigger({invoke, disabled: blocked || busy, pending: state.phase === 'pending'}) :
         <Button className={command?.className} data-forge-part="button" icon={command?.icon || undefined} aria-label={command?.label || 'Save'} title={!valid ? command.invalidMessage || 'This action is not currently valid.' : command?.label || undefined} intent={command?.intent || undefined} loading={state.phase === 'pending'} disabled={blocked || busy} onClick={invoke}>{command?.hideLabel ? null : children || command?.label || 'Save'}</Button>}
       <span className="forge-mutation-command__status" data-command-phase={(belongsHere || state.guarded ? state.phase : 'idle') || 'idle'} aria-live="polite">{statusMessage}</span>
       <Alert isOpen={confirmOpen} intent={command?.intent === 'danger' ? 'danger' : 'primary'} confirmButtonText={children || command?.label || 'Confirm'} cancelButtonText="Cancel" onCancel={() => settleConfirmation(false)} onConfirm={() => settleConfirmation(true)}>{confirmMessage}</Alert>

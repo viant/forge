@@ -66,6 +66,16 @@ public struct MutationReviewedScopeDef: Codable, Sendable, Equatable {
     }
 }
 
+public struct MutationRecoveryDef: Codable, Sendable {
+    public let dataSourceRef: String
+    public let parameter: String
+
+    public init(dataSourceRef: String, parameter: String) {
+        self.dataSourceRef = dataSourceRef
+        self.parameter = parameter
+    }
+}
+
 public final class MutationCommandDef: Codable, @unchecked Sendable {
     public let serializationGroup: String?
     let beforeValidationError: String?
@@ -88,6 +98,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
     public let validateWhen: DashboardConditionDef?
     public let receiptWhen: DashboardConditionDef?
     public let rejectedWhen: DashboardConditionDef?
+    public let recovery: MutationRecoveryDef?
     public let receiptIdentity: MutationReceiptIdentityDef?
     public let reviewedScope: [MutationReviewedScopeDef]?
     public let clearFormFields: [String]
@@ -141,7 +152,8 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         refresh: [RefreshSpec] = [],
         settledFormPatch: String? = nil,
         settledFormPatchSource: String? = nil,
-        settledFormPatchFields: [String]? = nil
+        settledFormPatchFields: [String]? = nil,
+        recovery: MutationRecoveryDef? = nil
     ) {
         self.beforeValidationError = Self.validateBefore(before, root: commandId ?? dataSourceRef, fields: clearFormFields, successFormState: successFormState, receiptWhen: receiptWhen, rejectedWhen: rejectedWhen, receiptIdentity: receiptIdentity, reconcile: reconcile)
         self.before = before
@@ -164,6 +176,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         self.validateWhen = validateWhen
         self.receiptWhen = receiptWhen
         self.rejectedWhen = rejectedWhen
+        self.recovery = recovery
         self.reviewedScope = reviewedScope
         self.receiptIdentity = receiptIdentity
         self.clearFormFields = clearFormFields
@@ -291,7 +304,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
                 }
                 guard child.group == nil, child.before?.isEmpty != false, child.confirm?.isEmpty != false, child.confirmSelection == nil,
                       child.serializationGroup?.isEmpty != false, child.reconcile == nil, child.refresh.isEmpty,
-                      child.pendingState.isEmpty, child.successState.isEmpty, child.successFormState.isEmpty, child.settledFormPatch == nil, child.settledFormPatchSource == nil, child.settledFormPatchFields == nil, child.resultState.isEmpty, child.errorState.isEmpty,
+                      child.pendingState.isEmpty, child.successState.isEmpty, child.successFormState.isEmpty, child.settledFormPatch == nil, child.settledFormPatchSource == nil, child.settledFormPatchFields == nil, child.recovery == nil, child.resultState.isEmpty, child.errorState.isEmpty,
                       child.clearFormFields.isEmpty, child.cleanupState.isEmpty, child.indeterminateState.isEmpty else {
                     return "The root command owns confirmation, sequencing and UI synchronization."
                 }
@@ -322,7 +335,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
             guard child.group == nil, child.before == nil, child.confirm == nil, child.confirmSelection == nil,
                   child.serializationGroup == nil, child.reconcile == nil, child.refresh.isEmpty,
                   child.pendingState.isEmpty, child.successState.isEmpty, child.successFormState.isEmpty, child.settledFormPatch == nil,
-                  child.settledFormPatchSource == nil, child.settledFormPatchFields == nil,
+                  child.settledFormPatchSource == nil, child.settledFormPatchFields == nil, child.recovery == nil,
                   child.resultState.isEmpty, child.errorState.isEmpty, child.clearFormFields.isEmpty,
                   child.cleanupState.isEmpty, child.indeterminateState.isEmpty else {
                 return "The command group owns confirmation and UI synchronization."
@@ -344,7 +357,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
     private enum CodingKeys: String, CodingKey {
         case before, group, commandId, serializationGroup, label, icon, hideLabel, intent, confirm, confirmSelection, invalidMessage, timeoutMs
         case invocationParameter, dataSourceRef, parameters, payload, prepare, validateWhen, receiptWhen, rejectedWhen, receiptIdentity, reviewedScope
-        case settledFormPatch, settledFormPatchSource, settledFormPatchFields
+        case settledFormPatch, settledFormPatchSource, settledFormPatchFields, recovery
         case clearFormFields, cleanupState, pendingState, resultState, successState, successFormState, errorState, indeterminateState, reconcile, refresh
     }
 
@@ -376,6 +389,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         receiptWhen = cleanup ? try values.decodeIfPresent(DashboardConditionDef.self, forKey: .receiptWhen)
             : try values.decodeIfPresent(WriterReceiptCondition.self, forKey: .receiptWhen)?.value
         rejectedWhen = try values.decodeIfPresent(WriterReceiptCondition.self, forKey: .rejectedWhen)?.value
+        recovery = try values.decodeIfPresent(MutationRecoveryDef.self, forKey: .recovery)
         reviewedScope = try values.decodeIfPresent([MutationReviewedScopeDef].self, forKey: .reviewedScope)
         receiptIdentity = try values.decodeIfPresent(MutationReceiptIdentityDef.self, forKey: .receiptIdentity)
         clearFormFields = try values.decodeIfPresent([String].self, forKey: .clearFormFields) ?? []
@@ -410,7 +424,7 @@ extension ActionDef {
             clearFormFields: command.clearFormFields, cleanupState: command.cleanupState, pendingState: command.pendingState, successState: command.successState, successFormState: command.successFormState, resultState: command.resultState,
             errorState: command.errorState, indeterminateState: command.indeterminateState, reconcile: command.reconcile, refresh: command.refresh,
             settledFormPatch: command.settledFormPatch, settledFormPatchSource: command.settledFormPatchSource,
-            settledFormPatchFields: command.settledFormPatchFields)
+            settledFormPatchFields: command.settledFormPatchFields, recovery: command.recovery)
     }
 }
 

@@ -52,7 +52,8 @@ data class MutationCommandState(
     val failedStepId: String? = null,
     val members: Map<String, MutationGroupMemberOutcome> = emptyMap(),
     internal val presentation: java.lang.ref.WeakReference<DialogState>? = null,
-    internal val authorization: Map<String, JsonElement>? = null
+    internal val authorization: Map<String, JsonElement>? = null,
+    val recoveryAvailable: Boolean = false
 )
 
 data class MutationCommandResult(
@@ -84,6 +85,7 @@ class MutationCommandRuntime {
     private val activeGroups = mutableSetOf<String>()
     private val transportGuards = mutableMapOf<String, String>()
     private val readbacks = mutableMapOf<String, AcknowledgedReadback>()
+    private val recoveries = mutableMapOf<String, RecoverableMutation>()
 
     private fun stateSignal(key: String) = states.computeIfAbsent(key) { Signal(MutationCommandState()) }
 
@@ -97,6 +99,7 @@ class MutationCommandRuntime {
         return mutex.withLock {
             val phase = states[key]?.peek()?.phase
             if (phase != MutationCommandPhase.Indeterminate && phase != MutationCommandPhase.PartialFailure) return@withLock false
+            recoveries.remove(key)
             commandGuards.remove(key)?.let(activeGroups::remove)
             transportGuards.entries.removeAll { it.value == key }
             stateSignal(key).set(MutationCommandState(message = message))
@@ -164,6 +167,17 @@ class MutationCommandRuntime {
         command.receiptDefinitionError?.let { return MutationCommandResult(false, "invalid", error = it) }
         command.successFormDefinitionError?.let { return MutationCommandResult(false, "invalid", error = it) }
         command.receiptFormDefinitionError?.let { return MutationCommandResult(false, "invalid_payload", error = it) }
+        command.recovery?.let { recovery ->
+            val ref = recovery.dataSourceRef
+            val reader = window.metadata.peek()?.dataSources?.get(ref)
+            val method = (reader?.service?.method ?: reader?.method ?: "GET").trim().uppercase()
+            if (!scoped || !command.settlesFromReceipt || command.receiptWhen == null || command.receiptIdentity != null ||
+                reader == null || ref.isBlank() || ref != ref.trim() || ref == targetRef || method !in setOf("GET", "POST") ||
+                !safeFormField(recovery.parameter) || command.before.any { it.command.dataSourceRef == ref || it.cleanup?.dataSourceRef == ref }) {
+                return MutationCommandResult(false, "invalid_payload",
+                    error = "Recovery requires reviewed receipt settlement, a distinct reader and a named correlation parameter.")
+            }
+        }
         if (command.settledFormPatch != null && (command.settledFormPatch.isBlank() ||
                 presentation?.open != true || !presentationCurrent() || (!command.settlesFromReceipt && command.reconcile?.verify == null))) {
             val evidence = if (command.settlesFromReceipt) "a confirmed writer receipt" else "verified readback"
@@ -355,6 +369,9 @@ class MutationCommandRuntime {
         var last = MutationCommandState(writerStatus = MutationWriterStatus.NotInvoked)
         private fun rootState(state: MutationCommandState) = if (grouped) {
             state.copy(invocationId = rootInvocationId, presentation = presentation, authorization = authorization)
+        } else if (root.recovery != null) {
+            state.copy(invocationId = if (ordered) rootInvocationId else state.invocationId, presentation = presentation,
+                authorization = authorization, writerStatus = if (ordered && !rootDispatched) MutationWriterStatus.NotInvoked else state.writerStatus)
         } else if (root.reconcile?.verify != null) {
             state.copy(presentation = presentation, authorization = authorization)
         } else if (!ordered) {
@@ -855,7 +872,18 @@ class MutationCommandRuntime {
         val submittedIds: Set<Any>?
         val verification: PreparedMutationReadback?
         val readTransport = runtime.selectionReadTransport
+        val recovery = command.recovery
+        val correlation: JsonPrimitive?
         try {
+            correlation = recovery?.let {
+                val value = JsonUtil.anyToElement(parameters[it.parameter]) as? JsonPrimitive
+                val number = value?.content?.toDoubleOrNull()
+                require(value != null && (if (value.isString) value.content.isNotBlank()
+                    else number != null && number % 1 == 0.0 && kotlin.math.abs(number) <= 9_007_199_254_740_991.0)) {
+                    "The final writer requires a correlation value for recovery."
+                }
+                value
+            }
             captured = preparedGroup?.parameters ?: if (identity != null && (identity.generated != true || command.reconcile?.verify != null))
                 target.snapshotCommandParameters(parameters) else null
             submittedIds = if (preparedGroup != null) preparedGroup.submittedIds else captured?.let { identity?.capture(it) }
@@ -900,6 +928,17 @@ class MutationCommandRuntime {
         val reviewedDispatch = if (lease.reviewed || (lease.root.settlesFromReceipt && !lease.cleaningUp)) {
             ReviewedWriterDispatch({ lease.admitted() && (lease.cleaningUp || lease.receiptDraftCurrent(source)) }) { lease.attempted = true }
         } else null
+        suspend fun retainRecovery(): Boolean {
+            if (recovery == null || correlation == null || reviewedDispatch?.dispatched != true ||
+                !lease.admitted() || !lease.receiptDraftCurrent(source)) return false
+            val reader = window.metadata.peek()?.dataSources?.get(recovery.dataSourceRef) ?: return false
+            return mutex.withLock {
+                if (transportGuards[transport] != lease.key || !lease.admitted() || !lease.receiptDraftCurrent(source)) return@withLock false
+                recoveries[lease.key] = RecoverableMutation(lease, source, target, invocationId, recovery.dataSourceRef, reader,
+                    mapOf(recovery.parameter to JsonUtil.elementToAny(correlation)), transport, readTransport)
+                true
+            }
+        }
         val writer = try {
             // A confirmation or transport lease can suspend. Admit the exact reviewed selection
             // and enqueue its prepared input under the form's file-selection lock.
@@ -951,7 +990,7 @@ class MutationCommandRuntime {
                     MutationCommandResult(true, "indeterminate", invocationId, "Command was cancelled after dispatch. Verify its outcome.", cause = cancelled)
                 publish(MutationCommandState(phase = MutationCommandPhase.Indeterminate, guarded = true,
                     retryAllowed = false, invocationId = invocationId, writerStatus = MutationWriterStatus.Indeterminate,
-                    message = "Command was cancelled after dispatch. Verify its outcome."))
+                    message = "Command was cancelled after dispatch. Verify its outcome.", recoveryAvailable = retainRecovery()))
                 if (!groupMember && lease.admitted()) lease.applyWindowState(runtime, window.windowId, command.indeterminateState)
             }
             throw cancelled
@@ -1038,7 +1077,8 @@ class MutationCommandRuntime {
                     retryAllowed = false,
                     message = message,
                     invocationId = invocationId,
-                    writerStatus = MutationWriterStatus.Indeterminate
+                    writerStatus = MutationWriterStatus.Indeterminate,
+                    recoveryAvailable = retainRecovery()
                 ))
                 MutationCommandResult(true, "indeterminate", invocationId, error = writer.message, cause = writer.cause)
             }
@@ -1059,7 +1099,86 @@ class MutationCommandRuntime {
         var retryable = true
     }
 
+    private class RecoverableMutation(
+        val lease: CommandLease, val source: DataSourceContext, val target: DataSourceContext, val invocationId: String,
+        val reader: String, val readerDefinition: DataSourceDef, val parameters: Map<String, Any?>,
+        val writerTransport: String, val readerTransport: Any?, var checking: Boolean = false
+    )
+
+    internal suspend fun checkOutcome(runtime: ForgeRuntime, window: WindowContext, source: DataSourceContext,
+        command: MutationCommandDef, invocationId: String, presentation: DialogState?): MutationCommandResult {
+        val key = commandKey(window.windowId, command)
+        val pending = mutex.withLock {
+            val candidate = recoveries[key]
+            if (candidate == null || candidate.checking || candidate.invocationId != invocationId ||
+                candidate.source !== source || candidate.lease.origin !== presentation || states[key]?.peek()?.phase != MutationCommandPhase.Indeterminate)
+                return MutationCommandResult(false, "suppressed")
+            candidate.checking = true
+            candidate
+        }
+        val lease = pending.lease
+        fun current() = lease.admitted() && lease.receiptDraftCurrent(source) && runtime.selectionReadTransport === pending.readerTransport &&
+            window.metadata.peek()?.dataSources?.get(pending.reader) === pending.readerDefinition
+        suspend fun unconfirmed(message: String, cause: Throwable? = null): MutationCommandResult = mutex.withLock {
+            if (recoveries[key] !== pending) return@withLock MutationCommandResult(false, "superseded")
+            val stillCurrent = current()
+            if (!stillCurrent) recoveries.remove(key) else pending.checking = false
+            stateSignal(key).set(stateSignal(key).peek().copy(pending = false, recoveryAvailable = stillCurrent, message = message))
+            MutationCommandResult(stillCurrent, if (stillCurrent) "indeterminate" else "superseded", invocationId, message, cause = cause)
+        }
+        if (!current()) return unconfirmed("The original submission is still unconfirmed.")
+        mutex.withLock {
+            if (recoveries[key] !== pending) return MutationCommandResult(false, "superseded")
+            stateSignal(key).set(stateSignal(key).peek().copy(pending = true, message = "Checking the original submission…"))
+        }
+        val rows = try {
+            withTimeout(lease.root.timeout()) {
+                runtime.readMutationVerificationRows(window, pending.reader, pending.parameters, ::current, allowObjectResult = true)
+            }
+        } catch (timeout: TimeoutCancellationException) {
+            return unconfirmed("The outcome check timed out.", timeout)
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) { unconfirmed("The outcome check was cancelled.", cancelled) }
+            throw cancelled
+        } catch (error: Exception) {
+            val message = if (error is HttpResponseException) "The outcome reader returned HTTP ${error.status}."
+                else "The outcome reader could not return a receipt."
+            return unconfirmed(message, error)
+        }
+        val records = JsonArray(rows.map { JsonUtil.anyToElement(it) })
+        if (records.size != 1 || confirmedWriterOutcome(lease.root, records, cleanup = false, submittedIds = null) !is MutationWriterOutcome.Succeeded)
+            return unconfirmed("The original submission is still unconfirmed.")
+        val acknowledged = mutex.withLock {
+            if (recoveries[key] !== pending || !current() || transportGuards[pending.writerTransport] != key) false
+            else {
+                recoveries.remove(key)
+                lease.rootAcknowledged = true
+                true
+            }
+        }
+        if (!acknowledged) return unconfirmed("The original submission is still unconfirmed.")
+        return try {
+            lease.acknowledgeReview()
+            val result = completeWriter(runtime, window, source, pending.target, lease.root, lease, invocationId, records, pending.writerTransport)
+            if (result.status == "succeeded" && lease.admitted()) {
+                source.clearSubmittedFormFields(lease.submittedFields.filterKeys { it in lease.root.clearFormFields }, lease.presentationCurrent)
+                if (lease.closeDialogId != null && presentation != null) runtime.closeDialog(window.windowId, lease.closeDialogId, presentation)
+            }
+            result
+        } finally {
+            withContext(NonCancellable) { lease.finish() }
+        }
+    }
+
     internal suspend fun retireReadbacks(windowId: String, presentation: DialogState? = null) = mutex.withLock {
+        val recoveryKeys = recoveries.filterValues {
+            it.lease.windowId == windowId && (presentation == null || it.lease.origin === presentation)
+        }.keys
+        for (key in recoveryKeys) {
+            recoveries.remove(key)
+            val signal = stateSignal(key)
+            signal.set(signal.peek().copy(pending = false, recoveryAvailable = false))
+        }
         val retired = readbacks.entries.filter { (_, pending) ->
             pending.lease.windowId == windowId && !pending.verifying &&
                 (presentation == null || pending.presentation === presentation)

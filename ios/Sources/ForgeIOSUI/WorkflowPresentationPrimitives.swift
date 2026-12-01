@@ -587,6 +587,8 @@ struct MutationCommandButton: View {
     @State private var confirmationVisible = false
     @State private var confirmationReply: CheckedContinuation<Bool, Never>?
 
+    private var checkingOutcomeAvailable: Bool { state.phase == .indeterminate && state.recoveryAvailable == true }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button {
@@ -595,14 +597,17 @@ struct MutationCommandButton: View {
                 if state.pending {
                     ProgressView().controlSize(.small)
                 }
-                if state.phase == .verificationFailed && state.retryAllowed {
+                if checkingOutcomeAvailable {
+                    Text("Check outcome")
+                } else if state.phase == .verificationFailed && state.retryAllowed {
                     Text("Retry verification")
                 } else if !(dialogFooter?.action.hideLabel ?? command.hideLabel) {
                     Text(labelOverride ?? command.label ?? "Save")
                 }
             }
             .buttonStyle(.borderedProminent)
-            .disabled(state.phase == .verificationFailed ? !state.retryAllowed : state.guarded || externallyDisabled)
+            .disabled(checkingOutcomeAvailable ? state.pending || externallyDisabled :
+                state.phase == .verificationFailed ? !state.retryAllowed : state.guarded || externallyDisabled)
             .accessibilityIdentifier("forge-mutation-\(command.commandId ?? command.dataSourceRef)")
             .alert(effectiveConfirmation ?? "Confirm", isPresented: $confirmationVisible) {
                 Button("Cancel", role: .cancel) { settleConfirmation(false) }
@@ -653,6 +658,7 @@ struct MutationCommandButton: View {
 
     private func execute() {
         let retryVerificationInvocationId = state.phase == .verificationFailed ? state.invocationId : nil
+        let recoveryInvocation = checkingOutcomeAvailable ? state.invocationId : nil
         Task {
             let origin: UUID? = if let receiptDialog {
                 receiptDialog.presentation
@@ -660,6 +666,15 @@ struct MutationCommandButton: View {
                 await runtime.dialogState(windowID: window.windowID, dialogID: dialogFooter.id).presentationID
             } else { nil as UUID? }
             activatedPresentation = origin
+            if let recoveryInvocation, let origin {
+                let result = await runtime.checkMutationOutcome(windowID: window.windowID, source: sourceDataSourceRef,
+                    command: command, invocationId: recoveryInvocation, presentationID: origin)
+                if let scopedDialogID,
+                   await runtime.dialogState(windowID: window.windowID, dialogID: scopedDialogID).presentationID == origin {
+                    onSettled?(result)
+                }
+                return
+            }
             if retryVerificationInvocationId == nil && effectiveConfirmation?.isEmpty == false && resolveMutationConfirmation(command: command, extras: extras).isEmpty {
                 guard await askConfirmation() else { return }
             }

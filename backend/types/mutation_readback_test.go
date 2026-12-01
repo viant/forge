@@ -120,6 +120,40 @@ func TestVerifiedReadbackConfiguration(t *testing.T) {
 	}
 }
 
+func TestMutationRecoveryConfiguration(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		change func(*types.MutationCommand, *types.Window)
+		want   string
+	}{
+		{"valid", func(*types.MutationCommand, *types.Window) {}, ""},
+		{"writer", func(c *types.MutationCommand, _ *types.Window) { c.Recovery.DataSourceRef = "publish" }, "distinct reader"},
+		{"unsafe parameter", func(c *types.MutationCommand, _ *types.Window) { c.Recovery.Parameter = "nested.id" }, "correlation parameter"},
+		{"missing reader", func(c *types.MutationCommand, _ *types.Window) { c.Recovery.DataSourceRef = "absent" }, "unknown datasource"},
+		{"missing reviewed scope", func(c *types.MutationCommand, _ *types.Window) { c.ReviewedScope = nil }, "reviewed receipt settlement"},
+		{"mutating verb", func(_ *types.MutationCommand, w *types.Window) {
+			reader := w.DataSource["session"]
+			reader.Service.Method = "DELETE"
+		}, "read transport"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			command := &types.MutationCommand{
+				CommandID: "store", DataSourceRef: "publish", SettledFormPatch: "Editor.settle", SettledFormPatchSource: "receipt",
+				ReceiptWhen:   map[string]interface{}{"source": "collection", "field": "0.status", "equals": "completed"},
+				ReviewedScope: []types.ReviewedScopeMatch{{Parameter: "project", Source: "windowForm", Field: "project"}},
+				Recovery:      &types.MutationRecovery{DataSourceRef: "session", Parameter: "RequestId"},
+			}
+			window := orderedFooter(command)
+			window.DataSource["session"] = types.DataSource{Service: &types.Service{Method: "GET"}}
+			test.change(command, window)
+			err := types.ValidateResourceModels(window)
+			if test.want == "" && err != nil || test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
+				t.Fatalf("validation error = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
 func TestVerifiedReadbackRejectsMutationHTTPMethod(t *testing.T) {
 	command := &types.MutationCommand{
 		DataSourceRef: "publish", ReceiptIdentity: &types.ReceiptIdentity{Field: "id", Generated: true},

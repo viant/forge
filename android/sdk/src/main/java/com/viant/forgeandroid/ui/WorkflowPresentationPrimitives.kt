@@ -465,7 +465,8 @@ internal fun MutationCommandButton(
     var activatedHere by remember(command.commandId, command.dataSourceRef) { mutableStateOf(false) }
     val plainFooter = dialogId != null && command.before.isEmpty() && command.clearFormFields.isEmpty() && !closeOnSuccess
     val verified = command.reconcile?.verify != null
-    val observeRuntime = command.before.isNotEmpty() || command.group != null || plainFooter || verified
+    val canRecover = command.recovery != null
+    val observeRuntime = command.before.isNotEmpty() || command.group != null || plainFooter || verified || canRecover
     val observed = if (!observeRuntime) standaloneState
         else remember(runtime, window.windowId, command.commandId, command.dataSourceRef) {
             runtime.mutationCommands.stateUpdates(window.windowId, command)
@@ -473,7 +474,7 @@ internal fun MutationCommandButton(
     val samePresentation = dialogId != null && observed.presentation?.get() === window.dialogSignal(dialogId).peek()
     val sameAuthorization = observed.authorization == null || observed.authorization == window.metadata.peek()?.authorizationSnapshot.orEmpty()
     val state = when {
-        !sameAuthorization || ((plainFooter || (verified && dialogId != null)) && !samePresentation) -> if (observed.guarded) MutationCommandState(
+        !sameAuthorization || ((plainFooter || ((verified || canRecover) && dialogId != null)) && !samePresentation) -> if (observed.guarded) MutationCommandState(
             phase = observed.phase, guarded = true, retryAllowed = false,
             message = when (observed.phase) {
                 MutationCommandPhase.Indeterminate -> "A previous submission needs verification before retrying."
@@ -489,6 +490,7 @@ internal fun MutationCommandButton(
         onDispose { confirmation?.second?.complete(false) }
     }
 
+    val checkOutcome = state.phase == MutationCommandPhase.Indeterminate && state.recoveryAvailable
     fun execute() {
         val retry = state.invocationId.takeIf { state.phase == MutationCommandPhase.VerificationFailed }
         activatedHere = true
@@ -497,6 +499,12 @@ internal fun MutationCommandButton(
         scope.launch {
             val request = if (confirmationOverride == null) command else command.copy(confirm = confirmationOverride)
             draftError = null
+            if (checkOutcome) {
+                val result = runtime.mutationCommands.checkOutcome(runtime, window, source, request, state.invocationId, origin)
+                if (dialogId != null && window.dialogSignal(dialogId).peek() === origin &&
+                    actor == window.metadata.peek()?.authorizationSnapshot.orEmpty()) onSettled?.invoke(result)
+                return@launch
+            }
             val execution = startControlMutation(runtime, window, source, request, extras, this, dialogId, closeOnSuccess, retry, draftForm) { text ->
                 if (scope.coroutineContext[Job]?.isActive != true) false else {
                     val decision = kotlinx.coroutines.CompletableDeferred<Boolean>()
@@ -523,17 +531,20 @@ internal fun MutationCommandButton(
     val retryVerification = verificationFailed && state.retryAllowed
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Button(
-            enabled = if (verificationFailed) retryVerification else !state.guarded && !externallyDisabled,
+            enabled = if (checkOutcome) !state.pending && !externallyDisabled
+                else if (verificationFailed) retryVerification else !state.guarded && !externallyDisabled,
             onClick = { execute() },
             colors = if (command.intent.isNullOrBlank()) androidx.compose.material3.ButtonDefaults.buttonColors()
                 else androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = notificationColor(command.intent)),
             modifier = Modifier.semantics {
-                contentDescription = if (retryVerification) "Retry verification" else accessibilityDescriptionOverride ?: command.label ?: "Save"
+                contentDescription = if (checkOutcome) "Check outcome" else if (retryVerification) "Retry verification"
+                    else accessibilityDescriptionOverride ?: command.label ?: "Save"
             }
         ) {
             val icon = toolbarIcon(command.icon)
             if (icon != null) androidx.compose.material3.Icon(icon, contentDescription = null)
-            if (retryVerification) Text("Retry verification")
+            if (checkOutcome) Text("Check outcome")
+            else if (retryVerification) Text("Retry verification")
             else if (!command.hideLabel || icon == null) Text(if (state.pending) state.message.takeIf { verified } ?: "Saving…" else labelOverride ?: command.label ?: "Save")
         }
         draftError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
