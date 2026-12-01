@@ -1667,6 +1667,8 @@ type Binding struct {
 	MutationMode          string            `json:"mutationMode,omitempty" yaml:"mutationMode,omitempty"`
 }
 type Item struct {
+	// Field retains the existing toolbar binding alias; DataField is canonical.
+	Field                        string      `json:"field,omitempty" yaml:"field,omitempty"`
 	Variant                      string      `json:"variant,omitempty" yaml:"variant,omitempty"`
 	MinWidth                     interface{} `json:"minWidth,omitempty" yaml:"minWidth,omitempty"`
 	EmptyText                    string      `json:"emptyText,omitempty" yaml:"emptyText,omitempty"`

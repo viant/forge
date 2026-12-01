@@ -40,7 +40,7 @@ view:
           - {id: period, type: dateRangePreset, minWidth: 300}
           - {id: actions, label: Actions, menuItems: [{id: export, label: Export, type: tableExport}]}
           - {id: exportOwner, label: Actions, menuItems: []}
-          - {id: viewControl, type: select, dataField: viewMode, scope: windowForm, options: [{value: all}, {value: starred}]}
+          - {id: viewControl, type: select, dataField: viewMode, field: viewMode, scope: windowForm, options: [{value: all}, {value: starred}]}
 `,
 		"extension/forge/datasources/rows.yaml": "id: rows\nuniqueKey: [{field: id}]\nbackend: {kind: inline, rows: []}\n",
 	}}
@@ -76,12 +76,21 @@ view:
 	if err != nil {
 		t.Fatal(err)
 	}
+	var wire map[string]interface{}
+	if err = json.Unmarshal(raw, &wire); err != nil {
+		t.Fatal(err)
+	}
+	items := wire["toolbar"].(map[string]interface{})["items"].([]interface{})
+	viewControl := items[5].(map[string]interface{})
+	if viewControl["field"] != "viewMode" || viewControl["dataField"] != "viewMode" {
+		t.Fatal("source compilation must preserve the existing select field alias alongside its canonical binding")
+	}
 	var roundtrip types.Table
 	if err = json.Unmarshal(raw, &roundtrip); err != nil {
 		t.Fatal(err)
 	}
-	if roundtrip.Toolbar.Items[5].DataField != "viewMode" {
-		t.Fatal("JSON roundtrip lost canonical select binding")
+	if roundtrip.Toolbar.Items[5].DataField != "viewMode" || roundtrip.Toolbar.Items[5].Field != "viewMode" {
+		t.Fatal("JSON roundtrip lost canonical select binding or its existing field alias")
 	}
 	if roundtrip.OperationToolbar == nil || roundtrip.Columns[1].Badge.Appearance != "status" || roundtrip.Toolbar.Items[4].MenuItems == nil || roundtrip.FilterSets[0].Template[0].Options == nil {
 		t.Fatal("JSON roundtrip lost common bindings")

@@ -1990,3 +1990,9 @@ Toolbar selects use the existing native `dataField` binding for their current
 value and change callback, including Starred view. The legacy `field`/`bind`
 aliases remain accepted. Common authored tables must not need an untyped theme
 override to retain the same field binding after native compilation.
+
+The native Item schema also preserves an authored `field` alias beside
+`dataField`. This retains the existing toolbar wire contract for older browser
+sessions during rollout; the producer does not synthesize aliases or change
+binding precedence. New common metadata should use canonical `dataField`, and
+retain an already-authored alias when older consumers still require it.
