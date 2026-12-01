@@ -19,7 +19,7 @@ async function mount(mode='light',theme='design-system-2',items){
  const context=owner.Context('rows'),rows=[{id:1,name:'One'},{id:2,name:'Two'}];context.handlers.dataSource.setCollection(rows);context.signals.control.value={loaded:true,inactive:false};
  const toolbarItems=items||[{id:'actions',type:'menu',label:'Actions',hideLabel:false,enableWhenSelection:true,menuItems:[{id:'archive',label:'Archive',on:[{event:'onClick',handler:'example.archive'}]}]},{id:'export',type:'tableExport',label:'Export',properties:{formats:['csv','xlsx'],filename:'records',scope:'page'}}];
  host=document.createElement('div');document.body.append(host);root=createRoot(host);
- await act(async()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{}} services={{}}><ForgeThemeProvider themeId={theme} mode={mode}><ForgeThemeBoundary><Toolbar context={context} className="forge-list-page__actions" toolbarItems={toolbarItems} exportRows={rows} exportPageRows={rows.slice(0,1)} exportColumns={[{id:'id',name:'Record ID'},{id:'name',name:'Name'}]}/></ForgeThemeBoundary></ForgeThemeProvider></SettingProvider>));
+ await act(async()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{}} services={{}}><ForgeThemeProvider themeId={theme} componentSystem={theme==='sample-brand'?'shared':undefined} mode={mode}><ForgeThemeBoundary><Toolbar context={context} className="forge-list-page__actions" toolbarItems={toolbarItems} exportRows={rows} exportPageRows={rows.slice(0,1)} exportColumns={[{id:'id',name:'Record ID'},{id:'name',name:'Name'}]}/></ForgeThemeBoundary></ForgeThemeProvider></SettingProvider>));
  return {context,rows,archive,period};
 }
 async function openExport(){
@@ -86,4 +86,27 @@ it.each(['light','dark'])('keeps Export open while crossing the anchored panel g
  expect(isOpen()).toBe(true);
  await act(async()=>{csv.dispatchEvent(new MouseEvent('mouseout',{bubbles:true,relatedTarget:document.body}));await pause(340);});
  expect(isOpen()).toBe(false);
+});
+
+
+it.each([['design-system-2','light'],['design-system-2','dark'],['sample-brand','light'],['sample-brand','dark']])('uses the common dataField for starred controls (%s/%s)',async(theme,mode)=>{
+ const {context,period}=await mount(mode,theme,[{id:'viewControl',dataField:'viewMode',type:'select',scope:'windowForm',appearance:'starred-toggle',ariaLabel:'Starred view',value:'all',options:[{value:'all',label:'All records'},{value:'starred',label:'Starred only'}],on:[{event:'onChange',handler:'example.period'}]}]);
+ await act(async()=>{context.signals.windowForm.value={viewMode:'starred',retained:'keep'};});
+ const button=host.querySelector('button[aria-label="Starred view"]');
+ expect(button.getAttribute('aria-pressed')).toBe('true');
+ await act(async()=>button.click());
+ expect(context.signals.windowForm.peek()).toEqual({viewMode:'all',retained:'keep'});
+ expect(button.getAttribute('aria-pressed')).toBe('false');expect(period).toHaveBeenCalledTimes(1);
+ await act(async()=>button.click());
+ expect(context.signals.windowForm.peek()).toEqual({viewMode:'starred',retained:'keep'});
+ expect(button.getAttribute('aria-pressed')).toBe('true');expect(period).toHaveBeenCalledTimes(2);
+});
+
+it.each(['light','dark'])('uses the common dataField for an ordinary legacy select (%s)',async mode=>{
+ const {context,period}=await mount(mode,'baseline',[{id:'viewControl',dataField:'viewMode',type:'select',scope:'windowForm',label:'View',value:'all',options:[{value:'all',label:'All records'},{value:'starred',label:'Starred only'}],on:[{event:'onChange',handler:'example.period'}]}]);
+ await act(async()=>{context.signals.windowForm.value={viewMode:'starred',retained:'keep'};});
+ expect(host.querySelector('button').textContent).toContain('Starred only');
+ await act(async()=>host.querySelector('button').click());
+ await act(async()=>action('All records').click());
+ expect(context.signals.windowForm.peek()).toEqual({viewMode:'all',retained:'keep'});expect(period).toHaveBeenCalledTimes(1);
 });

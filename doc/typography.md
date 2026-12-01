@@ -1985,3 +1985,8 @@ The component catalog inherits the host's native ForgeThemeProvider context and
 keeps its current specimen state across brand and mode changes. Its standalone
 preview retains the existing Design System 2.0 default when there is no host
 provider. Do not force an inner brand boundary inside shared specimens.
+
+Toolbar selects use the existing native `dataField` binding for their current
+value and change callback, including Starred view. The legacy `field`/`bind`
+aliases remain accepted. Common authored tables must not need an untyped theme
+override to retain the same field binding after native compilation.

@@ -477,7 +477,7 @@ const Toolbar = ({
             const form = item.scope === 'windowForm'
                 ? (ctx?.signals?.windowForm?.value || ctx?.handlers?.dataSource?.peekWindowFormData?.() || {})
                 : (ctx?.signals?.form?.value || ctx?.handlers?.dataSource?.peekFormData?.() || {});
-            const field = item.field || item.bind || item.id;
+            const field = item.dataField || item.field || item.bind || item.id;
             const value = (form && field && form[field] !== undefined) ? form[field] : item.value;
             const directChange = (event) => {
                 const nextValue = event?.target?.value;
