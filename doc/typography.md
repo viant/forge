@@ -1607,7 +1607,13 @@ precedence, including a single target with multiple population entries. Native
 **Run targets** details retain separate scheduled rows and their nested
 **Population** work. Recorded view paths (empty means Root), policy names,
 references, origins, connector overrides, logical caches/backends and index
-settings are read-only. Missing fields are **Not supplied**; no resolved
+settings are read-only. An unnamed policy is **Inline plan** only when native
+origin is inline; an absent inline policy reference is hidden. Unknown provenance
+and other missing evidence remain **Not supplied**. An omitted connector override
+is **Use view connector** (**View connector** in the effective-plan table), without
+claiming a resolved connector name. Explicit names, references and overrides stay
+visible. These labels also apply to nested population and selected-view effective
+summaries. Recorded evidence never borrows current inspection settings. No resolved
 connector or per-target outcome is inferred. Detail values wrap in the existing
 narrow evidence panel instead of truncating the recorded settings.
 

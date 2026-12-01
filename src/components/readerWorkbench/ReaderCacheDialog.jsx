@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useCallback, useState } from 'react'
 import { Button, Callout, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup, NumericInput, Tag, TextArea } from '@blueprintjs/core';
 import {ReaderWarmupSchedule,useReaderWarmupSchedule} from './ReaderWarmupSchedule.jsx';
 import {TargetedWarmupEditor} from './TargetedWarmupEditor.jsx';
+import {warmupPolicyLabel,warmupPolicyReference} from './warmupLabels.js';
 import { parseWarmupCases, validateWarmupCases, warmupCaseCount, warmupCaseExpression } from './warmupPlan.js';
 
 export function ReaderCacheDialog({ api, report, version, canWarmup, canSchedule = canWarmup, canEdit = true, isOpen, structure, onClose, onApply, onWarmup }) {
@@ -180,7 +181,7 @@ export function ReaderCacheDialog({ api, report, version, canWarmup, canSchedule
         </div>
         <details ref={inlineEditor} key={inspectionKey} open={Boolean(warmupConfig)}><summary>Root inline warmup plan</summary><div className="studio-panel-heading"><div><p>This form edits the inline component plan. Run all effective plans executes the saved version’s effective policies, including host-named policies. Unsaved form changes are not included.</p></div><Tag minimal intent={maxCases == null || caseCount <= maxCases ? 'success' : 'danger'}>{caseCount} / {maxCasesLabel} cases</Tag></div>
         <div className="studio-form-grid"><FormGroup label="Index column" labelFor="warmup-index"><HTMLSelect id="warmup-index" value={indexColumn} onChange={(event)=>setIndexColumn(event.target.value)} fill disabled={saving}><option value="">Select a column</option>{indexColumn && !columns.some((column)=>column.source===indexColumn || column.name===indexColumn) && <option value={indexColumn}>{indexColumn}</option>}{columns.map((column)=><option key={column.source||column.name} value={column.source||column.name}>{column.name}</option>)}</HTMLSelect></FormGroup><FormGroup label="Index parameter" labelFor="warmup-parameter"><InputGroup id="warmup-parameter" value={indexParameter} onChange={(event)=>setIndexParameter(event.target.value)} placeholder="TenantID" disabled={saving}/></FormGroup></div>
-        <div className="studio-form-grid"><FormGroup label="Warmup connector" labelFor="warmup-connector"><HTMLSelect id="warmup-connector" value={connector} onChange={(event)=>setConnector(event.target.value)} fill disabled={saving}><option value="">Component connector</option>{connectors.map((name)=><option key={name} value={name}>{name}</option>)}</HTMLSelect></FormGroup><FormGroup label="Selected fields" labelFor="warmup-fields"><InputGroup id="warmup-fields" value={fieldNames} onChange={(event)=>setFieldNames(event.target.value)} placeholder="id, status, total" disabled={saving}/></FormGroup></div>
+        <div className="studio-form-grid"><FormGroup label="Warmup connector" labelFor="warmup-connector"><HTMLSelect id="warmup-connector" value={connector} onChange={(event)=>setConnector(event.target.value)} fill disabled={saving}><option value="">Use view connector</option>{connectors.map((name)=><option key={name} value={name}>{name}</option>)}</HTMLSelect></FormGroup><FormGroup label="Selected fields" labelFor="warmup-fields"><InputGroup id="warmup-fields" value={fieldNames} onChange={(event)=>setFieldNames(event.target.value)} placeholder="id, status, total" disabled={saving}/></FormGroup></div>
         <div className="studio-form-grid"><FormGroup label="Max cases" labelFor="warmup-max"><NumericInput id="warmup-max" min={0} value={maxCases ?? ''} onValueChange={(value)=>setMaxCases(Number.isNaN(value)?undefined:value)} fill disabled={saving}/></FormGroup><FormGroup label="Row limit" labelFor="warmup-limit"><NumericInput id="warmup-limit" min={0} value={limit ?? ''} onValueChange={(value)=>setLimit(Number.isNaN(value)?undefined:value)} fill disabled={saving}/></FormGroup></div>
         <FormGroup label="Case dimensions" labelFor="warmup-cases" helperText="One Name=value1,value2 dimension per line. Case count is the Cartesian product."><TextArea id="warmup-cases" value={caseLines} onChange={(event)=>setCaseLines(event.target.value)} fill rows={4} className="studio-code-input" placeholder={'Period=today,yesterday\nGranularity=hour,day'} disabled={saving}/></FormGroup>
         <div className={`studio-case-product ${caseErrors.length?'invalid':''}`}><strong>Inline warmup plan estimate: {caseExpression} = {caseCount} {caseCount===1?'case':'cases'}</strong><span>MaxCases {maxCasesLabel} · row limit {limitLabel}</span>{caseErrors.length>0&&<span>{caseErrors[0]}</span>}</div>
@@ -214,16 +215,17 @@ function EffectiveWarmupPlans({targets}) {
   return <div className="studio-column-table-wrap"><HTMLTable className="studio-data-table" aria-label="Effective warmup targets" striped>
     <thead><tr><th scope="col">View path</th><th scope="col">Policy</th><th scope="col">Origin</th><th scope="col">Cache</th><th scope="col">Connector</th><th scope="col">Settings</th></tr></thead>
     <tbody>{targets.map((target,index)=><tr key={index}>
-      <td>{target.view === '' ? 'Root' : target.view}</td><td>{target.policyName || 'Unnamed policy'}<small> · Policy reference: {target.policyRef || 'Not supplied'}</small></td><td>{target.origin || 'Not supplied'}</td>
-      <td>{target.cacheName || 'Not supplied'}{target.cacheProvider && <small> · {target.cacheProvider}</small>}</td><td>{target.connectorName || 'Native default'}</td>
+      <td>{target.view === '' ? 'Root' : target.view}</td><td>{warmupPolicyLabel(target)}{warmupPolicyReference(target)!==null&&<small> · Policy reference: {warmupPolicyReference(target)}</small>}</td><td>{target.origin || 'Not supplied'}</td>
+      <td>{target.cacheName || 'Not supplied'}{target.cacheProvider && <small> · {target.cacheProvider}</small>}</td><td>{target.connectorName || 'View connector'}</td>
       <td><details><summary>Settings</summary><dl>
+        <dt>Connector override</dt><dd>{target.connectorName || 'Use view connector'}</dd>
         <dt>Index column</dt><dd>{target.indexColumn || 'Not supplied'}</dd>
         <dt>Index parameter</dt><dd>{target.indexParameter || 'Native default'}</dd>
         <dt>Index metadata</dt><dd>{target.indexMeta ? 'Enabled' : 'Disabled'}</dd>
         <dt>Max cases</dt><dd>{target.maxCases ?? 'Native default'}</dd>
         <dt>Row limit</dt><dd>{target.rowLimit === 0 ? 'Unlimited' : target.rowLimit ?? 'Native default'}</dd>
       </dl><h4>Case dimensions</h4>{target.cases?.length ? <ul>{target.cases.map((item,caseIndex)=><li key={caseIndex}>Case {caseIndex+1}<ul>{item.dimensions.map((dimension,dimensionIndex)=><li key={dimensionIndex}>{dimension.name}: {dimension.valueCount} values · Exclude default: {dimension.excludeDefault ? 'Yes' : 'No'}</li>)}</ul></li>)}</ul> : <p>No case dimensions supplied.</p>}
-      {target.work?.length>0 && <><h4>Population</h4><ul>{target.work.map((work,workIndex)=><li key={workIndex}>{work.view === '' ? 'Root' : work.view} · {work.policyName || 'Unnamed policy'} · Origin: {work.origin || 'Not supplied'} · Policy reference: {work.policyRef || 'Not supplied'} · {work.cacheName || 'Not supplied'} · {work.connectorName || 'Native default'}</li>)}</ul></>}
+      {target.work?.length>0 && <><h4>Population</h4><ul>{target.work.map((work,workIndex)=><li key={workIndex}>{work.view === '' ? 'Root' : work.view} · {warmupPolicyLabel(work)} · Origin: {work.origin || 'Not supplied'}{warmupPolicyReference(work)!==null&&<> · Policy reference: {warmupPolicyReference(work)}</>} · {work.cacheName || 'Not supplied'} · {work.connectorName || 'Use view connector'}</li>)}</ul></>}
       </details></td>
     </tr>)}</tbody>
   </HTMLTable></div>;
@@ -255,8 +257,8 @@ function runIntent(status){return status==='completed'?'success':status==='faile
 function WarmupRecordedTarget({target}) {
   const fields=[
     ['View path',target.view===''?'Root':target.view],
-    ['Policy',target.policyName],['Policy reference',target.policyRef],['Origin',target.origin],
-    ['Connector override',target.connectorName],['Cache',target.cacheName],['Backend',target.cacheProvider],
+    ['Policy',warmupPolicyLabel(target)],...(warmupPolicyReference(target)===null?[]:[['Policy reference',warmupPolicyReference(target)]]),['Origin',target.origin],
+    ['Connector override',target.connectorName||'Use view connector'],['Cache',target.cacheName],['Backend',target.cacheProvider],
     ['Index column',target.indexColumn],['Index parameter',target.indexParameter],
   ];
   return <dl>{fields.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'Not supplied'}</dd></div>)}</dl>;
@@ -280,13 +282,13 @@ function WarmupEvidence({run}) {
     {targets?.length ? <details aria-label="Run targets">
       <summary>Run targets · {targets.length}</summary>
       <ol className="studio-warmup-targets" aria-label="Scheduled warmup targets">{targets.map((target,index)=><li key={index}>
-        <details><summary>{target.view===''?'Root':target.view||'Not supplied'} · {target.policyName||target.policyRef||'Not supplied'}</summary>
+        <details><summary>{target.view===''?'Root':target.view||'Not supplied'} · {warmupPolicyLabel(target)}</summary>
           <WarmupRecordedTarget target={target}/>
           {target.work?.length>0 && <><h4>Population</h4><ul className="studio-warmup-work" aria-label="Target population">{target.work.map((work,workIndex)=><li key={workIndex}><WarmupRecordedTarget target={work}/></li>)}</ul></>}
         </details>
       </li>)}</ol>
     </details> : legacy ? <dl aria-label="Legacy target evidence">
-      <div><dt>Connector</dt><dd>{run.target.connectorName||'Not supplied'}</dd></div>
+      <div><dt>Connector</dt><dd>{run.target.connectorName||'Use view connector'}</dd></div>
       <div><dt>Cache</dt><dd>{run.target.cacheName||'Not supplied'} · {run.target.cacheProvider||'Not supplied'}</dd></div>
       <div><dt>Index</dt><dd>{run.target.indexColumn||'Not supplied'}</dd></div>
       <div><dt>Index parameter</dt><dd>{run.target.indexParameter||'Not supplied'}</dd></div>

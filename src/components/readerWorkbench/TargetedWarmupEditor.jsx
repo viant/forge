@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, FormGroup, HTMLSelect, InputGroup, NumericInput, TextArea} from '@blueprintjs/core';
 import {WorkbenchAlert} from './WorkbenchMutationContext.jsx';
+import {warmupPolicyLabel,warmupPolicyReference} from './warmupLabels.js';
 
 // These names describe native argument controls, not policy resolution or merging.
 // Everything outside these controls stays in its original authored declaration.
@@ -164,7 +165,7 @@ export function TargetedWarmupEditor({structure,availableCaches=structure?.avail
         }}>Save storage reference</Button>{storageEdit&&<Button disabled={saving} onClick={()=>{setStorageEdit(null);setError('');}}>Cancel storage edit</Button>}</div>
       </section>
       <p>Authored host reference: {target.view.source?.bindings?.cacheWarmup||'Not supplied'}. Storage binding: {target.view.source?.bindings?.cacheName||'Not supplied'}.</p>
-      {inspecting?<p role="status">Loading selected view’s effective plans…</p>:effectiveResolved?<div aria-label="Selected view effective plans"><strong>Effective plans for this view</strong>{effectiveWarmup.targets.filter(item=>item.view===target.effectiveView).map((item,index)=><p key={index}>{item.policyName||'Unnamed policy'} · {item.origin||'Not supplied'} · {item.policyRef||'Not supplied'}</p>)}{!effectiveWarmup.targets.some(item=>item.view===target.effectiveView)&&<p>No effective plans for this view.</p>}</div>:<p>Effective metadata unavailable. Authored definitions remain separate.</p>}
+      {inspecting?<p role="status">Loading selected view’s effective plans…</p>:effectiveResolved?<div aria-label="Selected view effective plans"><strong>Effective plans for this view</strong>{effectiveWarmup.targets.filter(item=>item.view===target.effectiveView).map((item,index)=><p key={index}>{warmupPolicyLabel(item)} · {item.origin||'Not supplied'}{warmupPolicyReference(item)!==null&&<> · Policy reference: {warmupPolicyReference(item)}</>} · {item.connectorName||'Use view connector'}</p>)}{!effectiveWarmup.targets.some(item=>item.view===target.effectiveView)&&<p>No effective plans for this view.</p>}</div>:<p>Effective metadata unavailable. Authored definitions remain separate.</p>}
       {!plans.length&&<p>No targeted inline plans authored for this view.</p>}
       {plans.map((plan,index)=><div key={index} className="studio-cache-section" aria-label={`Inline plan ${index+1}`}>
         <h4>{plan.settings.name||`Inline plan ${index+1}`}</h4>

@@ -27,7 +27,9 @@ const recordedTarget=index=>({view:index?`children/${index}`:'',policyName:'stor
 const recordedRun=(runId,target,entries=80)=>({runId,target,entries,status:'completed',...version,requestedBy:runId,plannedCases:2,completedCases:2,duration:12000000});
 const eightTargets=Array.from({length:8},(_,index)=>recordedTarget(index));
 eightTargets[0].work=[{...recordedTarget(0),view:'summary/one'},{...recordedTarget(1),view:'summary/two',cacheProvider:'aerospike'}];
+const labelTargets=[{view:'',origin:'inline',work:[{view:'population',origin:'inline'}]}, {view:'children',origin:'host',policyName:'host-plan',policyRef:'host-reference',connectorName:'policy-override'}, {view:'legacy'}];
 const recordedHistory={
+ labels:[recordedRun('label-run',{scheduledTargets:labelTargets})],
  eight:[recordedRun('eight-target-run',{scheduledTargets:eightTargets})],
  single:[recordedRun('single-target-run',{scheduledTargets:[eightTargets[0]]})],
  legacy:[recordedRun('legacy-run',{view:'records',cacheName:'legacy-cache',indexColumn:'LegacyID',indexParameter:'LegacyInput'})],
@@ -37,7 +39,7 @@ const recordedHistory={
 const api = {
   inspectVersion: async () => ({structure, effectiveWarmup: {
     status: 'resolved', reportId: report.id, ...version,
-    targets: [{view: 'children', policyName: 'child-plan', origin: 'host', policyRef: 'child-policy', cacheName: 'child-storage', cacheProvider:'afs', indexColumn: 'ID', rowLimit: 0}],
+    targets: evidenceScenario==='labels'?labelTargets:[{view: 'children', policyName: 'child-plan', origin: 'host', policyRef: 'child-policy', cacheName: 'child-storage', cacheProvider:'afs', indexColumn: 'ID', rowLimit: 0}],
   }}),
   listWarmupRuns: async () => ({items: recordedHistory[evidenceScenario] || []}),
 };

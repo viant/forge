@@ -212,10 +212,10 @@ it('renders authoritative native provenance independently from policy names and 
  await mountMetadata({response:{structure:noInlineStructure,effectiveWarmup:effective({targets:supplied})}});
  const rows=effectiveSection().querySelectorAll('tbody tr');
  expect(rows[0].cells[2].textContent).toBe('host');expect(rows[0].cells[1].textContent).toContain('Policy reference: logical-policy');
- expect(rows[1].cells[2].textContent).toBe('inline');expect(rows[1].cells[1].textContent).toContain('Policy reference: Not supplied');
+ expect(rows[1].cells[2].textContent).toBe('inline');expect(rows[1].cells[1].textContent).not.toContain('Policy reference:');
  expect(rows[2].cells[2].textContent).toBe('Not supplied');expect(rows[2].cells[1].textContent).toContain('Policy reference: Not supplied');
  await click(rows[0].querySelector('summary'));
- expect(rows[0].textContent).toContain('Origin: inline · Policy reference: Not supplied');
+ expect(rows[0].textContent).toContain('Origin: inline');expect(rows[0].querySelector('details').textContent).not.toContain('Policy reference:');
  expect(effectiveSection().querySelector('input,select,textarea')).toBeNull();
  expect(byText('Replace root reference with inline…')).toBeUndefined();
 });
@@ -601,4 +601,48 @@ it('retains the storage draft but disables saving if a refreshed catalog becomes
  await click(storageButton());expect(apply).not.toHaveBeenCalled();
  await click(byText('Cancel storage edit'));
  expect(document.querySelector('#warmup-target').disabled).toBe(false);
+});
+
+
+it('labels effective inline defaults without inferring policy provenance or a resolved connector',async()=>{
+ const supplied=[
+  {view:'',origin:'inline',work:[{view:'child',origin:'inline'}]},
+  {view:'named',origin:'inline',policyName:'named-inline',policyRef:'explicit-reference',connectorName:'override'},
+  {view:'host',origin:'host',policyName:'host-name',policyRef:'host-reference'},
+  {view:'legacy'},
+ ];
+ const ownStructure={...noInlineStructure,component:{...noInlineStructure.component,rootView:{...noInlineStructure.component.rootView,name:'records',namespace:'r',connector:{name:'root-connector'},relations:[{view:{name:'named',namespace:'n'}},{view:{name:'host',namespace:'h'}}]}}};
+ const {onApply,onWarmup}=await mountMetadata({response:{structure:ownStructure,effectiveWarmup:effective({targets:supplied})},props:{structure:ownStructure}});
+ const rows=effectiveSection().querySelectorAll('tbody tr');
+ expect(rows[0].cells[1].textContent).toBe('Inline plan');expect(rows[0].cells[4].textContent).toBe('View connector');
+ await click(rows[0].querySelector('summary'));expect(rows[0].querySelector('details').textContent).toContain('Use view connector');expect(rows[0].querySelector('details').textContent).not.toContain('Policy reference');
+ expect(rows[0].querySelector('li').textContent).toContain('Inline plan');expect(rows[0].querySelector('li').textContent).toContain('Use view connector');
+ expect(rows[1].cells[1].textContent).toContain('named-inline');expect(rows[1].cells[1].textContent).toContain('explicit-reference');expect(rows[1].cells[4].textContent).toBe('override');
+ expect(rows[2].cells[1].textContent).toContain('host-name');expect(rows[2].cells[1].textContent).toContain('host-reference');expect(rows[2].cells[4].textContent).toBe('View connector');
+ expect(rows[3].cells[1].textContent).not.toContain('Inline plan');expect(rows[3].cells[1].textContent).toContain('Policy reference: Not supplied');expect(rows[3].cells[2].textContent).toBe('Not supplied');
+ const selected=document.querySelector('[aria-label="Selected view effective plans"]');expect(selected.textContent).toContain('Inline plan');expect(selected.textContent).toContain('Use view connector');expect(selected.textContent).not.toContain('Policy reference');
+ await act(async()=>{const select=document.getElementById('warmup-target');select.value='h';select.dispatchEvent(new Event('change',{bubbles:true}));});
+ expect(selected.textContent).toContain('host-name');expect(selected.textContent).toContain('host-reference');expect(selected.textContent).toContain('Use view connector');
+ await act(async()=>{const select=document.getElementById('warmup-target');select.value='n';select.dispatchEvent(new Event('change',{bubbles:true}));});
+ expect(selected.textContent).toContain('named-inline');expect(selected.textContent).toContain('explicit-reference');expect(selected.textContent).toContain('override');
+ expect(effectiveSection().textContent).not.toContain('root-connector');expect(effectiveSection().textContent).not.toContain('inherited from view');expect(onApply).not.toHaveBeenCalled();expect(onWarmup).not.toHaveBeenCalled();
+});
+
+it('labels recorded inline defaults and nested work using only historical provenance',async()=>{
+ const scheduledTargets=[{view:'',origin:'inline',work:[{view:'child',origin:'inline'},{view:'old-child'}]},
+  {view:'host',origin:'host',policyName:'historic-name',policyRef:'historic-reference',connectorName:'historic-override'},
+  {view:'legacy'}];
+ await mountRuns({items:[run('labels','completed',{target:{scheduledTargets}})]});
+ const list=await openRunTargets();const rows=list.querySelectorAll(':scope > li');
+ for(const row of rows)await click(row.querySelector('summary'));
+ expect(rows[0].querySelector('summary').textContent).toContain('Inline plan');
+ const details=rows[0].querySelector('details > dl');expect([...details.querySelectorAll('dt')].map(node=>node.textContent)).not.toContain('Policy reference');expect(details.textContent).toContain('Use view connector');
+ const work=rows[0].querySelectorAll('[aria-label="Target population"] > li');expect(work[0].textContent).toContain('Inline plan');expect(work[0].textContent).toContain('Use view connector');expect(work[0].textContent).not.toContain('Policy reference');expect(work[1].textContent).not.toContain('Inline plan');expect(work[1].textContent).toContain('Policy referenceNot supplied');
+ expect(rows[1].textContent).toContain('historic-name');expect(rows[1].textContent).toContain('historic-reference');expect(rows[1].textContent).toContain('historic-override');
+ expect(rows[2].textContent).not.toContain('Inline plan');expect(rows[2].textContent).toContain('OriginNot supplied');expect(rows[2].textContent).toContain('Use view connector');expect(list.textContent).not.toContain('inherited from view');
+});
+
+it('describes a missing legacy connector override without inventing a resolved connector',async()=>{
+ await mountRuns({items:[run('legacy-label','completed',{target:{cacheName:'old-cache'}})]});
+ expect(runEvidence().querySelector('[aria-label="Legacy target evidence"]').textContent).toContain('Use view connector');expect(runEvidence().textContent).not.toContain('Inline plan');expect(runEvidence().textContent).not.toContain('inherited from view');
 });

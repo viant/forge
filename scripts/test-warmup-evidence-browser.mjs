@@ -16,10 +16,20 @@ try{
  for(const width of [1440,768]){
   const page=await browser.newPage({viewport:{width,height:1000}});page.setDefaultTimeout(10000);page.on('pageerror',error=>errors.push(error.message));
   const evidence=page.locator('.studio-warmup-run');
-  for(const scenario of ['eight','single','legacy','absent','history']){
+  for(const scenario of ['eight','single','legacy','absent','history','labels']){
    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/reader-cache-test.html?evidence=${scenario}`);await evidence.waitFor();
    assert.equal(await evidence.getByText('Resolving',{exact:false}).count(),0);assert.equal(await evidence.getByText('Component connector',{exact:false}).count(),0);
-   if(['eight','single','history'].includes(scenario)){
+   if(scenario==='labels'){
+    await evidence.locator('details[aria-label="Run targets"] > summary').click();
+    const rows=evidence.locator('ol[aria-label="Scheduled warmup targets"] > li');assert.equal(await rows.count(),3);
+    await rows.first().locator('details > summary').click();
+    assert.match(await rows.first().textContent(),/Inline plan/);assert.match(await rows.first().textContent(),/Use view connector/);assert.doesNotMatch(await rows.first().textContent(),/Policy reference/);
+    await rows.nth(1).locator('details > summary').click();assert.match(await rows.nth(1).textContent(),/host-plan.*host-reference.*policy-override/s);
+    await rows.last().locator('details > summary').click();assert.doesNotMatch(await rows.last().textContent(),/Inline plan/);assert.match(await rows.last().textContent(),/Policy referenceNot supplied/);
+    const effective=page.locator('table[aria-label="Effective warmup targets"] tbody tr');assert.equal(await effective.first().locator('td').nth(1).textContent(),'Inline plan');assert.equal(await effective.first().locator('td').nth(4).textContent(),'View connector');
+    assert.match(await page.locator('[aria-label="Selected view effective plans"]').textContent(),/Inline plan.*Use view connector/s);
+    assert.doesNotMatch(await evidence.textContent(),/inherited from view/);
+   }else if(['eight','single','history'].includes(scenario)){
     await evidence.locator('details[aria-label="Run targets"] > summary').click();
     const rows=evidence.locator('ol[aria-label="Scheduled warmup targets"] > li');assert.equal(await rows.count(),scenario==='eight'?8:1);
     await rows.first().locator('details > summary').click();
@@ -38,10 +48,10 @@ try{
    }
    assert.deepEqual(await page.evaluate(()=>window.__readerCacheProof.operations),[]);assert.deepEqual(await page.evaluate(()=>window.__readerCacheProof.runs),[]);
    if(scenario==='eight'||scenario==='single')await evidence.locator('[aria-label="Target population"] > li').last().screenshot({path:path.join(output,`${scenario}-population-${width}.png`)});
-   for(const details of await evidence.locator('ol[aria-label="Scheduled warmup targets"] > li > details[open]').all())await details.locator(':scope > summary').click();
+   const opened=evidence.locator('ol[aria-label="Scheduled warmup targets"] > li > details[open]');while(await opened.count())await opened.first().locator(':scope > summary').click();
    await page.getByRole('dialog',{name:'Cache & warmup',exact:true}).screenshot({path:path.join(output,`${scenario}-${width}.png`)});
   }
   await page.close();
  }
- assert.deepEqual(errors,[]);console.log('PASS stored warmup evidence: eight targets, single target with expanded work, legacy/absent evidence, historical settings, operation totals and read-only details at desktop/tablet widths');
+ assert.deepEqual(errors,[]);console.log('PASS stored warmup evidence: eight targets, single target with expanded work, legacy/absent evidence, historical settings, inline/default and explicit labels, operation totals and read-only details at desktop/tablet widths');
 }finally{await browser?.close();await server.close();await rm(cacheDir,{recursive:true,force:true});}
