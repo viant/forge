@@ -724,6 +724,7 @@ public struct ContainerRenderer: View {
             chart: container.chart,
             table: container.table,
             columns: container.columns,
+            allowRemove: container.allowRemove,
             geo: container.geo,
             treeBrowser: container.treeBrowser,
             fileBrowser: container.fileBrowser,
