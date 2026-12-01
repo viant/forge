@@ -1,5 +1,5 @@
 .forge-scroll-area{position:relative;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);flex:1 1 auto;min-width:0;min-height:0;overflow:hidden}
-:is(.agently-workspace[data-forge-theme="design-system-2"],.agently-application[data-agently-theme="design-system-2"]) .forge-scroll-area>.forge-scroll-area__viewport{grid-area:1/1;min-width:0;min-height:0;scrollbar-width:none!important;scrollbar-gutter:auto}
+:is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-scroll-area>.forge-scroll-area__viewport{grid-area:1/1;min-width:0;min-height:0;scrollbar-width:none!important;scrollbar-gutter:auto}
 .forge-scroll-area__viewport::-webkit-scrollbar{display:none;width:0;height:0}
 .forge-scroll-area__track{position:absolute;z-index:8;pointer-events:none;inset:var(--forge-spacing-1,4px);overflow:hidden}
 .forge-scroll-area__track[hidden]{display:none}
@@ -15,7 +15,7 @@
 .forge-scroll-area__thumb:hover::before{background:var(--forge-text-secondary)}
 .forge-list-page__table .forge-scroll-area{--forge-table-scrollbar-clearance:0px}
 @media(forced-colors:active){
- :is(.agently-workspace[data-forge-theme="design-system-2"],.agently-application[data-agently-theme="design-system-2"]) .forge-scroll-area>.forge-scroll-area__viewport{scrollbar-width:auto!important;scrollbar-color:auto!important}
+ :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-scroll-area>.forge-scroll-area__viewport{scrollbar-width:auto!important;scrollbar-color:auto!important}
  .forge-scroll-area__viewport::-webkit-scrollbar{display:revert;width:revert;height:revert}
  .forge-scroll-area__track{display:none}
 }

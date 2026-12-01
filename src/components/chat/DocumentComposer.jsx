@@ -7,7 +7,7 @@ import {composerMenuPlacement} from './composerMenuPlacement.js';
 import Icon from '../Icon.jsx';
 import SelectControl from '../SelectControl.jsx';
 import {typographyProps} from '../Typography.jsx';
-import {useForgeTheme} from '../ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
 import {anchoredPopoverProps} from '../anchoredPopoverProps.js';
 import CameraCapture from './CameraCapture.jsx';
 import UploadChips from './UploadChips.jsx';
@@ -46,7 +46,7 @@ export default function DocumentComposer({renderInput, onSubmit, inputHostRef, d
         if (!items.some(option => option.value === String(value || ''))) items.unshift({value: '', label: 'Default'});
         const selected = items.find(option => option.value === String(value || ''));
         return <label className="forge-composer-setting" {...typographyProps('label')}>
-            <span>{label}</span>{theme?.themeId === 'design-system-2' ? <Select items={items} itemsEqual="value" initialActiveItem={selected}
+            <span>{label}</span>{usesSharedDesignSystem(theme) ? <Select items={items} itemsEqual="value" initialActiveItem={selected}
                 filterable={false} fill disabled={disabled} itemDisabled="disabled" menuProps={{'aria-label': label}}
                 popoverProps={anchoredPopoverProps({minimal: true, captureDismiss: true, matchTargetWidth: true, popoverClassName: 'forge-dropdown-menu'})}
                 itemRenderer={(item, {handleClick, handleFocus, id, modifiers, ref}) => <MenuItem key={item.value}
@@ -117,14 +117,14 @@ export default function DocumentComposer({renderInput, onSubmit, inputHostRef, d
     const [keyboardFocus, setKeyboardFocus] = useState(false);
     const {fileDrag, dropHandlers} = useFileDrop(onDropFiles, showUpload && !disabled);
     useEffect(() => {
-        if (theme?.themeId === 'design-system-2') return;
+        if (usesSharedDesignSystem(theme)) return;
         const key = event => {if (event.key === 'Tab') setKeyboardFocus(true);};
         document.addEventListener('keydown', key);
         return () => document.removeEventListener('keydown', key);
     }, [theme?.themeId]);
     const instructionsId = useId();
     const canSend = !disabled && !inputInvalid && (!!String(draft).trim() || attachments.length > 0);
-    return <form className={`chat-composer forge-document-composer${theme?.themeId !== 'design-system-2' && keyboardFocus ? ' is-keyboard-focus' : ''}`} onPointerDownCapture={theme?.themeId === 'design-system-2' ? undefined : () => setKeyboardFocus(false)} data-testid="chat-composer" onSubmit={onSubmit}>
+    return <form className={`chat-composer forge-document-composer${!usesSharedDesignSystem(theme) && keyboardFocus ? ' is-keyboard-focus' : ''}`} onPointerDownCapture={usesSharedDesignSystem(theme) ? undefined : () => setKeyboardFocus(false)} data-testid="chat-composer" onSubmit={onSubmit}>
         {queueTray}
         <div className={`forge-document-composer-shell${fileDrag ? ' is-file-dragging' : ''}`} data-testid="chat-composer-shell" {...dropHandlers}>
             {fileDrag ? <div className="forge-composer-file-drop" role="status" {...typographyProps('label')}>

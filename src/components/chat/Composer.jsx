@@ -1,4 +1,4 @@
-import {useForgeTheme} from '../ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
 import Popover from '../Popover.jsx';
 // Composer.jsx – TextArea prompt with send/upload/tools controls
 import React, { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
@@ -174,7 +174,7 @@ export default function Composer({
 		};
 	}, [getMessageHistoryProp]);
 
-    const isDesignSystem2=useForgeTheme()?.themeId==='design-system-2';
+    const sharedDesignSystem=usesSharedDesignSystem(useForgeTheme());
     const documentAppearance = appearance === 'document';
     if (appearance && !documentAppearance) throw new Error(`Unsupported chat appearance: ${appearance}`);
     const inputHostRef = useRef(null);
@@ -962,7 +962,7 @@ export default function Composer({
 	                    <MenuItem
 	                        key={val}
 	                        text={label}
-	                        {...(isDesignSystem2?{selected:checked}:{icon:checked?'tick':'blank'})}
+	                        {...(sharedDesignSystem?{selected:checked}:{icon:checked?'tick':'blank'})}
 	                        onClick={() => {
 	                            onChange?.(val);
 	                            close(false);
@@ -982,7 +982,7 @@ export default function Composer({
 		            <MenuItem
 		                text="Auto-select agent"
 		                intent={isAuto ? "success" : "primary"}
-		                {...(isDesignSystem2?{selected:isAuto}:{active:isAuto})}
+		                {...(sharedDesignSystem?{selected:isAuto}:{active:isAuto})}
 		                icon={isAuto ? "tick" : "automatic-updates"}
 		                labelElement={isAuto ? <Tag minimal intent="success">On</Tag> : null}
 		                data-testid="chat-composer-auto-agent"
@@ -1016,7 +1016,7 @@ export default function Composer({
 		                    <MenuItem
 		                        key={val}
 		                        text={label}
-		                        {...(isDesignSystem2?{selected:checked,icon:isAuto?'lock':undefined}:{icon:checked?'tick':isAuto?'lock':'blank'})}
+		                        {...(sharedDesignSystem?{selected:checked,icon:isAuto?'lock':undefined}:{icon:checked?'tick':isAuto?'lock':'blank'})}
 		                        disabled={isAuto}
 		                        shouldDismissPopover={false}
 		                        onClick={() => {
@@ -1087,7 +1087,7 @@ export default function Composer({
 		        <MenuItem
 		            text="Auto tools"
 		            intent={autoSelectTools ? "success" : "primary"}
-		            {...(isDesignSystem2?{selected:!!autoSelectTools}:{active:!!autoSelectTools})}
+		            {...(sharedDesignSystem?{selected:!!autoSelectTools}:{active:!!autoSelectTools})}
 		            icon={autoSelectTools ? "tick" : "automatic-updates"}
 		            labelElement={autoSelectTools ? <Tag minimal intent="success">On</Tag> : null}
 		            data-testid="chat-composer-auto-tools"

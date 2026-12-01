@@ -1,5 +1,5 @@
 // One native scroll-activity recipe, installed by the selected theme owner.
-const scope = '[data-forge-theme="design-system-2"], [data-agently-theme="design-system-2"]';
+const scope = '[data-forge-component-system="shared"], [data-agently-component-system="shared"]';
 
 function showScrollbar(target, frames) {
     const active = target.getAnimations().find(animation => animation.id === 'forge-scrollbar-activity');

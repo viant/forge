@@ -11,8 +11,8 @@ describe('toolbarItemIcon', () => {
         expect(html).toContain('PDF');
     });
 
-    it('preserves ordinary Blueprint icon names', () => {
-        expect(toolbarItemIcon('refresh')).toBe('refresh');
+    it('resolves established icon names through the existing shared icon registry', () => {
+        expect(renderToStaticMarkup(toolbarItemIcon('refresh'))).toContain('lucide');
     });
 });
 

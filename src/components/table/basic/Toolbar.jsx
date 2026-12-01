@@ -1,4 +1,4 @@
-import {useForgeTheme} from '../../ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from '../../ThemeBoundary.jsx';
 import UnifiedIcon from '../../Icon.jsx';
 import Popover from '../../Popover.jsx';
 import NativeControlTarget from '../../../runtime/NativeControlTarget.jsx';
@@ -134,12 +134,12 @@ export function collectionCountValue(info = {}, rows = [], item = {}) {
 
 function CollectionCountStatus({item, context, align}) {
     useSignals();
-    const isDesignSystem2=useForgeTheme()?.themeId==='design-system-2';
+    const sharedDesignSystem=usesSharedDesignSystem(useForgeTheme());
     const ctx = item.dataSourceRef ? context?.Context?.(item.dataSourceRef) || context : context;
     const rows = ctx?.signals?.collection?.value || [];
     const info = ctx?.handlers?.dataSource?.getCollectionInfo?.() || {};
     const parts=collectionCountParts(info,rows,item);
-    const value = isDesignSystem2 ? <><span data-forge-value-type="number">{parts.count}</span> {parts.label}</> : collectionCountValue(info, rows, item);
+    const value = sharedDesignSystem ? <><span data-forge-value-type="number">{parts.count}</span> {parts.label}</> : collectionCountValue(info, rows, item);
     const spanStyle = align === 'right' ? {marginLeft: 10} : {marginRight: 10};
     return <span className="forge-toolbar-status is-muted" style={{...spanStyle, ...(item.style || {})}} role="status" aria-live="polite">{value}</span>;
 }
@@ -179,7 +179,7 @@ function ToolbarStatus({item, context, align}) {
 // Keep export work mounted outside either popover. Closing a menu must not
 // cancel the existing deferred download or discard its error announcement.
 function TableExportOwner({context, item, disabled = false, rows = [], columns = [], children}) {
-    const isDesignSystem2 = useForgeTheme()?.themeId === 'design-system-2';
+    const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
     item = workspaceToolbarItem(item, useWorkspacePresentation());
     const [busy, setBusy] = React.useState(false);
     const [error, setError] = React.useState('');
@@ -221,13 +221,13 @@ function TableExportOwner({context, item, disabled = false, rows = [], columns =
             }
         }, 0);});
     };
-    return children({item, formats, exportDisabled, busy, error, runExport, isDesignSystem2});
+    return children({item, formats, exportDisabled, busy, error, runExport, sharedDesignSystem});
 }
 
-function tableExportMenuItems({context, item, formats, busy, runExport, isDesignSystem2}, close) {
+function tableExportMenuItems({context, item, formats, busy, runExport, sharedDesignSystem}, close) {
     return formats.map(format => <NativeControlTarget key={format} context={context} item={{id:`${item.id}:${format}`,type:'button',label:format.toUpperCase()}} disabled={busy} actions={{click:()=>{close();return runExport(format,true);}}}><MenuItem
         text={format.toUpperCase()}
-        icon={isDesignSystem2 ? undefined : <UnifiedIcon name={format === 'xlsx' ? 'th' : 'document'}/>}
+        icon={sharedDesignSystem ? undefined : <UnifiedIcon name={format === 'xlsx' ? 'th' : 'document'}/>}
         disabled={busy}
         onClick={() => {close();return runExport(format);}}
     /></NativeControlTarget>);
@@ -249,25 +249,25 @@ export function TableExportSubmenu({context, exportState, close}) {
 }
 
 export function TableExportControl({context, item, align, disabled = false, rows = [], columns = []}) {
-    const isDesignSystem2 = useForgeTheme()?.themeId === 'design-system-2';
+    const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
     return <TableExportOwner context={context} item={item} disabled={disabled} rows={rows} columns={columns}>{({item, formats, exportDisabled, busy, error, runExport}) => (
         <span key={`table-export-${item.id}-${align}`} className={`forge-toolbar-table-export ${align === 'right' ? 'is-aligned-right' : 'is-aligned-left'}`} aria-busy={busy || undefined}>
             <RegisteredPopover context={context} item={item} disabled={exportDisabled} renderContent={close=>(
                     <Menu className="forge-toolbar-select-menu" aria-label={`${item.label || 'Export'} formats`}>
-                        {tableExportMenuItems({context, item, formats, busy, runExport, isDesignSystem2}, close)}
+                        {tableExportMenuItems({context, item, formats, busy, runExport, sharedDesignSystem}, close)}
                     </Menu>
                 )}>
                 <Button
                     type="button"
-                    icon={isDesignSystem2 ? undefined : toolbarItemIcon(item.icon || 'export')}
-                    rightIcon={isDesignSystem2 ? <UnifiedIcon name="lucide:chevron-down"/> : (actionIconOnly({...item, icon: item.icon || 'export'}) ? undefined : <UnifiedIcon name="caret-down"/>)}
-                    className={['forge-toolbar-action', !isDesignSystem2 && actionIconOnly(item) ? 'is-icon-only' : '', item.className].filter(Boolean).join(' ')}
+                    icon={sharedDesignSystem ? undefined : toolbarItemIcon(item.icon || 'export')}
+                    rightIcon={sharedDesignSystem ? <UnifiedIcon name="lucide:chevron-down"/> : (actionIconOnly({...item, icon: item.icon || 'export'}) ? undefined : <UnifiedIcon name="caret-down"/>)}
+                    className={['forge-toolbar-action', !sharedDesignSystem && actionIconOnly(item) ? 'is-icon-only' : '', item.className].filter(Boolean).join(' ')}
                     loading={busy}
                     disabled={exportDisabled}
                     aria-label={item.ariaLabel || item.tooltip || item.label || 'Export'}
-                    title={isDesignSystem2 ? undefined : item.tooltip || item.label || 'Export'}
+                    title={sharedDesignSystem ? undefined : item.tooltip || item.label || 'Export'}
                 >
-                    {isDesignSystem2 ? item.label || 'Export' : toolbarItemLabel({...item, icon: item.icon || 'export'}) || ''}
+                    {sharedDesignSystem ? item.label || 'Export' : toolbarItemLabel({...item, icon: item.icon || 'export'}) || ''}
                 </Button>
             </RegisteredPopover>
             {error ? <span className="forge-toolbar-export-error" role="alert">{error}</span> : null}
@@ -292,7 +292,7 @@ const Toolbar = ({
 
     useSignals();
 
-    const isDesignSystem2=useForgeTheme()?.themeId==='design-system-2';
+    const sharedDesignSystem=usesSharedDesignSystem(useForgeTheme());
     const workspace = useWorkspacePresentation();
     const toolbarEvents = useToolbarControlEvents(context, toolbarItems);
     const { signals } = context;
@@ -301,11 +301,11 @@ const Toolbar = ({
     const formDirty = formStatus?.value?.dirty === true;
     const hasSelection = toolbarHasSelection(signals?.selection?.value || {});
     const admittedItem = item => toolbarItemShouldRender(item, context, toolbarEvents[item.id]?.stateEvents?.onVisible?.() ?? true);
-    const actionsMenu = isDesignSystem2 && className.split(' ').includes('forge-list-page__actions')
+    const actionsMenu = sharedDesignSystem && className.split(' ').includes('forge-list-page__actions')
         ? toolbarItems.find(item => Array.isArray(item.menuItems)
             && (item.id === 'actions' || String(item.className || '').split(' ').includes('forge-list-page-actions-menu'))
             && admittedItem(item)) : undefined;
-    const externalActions = isDesignSystem2 && className.split(' ').includes('forge-list-page__actions')
+    const externalActions = sharedDesignSystem && className.split(' ').includes('forge-list-page__actions')
         && typeof leftContent === 'function';
     const menuExport = actionsMenu || externalActions ? toolbarItems.find(item => (item.type === 'tableExport' || item.widget === 'tableExport')
         && admittedItem(item)) : undefined;
@@ -317,7 +317,7 @@ const Toolbar = ({
         const {events = {}, stateEvents} = toolbarEvents[item.id] || {};
         const isVisible = stateEvents?.onVisible ? stateEvents.onVisible() : true;
         const allowed = toolbarItemShouldRender(item, context, isVisible);
-        const unavailablePrimary = !allowed && isDesignSystem2
+        const unavailablePrimary = !allowed && sharedDesignSystem
             && className.split(' ').includes('forge-list-page__actions')
             && (item.intent === 'primary' || item.variant === 'primary');
         if (!allowed && !unavailablePrimary) return null;
@@ -375,11 +375,11 @@ const Toolbar = ({
                         <Button
                             type="button"
                             icon={toolbarItemIcon(item.icon)}
-                            rightIcon={(isDesignSystem2 ? actionIconOnly(item) : actionIconOnly({...item, icon: item.icon || 'export'})) ? undefined : <UnifiedIcon name={isDesignSystem2 ? 'lucide:chevron-down' : 'caret-down'}/>}
+                            rightIcon={(sharedDesignSystem ? actionIconOnly(item) : actionIconOnly({...item, icon: item.icon || 'export'})) ? undefined : <UnifiedIcon name={sharedDesignSystem ? 'lucide:chevron-down' : 'caret-down'}/>}
                             className={['forge-toolbar-action', actionIconOnly(item) ? 'is-icon-only' : '', item.className].filter(Boolean).join(' ')}
                             disabled={menuDisabled}
                             aria-label={actionAccessibleName(item)}
-                            title={isDesignSystem2 ? undefined : item.tooltip || item.label || item.id}
+                            title={sharedDesignSystem ? undefined : item.tooltip || item.label || item.id}
                         >
                             {toolbarItemLabel(item)}
                         </Button>
@@ -397,14 +397,14 @@ const Toolbar = ({
             return renderMenu();
         }
         if (item.type === 'dateRangePreset' || item.widget === 'dateRangePreset') {
-            const field = toolbarDateRangePresetField(item, isDesignSystem2);
+            const field = toolbarDateRangePresetField(item, sharedDesignSystem);
             const windowForm = signals?.windowForm?.value || {};
             const value = windowForm[field] ?? item.value ?? '';
             const updateValue = (nextValue, strict = false) => {
                 if (!signals?.windowForm) return;
                 const previous = signals.windowForm.peek?.() || signals.windowForm.value || {};
                 signals.windowForm.value = {...previous, [field]: nextValue};
-                if (isDesignSystem2) {
+                if (sharedDesignSystem) {
                     const change = strict && events.onChange?.operate ? events.onChange.operate : events.onChange;
                     return change?.({target:{value:nextValue}});
                 }
@@ -491,13 +491,13 @@ const Toolbar = ({
                 targetSignal.value = {...previous, [field]: nextValue};
             };
             const selectValue=(next,strict=false)=>dispatchToolbarSelectChange({target:{value:next}},directChange,strict?(events.onChange?.operate || events.onChange):events.onChange);
-            if (isDesignSystem2 && item.appearance === 'starred-toggle' && item.options?.length === 2) {
+            if (sharedDesignSystem && item.appearance === 'starred-toggle' && item.options?.length === 2) {
                 const pressed = String(value ?? '') === String(item.options[1].value);
                 const toggle = () => selectValue(item.options[pressed ? 0 : 1].value);
                 return <span key={`toggle-${item.id}-${align}`}><NativeControlTarget context={ctx} item={{...item, type:'select', dataField:field}} value={value} options={item.options}
                     disabled={toolbarItemShouldDisable(item,context,isReadonly)||disabled}
                     actions={{click:toggle,setValue:({value:next})=>selectValue(next,true)}}>
-                    <ForgeButton variant="ghost" icon="lucide:star" hideLabel aria-label={item.ariaLabel || 'Starred view'} title={isDesignSystem2 ? undefined : item.tooltip || 'Starred view'} aria-pressed={pressed}
+                    <ForgeButton variant="ghost" icon="lucide:star" hideLabel aria-label={item.ariaLabel || 'Starred view'} title={sharedDesignSystem ? undefined : item.tooltip || 'Starred view'} aria-pressed={pressed}
                         disabled={toolbarItemShouldDisable(item,context,isReadonly)||disabled} onClick={toggle}/>
                 </NativeControlTarget></span>;
             }
@@ -514,7 +514,7 @@ const Toolbar = ({
                                     <MenuItem
                                         key={String(option.value)}
                                         text={option.label ?? option.text ?? String(option.value)}
-                                        {...(isDesignSystem2?{selected:String(option.value)===String(value??''),roleStructure:'listoption'}:{active:String(option.value)===String(value??''),icon:String(option.value)===String(value??'')?<UnifiedIcon name="tick"/>:undefined})}
+                                        {...(sharedDesignSystem?{selected:String(option.value)===String(value??''),roleStructure:'listoption'}:{active:String(option.value)===String(value??''),icon:String(option.value)===String(value??'')?<UnifiedIcon name="tick"/>:undefined})}
                                         disabled={option.disabled===true}
                                         onClick={() => {const result=selectValue(option.value);close();return result;}}
                                     />
@@ -526,7 +526,7 @@ const Toolbar = ({
                             rightIcon={<UnifiedIcon name="caret-down"/>}
                             disabled={toolbarItemShouldDisable(item, context, isReadonly) || disabled}
                             aria-label={`${item.label || item.id || 'Select'}: ${toolbarSelectLabel(item.options, value)}`}
-                            title={isDesignSystem2 ? undefined : item.tooltip || item.label || item.id}
+                            title={sharedDesignSystem ? undefined : item.tooltip || item.label || item.id}
                             className={`forge-toolbar-select-trigger${item.className ? ` ${item.className}` : ''}`}
                         >
                             {toolbarSelectLabel(item.options, value)}
@@ -573,7 +573,7 @@ const Toolbar = ({
                     {...(item.variant ? {variant: item.variant, hideLabel: actionIconOnly(item)} : {minimal: item.appearance === 'minimal', outlined: item.appearance === 'outlined'})}
                     data-testid={testID}
                     aria-label={actionAccessibleName(item)}
-                    title={isDesignSystem2 ? undefined : item.tooltip || item.label || item.id}
+                    title={sharedDesignSystem ? undefined : item.tooltip || item.label || item.id}
                     className={['forge-toolbar-action', actionIconOnly(item) ? 'is-icon-only' : '', item.className].filter(Boolean).join(' ')}
                     style={item.style}
                 >
@@ -595,7 +595,7 @@ const Toolbar = ({
                 : item.align === align))
             .map((item) => {
                 const control = renderToolbarItem(item, align);
-                if (!isDesignSystem2 || !control || control.type === DisabledActionShell) return control;
+                if (!sharedDesignSystem || !control || control.type === DisabledActionShell) return control;
                 const isField = ['quickSearch','dateRangePreset','checkbox','switch','pagination','status','label','collectionCount'].includes(item.type || item.widget)
                     || ['quickFilter','quickFilterInputs','quickFilterToggle','pagination','refresh'].includes(item.id);
                 const ghostIcon = item.appearance === 'starred-toggle'

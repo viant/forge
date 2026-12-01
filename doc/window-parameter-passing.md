@@ -230,3 +230,19 @@ A window action can call `context.services.hostWindow.navigate('details',
 publisher from the admitted source and opens the declared target through its
 ordinary window reader. The target checks current access. An explicit empty
 `navigation: {}` lets a window use local host actions with no navigation links.
+
+
+Dialog presentation state retains its explicit parameters and options. The
+caller's live execution context is used while resolving bindings and capturing
+native review ownership. Its existing callback reference remains available on
+caller props as a non-enumerable property, so it is excluded from serialized
+presentation data. This keeps dialog snapshots and operation revisions
+independent of the runtime/renderer graph.
+Pass values through the existing parameters or selection payload, and use the
+existing dialog datasource context for rendering. Awaited results, close/focus
+handling and native revision/authorization checks retain their existing path.
+
+Dialog quick search follows the native quick-filter draft lifecycle. A loading
+update does not replace text while its debounce is pending. Changing the
+committed filter or reopening with a new seed still synchronizes the input;
+Enter, clear, paging reset and existing fetch ownership remain unchanged.

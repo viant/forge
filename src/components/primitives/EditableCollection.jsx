@@ -34,7 +34,7 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
   const operations = Array.isArray(spec.operations) ? spec.operations : [];
   const themeId = useForgeTheme()?.themeId;
   const themedTable = resolveTableThemeOverrides(container?.table, [], themeId).table;
-  const operationToolbar = themeId === 'design-system-2' && themedTable?.presentation === 'list-page'
+  const operationToolbar = themedTable?.presentation === 'list-page'
     ? themedTable.operationToolbar : null;
   for (const operation of operations) {
     if (operation.prepareSelection) prepareDialogSources(dataContext.metadata);

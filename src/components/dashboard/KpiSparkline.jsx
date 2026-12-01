@@ -1,4 +1,4 @@
-import {useForgeTheme} from '../ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
 import React, {useState,useId} from 'react';
 import Button from '../Button.jsx';
 import Typography from '../Typography.jsx';
@@ -6,7 +6,7 @@ import {kpiSparklineGeometry,kpiSparklineColorSegments} from '../../reporting/re
 import {valueColorAt} from '../valueColorScale.js';
 
 export default function KpiSparkline({content,label='Trend over the selected period'}){
- const primaryColor=useForgeTheme()?.themeId==='design-system-2'?'var(--forge-chart-series-1, var(--forge-report-chart-primary, #2868a9))':'var(--forge-report-chart-primary, #2868a9)';
+ const primaryColor=usesSharedDesignSystem(useForgeTheme())?'var(--forge-chart-series-1, var(--forge-report-chart-primary, #2868a9))':'var(--forge-report-chart-primary, #2868a9)';
  const [active,setActive]=useState(null);const detailId=useId();
  const points=content?.details?.points||[];
  const selected=points.find(point=>point.series===active?.series&&point.index===active?.index);

@@ -10,7 +10,7 @@ import {removeSignalsForKey} from '../../core/store/signals.js';
 import '../../packs/blueprint/index.jsx';
 
 let serial=0;
-async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false}={}){
+async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false}={}){
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const windowId=`operation-toolbar-${++serial}`,host=document.createElement('div');document.body.append(host);
  const root=createRoot(host),create=vi.fn(),upload=vi.fn(),save=vi.fn(),dialog=vi.fn();
@@ -38,6 +38,7 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
   delete table.table.targetOverrides['theme:design-system-2'].operationToolbar.primary;
   delete table.table.targetOverrides['theme:design-system-2'].operationToolbar.menu;
  }
+ if(commonDefinition){const table=metadata.view.content.containers[0].table;Object.assign(table,table.targetOverrides['theme:design-system-2']);delete table.targetOverrides;}
  const settle=async fn=>act(async()=>{fn?.();for(let i=0;i<30;i++)await Promise.resolve()});
  await settle(()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}} services={{example:{create,upload,save},dataConnectorTransport:async()=>({data:[]})}}><ForgeThemeProvider themeId={themeId} mode={mode}><WindowContent window={{windowId,windowKey:'fixture'}} selectedMetadata={metadata}/></ForgeThemeProvider></SettingProvider>));
  expect(getWindowContext(windowId),host.innerHTML).toBeTruthy();
@@ -188,5 +189,21 @@ it.each(['light','dark'])('preserves the native toolbar exporter for review-only
   expect(f.host.querySelectorAll('[data-forge-component="table-edit-review"]')).toHaveLength(1);
   expect(f.button('Apply changes')).toBeTruthy();
   expect(f.host.querySelector('.forge-toolbar-table-export')).not.toBeNull();
+ }finally{await f.close();}
+});
+
+it.each(['first-brand','second-brand','baseline',''].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('honors base operation metadata independently of %s in %s',async(theme,mode)=>{
+ const f=await fixture(theme,mode,{commonDefinition:true});
+ try{
+  expect(f.button('Actions')).toBeTruthy();expect(f.button('Actions').disabled).toBe(true);
+  await f.select([{id:2,writable:false}]);await f.click(f.button('Actions'));
+  expect(f.item('Upload entries').getAttribute('aria-disabled')).toBe('true');
+  await f.click(f.item('Upload entries'));expect(f.upload).not.toHaveBeenCalled();
+  await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,changes:1,savePhase:'pending'};});
+  const review=()=>f.host.querySelector('[data-forge-component="table-edit-review"]');
+  expect(review()).toBeTruthy();expect(f.button('Revert all').disabled).toBe(true);
+  expect(f.button('Apply changes').getAttribute('aria-busy')).toBe('true');
+  await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,changes:0,savePhase:'succeeded'};});
+  expect(review().textContent).toContain('Changes Applied Successfully');expect(review().querySelectorAll('button')).toHaveLength(0);
  }finally{await f.close();}
 });

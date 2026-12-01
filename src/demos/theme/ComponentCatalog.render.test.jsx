@@ -258,7 +258,7 @@ it.each(['light','dark'])('stages composed Dropdown and Switch edits without sel
  await act(async()=>control('Verified 1001').click());
  expect(control('Status 1001').textContent).toBe('Paused');
  expect(control('Verified 1001').getAttribute('aria-checked')).toBe('false');
- expect(host.querySelector('.forge-table-edit-review').textContent).toContain('2 unsaved changes in 1 row');
+ expect(host.querySelector('.forge-table-edit-review').textContent).toContain('2 unsaved changes');
  expect(host.querySelector('tbody input[aria-label="Select row"]').checked).toBe(false);
  expect(host.querySelectorAll('[data-edit-state=pending]')).toHaveLength(2);
  expect([...host.querySelectorAll('button')].find(e=>e.textContent==='Apply changes').disabled).toBe(false);
@@ -267,8 +267,15 @@ it.each(['light','dark'])('stages composed Dropdown and Switch edits without sel
  expect(control('Verified 1001').getAttribute('aria-checked')).toBe('true');
  expect(host.querySelector('.forge-table-edit-review')).toBeNull();
  await act(async()=>control('Verified 1001').click());
- await clickAction('Apply changes');
- expect(control('Verified 1001').getAttribute('aria-checked')).toBe('false');
+ vi.useFakeTimers();
+ try{
+  await clickAction('Apply changes');
+  expect(control('Verified 1001').getAttribute('aria-checked')).toBe('false');
+  expect(host.querySelector('.forge-table-edit-review').dataset.editPhase).toBe('succeeded');
+  expect(host.querySelector('.forge-table-edit-review').textContent).toContain('Changes Applied Successfully');
+  expect(host.querySelector('.forge-table-edit-review button')).toBeNull();
+  await act(async()=>vi.advanceTimersByTimeAsync(4001));
+ }finally{vi.useRealTimers();}
  expect(host.querySelector('.forge-table-edit-review')).toBeNull();
  for(const id of [1003,1004]){
   expect(control(`Status ${id}`).disabled).toBe(true);
@@ -327,7 +334,7 @@ it('combines table search and stable record-choice filtering without replacing e
  expect(host.querySelectorAll('td[data-col=status] .forge-status-chip')).toHaveLength(5);
 });
 
-it('applies the native list-page presentation only in DS2 and retains its existing select binding',async()=>{
+it('applies declared native list-page presentation independently of the brand and retains its existing select binding',async()=>{
  const metadata={actions:{import:()=>({})},dataSource:{records:{autoFetch:false,cardinality:'collection',selectionMode:'multi',uniqueKey:[{field:'id'}]}}};
  const windowContext=Context('native-list-pattern-test',metadata,'records',{});
  windowContext.init();
@@ -341,10 +348,10 @@ it('applies the native list-page presentation only in DS2 and retains its existi
   {id:'settings',icon:'settings',label:'Customize',hideLabel:true,align:'right'},
  ]}}};
  host=document.createElement('div');document.body.append(host);root=createRoot(host);
- const render=theme=><ForgeThemeProvider themeId={theme} mode="light"><ForgeThemeBoundary><BasicTable container={container} context={context} columns={[{id:'name',name:'Name'}]}/></ForgeThemeBoundary></ForgeThemeProvider>;
+ const render=theme=><ForgeThemeProvider themeId={theme} componentSystem={theme==='sample-brand'?'shared':undefined} mode="light"><ForgeThemeBoundary><BasicTable container={container} context={context} columns={[{id:'name',name:'Name'}]}/></ForgeThemeBoundary></ForgeThemeProvider>;
  try {
   await act(async()=>root.render(render('baseline')));
-  expect(host.querySelector('.forge-list-page')).toBeNull();
+  expect(host.querySelector('.forge-list-page h1').textContent).toBe('Records');
   expect(host.querySelector('.forge-toolbar-select-trigger')).not.toBeNull();
   await act(async()=>root.render(render('design-system-2')));
   expect(host.querySelector('.forge-list-page h1').textContent).toBe('Records');
@@ -352,6 +359,9 @@ it('applies the native list-page presentation only in DS2 and retains its existi
   expect(host.querySelector('input[placeholder="Search records"]')).not.toBeNull();
   await act(async()=>host.querySelector('[aria-label="Starred view"]').click());
   expect(context.signals.windowForm.peek().view).toBe('starred');
+  expect(host.querySelector('[aria-label="Starred view"]').getAttribute('aria-pressed')).toBe('true');
+  await act(async()=>root.render(render('sample-brand')));
+  expect(host.querySelector('.forge-list-page h1').textContent).toBe('Records');
   expect(host.querySelector('[aria-label="Starred view"]').getAttribute('aria-pressed')).toBe('true');
   await act(async()=>host.querySelector('[data-testid="toolbar-btn-settings"]').click());
   expect(document.querySelector('.bp6-drawer.forge-table-settings')).not.toBeNull();
@@ -756,6 +766,25 @@ it('assembles a component page with all documentation sections and an actual sta
   const state=host.querySelector('[aria-label="Preview state"]');
   await act(async()=>{state.value='Loading';state.dispatchEvent(new Event('change',{bubbles:true}));});
   expect(host.querySelector('#component-overview .catalog-preview button').getAttribute('aria-busy')).toBe('true');
+ }finally{scroll.mockRestore();}
+});
+
+it('inherits the host brand and retains the current native specimen state when appearance changes',async()=>{
+ const scroll=vi.spyOn(window,'scrollTo').mockImplementation(()=>{});
+ host=document.createElement('div');document.body.append(host);root=createRoot(host);
+ const render=(themeId,mode)=><ForgeThemeProvider themeId={themeId} componentSystem="shared" mode={mode}><ComponentCatalog route="components/table-edit-review-bar" mode={mode} onModeChange={()=>{}}/></ForgeThemeProvider>;
+ try{
+  await act(async()=>root.render(render('brand-one','light')));
+  const state=host.querySelector('[aria-label="Preview state"]');
+  await act(async()=>{state.value='Changes Applying';state.dispatchEvent(new Event('change',{bubbles:true}));});
+  const region=host.querySelector('#component-overview [aria-label="Review table changes"]');
+  await act(async()=>root.render(render('brand-two','dark')));
+  expect(host.querySelector('#component-overview [aria-label="Review table changes"]')).toBe(region);
+  expect(state.value).toBe('Changes Applying');
+  expect([...region.querySelectorAll('button')].every(button=>button.disabled)).toBe(true);
+  expect(region.querySelector('[aria-busy=true]')).not.toBeNull();
+  expect([...host.querySelectorAll('[data-forge-theme]')].every(node=>node.dataset.forgeTheme==='brand-two')).toBe(true);
+  expect([...host.querySelectorAll('[data-forge-component-system]')].every(node=>node.dataset.forgeComponentSystem==='shared')).toBe(true);
  }finally{scroll.mockRestore();}
 });
 

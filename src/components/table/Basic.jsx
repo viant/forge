@@ -40,7 +40,7 @@ import {canNavigateNext, resolvePaginationState} from './basic/PaginationState.j
 import Button from '../Button.jsx';
 import {shouldInitializeEmptyTable} from './tableInitialization.js';
 import {tableLoadingMode} from './tableLoadingState.js';
-import {useForgeTheme} from '../ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
 import ListPagePattern from '../patterns/ListPagePattern.jsx';
 import ScrollArea from '../ScrollArea.jsx';
 import {resolveTableThemeOverrides} from './tableThemeOverrides.js';
@@ -168,8 +168,8 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
     const themed = useMemo(() => resolveTableThemeOverrides(container.table, columns, theme?.themeId), [container.table, columns, theme?.themeId]);
     container = {...container, table: themed.table};
     columns = themed.columns;
-    const isDesignSystem2 = theme?.themeId === 'design-system-2';
-    const listPage = container.table?.presentation === 'list-page' && isDesignSystem2;
+    const sharedDesignSystem = usesSharedDesignSystem(theme);
+    const listPage = container.table?.presentation === 'list-page';
     const catalogPresentation = container.table?.presentation === 'catalog';
     trackVisibleWhen(container?.table?.queryDisabledWhen, context);
     const queryDisabled = !!container?.table?.queryDisabledWhen && evaluatePlainVisibleWhen(container.table.queryDisabledWhen, context);
@@ -429,9 +429,9 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
             ? convertWidthsToPct(visibleColumns, tableWidth)
             : preserveDeclaredColumnWidths(visibleColumns);
         const hasColumnOverflow = tableWidth > 0 && scrollableTableWidth(sizedColumns) > tableWidth + 1;
-        // DS2 tables honor the producer's identity group at every width.
+        // The shared table honors the producer's identity group at every width.
         // Responsive column metadata owns the available narrow-layout columns.
-        const nextColumns = withStickyColumnOffsets(hasColumnOverflow ? sizedColumns : sizedColumns.map(column => ({...column, sticky: false})), isDesignSystem2 ? 0 : tableWidth);
+        const nextColumns = withStickyColumnOffsets(hasColumnOverflow ? sizedColumns : sizedColumns.map(column => ({...column, sticky: false})), sharedDesignSystem ? 0 : tableWidth);
         const nextSignature = stableColumnsSignature(nextColumns);
         if (enforceColumnSize && tableWidth > 0) {
             setColumnsToUse((previousColumns) => (
@@ -446,7 +446,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                 ? previousColumns
                 : nextColumns
         ));
-    }, [enforceColumnSize, tableWidth, visibleColumns, isDesignSystem2]);
+    }, [enforceColumnSize, tableWidth, visibleColumns, sharedDesignSystem]);
     const trailingSpace = container.table?.fillRemainingWidth === true ? tableTrailingSpace(columnsToUse,tableWidth) : null;
     const fillerWidth = trailingSpace?.fillerWidth || 0;
     const resolvedTableWidth = enforceColumnSize ? '100%' : `${scrollableTableWidth(columnsToUse, tableWidth)}px`;
@@ -714,8 +714,8 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
     const selectedCount=context.signals.selection?.value?.selection?.length || 0;
     const countParts=collectionCountParts(info,sortedCollection,{properties:{pluralLabel:container.title || 'records',singularLabel:container.title || 'record'}});
     const summaryLabel = loading && !appending ? 'Loading rows…' : error && !appending ? 'Rows could not be loaded' : <>Summary: <span data-forge-value-type="number">{countParts.count}</span> {countParts.label}{selectedCount?<>{' · '}<span data-forge-value-type="number">{selectedCount}</span> selected</>:''}</>;
-    const columnSummary = isDesignSystem2 && typeof renderSummaryCell === 'function' && !renderRows && !showEmptyState;
-    const TableScrollArea = isDesignSystem2 ? ScrollArea : 'div';
+    const columnSummary = sharedDesignSystem && typeof renderSummaryCell === 'function' && !renderRows && !showEmptyState;
+    const TableScrollArea = sharedDesignSystem ? ScrollArea : 'div';
     const tableSurface = (
         <div
             className={`basic-table-wrapper${catalogPresentation ? ' is-catalog-presentation' : ''}${!catalogPresentation && container.table?.fullWidth !== true && !container.table?.width ? ' is-content-width' : ''}${rowSlots.rowHeight ? ' has-fixed-row-slots' : ''}${String(effectiveDensity || '').toLowerCase() === 'compact' ? " is-compact-density" : ""}${loadingMode === 'refresh' ? " is-refreshing" : ""}${showEmptyState ? " has-metadata-empty-state" : ""}${horizontalOverflow.left ? " has-table-overflow-left" : ""}${horizontalOverflow.right ? " has-table-overflow-right" : ""}`}
@@ -752,7 +752,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
             {showEmptyState ? (
                 <TableEmptyState context={context} config={resolvedEmptyState}/>
             ) : (
-                <TableScrollArea aria-busy={isDesignSystem2 && loading || undefined} className={`basic-table-scroll${renderRows ? ' has-responsive-cards' : ''}`} ref={scrollRef} tabIndex={0} aria-label="Table data; scroll horizontally for more columns">
+                <TableScrollArea aria-busy={sharedDesignSystem && loading || undefined} className={`basic-table-scroll${renderRows ? ' has-responsive-cards' : ''}`} ref={scrollRef} tabIndex={0} aria-label="Table data; scroll horizontally for more columns">
                     {renderRows ? renderRows({
                         rows: renderedCollection,
                         columns: columnsToUse,
@@ -786,7 +786,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                         backfillCount={backfillCount}
                         loading={loading}
                         error={error}
-                        rowSkeletons={isDesignSystem2}
+                        rowSkeletons={sharedDesignSystem}
                         appending={appending}
                         enforceColumnSize={enforceColumnSize}
                         onShowFullContent={handleShowFullContent}
@@ -798,7 +798,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                 </TableScrollArea>
             )}
 
-            {!isDesignSystem2 && loadingMode === 'refresh' ? (
+            {!sharedDesignSystem && loadingMode === 'refresh' ? (
                 <div className="table-refresh-indicator" role="status" aria-live="polite">
                     <Spinner size={14} />
                     <span>Refreshing rows…</span>

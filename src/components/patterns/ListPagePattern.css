@@ -2,9 +2,9 @@
 .forge-list-page__filters{display:flex;flex-wrap:wrap;align-items:center;gap:var(--forge-spacing-2)}
 .forge-list-page__filter-chip.bp6-tag{display:inline-flex;align-items:center;gap:var(--forge-spacing-2);min-height:calc(var(--forge-spacing-4)*2);padding:0 var(--forge-spacing-2);border:var(--forge-border-width,1px) solid var(--forge-interaction-color);border-radius:var(--forge-control-radius);background:var(--forge-selected-background,var(--forge-surface-subtle));color:var(--forge-interaction-color);font-family:var(--forge-type-body-family);font-size:var(--forge-type-body-size);font-weight:var(--forge-type-body-weight);line-height:var(--forge-type-body-line-height)}
 .forge-list-page__filter-chip .forge-button{--forge-control-height:var(--forge-spacing-6);--forge-control-padding-inline:0px;flex:0 0 auto}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page .basic-table-wrapper th[draggable=true] .forge-table-header-sort{cursor:grab}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page .basic-table-wrapper th[draggable=true] .forge-table-header-sort:active{cursor:grabbing}
-.agently-workspace[data-forge-theme="design-system-2"] section.forge-list-page .forge-list-page__table .basic-table-wrapper thead th.is-column-drop-target{background:var(--forge-selected-background,var(--forge-surface-subtle))!important;color:var(--forge-interaction-color)!important}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page .basic-table-wrapper th[draggable=true] .forge-table-header-sort{cursor:grab}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page .basic-table-wrapper th[draggable=true] .forge-table-header-sort:active{cursor:grabbing}
+.agently-workspace[data-forge-component-system="shared"] section.forge-list-page .forge-list-page__table .basic-table-wrapper thead th.is-column-drop-target{background:var(--forge-selected-background,var(--forge-surface-subtle))!important;color:var(--forge-interaction-color)!important}
 .forge-list-page__header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--forge-spacing-4);margin-block-end:var(--forge-spacing-4)}
 .forge-list-page__header h1{margin:0;font-weight:var(--forge-type-title-weight)}
 .forge-list-page__period{width:300px;max-width:100%}
@@ -28,7 +28,7 @@
 .forge-list-page .forge-list-page__actions .forge-button[data-forge-variant=ghost][aria-label="Starred view"][aria-pressed=true]{background:var(--forge-button-active-bg,var(--forge-selected-background))!important;color:var(--forge-interaction-color)!important;border-color:transparent!important}
 .forge-list-page__actions [aria-label="Starred view"][aria-pressed=true] .lucide-star{fill:currentColor}
 .forge-list-page__table{display:flex;flex:1;flex-direction:column;overflow:hidden;min-width:0;min-height:0;border:var(--forge-border-width,1px) solid var(--forge-border-color);border-radius:var(--forge-radius-surface);background:var(--forge-surface)}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page__table caption{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page__table caption{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 section.forge-list-page .forge-list-page__table .basic-table-wrapper{flex:1!important;min-height:0!important;border:0!important;border-radius:0!important;width:100%!important}
 .forge-list-page__table .basic-table-filterbar{display:none}
 .forge-list-page__table .basic-table-scroll{flex:1!important;min-height:0!important;max-height:none;overflow:auto}
@@ -59,42 +59,42 @@ section.forge-list-page .forge-list-page__table .basic-table-wrapper button.bp6-
 .forge-list-page-drawer .forge-drawer-actions .bp6-button{height:var(--forge-control-height);min-height:var(--forge-control-height)}
 /* Shared table drawers have the same anatomy. Keep document typography and
    generic popup menu surfaces from changing their in-place navigation. */
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .forge-drawer-body .forge-drawer-section{flex:0 0 auto;gap:var(--forge-spacing-2)}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .forge-drawer-section>.forge-drawer-section-label{margin:0!important;padding:var(--forge-spacing-1);font-family:var(--forge-type-label-family);font-size:var(--forge-type-label-size)!important;line-height:var(--forge-type-label-line-height)!important;font-weight:var(--forge-type-label-weight)!important;color:var(--forge-text-secondary)!important}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .forge-drawer-options{margin:0!important;padding:0!important;border:0!important;border-radius:0;background:transparent!important;box-shadow:none!important;flex:0 0 auto}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .forge-drawer-scroll>hr{margin:0!important}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .forge-drawer-search>input.bp6-input{padding-inline-start:var(--forge-control-height)!important}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .forge-drawer-options :is(.forge-button,.bp6-menu-item){min-height:var(--forge-control-height);font:inherit;color:var(--forge-text)}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .forge-filter-dialog__label{text-align:start;padding:0}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .forge-drawer-choice-list{display:grid;gap:var(--forge-spacing-2)}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .forge-drawer-choice-list .bp6-control{margin:0}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .forge-drawer-body .forge-drawer-section{flex:0 0 auto;gap:var(--forge-spacing-2)}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .forge-drawer-section>.forge-drawer-section-label{margin:0!important;padding:var(--forge-spacing-1);font-family:var(--forge-type-label-family);font-size:var(--forge-type-label-size)!important;line-height:var(--forge-type-label-line-height)!important;font-weight:var(--forge-type-label-weight)!important;color:var(--forge-text-secondary)!important}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .forge-drawer-options{margin:0!important;padding:0!important;border:0!important;border-radius:0;background:transparent!important;box-shadow:none!important;flex:0 0 auto}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .forge-drawer-scroll>hr{margin:0!important}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .forge-drawer-search>input.bp6-input{padding-inline-start:var(--forge-control-height)!important}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .forge-drawer-options :is(.forge-button,.bp6-menu-item){min-height:var(--forge-control-height);font:inherit;color:var(--forge-text)}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .forge-filter-dialog__label{text-align:start;padding:0}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .forge-drawer-choice-list{display:grid;gap:var(--forge-spacing-2)}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .forge-drawer-choice-list .bp6-control{margin:0}
 .forge-list-page__details{display:grid;gap:var(--forge-spacing-5);margin:0}
 .forge-list-page__details dt{color:var(--forge-text-secondary);font-size:var(--forge-type-small-size)}
 .forge-list-page__details dd{margin:var(--forge-spacing-1) 0 0;overflow-wrap:anywhere}
 @container(max-width:700px){.forge-list-page__actions .toolbar-right{width:100%;margin:0}.forge-list-page__search{flex:1;min-width:160px}.forge-list-page__period{width:100%}.forge-list-page__header{align-items:flex-start}}
 @media(max-width:600px){.forge-list-page{padding:var(--forge-spacing-4)}.forge-list-page__actions .toolbar-left,.forge-list-page__actions .toolbar-right{gap:var(--forge-spacing-2)}}
 
-.agently-workspace[data-forge-theme="design-system-2"] section.forge-list-page .forge-list-page__table .basic-table-wrapper tbody tr:is(.selected-row,[aria-selected="true"]):hover>td{background:var(--forge-table-selected-hover-surface,var(--forge-selected-background))!important}
+.agently-workspace[data-forge-component-system="shared"] section.forge-list-page .forge-list-page__table .basic-table-wrapper tbody tr:is(.selected-row,[aria-selected="true"]):hover>td{background:var(--forge-table-selected-hover-surface,var(--forge-selected-background))!important}
 
 /* List drawers retain the same geometry when navigating to a filter field. */
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .bp6-drawer-header{box-sizing:border-box;block-size:calc(var(--forge-control-height) + var(--forge-spacing-6));min-block-size:calc(var(--forge-control-height) + var(--forge-spacing-6));flex:0 0 auto;align-items:center;gap:var(--forge-spacing-2);padding-block:0!important;box-shadow:none!important}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .bp6-drawer-header>.bp6-heading{display:flex;align-items:center;min-width:0;min-height:var(--forge-icon-control-size,32px);padding:0!important;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .bp6-drawer-header>.bp6-dialog-close-button{position:static!important;inset:auto!important;transform:none!important;align-self:center;flex:0 0 auto;margin:0!important}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .forge-drawer-heading{min-width:0;max-width:100%}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .forge-drawer-heading>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .forge-drawer-options :is(.bp6-menu-item,.forge-button){align-items:center!important;min-height:var(--forge-control-height);padding-block:0!important}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer .forge-drawer-option{display:flex;align-items:center;min-height:var(--forge-control-height);padding-block:0}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page .basic-table-wrapper.has-table-overflow-left .is-sticky-left.is-sticky-edge{box-shadow:none!important;border-inline-end:var(--forge-border-width,1px) solid var(--forge-border-color)!important}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .bp6-drawer-header{box-sizing:border-box;block-size:calc(var(--forge-control-height) + var(--forge-spacing-6));min-block-size:calc(var(--forge-control-height) + var(--forge-spacing-6));flex:0 0 auto;align-items:center;gap:var(--forge-spacing-2);padding-block:0!important;box-shadow:none!important}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .bp6-drawer-header>.bp6-heading{display:flex;align-items:center;min-width:0;min-height:var(--forge-icon-control-size,32px);padding:0!important;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .bp6-drawer-header>.bp6-dialog-close-button{position:static!important;inset:auto!important;transform:none!important;align-self:center;flex:0 0 auto;margin:0!important}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .forge-drawer-heading{min-width:0;max-width:100%}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .forge-drawer-heading>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .forge-drawer-options :is(.bp6-menu-item,.forge-button){align-items:center!important;min-height:var(--forge-control-height);padding-block:0!important}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer .forge-drawer-option{display:flex;align-items:center;min-height:var(--forge-control-height);padding-block:0}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page .basic-table-wrapper.has-table-overflow-left .is-sticky-left.is-sticky-edge{box-shadow:none!important;border-inline-end:var(--forge-border-width,1px) solid var(--forge-border-color)!important}
 
 /* Header and summary are one semantic surface and typography recipe. */
-.agently-workspace[data-forge-theme="design-system-2"] section.forge-list-page .forge-list-page__table .basic-table-wrapper{--forge-table-header-surface:inherit!important}
-.agently-workspace[data-forge-theme="design-system-2"] section.forge-list-page .forge-list-page__table :is(thead th,.forge-list-page__summary){background:var(--forge-table-header-surface)!important;color:var(--forge-text)!important;font-family:var(--forge-type-body-family)!important;font-size:var(--forge-type-body-size)!important;line-height:var(--forge-type-body-line-height)!important;font-weight:var(--forge-type-title-weight)!important}
+.agently-workspace[data-forge-component-system="shared"] section.forge-list-page .forge-list-page__table .basic-table-wrapper{--forge-table-header-surface:inherit!important}
+.agently-workspace[data-forge-component-system="shared"] section.forge-list-page .forge-list-page__table :is(thead th,.forge-list-page__summary){background:var(--forge-table-header-surface)!important;color:var(--forge-text)!important;font-family:var(--forge-type-body-family)!important;font-size:var(--forge-type-body-size)!important;line-height:var(--forge-type-body-line-height)!important;font-weight:var(--forge-type-title-weight)!important}
 
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer details>summary{display:flex;align-items:center;gap:var(--forge-spacing-2);padding:var(--forge-spacing-1);margin:0;color:var(--forge-text-secondary);font-family:var(--forge-type-label-family);font-size:var(--forge-type-label-size);line-height:var(--forge-type-label-line-height);font-weight:var(--forge-type-label-weight);list-style:none;cursor:pointer}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer details>summary:has(>.forge-icon)::marker{content:""}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer details>summary:has(>.forge-icon)::-webkit-details-marker{display:none}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer details>summary .forge-icon{width:var(--forge-spacing-4);height:var(--forge-spacing-4);flex:0 0 auto}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page-drawer details[open]>summary .forge-icon{transform:rotate(90deg)}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer details>summary{display:flex;align-items:center;gap:var(--forge-spacing-2);padding:var(--forge-spacing-1);margin:0;color:var(--forge-text-secondary);font-family:var(--forge-type-label-family);font-size:var(--forge-type-label-size);line-height:var(--forge-type-label-line-height);font-weight:var(--forge-type-label-weight);list-style:none;cursor:pointer}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer details>summary:has(>.forge-icon)::marker{content:""}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer details>summary:has(>.forge-icon)::-webkit-details-marker{display:none}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer details>summary .forge-icon{width:var(--forge-spacing-4);height:var(--forge-spacing-4);flex:0 0 auto}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page-drawer details[open]>summary .forge-icon{transform:rotate(90deg)}
 
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page__actions .toolbar-left .forge-toolbar-action[aria-haspopup]:not(.bp6-minimal):not(.bp6-intent-primary){border:var(--forge-border-width,1px) solid var(--forge-border-color)!important;box-shadow:none!important}
-.agently-workspace[data-forge-theme="design-system-2"] .forge-list-page__actions .toolbar-left .forge-toolbar-action[aria-haspopup]:disabled{border-color:var(--steward-semantic-component-input-disabled-border,var(--forge-border-color))!important}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page__actions .toolbar-left .forge-toolbar-action[aria-haspopup]:not(.bp6-minimal):not(.bp6-intent-primary){border:var(--forge-border-width,1px) solid var(--forge-border-color)!important;box-shadow:none!important}
+.agently-workspace[data-forge-component-system="shared"] .forge-list-page__actions .toolbar-left .forge-toolbar-action[aria-haspopup]:disabled{border-color:var(--steward-semantic-component-input-disabled-border,var(--forge-border-color))!important}

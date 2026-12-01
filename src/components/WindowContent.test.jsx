@@ -823,3 +823,11 @@ describe('owner metadata with presentation-only conditions', () => {
     expect(next.dataSource).toEqual(metadata.dataSource);
   });
 });
+
+
+it.each(['brand-one','brand-two'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('uses the shared toolbar date binding for %s in %s', (theme,mode)=>{
+ const metadata={view:{content:{id:'rows',table:{presentation:'list-page',toolbar:{items:[{id:'periodControl',type:'dateRangePreset',scope:'windowForm',field:'legacyPeriod',dataField:'period',value:'month'}]}}}}};
+ const expected=compileWindowFormDatePresets(metadata,'design-system-2');
+ expect(compileWindowFormDatePresets(metadata,theme,'shared')).toEqual(expected);
+ expect(expected[0].field).toBe('period');
+});

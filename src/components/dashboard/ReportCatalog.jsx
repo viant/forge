@@ -1,5 +1,5 @@
 import Popover from '../Popover.jsx';
-import {useForgeTheme} from '../ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
 import {getWidget} from '../../runtime/widgetRegistry.js';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {
@@ -177,7 +177,7 @@ export function ReportCard({
 }
 
 export default function ReportCatalog({container, context}) {
-    const themed = useForgeTheme()?.themeId === "design-system-2";
+    const themed = usesSharedDesignSystem(useForgeTheme());
     const DateField = getWidget("date");
     const config = container?.dashboard?.reportCatalog || container?.reportCatalog || {};
     const reportStore = context?.handlers?.reportStore || null;

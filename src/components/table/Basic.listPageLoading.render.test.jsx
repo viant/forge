@@ -20,7 +20,7 @@ async function fixture(mode='page',theme='design-system-2') {
  const pending=[];
  const transport=vi.fn(request=>new Promise((resolve,reject)=>pending.push({request,resolve,reject})));
  const metadata={dataSource:{rows:{id:'rows',service:{uri:'mcp://fixture/records'},autoFetch:false,selectionMode:'multi',uniqueKey:[{field:'id'}],selectors:{data:'data',dataInfo:'info'},filterMode:'server',paginationMode:'server',paging:{enabled:true,mode,size:10,parameters:{page:mode==='offset'?'Offset':'Page',size:'Limit'},...(mode==='cursor'?{parameters:{page:'Cursor',size:'Limit'},dataInfoSelectors:{nextCursor:'nextCursor',hasMore:'hasMore'}}:{})}}},view:{content:{id:'records',title:'Records',dataSourceRef:'rows',fetchData:false,table:{presentation:'list-page',columns:[{id:'id',name:'ID',width:100},{id:'name',name:'Name',width:260}],toolbar:{items:[{id:'search',type:'quickSearch',appearance:'field',properties:{field:'name',label:'Search records'}}]}}}}};
- const render=nextTheme=>root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}} services={{dataConnectorTransport:transport,tablePreferences:{get:async()=>null}}}><ForgeThemeProvider themeId={nextTheme}><WindowContent window={{windowId,windowKey:'fixture'}} selectedMetadata={metadata}/></ForgeThemeProvider></SettingProvider>);
+ const render=nextTheme=>root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}} services={{dataConnectorTransport:transport,tablePreferences:{get:async()=>null}}}><ForgeThemeProvider themeId={nextTheme} componentSystem="shared"><WindowContent window={{windowId,windowKey:'fixture'}} selectedMetadata={metadata}/></ForgeThemeProvider></SettingProvider>);
  await settle(()=>render(theme));
  const context=getWindowContext(windowId).Context('rows');
  const complete=async(records,info={})=>{const task=pending.shift();expect(task).toBeTruthy();await settle(()=>task.resolve({data:records,info}));return task.request;};
@@ -59,15 +59,15 @@ it.each(['page','offset','cursor'])('appends %s pages through the existing datas
   expect(f.host.querySelector('[aria-label="Next Page"]')).toBeNull();
   await settle(()=>{scroll.scrollTop=1800;scroll.dispatchEvent(new Event('scroll'));});
   expect(f.pending).toHaveLength(0);
-  await settle(()=>f.render('baseline'));
-  expect(f.pending).toHaveLength(1);
-  await f.complete(data.slice(0,10),mode==='cursor'?{nextCursor:'second',hasMore:true}:{});
-  expect(f.host.querySelector('.forge-list-page')).toBeNull();
-  expect(f.host.querySelector('[aria-label="Next Page"]')).not.toBeNull();
+  await settle(()=>f.render('another-brand'));
+  expect(f.pending).toHaveLength(0);
+  expect(f.context.signals.collection.peek()).toEqual(data);
+  expect(f.host.querySelector('.forge-list-page')).not.toBeNull();
+  expect(f.host.querySelector('[aria-label="Next Page"]')).toBeNull();
  } finally {await f.cleanup();}
 });
 
-it('replaces stale rows with skeletons for search, keeps the field mounted, and preserves legacy loading',async()=>{
+it('replaces stale rows with skeletons for search and keeps the field mounted across brands',async()=>{
  const f=await fixture();
  try {
   await settle(()=>f.context.handlers.dataSource.fetchCollection());await f.complete(data.slice(0,10));
@@ -82,10 +82,11 @@ it('replaces stale rows with skeletons for search, keeps the field mounted, and 
   await f.complete(data.slice(24));
   expect(f.host.querySelectorAll('.table-skeleton-row')).toHaveLength(0);
   expect(f.host.querySelectorAll('td[data-col="id"]')).toHaveLength(1);
-  await settle(()=>f.render('baseline'));
+  await settle(()=>f.render('another-brand'));
   await settle(()=>f.context.handlers.dataSource.setFilter({filter:{name:'another'}}));
-  expect(f.host.querySelector('.table-refresh-indicator')).not.toBeNull();
-  expect(f.host.querySelector('.table-skeleton-row')).toBeNull();
+  expect(f.host.querySelector('.table-refresh-indicator')).toBeNull();
+  expect(f.host.querySelector('.table-skeleton-row')).not.toBeNull();
+  expect(f.host.querySelector('input[type="search"]')).toBe(search);
   await f.complete([]);
  } finally {await f.cleanup();}
 });

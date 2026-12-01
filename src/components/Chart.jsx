@@ -1,4 +1,4 @@
-import {useForgeTheme} from './ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from './ThemeBoundary.jsx';
 import ScenarioView from './scenarios/ScenarioViews.jsx';
 import {isScenarioType,scenarioKey} from './scenarios/scenarioContract.js';
 import {resolvePieSliceLabel} from './pieSliceLabel.js';
@@ -555,7 +555,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
     const [metricChoice, setMetricChoice] = useState(null);
     const chart = useMemo(() => applyChartMetricSelection(authoredChart, metricChoice), [authoredChart, metricChoice]);
     validateChartAppearance(chart);
-    const isDesignSystem2 = useForgeTheme()?.themeId === 'design-system-2';
+    const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
     const documentAppearance = chart.appearance === 'document';
     const smallMultiples = chart.layout === 'small-multiples';
     const [chartRef, chartSize] = useMeasuredContainer();
@@ -574,11 +574,11 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
     const palette = useMemo(() => resolveThemeAwareChartPalette(series?.palette || [], {forceRole:documentAppearance,declared:chart.paletteMode==='declared'}), [series?.palette,documentAppearance,chart.paletteMode]);
     const [chartTypography, setChartTypography] = useState(() => ({...resolveChartTypography(null), documentStyle: resolveDocumentChartStyle(null)}));
     const chartCaptionTypography = {
-        size:isDesignSystem2?chartTypography.smallSize:chartTypography.captionSize,
-        family:isDesignSystem2?chartTypography.smallFamily:chartTypography.captionFamily,
-        weight:isDesignSystem2?chartTypography.smallWeight:chartTypography.captionWeight,
-        letterSpacing:isDesignSystem2?chartTypography.smallLetterSpacing:chartTypography.captionLetterSpacing,
-        lineHeight:isDesignSystem2?chartTypography.smallLineHeight:chartTypography.captionLineHeight,
+        size:sharedDesignSystem?chartTypography.smallSize:chartTypography.captionSize,
+        family:sharedDesignSystem?chartTypography.smallFamily:chartTypography.captionFamily,
+        weight:sharedDesignSystem?chartTypography.smallWeight:chartTypography.captionWeight,
+        letterSpacing:sharedDesignSystem?chartTypography.smallLetterSpacing:chartTypography.captionLetterSpacing,
+        lineHeight:sharedDesignSystem?chartTypography.smallLineHeight:chartTypography.captionLineHeight,
     };
     useEffect(() => {
         let frame;
@@ -848,7 +848,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         : embedded
         ? {fontSize: chartCaptionTypography.size, lineHeight: `${chartCaptionTypography.lineHeight}px`, fill: "var(--forge-chart-text-muted, #5f6b7c)", fontFamily: chartCaptionTypography.family, fontWeight: chartCaptionTypography.weight, letterSpacing: chartCaptionTypography.letterSpacing}
         : {fontSize: chartTypography.smallSize, lineHeight: `${chartTypography.smallLineHeight}px`, fill: "var(--forge-chart-text-muted, #667085)", fontFamily: chartTypography.smallFamily, fontWeight: chartTypography.smallWeight, letterSpacing: chartTypography.smallLetterSpacing};
-    const axisLabelStyle = embedded && !isDesignSystem2 ? undefined : {fontSize: chartTypography.smallSize, lineHeight: `${chartTypography.smallLineHeight}px`, fill: "var(--forge-chart-text-muted, #667085)", fontFamily: chartTypography.smallFamily, fontWeight: chartTypography.smallWeight, letterSpacing: chartTypography.smallLetterSpacing};
+    const axisLabelStyle = embedded && !sharedDesignSystem ? undefined : {fontSize: chartTypography.smallSize, lineHeight: `${chartTypography.smallLineHeight}px`, fill: "var(--forge-chart-text-muted, #667085)", fontFamily: chartTypography.smallFamily, fontWeight: chartTypography.smallWeight, letterSpacing: chartTypography.smallLetterSpacing};
     // Label's insideLeft/insideRight anchors are horizontal; after rotation
     // they extend a whole title above the midpoint. Reuse native Text wrapping
     // against the actual axis length, including the space consumed by legends.
@@ -868,7 +868,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         : axisTickStyle;
     const renderYAxisCategoryTick = categoryLabelConfig
         ? ((props) => <ClampedCategoryTick {...props} config={categoryLabelConfig} orientation="y" valueFormatter={value=>formatChartXAxisValue(value,resolvedTickFormat,resolvedTickValueMode)} style={axisTickStyle} availableWidth={Math.max(0, horizontalBarLayout.categoryWidth - 10)} />)
-        : (isDesignSystem2 || embedded || documentAppearance ? axisTickStyle : undefined);
+        : (sharedDesignSystem || embedded || documentAppearance ? axisTickStyle : undefined);
     const gridStroke = "var(--forge-chart-grid, rgba(152,162,179,0.22))";
     const showEmbeddedSeriesSelector = !documentAppearance && embedded && !isPieChart && availableDataKeys.length > 1;
     const showChartLegend = !documentAppearance && chart?.showLegend !== false && !showEmbeddedSeriesSelector && (embedded || !controlsVisible);
@@ -1118,7 +1118,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
             stroke: entry.color,
             fill: entry.color,
             strokeWidth: documentAppearance ? documentStyle.lineWidth : entry.strokeWidth || (embedded ? 3 : 2),
-            strokeDasharray: documentAppearance ? (isDesignSystem2 ? defaultLineDash : undefined) : entry.strokeDasharray || defaultLineDash,
+            strokeDasharray: documentAppearance ? (sharedDesignSystem ? defaultLineDash : undefined) : entry.strokeDasharray || defaultLineDash,
             fillOpacity: entry.fillOpacity ?? (entry.type === "area" ? 0.22 : 1),
             opacity: entry.opacity,
             isAnimationActive: resolveChartAnimationActive(chart),
@@ -1230,7 +1230,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                     const formatType = item?.payload?.__seriesFormats?.[item?.dataKey] || item?.payload?.__seriesAxes?.[item?.dataKey];
                     return [tooltipFormatterForFormat(formatType)(value), name];
                 }}
-                contentStyle={isDesignSystem2 || embedded || documentAppearance ? {fontSize: chartCaptionTypography.size, lineHeight: `${chartCaptionTypography.lineHeight}px`, fontFamily: chartCaptionTypography.family, fontWeight: chartCaptionTypography.weight, letterSpacing: chartCaptionTypography.letterSpacing, color: "var(--forge-chart-text, #30404d)", background: "var(--forge-chart-surface, #ffffff)", borderRadius: documentAppearance ? "var(--forge-radius-surface, 8px)" : "8px", border: documentAppearance ? "var(--forge-border-width, 1px) solid var(--forge-chart-border, #d8e1e8)" : "1px solid var(--forge-chart-border, #d8e1e8)"} : undefined}
+                contentStyle={sharedDesignSystem || embedded || documentAppearance ? {fontSize: chartCaptionTypography.size, lineHeight: `${chartCaptionTypography.lineHeight}px`, fontFamily: chartCaptionTypography.family, fontWeight: chartCaptionTypography.weight, letterSpacing: chartCaptionTypography.letterSpacing, color: "var(--forge-chart-text, #30404d)", background: "var(--forge-chart-surface, #ffffff)", borderRadius: documentAppearance ? "var(--forge-radius-surface, 8px)" : "8px", border: documentAppearance ? "var(--forge-border-width, 1px) solid var(--forge-chart-border, #d8e1e8)" : "1px solid var(--forge-chart-border, #d8e1e8)"} : undefined}
             />
             {showChartLegend ? <Legend {...legendProps} {...(interactiveLegendContent ? { content: interactiveLegendContent } : {})}/> : null}
             {cartesianSeriesElements}
@@ -1277,7 +1277,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                     tick={axisTickStyle}
                     label={{
                         value: embedded ? "" : (leftAxis.label || yAxisLabel || (directSeriesChart ? primarySeries.label : "") || ""),
-                        ...(isDesignSystem2 ? axisLabelStyle : undefined),
+                        ...(sharedDesignSystem ? axisLabelStyle : undefined),
                         position: "insideBottomRight",
                         offset: 0,
                     }}
@@ -1296,7 +1296,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                 <Tooltip
                 {...(chart.tooltip ? {content: props => <ChartHoverTooltip {...props} entries={tooltipEntries} chart={chart}/>, allowEscapeViewBox: {x:false,y:false}, wrapperStyle:{maxWidth:"100%",pointerEvents:"none"}} : {})}
                     formatter={(value) => tooltipFormatterForFormat(primarySeries.format || leftAxis.format)(value)}
-                    contentStyle={isDesignSystem2 || embedded || documentAppearance ? {fontSize: chartCaptionTypography.size, lineHeight: `${chartCaptionTypography.lineHeight}px`, fontFamily: chartCaptionTypography.family, fontWeight: chartCaptionTypography.weight, letterSpacing: chartCaptionTypography.letterSpacing, color: "var(--forge-chart-text, #30404d)", background: "var(--forge-chart-surface, #ffffff)", borderRadius: documentAppearance ? "var(--forge-radius-surface, 8px)" : "8px", border: documentAppearance ? "var(--forge-border-width, 1px) solid var(--forge-chart-border, #d8e1e8)" : "1px solid var(--forge-chart-border, #d8e1e8)"} : undefined}
+                    contentStyle={sharedDesignSystem || embedded || documentAppearance ? {fontSize: chartCaptionTypography.size, lineHeight: `${chartCaptionTypography.lineHeight}px`, fontFamily: chartCaptionTypography.family, fontWeight: chartCaptionTypography.weight, letterSpacing: chartCaptionTypography.letterSpacing, color: "var(--forge-chart-text, #30404d)", background: "var(--forge-chart-surface, #ffffff)", borderRadius: documentAppearance ? "var(--forge-radius-surface, 8px)" : "8px", border: documentAppearance ? "var(--forge-border-width, 1px) solid var(--forge-chart-border, #d8e1e8)" : "1px solid var(--forge-chart-border, #d8e1e8)"} : undefined}
                 />
                 {chart?.showLegend !== false && selectedSeriesDefinitions.length > 1 ? <Legend {...legendProps} {...(interactiveLegendContent ? { content: interactiveLegendContent } : {})} /> : null}
                 {selectedSeriesDefinitions.length === 1 ? (
@@ -1390,7 +1390,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
             <Tooltip
                 {...(chart.tooltip ? {content: props => <ChartHoverTooltip {...props} entries={tooltipEntries} chart={chart}/>, allowEscapeViewBox: {x:false,y:false}, wrapperStyle:{maxWidth:"100%",pointerEvents:"none"}} : {})}
                 formatter={(value) => formatLargeNumber(value)}
-                contentStyle={isDesignSystem2 || embedded || documentAppearance ? {fontSize: chartCaptionTypography.size, lineHeight: `${chartCaptionTypography.lineHeight}px`, fontFamily: chartCaptionTypography.family, fontWeight: chartCaptionTypography.weight, letterSpacing: chartCaptionTypography.letterSpacing, color: "var(--forge-chart-text, #30404d)", background: "var(--forge-chart-surface, #ffffff)", borderRadius: documentAppearance ? "var(--forge-radius-surface, 8px)" : "8px", border: documentAppearance ? "var(--forge-border-width, 1px) solid var(--forge-chart-border, #d8e1e8)" : "1px solid var(--forge-chart-border, #d8e1e8)"} : undefined}
+                contentStyle={sharedDesignSystem || embedded || documentAppearance ? {fontSize: chartCaptionTypography.size, lineHeight: `${chartCaptionTypography.lineHeight}px`, fontFamily: chartCaptionTypography.family, fontWeight: chartCaptionTypography.weight, letterSpacing: chartCaptionTypography.letterSpacing, color: "var(--forge-chart-text, #30404d)", background: "var(--forge-chart-surface, #ffffff)", borderRadius: documentAppearance ? "var(--forge-radius-surface, 8px)" : "8px", border: documentAppearance ? "var(--forge-border-width, 1px) solid var(--forge-chart-border, #d8e1e8)" : "1px solid var(--forge-chart-border, #d8e1e8)"} : undefined}
             />
             {showChartLegend ? (
                 <Legend

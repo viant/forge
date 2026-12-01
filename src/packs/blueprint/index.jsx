@@ -7,7 +7,7 @@ import Typography, {typographyProps} from '../../components/Typography.jsx';
 import ForgeButton from '../../components/Button.jsx';
 import Popover from '../../components/Popover.jsx';
 import CalendarDropdown from './CalendarDropdown.jsx';
-import {useForgeTheme} from '../../components/ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from '../../components/ThemeBoundary.jsx';
 import {preserveSelectExternalFocus} from './selectCloseFocus.js';
 import {inheritFieldTrackSelectTokens} from './selectPortalTokens.js';
 import SwitchControl from '../../components/SwitchControl.jsx';
@@ -109,7 +109,7 @@ const defaultSelectItemPredicate = (query, item, _index, exactMatch = false) => 
 };
 
 function TextInput({ value = '', onChange, readOnly, fill, leftIcon, ...rest }) {
-    const themed = useForgeTheme()?.themeId === 'design-system-2';
+    const themed = usesSharedDesignSystem(useForgeTheme());
     const resolvedFill = resolveFieldTrackFill(rest['data-forge-field-track-control'], fill);
     const resolvedLeftIcon = themed && typeof leftIcon === 'string' && leftIcon
         ? <SharedIcon name={leftIcon} className="bp6-icon"/> : leftIcon;
@@ -200,7 +200,7 @@ export function DateRangePresetInput({
     presetPending = false,
 }) {
     const theme = useForgeTheme();
-    const themedCalendar = theme?.themeId === 'design-system-2';
+    const themedCalendar = usesSharedDesignSystem(theme);
     const controlled = range != null && typeof onRangeChange === 'function';
     const [open, setOpen] = React.useState(false);
     const [presetRequestError, setPresetRequestError] = React.useState('');
@@ -460,7 +460,7 @@ export function registerPack() {
     registerWidget('file', ({onChange, readOnly, disabled, value, item, style, context, adapter, options, ...rest}) => {
         const fileInputRef = React.useRef(null);
         const [readError, setReadError] = React.useState(false);
-        const themed = useForgeTheme()?.themeId === 'design-system-2';
+        const themed = usesSharedDesignSystem(useForgeTheme());
         const multiple = item?.multiple === true || item?.properties?.multiple === true;
         const selectedName = Array.isArray(value) ? value.map(file => file?.filename || file?.name).filter(Boolean).join(', ') : value && typeof value === 'object' ? value.name : String(value || '');
         React.useLayoutEffect(() => {
@@ -767,7 +767,7 @@ export function registerPack() {
             'data-forge-field-track-control': fieldTrackControl,
             ...rest
         }) {
-            const themed = useForgeTheme()?.themeId === 'design-system-2';
+            const themed = usesSharedDesignSystem(useForgeTheme());
             const triggerRef = React.useRef(null);
             const visibleOptions = permittedOptions(options, context);
             const selected = visibleOptions.find((o) => String(o.value) === String(value));
@@ -940,7 +940,7 @@ export function registerPack() {
             context,
             ...rest
         }) {
-            const themed = useForgeTheme()?.themeId === 'design-system-2';
+            const themed = usesSharedDesignSystem(useForgeTheme());
             const unavailable = !!(readOnly || disabled);
             const requestOptions = reason => { if (!unavailable) onOptionsRequest?.(reason); };
             const lazyGroup = onOptionsRequest ? {id, role: 'group', 'aria-label': ariaLabel,
@@ -1131,7 +1131,7 @@ export function registerPack() {
     registerWidget(
         'link',
         ({ value = '', readOnly, context, link, text, appearance, className, style, title, ...rest }) => {
-            const themed = useForgeTheme()?.themeId === 'design-system-2';
+            const themed = usesSharedDesignSystem(useForgeTheme());
             const resolved = resolveLinkTarget({
                 linkConfig: link,
                 value,
@@ -1295,7 +1295,7 @@ export function registerPack() {
         registerWidget(
             kind,
             ({ value, onChange, readOnly, dateFnsFormat, valueMode, ...rest }) => {
-                const themed = useForgeTheme()?.themeId === 'design-system-2';
+                const themed = usesSharedDesignSystem(useForgeTheme());
                 const dateProps = buildDateProps({ type: kind, dateFnsFormat: dateFnsFormat ?? (themed ? kind === 'datetime' ? 'MM/dd/yyyy HH:mm' : 'MM/dd/yyyy' : undefined), valueMode }, { readOnly, properties: rest });
                 return <DateInput3
                     {...dateProps}
