@@ -1,7 +1,7 @@
 
 // Shared geometry for anchored panels, including library-owned Select popovers.
 export const FLOATING_PANEL_PADDING = 12;
-export const FLOATING_PANEL_GAP = 8;
+export const FLOATING_PANEL_GAP = 4;
 export const DROPDOWN_MENU_MAX_WIDTH = 320;
 
 function menuMinWidth(state) {

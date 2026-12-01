@@ -2002,3 +2002,44 @@ The native Item schema also preserves an authored `field` alias beside
 sessions during rollout; the producer does not synthesize aliases or change
 binding precedence. New common metadata should use canonical `dataField`, and
 retain an already-authored alias when older consumers still require it.
+
+
+## Numeric typography
+
+Numeric values use the existing `--forge-font-family-monospace` semantic family,
+with native monospace fallbacks, plus `font-variant-numeric: tabular-nums`.
+Tabular figures in the body font alone do not satisfy the monospace requirement.
+This includes identifiers, amounts, number inputs, counts, totals, metrics and
+date/time values in shared components and their owned portals. Themes must map
+the monospace token to a real monospace stack; never alias it to the body font.
+Numeric renderers expose declared values through `data-forge-value-type="number"`;
+do not guess business fields from names, rewrite arbitrary mixed text or change
+the data to apply typography. Keep sizes, weights, colors and states bound to
+their existing roles. Legacy unmarked numeric text needs explicit adoption in
+its owning component; this rule does not claim automatic text-node migration.
+
+
+### Calendar header controls
+
+Calendar previous/next buttons occupy the left and right edges of one header
+row, with the month/year controls centered together between them. Keep the header
+free of a divider. All controls use the existing small square action height and
+16px Lucide glyphs.
+Date and week numerals, the displayed year, year options and date/time input
+values consume the shared monospace numeric family. Month names and weekday
+labels retain the body/label family. The same contract applies in both modes.
+Keep 2px between native date cells horizontally and vertically, using the shared
+spacing scale. Preserve native table semantics, day target sizes and weekday
+alignment; the spacing applies to inline and input-popover calendars alike.
+The dropdown lists retain the standard 40px option rows and 4px opening gap.
+On each opening, the current month or year is the native active option and is
+scrolled into view. Arrow-key browsing remains separate from the committed
+selection; choosing an option keeps the original native change callback. A month
+or year changed through the calendar arrows is the starting point on reopening.
+Header controls use the control-text role and menu-hover surface, with the
+standard action corners. Coarse pointers keep the existing 44px touch target;
+long month captions may ellipsize in constrained headers while their full native
+option remains available. The native DayPicker slots own month
+navigation, bounds, disabled dates, labeling and keyboard handling. Caller-provided
+slot overrides remain supported. Inline and input-popover calendars consume the
+same slot map and CSS; no second calendar implementation is introduced.

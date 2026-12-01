@@ -35,22 +35,23 @@
 .forge-select-control > select:disabled + .forge-icon { opacity: .5; }
 @media(pointer:coarse) { .forge-select-control > select { min-height:44px; } }
 
-/* Opt-in native popup anatomy; native value, validation, refs and keyboard remain intact. */
+/* Shared native popup anatomy; native value, validation, refs and keyboard remain intact. */
 @supports (appearance: base-select) {
-  :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) {
+  :is(.agently-workspace, .agently-application) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) {
     appearance: base-select;
     align-items: center;
     min-block-size: var(--forge-control-height, 40px);
     border-radius: var(--forge-control-radius, 8px);
   }
-  :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) select:not([multiple]):is(:not([size]), [size="0"], [size="1"])::picker(select) {
+  :is(.agently-workspace, .agently-application) select:not([multiple]):is(:not([size]), [size="0"], [size="1"])::picker(select) {
     appearance: base-select;
     padding: var(--forge-spacing-2, 8px);
+    margin-block: var(--forge-spacing-1, 4px);
     border: var(--forge-border-width, 1px) solid var(--forge-border-color, var(--forge-control-border));
     border-radius: var(--forge-menu-radius, var(--forge-control-radius, 8px));
     background: var(--forge-surface-raised, var(--forge-surface));
     color: var(--forge-text);
-    box-shadow: var(--forge-overlay-shadow, var(--forge-default-overlay-shadow));
+    box-shadow: none;
     font-family: var(--forge-type-body-family, inherit);
     font-size: var(--forge-type-body-size, inherit);
     font-weight: var(--forge-type-body-weight, 400);
@@ -61,25 +62,25 @@
     scrollbar-width: thin;
     scrollbar-color: transparent transparent;
   }
-  :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option {
+  :is(.agently-workspace, .agently-application) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option {
     display: flex;
     align-items: center;
     gap: var(--forge-spacing-2, 8px);
     min-block-size: var(--forge-control-height, 40px);
-    padding: var(--forge-spacing-2, 8px) var(--forge-spacing-3, 12px);
+    padding: var(--forge-spacing-2, 8px);
     border-radius: var(--forge-menu-radius, var(--forge-control-radius, 8px));
     color: var(--forge-text);
     background: transparent;
     font-weight: var(--forge-type-body-weight, 400);
     white-space: normal;
   }
-  :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option + option { margin-block-start: 2px; }
-  :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option:where(:enabled:is(:hover, :focus)) { background: var(--forge-menu-hover-background, var(--forge-surface-subtle)); color: var(--forge-text); }
-  :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option:checked { background: var(--forge-menu-selected-background, var(--forge-selected-background)); color: var(--forge-interaction-color); }
-  :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option:disabled { color: var(--forge-disabled-text); cursor: default; }
-  :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option:checked:disabled {
+  :is(.agently-workspace, .agently-application) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option + option { margin-block-start: 2px; }
+  :is(.agently-workspace, .agently-application) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option:where(:enabled:is(:hover, :focus)) { background: var(--forge-menu-hover-background, var(--forge-surface-subtle)); color: var(--forge-text); }
+  :is(.agently-workspace, .agently-application) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option:checked { background: var(--forge-menu-selected-background, var(--forge-selected-background)); color: var(--forge-interaction-color); }
+  :is(.agently-workspace, .agently-application) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option:disabled { color: var(--forge-disabled-text); cursor: default; }
+  :is(.agently-workspace, .agently-application) select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) option:checked:disabled {
     background: color-mix(in srgb, var(--forge-menu-selected-background, var(--forge-selected-background)) 55%, var(--forge-surface));
     color: color-mix(in srgb, var(--forge-interaction-color) 50%, var(--forge-disabled-text));
   }
-  :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) .forge-select-control > select::picker-icon { display: none; }
+  :is(.agently-workspace, .agently-application) .forge-select-control > select::picker-icon { display: none; }
 }

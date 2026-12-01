@@ -1,0 +1,92 @@
+/* Native calendar header anatomy; appearance comes from the semantic roles. */
+.bp6-datepicker .rdp-caption:has(.forge-calendar-dropdown) {
+    display: grid;
+    grid-template-columns: var(--forge-icon-button-small-size, 32px) minmax(0, 1fr) var(--forge-icon-button-small-size, 32px);
+    align-items: center;
+    border-bottom: 0;
+}
+.bp6-datepicker :is(.rdp-caption_dropdowns, .rdp-nav) {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--forge-spacing-1, 4px) / 2);
+}
+.bp6-datepicker .rdp-caption_dropdowns {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+    min-width: 0;
+    max-width: 100%;
+}
+.bp6-datepicker .rdp-caption_dropdowns > .bp6-popover-target { min-width: 0; }
+.bp6-datepicker .rdp-caption_dropdowns > .bp6-popover-target:has(> .forge-calendar-dropdown--years) { flex: none; }
+.bp6-datepicker .rdp-nav { display: contents; }
+.bp6-datepicker .bp6-datepicker-nav-button-previous { grid-column: 1; grid-row: 1; }
+.bp6-datepicker .bp6-datepicker-nav-button-next { grid-column: 3; grid-row: 1; }
+.bp6-datepicker .rdp-caption :is(.forge-calendar-dropdown, .bp6-datepicker-nav-button) {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    height: var(--forge-icon-button-small-size, 32px);
+    min-height: var(--forge-icon-button-small-size, 32px);
+    margin: 0;
+    border-radius: var(--forge-menu-radius, var(--forge-control-radius, 8px));
+    color: var(--forge-control-text, var(--forge-text));
+    box-shadow: none;
+}
+.bp6-datepicker .rdp-caption .forge-calendar-dropdown[data-forge-variant] {
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+    gap: var(--forge-spacing-2, 8px);
+    padding: var(--forge-spacing-1, 4px) var(--forge-spacing-2, 8px);
+    color: var(--forge-control-text, var(--forge-text));
+    font-weight: var(--forge-type-body-weight, 400);
+}
+.bp6-datepicker .forge-calendar-dropdown > .bp6-button-text { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp6-datepicker .rdp-caption .bp6-datepicker-nav-button {
+    width: var(--forge-icon-button-small-size, 32px);
+    min-width: var(--forge-icon-button-small-size, 32px);
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+.bp6-datepicker .rdp-caption .forge-icon {
+    display: block;
+    flex: none;
+    width: var(--forge-icon-size, 16px);
+    height: var(--forge-icon-size, 16px);
+}
+.bp6-datepicker .rdp-caption :is(.forge-calendar-dropdown, .bp6-datepicker-nav-button):not(:disabled, [aria-disabled="true"]):hover {
+    background: var(--forge-menu-hover-background, var(--forge-surface-subtle));
+    color: var(--forge-control-text, var(--forge-text));
+}
+@media (pointer: coarse) {
+    .bp6-datepicker .rdp-caption:has(.forge-calendar-dropdown) {
+        grid-template-columns: var(--forge-touch-target-min, 44px) minmax(0, 1fr) var(--forge-touch-target-min, 44px);
+    }
+    .bp6-datepicker .rdp-caption :is(.forge-calendar-dropdown, .bp6-datepicker-nav-button) {
+        height: var(--forge-touch-target-min, 44px);
+        min-height: var(--forge-touch-target-min, 44px);
+    }
+    .bp6-datepicker .rdp-caption .bp6-datepicker-nav-button {
+        width: var(--forge-touch-target-min, 44px);
+        min-width: var(--forge-touch-target-min, 44px);
+    }
+}
+
+/* Calendar and date/time numerals consume the same shared numeric family. */
+.bp6-datepicker .rdp-months :is(.rdp-day, .rdp-weeknumber, .rdp-week-number),
+:is(.bp6-date-input, .bp6-date-range-input, .forge-date-range-input) .bp6-input,
+.bp6-datepicker .bp6-timepicker-input {
+    --forge-type-body-family: var(--forge-font-family-monospace, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-family: var(--forge-type-body-family);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Preserve the native date table and separate adjacent day targets in both axes. */
+.bp6-datepicker .rdp-months .rdp-table {
+    border-collapse: separate;
+    border-spacing: calc(var(--forge-spacing-1, 4px) / 2);
+}

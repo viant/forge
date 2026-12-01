@@ -1,29 +1,106 @@
-.forge-anchored-popover {
+.forge-anchored-popover.bp6-popover {
+    border-radius: var(--forge-menu-radius, var(--forge-control-radius, 8px));
+    box-shadow: none;
     max-width: calc(100vw - 24px);
     max-width: calc(100dvw - 24px);
     max-height: calc(100vh - 24px);
     max-height: calc(100dvh - 24px);
 }
-.forge-anchored-popover > .bp6-popover-content {
+.forge-anchored-popover.bp6-popover > .bp6-popover-content,
+:is([data-forge-theme], [data-agently-theme]) .forge-anchored-popover.bp6-popover > .bp6-popover-content {
     box-sizing: border-box;
     max-width: inherit;
     max-height: inherit;
     min-width: 0;
     overflow: auto;
     overscroll-behavior: contain;
+    border: var(--forge-border-width, 1px) solid var(--forge-border-color, var(--forge-border));
+    border-radius: inherit;
+    background: var(--forge-surface);
+    color: var(--forge-text);
+    box-shadow: none;
 }
 .forge-dropdown-menu.bp6-popover { min-width: 100%; max-width: min(320px, calc(100dvw - 24px)); }
 .forge-dropdown-menu > .bp6-popover-content { width: 100%; overflow: hidden; }
-.forge-dropdown-menu .bp6-menu { box-sizing: border-box; min-width: 100%; width: max-content; max-width: 100%; padding-inline: 0; }
-.forge-dropdown-menu .bp6-menu-item { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-.forge-dropdown-menu .bp6-menu-item .bp6-text-overflow-ellipsis { overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+/* Menu geometry is shared by action menus, native field lists and chat panels. */
+:is(.forge-dropdown-menu.bp6-popover, .forge-anchored-popover.bp6-popover, [data-forge-theme], [data-agently-theme]) .bp6-menu {
+    box-sizing: border-box;
+    display: grid;
+    row-gap: calc(var(--forge-spacing-1, 4px) / 2);
+    min-width: 100%;
+    width: max-content;
+    max-width: 100%;
+    padding: var(--forge-spacing-2, 8px) !important;
+    border-radius: var(--forge-menu-radius, var(--forge-control-radius, 8px));
+    background: var(--forge-surface);
+    color: var(--forge-text);
+}
+:is(.forge-dropdown-menu.bp6-popover, .forge-anchored-popover.bp6-popover, [data-forge-theme], [data-agently-theme]) .bp6-menu-item {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: var(--forge-spacing-2, 8px);
+    width: 100%;
+    min-width: 0;
+    min-height: max(40px, var(--forge-control-height, 40px)) !important;
+    padding: var(--forge-spacing-2, 8px) !important;
+    border: 0;
+    border-radius: var(--forge-menu-radius, var(--forge-control-radius, 8px));
+    background: transparent;
+    color: var(--forge-text, inherit);
+    font-family: var(--forge-type-body-family, inherit);
+    font-size: var(--forge-type-body-size, inherit);
+    font-weight: var(--forge-type-body-weight, 400);
+    line-height: var(--forge-type-body-line-height, 1.5);
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+:is(.forge-dropdown-menu, .forge-anchored-popover) .bp6-menu-item > :is(.bp6-icon, .forge-icon, .bp6-fill, .bp6-menu-item-label) { margin-inline: 0; }
+:is(.forge-dropdown-menu, .forge-anchored-popover) .bp6-menu-item > .bp6-menu-item-label:has(> .forge-icon) { display: inline-flex; align-items: center; }
+:is(.forge-dropdown-menu, .forge-anchored-popover) .bp6-menu-item > .bp6-menu-item-label > .forge-icon { display: block; }
+:is(.forge-dropdown-menu, .forge-anchored-popover) .bp6-menu-item-selected-icon { display: none; }
+.forge-dropdown-menu .forge-toolbar-export-submenu > .bp6-submenu-icon { display: none; }
+.forge-dropdown-menu .forge-toolbar-export-submenu > .bp6-menu-item-label { margin-inline-end: 0; }
+:is(.forge-dropdown-menu, .forge-anchored-popover) .bp6-menu-item .bp6-text-overflow-ellipsis { overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
 
-/* Design System 2.0 appearance is opt-in; other profiles retain their recipes. */
-:is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-anchored-popover{border-radius:var(--forge-radius-surface,12px);max-width:calc(100vw - 24px);max-height:calc(100vh - 24px)}
-:is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-anchored-popover>.bp6-popover-content{border-radius:inherit}
+/* Tooltip appearance remains supplied by the active semantic profile. */
 :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-hover-card,:is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-hover-card>.bp6-popover-content{border-radius:var(--forge-radius-surface,12px)}
 :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) :is(.forge-anchored-popover:not(.forge-dropdown-menu),.bp6-tooltip){--forge-modal-shadow:none;--forge-overlay-shadow:none;box-shadow:none!important}
-:is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-anchored-popover:not(.forge-dropdown-menu)>.bp6-popover-content{border:var(--forge-border-width,1px) solid var(--forge-border-color,var(--forge-border));box-shadow:none}
 :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-tooltip-copy{--forge-type-label-weight:var(--forge-type-heading-weight,600);--forge-type-small-line-height:var(--forge-type-label-line-height,18px)}
 :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-tooltip-copy>span{opacity:.8}
 :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-tooltip-copy>a{--forge-type-small-weight:var(--forge-type-heading-weight,600);margin-block-start:var(--forge-spacing-1,4px)}
+
+/* The transparent native submenu box keeps pointer continuity across the gap.
+   An anchored child already receives the shared gap from native positioning. */
+.forge-dropdown-menu .bp6-popover.bp6-submenu { background: transparent !important; border: 0 !important; padding: calc(var(--forge-spacing-2, 8px) + var(--forge-spacing-1, 4px) + var(--forge-border-width, 1px)) !important; box-shadow: none !important; }
+.forge-dropdown-menu .bp6-popover.bp6-submenu.forge-anchored-popover { padding: calc(var(--forge-spacing-2, 8px) + var(--forge-border-width, 1px)) !important; }
+
+/* Keyboard-active options are hover; only committed native selection is selected. */
+:is(.forge-dropdown-menu.bp6-popover, .forge-anchored-popover.bp6-popover, [data-forge-theme], [data-agently-theme]) .bp6-menu-item:not(.bp6-disabled):not([aria-disabled="true"]):not(.bp6-selected, [aria-selected="true"], [aria-checked="true"], [aria-current="true"], [aria-current="page"], [role="menuitem"].bp6-active):is(:hover, :focus-visible, .bp6-active) {
+    background: var(--forge-menu-hover-background, var(--forge-surface-subtle)) !important;
+    color: var(--forge-text);
+}
+:is(.forge-dropdown-menu.bp6-popover, .forge-anchored-popover.bp6-popover, [data-forge-theme], [data-agently-theme]) .bp6-menu-item:is(.bp6-selected, [aria-selected="true"], [aria-checked="true"], [aria-current="true"], [aria-current="page"], [role="menuitem"].bp6-active) {
+    background: var(--forge-menu-selected-background, var(--forge-selected-background)) !important;
+    color: var(--forge-menu-selected-text, var(--forge-interaction-color)) !important;
+}
+:is(.forge-dropdown-menu.bp6-popover, .forge-anchored-popover.bp6-popover, [data-forge-theme], [data-agently-theme]) .bp6-menu-item:is(.bp6-disabled, [aria-disabled="true"]) {
+    color: var(--forge-disabled-text);
+    cursor: default;
+}
+:is(.forge-dropdown-menu.bp6-popover, .forge-anchored-popover.bp6-popover, [data-forge-theme], [data-agently-theme]) .bp6-menu-item:is(.bp6-disabled, [aria-disabled="true"]):is(.bp6-selected, [aria-selected="true"], [aria-checked="true"]) {
+    background: color-mix(in srgb, var(--forge-menu-selected-background, var(--forge-selected-background)) 55%, var(--forge-surface)) !important;
+    color: var(--forge-disabled-text);
+}
+
+
+/* A composer dialog already owns the panel inset around its native action list. */
+.forge-composer-popover .forge-composer-options > .bp6-menu { padding: 0 !important; }
+
+/* The popover content owns the perimeter; an embedded calendar is its body. */
+.forge-anchored-popover.bp6-date-input-popover.bp6-popover > .bp6-popover-content .bp6-datepicker {
+    border: 0;
+    border-radius: var(--forge-menu-radius, var(--forge-control-radius, 8px));
+    box-shadow: none;
+}

@@ -9,6 +9,7 @@ for (const placement of ['top-start','bottom-end','right','left']) {
     assert.equal(result.placement,placement);
     assert.equal(result.isOpen,true);
     assert.equal(result.usePortal,true);
+    assert.deepEqual(result.modifiers.offset.options.offset,[0,4]);
     assert.equal(result.positioningStrategy,'fixed');
     assert.equal(result.modifiers.flip.enabled,true);
     assert.equal(result.modifiers.preventOverflow.options.padding,12);

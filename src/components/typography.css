@@ -127,3 +127,10 @@
     line-height: var(--forge-type-metadata-line-height, var(--agently-theme-type-metadata-line-height, var(--forge-default-type-metadata-line-height)));
     letter-spacing: var(--forge-type-metadata-letter-spacing, var(--agently-theme-type-metadata-letter-spacing, var(--forge-default-type-metadata-letter-spacing)));
 }
+
+/* Numeric value metadata is shared across fields, tables, counts and portals. */
+:is(.agently-application, .agently-workspace) :is([data-forge-value-type="number"], input[type="number"]) {
+    --forge-type-body-family: var(--forge-font-family-monospace, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-family: var(--forge-type-body-family);
+    font-variant-numeric: tabular-nums;
+}

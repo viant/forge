@@ -6,7 +6,7 @@ import {DatePicker3,TimePicker,TimezoneSelect} from '@blueprintjs/datetime2';
 import {Select} from '@blueprintjs/select';
 import {DateRangePresetInput} from '../../packs/blueprint/index.jsx';
 import {resolveDateRangePreset} from '../../packs/blueprint/dateRangePreset.js';
-import CalendarDropdown from '../../packs/blueprint/CalendarDropdown.jsx';
+import {calendarComponents} from '../../packs/blueprint/CalendarDropdown.jsx';
 import {anchoredPopoverProps} from '../../components/anchoredPopoverProps.js';
 import Button from '../../components/Button.jsx';
 import Icon from '../../components/Icon.jsx';
@@ -65,7 +65,7 @@ export function Asset({className=''}) {
 
 function CalendarExample({variant,disabled}) {
     const [date,setDate]=useState(new Date(2026,10,12));
-    return <DatePicker3 value={date} onChange={(next,isUserChange)=>{if(isUserChange)setDate(next);}} minDate={new Date(2026,0,1)} maxDate={new Date(2027,11,31)} dayPickerProps={{components:{Dropdown:CalendarDropdown},disabled:disabled||undefined}}/>;
+    return <DatePicker3 value={date} onChange={(next,isUserChange)=>{if(isUserChange)setDate(next);}} minDate={new Date(2026,0,1)} maxDate={new Date(2027,11,31)} dayPickerProps={{components:calendarComponents,disabled:disabled||undefined}}/>;
 }
 function RadioListExample({variant,disabled}) {
     const [selected,setSelected]=useState('daily');

@@ -89,3 +89,48 @@ it('inherits global theme selection through nested providers and preserves expli
   await act(async()=>root.render(view('')));expect(content.hasAttribute('data-forge-theme')).toBe(false);expect(portal.hasAttribute('data-forge-theme')).toBe(false);
  }finally{await act(async()=>root.unmount());host.remove();}
 });
+
+
+it('uses native calendar options without an optional caption and preserves bounds and change events',async()=>{
+ const {default:CalendarDropdown}=await import('../packs/blueprint/CalendarDropdown.jsx');
+ const {vi}=await import('vitest');
+ const calls=[],host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ function NativeMonth(){const [value,setValue]=React.useState(10);return <CalendarDropdown name="months" aria-label="Month" value={value} onChange={event=>{calls.push(event.target.value);setValue(Number(event.target.value));}}><option value={0} disabled>January</option><option value={10}>November</option><option value={11}>December</option></CalendarDropdown>;}
+ try {
+  await act(async()=>root.render(<ForgeThemeProvider themeId="sample-brand" componentSystem="shared"><ForgeThemeBoundary><NativeMonth/></ForgeThemeBoundary></ForgeThemeProvider>));
+  const trigger=host.querySelector('button');expect(trigger.textContent).toBe('November');
+  await act(async()=>trigger.click());
+  const list=document.querySelector('[role=listbox][aria-label=Month]');expect(list).not.toBeNull();
+  const items=[...list.querySelectorAll('.bp6-menu-item')];
+  expect(items[0].getAttribute('aria-disabled')).toBe('true');
+  await act(async()=>items[0].click());expect(calls).toEqual([]);
+  await act(async()=>items[2].click());expect(calls).toEqual(['11']);expect(trigger.textContent).toBe('December');
+  await vi.waitFor(()=>expect(document.querySelector('[role=listbox][aria-label=Month]')).toBeNull());
+ }finally{await act(async()=>root.unmount());host.remove();}
+});
+
+
+it('opens calendar choices at the current value again after external navigation and preserves native keyboard movement',async()=>{
+ const {default:CalendarDropdown}=await import('../packs/blueprint/CalendarDropdown.jsx');
+ const {vi}=await import('vitest');
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host),calls=[];
+ let changeYear;
+ function NativeYear(){const [value,setValue]=React.useState(2026);changeYear=setValue;return <CalendarDropdown name="years" aria-label="Year" value={value} onChange={event=>{calls.push(event.target.value);setValue(Number(event.target.value));}}>{Array.from({length:71},(_,i)=><option key={1976+i} value={1976+i}>{1976+i}</option>)}</CalendarDropdown>;}
+ const active=()=>document.querySelector('[role=listbox][aria-label=Year] .bp6-active')?.textContent;
+ const key=async(trigger,type,value)=>act(async()=>trigger.dispatchEvent(new KeyboardEvent(type,{key:value,bubbles:true})));
+ try {
+  await act(async()=>root.render(<ForgeThemeProvider themeId="sample-brand" componentSystem="shared"><ForgeThemeBoundary><NativeYear/></ForgeThemeBoundary></ForgeThemeProvider>));
+  const trigger=host.querySelector('button');
+  await act(async()=>trigger.click());await vi.waitFor(()=>expect(active()).toBe('2026'));
+  await key(trigger,'keydown','ArrowDown');await vi.waitFor(()=>expect(active()).toBe('2027'));
+  expect(document.querySelector('[role=listbox][aria-label=Year] [aria-selected=true]').textContent).toBe('2026');expect(calls).toEqual([]);
+  await act(async()=>document.querySelector('[role=listbox][aria-label=Year] [aria-selected=true] .bp6-menu-item').click());await vi.waitFor(()=>expect(document.querySelector('[role=listbox][aria-label=Year]')).toBeNull());
+  await act(async()=>changeYear(2038));expect(trigger.textContent).toBe('2038');
+  await act(async()=>trigger.click());await vi.waitFor(()=>expect(active()).toBe('2038'));
+  await key(trigger,'keydown','ArrowUp');await vi.waitFor(()=>expect(active()).toBe('2037'));
+  await key(trigger,'keydown','Enter');await key(trigger,'keyup','Enter');
+  await vi.waitFor(()=>expect(calls).toEqual(['2026','2037']));expect(trigger.textContent).toBe('2037');
+  await vi.waitFor(()=>expect(document.querySelector('[role=listbox][aria-label=Year]')).toBeNull());
+  await act(async()=>trigger.click());await vi.waitFor(()=>expect(active()).toBe('2037'));
+ }finally{await act(async()=>root.unmount());host.remove();}
+});

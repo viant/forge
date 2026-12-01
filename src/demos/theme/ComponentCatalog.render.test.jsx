@@ -657,6 +657,14 @@ it('keeps the date value while browsing months and commits a chosen day once',as
   input.dispatchEvent(new Event('input',{bubbles:true}));
  });
  expect(input.value).toBe('11/12/2026');
+ const previous=document.querySelector('button[aria-label="Go to previous month"]');
+ const next=document.querySelector('button[aria-label="Go to next month"]');
+ expect(previous.querySelector('.lucide-chevron-left')).not.toBeNull();
+ expect(next.querySelector('.lucide-chevron-right')).not.toBeNull();
+ await act(async()=>previous.click());expect(input.value).toBe('11/12/2026');
+ expect(document.querySelector('.forge-calendar-dropdown--months').textContent).toBe('October');
+ await act(async()=>next.click());expect(input.value).toBe('11/12/2026');
+ expect(document.querySelector('.forge-calendar-dropdown--months').textContent).toBe('November');
  await act(async()=>document.querySelector('.forge-calendar-dropdown--months').click());
  const may=[...document.querySelectorAll('[role="option"]')].find(node=>node.textContent==='May');
  await act(async()=>may.querySelector('a').click());

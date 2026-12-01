@@ -6,7 +6,7 @@ import {isLiveControlVisible,validateWidgetControlValue} from '../../core/ui/con
 import Typography, {typographyProps} from '../../components/Typography.jsx';
 import ForgeButton from '../../components/Button.jsx';
 import Popover from '../../components/Popover.jsx';
-import CalendarDropdown from './CalendarDropdown.jsx';
+import {calendarComponents} from './CalendarDropdown.jsx';
 import {useForgeTheme, usesSharedDesignSystem} from '../../components/ThemeBoundary.jsx';
 import {preserveSelectExternalFocus} from './selectCloseFocus.js';
 import {inheritFieldTrackSelectTokens} from './selectPortalTokens.js';
@@ -324,7 +324,7 @@ export function DateRangePresetInput({
         }})}
         timezone="UTC" value={normalizeDateInputValue(customDraft[edge], 'civil') || null}
         canClearSelection={false}
-        dayPickerProps={{components:{Dropdown:CalendarDropdown},classNames:{day:'rdp-day bp6-popover-dismiss'}}}
+        dayPickerProps={{components:calendarComponents,classNames:{day:'rdp-day bp6-popover-dismiss'}}}
         popoverProps={anchoredPopoverProps({minimal:true,captureDismiss:true,shouldReturnFocusOnClose:false})}
         onError={() => {onDraftChange?.();setCustomDraft(previous => ({...previous,[edge]:''}));}}
         onChange={(next,isUserChange) => {if(isUserChange){onDraftChange?.();setCustomDraft(previous => ({...previous,[edge]:serializeDateInputValue(next,'civil')}));}}}/>;
@@ -1308,7 +1308,7 @@ export function registerPack() {
                     }}
                     canClearSelection={dateProps.canClearSelection ?? (themed ? false : undefined)}
                     dayPickerProps={{...dateProps.dayPickerProps,
-                        ...(themed ? {components:{Dropdown:CalendarDropdown,...dateProps.dayPickerProps?.components}} : {}),
+                        components:{...calendarComponents,...dateProps.dayPickerProps?.components},
                         ...(themed && kind === 'date' && dateProps.closeOnSelection !== false ? {classNames:{
                             ...dateProps.dayPickerProps?.classNames,
                             day:`${dateProps.dayPickerProps?.classNames?.day || 'rdp-day'} bp6-popover-dismiss`,
