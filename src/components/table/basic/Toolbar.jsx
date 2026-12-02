@@ -242,7 +242,7 @@ function toolbarSubmenuPopover() {
     return {...props, usePortal: false, enforceFocus: false, autoFocus: false, hoverCloseDelay: 300};
 }
 
-function ToolbarMenuItems({context, items, owner, close, hasSelection, enforceGuards, disabled}) {
+export function ToolbarMenuItems({context, items, owner, close, hasSelection, enforceGuards, disabled}) {
     useSignals();
     const menuEvents = useToolbarControlEvents(context, items);
     return items.map(item => {
@@ -267,6 +267,7 @@ function ToolbarMenuItems({context, items, owner, close, hasSelection, enforceGu
         const id = `${owner}:${item.id}`;
         if (hasChildren) {
             const popoverProps = toolbarSubmenuPopover();
+            if (events?.onOpen) popoverProps.onOpening = events.onOpen;
             return <AnchoredSubmenu key={id} text={label} icon={icon} title={item.tooltip || label}
                 openOnClick disabled={unavailable} popoverProps={popoverProps}
                 submenuProps={{className: 'forge-toolbar-select-menu', 'aria-label': `${label} menu`}}>
@@ -358,8 +359,7 @@ const Toolbar = ({
         ? toolbarItems.find(item => Array.isArray(item.menuItems)
             && (item.id === 'actions' || String(item.className || '').split(' ').includes('forge-list-page-actions-menu'))
             && admittedItem(item)) : undefined;
-    const externalActions = sharedDesignSystem && className.split(' ').includes('forge-list-page__actions')
-        && typeof leftContent === 'function';
+    const externalActions = typeof leftContent === 'function';
     const menuExport = actionsMenu || externalActions ? toolbarItems.find(item => (item.type === 'tableExport' || item.widget === 'tableExport')
         && admittedItem(item)) : undefined;
 

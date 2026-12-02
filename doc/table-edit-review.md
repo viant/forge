@@ -120,3 +120,24 @@ toolbar:
               on:
                 - {event: onClick, handler: Records.openFieldEditor, args: [color]}
 ```
+
+On an editable list page, put the same item definitions under
+`operationToolbar.menu.menuItems` to place them in the Actions menu alongside
+the existing collection operations and exporter. An optional `onOpen` event on
+a nested menu item runs when its submenu opens by pointer or keyboard.
+
+```yaml
+operationToolbar:
+  menu:
+    label: Actions
+    operations: [archive]
+    menuItems:
+      - id: editFields
+        label: Edit fields
+        requiresSelection: true
+        on: [{event: onOpen, handler: Records.prepareFieldChoices}]
+        menuItems:
+          - id: editColor
+            label: Color
+            on: [{event: onClick, handler: Records.openFieldEditor, args: [color]}]
+```

@@ -637,20 +637,8 @@ export const useToolbarControlEvents = (context, items = []) => {
                     stateEvents[key] = () => handler.execute({context, item});
                     continue;
                 }
-                if (key === "onClick") {
-                    events["onClick"] = (event) => {
-                        return handler.execute({context, event, item});
-                    };
-                }
-                if (key === "onChange") {
-                    events["onChange"] = (event) => {
-                        return handler.execute({context, event, item});
-                    };
-                }
-                if (key === "onSelection") {
-                    events["onSelection"] = (event) => {
-                        return handler.execute({context, event, item});
-                    };
+                if (["onClick", "onChange", "onSelection", "onOpen"].includes(key)) {
+                    events[key] = event => handler.execute({context, event, item});
                 }
             }
         }

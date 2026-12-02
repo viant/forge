@@ -10,7 +10,7 @@ import {removeSignalsForKey} from '../../core/store/signals.js';
 import '../../packs/blueprint/index.jsx';
 
 let serial=0;
-async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false}={}){
+async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false,menuItems}={}){
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const windowId=`operation-toolbar-${++serial}`,host=document.createElement('div');document.body.append(host);
  const root=createRoot(host),create=vi.fn(),upload=vi.fn(),save=vi.fn(),dialog=vi.fn();
@@ -27,7 +27,7 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
   view:{content:{id:'root',containers:[{id:'records',title:'Records',dataSourceRef:'rows',fetchData:false,editableCollection:{operations},table:{
    columns:[{id:'id',name:'ID'},{id:'name',name:'Name'}],toolbar:{items:withExport?[{id:'export',type:'tableExport',label:'Export',properties:{formats:['csv','xlsx'],filename:'records'},...(hiddenExport?{on:[{event:'onVisible',handler:'example.hidden'}]}:{})},...(withAuxMenu?[{id:'inspect',type:'menu',label:'Inspect',menuItems:[{id:'details',label:'Details',disabled:true}]}]:[])]:[]},
    targetOverrides:{'theme:design-system-2':{presentation:'list-page',operationToolbar:{
-    primary:'new',menu:{label:'Actions',operations:['upload','archive']},
+    primary:'new',menu:{label:'Actions',operations:['upload','archive'],menuItems},
     editReview:{apply:'save',revert:'reset',countField:'changes',rowCountField:'changedRows',phaseField:'savePhase'},
    }}},
   }}]}},
@@ -51,6 +51,37 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
  const select=async rows=>settle(()=>{context.signals.selection.value={selected:rows[0],selection:rows};});
  return {host,context,create,upload,save,dialog,button,item,click,select,settle,close:async()=>{await settle(()=>root.unmount());host.remove();removeSignalsForKey(windowId);}};
 }
+
+it.each([['baseline','light'],['sample-brand','dark']])('shares nested menu actions with operations and export (%s, %s)', async (theme, mode) => {
+ const menuItems = [{
+  id: 'bulk', label: 'Edit fields', requiresSelection: true,
+  on: [{event: 'onOpen', handler: 'example.create'}],
+  menuItems: [
+   {id: 'name', label: 'Name', on: [{event: 'onClick', handler: 'example.save', args: ['name']}]},
+   {id: 'hidden', label: 'Hidden field', on: [{event: 'onVisible', handler: 'example.hidden'}]},
+  ],
+ }];
+ const f = await fixture(theme, mode, {menuItems, withExport: true, commonDefinition: true});
+ try {
+  await f.click(f.button('Actions'));
+  const branch = () => document.querySelector('[role="menuitem"][aria-label="Edit fields"]');
+  expect(branch().getAttribute('aria-disabled')).toBe('true');
+  expect(f.item('Archive')).toBeTruthy();
+  expect(document.querySelector('.forge-toolbar-export-submenu')).toBeTruthy();
+  expect(f.create).not.toHaveBeenCalled();
+  await f.select([{id: 1, writable: true}]);
+  await f.settle(() => branch().dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true})));
+  expect(f.create).toHaveBeenCalledTimes(1);
+  expect(f.item('Hidden field')).toBeUndefined();
+  await f.click(f.item('Name'));
+  expect(f.save).toHaveBeenCalledTimes(1);
+  expect(f.save.mock.calls[0][0].execution.args).toEqual(['name']);
+  await vi.waitFor(() => expect(branch()).toBeNull());
+  await f.click(f.button('Actions'));
+  await f.click(branch().querySelector('a'));
+  expect(f.create).toHaveBeenCalledTimes(2);
+ } finally { await f.close(); }
+});
 
 it.each(['light','dark'])('groups the original guarded operations only in DS2 (%s)',async mode=>{
  const f=await fixture('design-system-2',mode);
