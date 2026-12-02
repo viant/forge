@@ -2,7 +2,8 @@ import {isDataSourceLocalDenial} from '../dataSourceAuthorization.js';
 import {formatDataSourceError} from '../../utils/dataSourceError.js';
 import {containerSizingStyle} from '../containerSizing.js';
 import React from 'react';
-import {Button, Callout, Icon, NonIdealState, Spinner} from '@blueprintjs/core';
+import {Button, Callout, Icon, Spinner} from '@blueprintjs/core';
+import EmptyState from '../EmptyState.jsx';
 import {useSignals} from '@preact/signals-react/runtime';
 import {dataBoundaryState} from './presentationModels.js';
 import {evaluatePlainVisibleWhen, trackVisibleWhen} from '../visibleWhen.js';
@@ -56,7 +57,7 @@ export default function DataStateBoundary({sizingMode = 'fill', container, conte
     // Preserve filters, tabs and sibling loaders when one datasource fails.
     return <div style={containerSizingStyle(container,sizingMode,{chrome:true})} data-forge-primitive="dataStateBoundary" {...observedState}>{errorContent}{children}</div>;
   }
-  if (state.kind === 'empty' && !renderEmptyContent) return <NonIdealState icon="search" title={spec.emptyMessage || 'No data'}/>;
-  if (state.kind === 'stale_empty' && !renderEmptyContent) return <div style={containerSizingStyle(container,sizingMode,{chrome:true})} data-forge-primitive="dataStateBoundary" {...observedState}><Callout intent="warning">{spec.staleMessage || 'Cached data may be stale.'}</Callout><NonIdealState icon="search" title={spec.emptyMessage || 'No data'}/></div>;
+  if (state.kind === 'empty' && !renderEmptyContent) return <EmptyState icon="lucide:search" title={spec.emptyMessage || 'No data'}/>;
+  if (state.kind === 'stale_empty' && !renderEmptyContent) return <div style={containerSizingStyle(container,sizingMode,{chrome:true})} data-forge-primitive="dataStateBoundary" {...observedState}><Callout intent="warning">{spec.staleMessage || 'Cached data may be stale.'}</Callout><EmptyState icon="lucide:search" title={spec.emptyMessage || 'No data'}/></div>;
   return <div style={containerSizingStyle(container,sizingMode,{chrome:true})} data-forge-primitive="dataStateBoundary" {...observedState} aria-busy={tableOwnsLoading || undefined}>{(state.kind === 'partial' || state.kind === 'stale' || state.kind === 'stale_empty') ? <Callout intent="warning">{(state.kind === 'stale' || state.kind === 'stale_empty') ? spec.staleMessage || 'Showing cached data.' : 'Some data is unavailable.'}</Callout> : null}{children}</div>;
 }

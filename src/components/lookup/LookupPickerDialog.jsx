@@ -6,9 +6,9 @@ import {
     DialogBody,
     DialogFooter,
     InputGroup,
-    NonIdealState,
     Spinner,
 } from '@blueprintjs/core';
+import EmptyState from '../EmptyState.jsx';
 import './LookupPickerDialog.css';
 
 function firstDisplayValue(row, keys) {
@@ -178,11 +178,10 @@ export default function LookupPickerDialog({
 
                 <div className="forge-lookup-picker__results" aria-live="polite" aria-busy={loading || undefined}>
                     {disabled ? (
-                        <NonIdealState
-                            icon="lock"
+                        <EmptyState
+                            icon="lucide:shield-alert"
                             title="Selection unavailable"
                             description="This field cannot be changed right now."
-                            layout="vertical"
                         />
                     ) : loading ? (
                         <div className="forge-lookup-picker__state" role="status">
@@ -195,11 +194,10 @@ export default function LookupPickerDialog({
                             <Button icon="refresh" text="Try again" onClick={() => setRetryVersion((value) => value + 1)} />
                         </Callout>
                     ) : visibleRows.length === 0 ? (
-                        <NonIdealState
-                            icon="search"
+                        <EmptyState
+                            icon="lucide:search"
                             title={query ? 'No matching options' : 'No options available'}
                             description={query ? 'Try a different search.' : 'There are no options to select.'}
-                            layout="vertical"
                         />
                     ) : (
                         <>

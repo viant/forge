@@ -51,6 +51,15 @@
   stroke: currentColor;
 }
 
+.forge-empty-state__kicker {
+  margin: 0 0 var(--forge-spacing-2, 8px);
+  color: var(--forge-text-muted, var(--forge-text-secondary));
+  font-size: var(--forge-type-small-size, 0.75rem);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .forge-empty-state__title {
   margin: 0 0 var(--forge-spacing-2, 8px);
   color: var(--forge-text);
@@ -92,7 +101,9 @@
   );
 }
 
+/* Color-mode only — works for every theme profile, not Design System 2.0 alone. */
 :is(
+  [data-forge-color-mode="dark"],
   .agently-workspace[data-forge-color-mode="dark"],
   .agently-application[data-agently-color-mode="dark"]
 ) .forge-empty-state--muted {
@@ -106,6 +117,7 @@
 }
 
 :is(
+  [data-forge-color-mode="dark"],
   .agently-workspace[data-forge-color-mode="dark"],
   .agently-application[data-agently-color-mode="dark"]
 ) .forge-empty-state--danger {

@@ -1,5 +1,6 @@
 import React from 'react';
-import {HTMLTable, NonIdealState} from '@blueprintjs/core';
+import {HTMLTable} from '@blueprintjs/core';
+import EmptyState from '../EmptyState.jsx';
 import {resolveSelector} from '../../utils/selector.js';
 import {diffHistoryRecords} from './workflowModels.js';
 
@@ -10,7 +11,7 @@ export default function HistoryDiff({container, context}) {
   const dataContext = context.Context?.(spec.dataSourceRef || container.dataSourceRef) || context;
   const rows = dataContext?.signals?.collection?.value || [];
   const diffs = rows.flatMap((record, index) => diffHistoryRecords(resolveSelector(record, spec.beforeField || 'before') || {}, resolveSelector(record, spec.afterField || 'after') || {}, spec).map((diff) => ({...diff, record, index, recordLabel: spec.recordLabelField ? resolveSelector(record, spec.recordLabelField) : ''})));
-  if (!diffs.length) return <NonIdealState icon="history" title="No changes" description="No field-level differences were found."/>;
+  if (!diffs.length) return <EmptyState icon="lucide:history" title="No changes" description="No field-level differences were found."/>;
   return (
     <div className="forge-history-diff" data-forge-primitive="historyDiff">
       <HTMLTable striped interactive={false} compact>

@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
-import { Tree, Switch, NonIdealState, Tooltip } from '@blueprintjs/core';
+import { Tree, Switch, Tooltip } from '@blueprintjs/core';
+import EmptyState from './EmptyState.jsx';
 
 /* -------------------------------------------------------------------
  * TreeMultiSelect – hierarchical multi–select control based on
@@ -234,7 +235,7 @@ export default function TreeMultiSelect({
 
     return (
         decoratedNodes.length === 0 ? (
-            <NonIdealState icon="box" description="No options" layout="horizontal" />
+            <EmptyState icon="lucide:folder" title="No options" />
         ) : (
             <Tree
                 {...rest}

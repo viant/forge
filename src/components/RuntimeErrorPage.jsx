@@ -46,7 +46,7 @@ const tones = Object.freeze(['muted', 'danger']);
 
 /**
  * Full-page runtime failure. Own centered page anatomy — not Empty State.
- * Color, type and controls come from shared Forge semantic roles.
+ * Shared across themes — semantic canvas/type/status roles only; no brand gates.
  */
 export default function RuntimeErrorPage({
   kind = 'not-found',
