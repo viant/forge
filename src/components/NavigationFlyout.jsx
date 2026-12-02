@@ -1,5 +1,4 @@
 import React, {useId, useRef, useState} from 'react';
-import {MenuItem} from '@blueprintjs/core';
 import Button from './Button.jsx';
 import DropdownMenu from './DropdownMenu.jsx';
 import Icon from './Icon.jsx';
@@ -94,30 +93,4 @@ export default function NavigationFlyout({title, icon, iconSvg, current = false,
     </Button>}/>
 }
 
-// Native inline submenus retain the parent's hover surface. Their actual open
-// state also lets keyboard dismissal return to the existing native trigger.
-export function NavigationSubmenu({children, ...props}) {
-  const [open, setOpen] = useState(false);
-  const item = useRef(null);
-  const focusOnOpen = useRef(false);
-  const getTrigger = () => item.current?.querySelector('[role="menuitem"]');
-  const focusTrigger = () => getTrigger()?.focus();
-  const focusFirst = () => item.current?.querySelector('[role="menu"]')?.querySelector('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
-  const updateOpen = next => {if (!next) focusOnOpen.current = false; setOpen(next);};
-  const dismiss = event => {
-    if (!['Escape', 'ArrowLeft'].includes(event.key)) return;
-    event.preventDefault(); event.stopPropagation(); updateOpen(false); focusTrigger();
-  };
-  return <MenuItem {...props} ref={item} submenuProps={{onKeyDown: dismiss}}
-    popoverProps={{isOpen: open, onInteraction: updateOpen, openOnTargetFocus: false, hoverOpenDelay: 0,
-      popoverClassName: 'forge-navigation-submenu',
-      targetProps: {role: 'menuitem', tabIndex: 0, onKeyDown: event => {
-        if (!['ArrowRight', 'Enter', ' '].includes(event.key)) return;
-        event.preventDefault(); event.stopPropagation(); focusOnOpen.current = true;
-        if (open) focusFirst();
-        else setOpen(true);
-      }},
-      onOpened: () => {if (focusOnOpen.current && document.activeElement === getTrigger()) focusFirst(); focusOnOpen.current = false;},
-      onClose: event => {if ((event?.key || event?.nativeEvent?.key) === 'Escape') focusTrigger();},
-    }}>{children}</MenuItem>;
-}
+export {default as NavigationSubmenu} from './AnchoredSubmenu.jsx';

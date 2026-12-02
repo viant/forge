@@ -3,6 +3,7 @@ import UnifiedIcon from '../../Icon.jsx';
 import Popover from '../../Popover.jsx';
 import NativeControlTarget from '../../../runtime/NativeControlTarget.jsx';
 import RegisteredPopover from '../../RegisteredPopover.jsx';
+import AnchoredSubmenu from '../../AnchoredSubmenu.jsx';
 import {validateWidgetControlValue} from '../../../core/ui/controlActions.js';
 import {actionIconOnly, actionAccessibleName} from './actionPresentation.js';
 import {useWorkspacePresentation, workspaceToolbarItem} from '../../../core/context/WorkspacePresentation.jsx';
@@ -233,15 +234,67 @@ function tableExportMenuItems({context, item, formats, busy, runExport, sharedDe
     /></NativeControlTarget>);
 }
 
+function toolbarSubmenuPopover() {
+    const props = anchoredPopoverProps({placement: 'right-start', popoverClassName: 'forge-dropdown-menu',
+        modifiersCustom: [menuTriggerMinWidthModifier]});
+    props.modifiers.flip.options = {...props.modifiers.flip.options,
+        altAxis: false, fallbackPlacements: ['left-start', 'bottom-start', 'top-start']};
+    return {...props, usePortal: false, enforceFocus: false, autoFocus: false, hoverCloseDelay: 300};
+}
+
+function ToolbarMenuItems({context, items, owner, close, hasSelection, enforceGuards, disabled}) {
+    useSignals();
+    const menuEvents = useToolbarControlEvents(context, items);
+    return items.map(item => {
+        const {events, stateEvents} = menuEvents[item.id] ?? {};
+        const visible = stateEvents?.onVisible?.() ?? true;
+        const hasChildren = Array.isArray(item.menuItems) && item.menuItems.length > 0;
+        const guarded = enforceGuards || hasChildren;
+        if (guarded) {
+            const guardContext = item.dataSourceRef ? context.Context(item.dataSourceRef) : context;
+            for (const condition of [item.visibleWhen, item.hiddenWhen, item.disabledWhen, item.readOnlyWhen]) {
+                trackVisibleWhen(condition, guardContext);
+            }
+        }
+        if (!visible || (guarded && !toolbarItemShouldRender(item, context, visible))) return null;
+
+        const readOnly = stateEvents?.onReadonly?.() ?? false;
+        const needsSelection = item.enableWhenSelection === true || item.requiresSelection === true;
+        const unavailable = disabled || item.disabled === true || readOnly
+            || (guarded && ((needsSelection && !hasSelection) || toolbarItemShouldDisable(item, context, readOnly)));
+        const label = item.label || item.id;
+        const icon = item.icon ? <UnifiedIcon name={item.icon}/> : undefined;
+        const id = `${owner}:${item.id}`;
+        if (hasChildren) {
+            const popoverProps = toolbarSubmenuPopover();
+            return <AnchoredSubmenu key={id} text={label} icon={icon} title={item.tooltip || label}
+                openOnClick disabled={unavailable} popoverProps={popoverProps}
+                submenuProps={{className: 'forge-toolbar-select-menu', 'aria-label': `${label} menu`}}>
+                <ToolbarMenuItems context={context} items={item.menuItems} owner={id} close={close}
+                    hasSelection={hasSelection} enforceGuards disabled={unavailable}/>
+            </AnchoredSubmenu>;
+        }
+
+        const click = (event, handler) => {
+            if (unavailable) return false;
+            const result = handler?.(event);
+            close();
+            return result;
+        };
+        return <NativeControlTarget key={id} context={context} item={{...item, id, type: 'button'}}
+            disabled={unavailable} actions={{click: ({event}) => click(event, events?.onClick?.operate || events?.onClick)}}>
+            <MenuItem text={label} icon={icon} disabled={unavailable} title={item.tooltip || label}
+                onClick={event => click(event, events?.onClick)}/>
+        </NativeControlTarget>;
+    });
+}
+
 // Both authored Actions menus and editable operation menus use the same exporter.
 export function TableExportSubmenu({context, exportState, close}) {
-    const popoverProps = anchoredPopoverProps({placement:'right-start',popoverClassName:'forge-dropdown-menu',modifiersCustom:[menuTriggerMinWidthModifier]});
-    // Prefer the other side before stacking; native overflow shifting owns height.
-    popoverProps.modifiers.flip.options = {...popoverProps.modifiers.flip.options,
-        altAxis:false,fallbackPlacements:['left-start','bottom-start','top-start']};
+    const popoverProps = toolbarSubmenuPopover();
     return <MenuItem className="forge-toolbar-export-submenu" text={exportState.item.label || 'Export'}
         labelElement={<UnifiedIcon name="lucide:chevron-right"/>} disabled={exportState.exportDisabled}
-        popoverProps={{...popoverProps,usePortal:false,enforceFocus:false,autoFocus:false,hoverCloseDelay:300,
+        popoverProps={{...popoverProps,
             targetProps:{role:'menuitem',tabIndex:0,'aria-disabled':exportState.exportDisabled || undefined}}}
         submenuProps={{className:'forge-toolbar-select-menu','aria-label':`${exportState.item.label || 'Export'} formats`}}>
         {tableExportMenuItems({context, ...exportState}, close)}
@@ -339,7 +392,6 @@ const Toolbar = ({
             return <CollectionCountStatus key={`collection-count-${item.id}-${align}`} item={item} context={context} align={align}/>;
         }
         if ((item.type === 'menu' || item.widget === 'menu' || item.type === 'dropdown') && Array.isArray(item.menuItems)) {
-            const menuEvents = useToolbarControlEvents(context, item.menuItems);
             const menuDisabled = toolbarItemShouldDisable(item, context, isReadonly)
                 || (item.enableWhenSelection === true && !hasSelection && !(menuExport && actionsMenu?.id === item.id))
                 || disabled;
@@ -350,25 +402,9 @@ const Toolbar = ({
                 <span key={`menu-${item.id}-${align}`} style={spanStyle}>
                     <RegisteredPopover context={context} item={item} disabled={menuDisabled} placement="bottom-start" renderContent={close=>(
                             <Menu className="forge-toolbar-select-menu" aria-label={`${item.label || item.id || 'Actions'} menu`}>
-                                {item.menuItems.map((menuItem) => {
-                                    const nested = menuEvents[menuItem.id] || {};
-                                    const nestedVisible = nested.stateEvents?.onVisible ? nested.stateEvents.onVisible() : true;
-                                    if (nestedVisible === false) return null;
-                                    if (exportState && !toolbarItemShouldRender(menuItem, context, nestedVisible)) return null;
-                                    const nestedReadonly = nested.stateEvents?.onReadonly ? nested.stateEvents.onReadonly() : false;
-                                    const nestedDisabled = menuItem.disabled === true || nestedReadonly
-                                        || (exportState && (item.enableWhenSelection === true || menuItem.enableWhenSelection === true || menuItem.requiresSelection === true) && !hasSelection)
-                                        || (exportState && toolbarItemShouldDisable(menuItem, context, nestedReadonly));
-                                    return (
-                                        <NativeControlTarget key={menuItem.id} context={context} item={{...menuItem,id:`${item.id}:${menuItem.id}`,type:'button'}} disabled={menuDisabled||nestedDisabled} actions={{click:({event})=>{const result=(nested.events?.onClick?.operate || nested.events?.onClick)?.(event);close();return result;}}}><MenuItem
-                                            text={menuItem.label || menuItem.id}
-                                            icon={(iconName => iconName ? <UnifiedIcon name={iconName}/> : iconName)(menuItem.icon)}
-                                            disabled={!!nestedDisabled}
-                                            title={menuItem.tooltip || menuItem.label || menuItem.id}
-                                            onClick={event=>{const result=nested.events?.onClick?.(event);close();return result;}}
-                                        /></NativeControlTarget>
-                                    );
-                                })}
+                                <ToolbarMenuItems context={context} items={item.menuItems} owner={item.id}
+                                    close={close} hasSelection={hasSelection} enforceGuards={Boolean(exportState)}
+                                    disabled={menuDisabled || Boolean(exportState && item.enableWhenSelection && !hasSelection)}/>
                                 {exportState && <TableExportSubmenu context={context} exportState={exportState} close={close}/>}
                             </Menu>
                         )}>

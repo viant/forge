@@ -98,3 +98,25 @@ operationToolbar:
     countField: pendingCellCount
     phaseField: savePhase
 ```
+
+Toolbar action menus can declare another `menuItems` list on an item.
+Selecting a leaf runs its existing `onClick` handler with the authored
+`args`. A parent can require a selection or use the standard visibility and
+disabled conditions. The same menu works across web themes.
+
+```yaml
+toolbar:
+  items:
+    - id: actions
+      label: Actions
+      type: menu
+      menuItems:
+        - id: editFields
+          label: Edit fields
+          requiresSelection: true
+          menuItems:
+            - id: editColor
+              label: Color
+              on:
+                - {event: onClick, handler: Records.openFieldEditor, args: [color]}
+```
