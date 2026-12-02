@@ -17,7 +17,7 @@ import { resolveLinkTarget } from "../../../utils/linkTarget.js";
 import { evaluatePlainVisibleWhen } from "../../visibleWhen.js";
 import {resolveTableCellBadge} from './tableCellBadge.js';
 import {resolveTableStackedValue} from './tableStackedValue.js';
-import {resolveButtonIcon, resolveButtonPressed} from './buttonIcon.js';
+import {resolveButtonIcon, resolveButtonPressed, iconColumnAlignment} from './buttonIcon.js';
 import {isolateButtonCellProps} from './buttonCellEvents.js';
 import {applyDynamicCellProperties} from './cellProperties.js';
 import TableCellMutation from './TableCellMutation.jsx';
@@ -371,7 +371,7 @@ const TableCell = ({
     }
 
     const tdStyle = {
-        textAlign: align,
+        textAlign: iconColumnAlignment(col) || align,
         ...(rowStyle || {}),
         ...(cell.style || {}),
         ...(cell.maxWidth && {maxWidth: cell.maxWidth, minWidth: cell.minWidth}),

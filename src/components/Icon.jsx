@@ -35,7 +35,7 @@ const icons = {
     'arrow-left': ArrowLeft, 'arrow-right': ArrowRight, building: Building, camera: Camera,
     'clock-3': Clock3, 'file-text': FileText, flag: Flag, house: House, 'layout-grid': LayoutGrid,
     maximize: Maximize, mic: Mic, minimize: Minimize, 'sliders-horizontal': SlidersHorizontal,
-    star: Star, funnel: Funnel,
+    star: Star, 'star-empty': Star, funnel: Funnel,
     'arrow-up': ArrowUp, check: Check, 'chevron-down': ChevronDown,
     'chevron-right': ChevronRight, 'circle-alert': CircleAlert, 'file-down': FileDown,
     history: History, 'maximize-2': Maximize2, menu: Menu, 'message-square': MessageSquare,
