@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 // Observe native menu mounting, then sample after its own layout/rAF work and
 // before the browser paints. The observer belongs only to this regression.
 async function openingFrames(trigger, rapidReopen = false) {
-    return trigger.evaluate(async (button, rapid) => {
+    if (rapidReopen) await trigger.click();
+    const pending = await trigger.evaluateHandle(button => {
         const target = button.closest('[role="combobox"]');
         const id = target.getAttribute('aria-controls');
-        return new Promise((resolve, reject) => {
+        let cancel;
+        const result = new Promise((resolve, reject) => {
             let collecting = false, stopped = false, frameId, wasEntered = false;
             const observer = new MutationObserver(collect);
+            cancel = () => finish(null, {cancelled:true});
             const timeout = setTimeout(() => finish(new Error('Calendar menu did not stabilize')), 3000);
             function finish(error, proof) {
                 if (stopped) return;
@@ -39,7 +42,7 @@ async function openingFrames(trigger, rapidReopen = false) {
                         const entered = !classes.contains('bp6-popover-enter-active') && !classes.contains('bp6-popover-appear-active') &&
                             (classes.contains('bp6-popover-enter-done') || classes.contains('bp6-popover-appear-done'));
                         const frame = {selected:selected.textContent.trim(), active:menu.querySelector('.bp6-active')?.textContent.trim(),
-                            scroll:menu.scrollTop, visible:paintable && item.top >= panel.top - 1 && item.bottom <= panel.bottom + 1 &&
+                            scroll:menu.scrollTop, clientHeight:menu.clientHeight, scrollHeight:menu.scrollHeight, visible:paintable && item.top >= panel.top - 1 && item.bottom <= panel.bottom + 1 &&
                                 item.left >= panel.left - 1 && item.right <= panel.right + 1 && item.top >= 0 && item.bottom <= innerHeight,
                             entered};
                         if (paintable && frames.length < 3) frames.push(frame);
@@ -53,12 +56,18 @@ async function openingFrames(trigger, rapidReopen = false) {
                 frameId = requestAnimationFrame(sample);
             }
             observer.observe(document.body, {childList:true, subtree:true, attributes:true, attributeFilter:['aria-expanded']});
-            (async () => {
-                if (rapid) { button.click(); await Promise.resolve(); }
-                button.click();
-            })().catch(error => finish(error));
         });
-    }, rapidReopen);
+        return {result, cancel:() => cancel()};
+    });
+    try {
+        // Use the native pointer path: Blueprint intentionally ignores untrusted
+        // programmatic button clicks while its Select is already open.
+        await trigger.click();
+        return await pending.evaluate(proof => proof.result);
+    } finally {
+        await pending.evaluate(proof => proof.cancel());
+        await pending.dispose();
+    }
 }
 
 export async function verifyCalendarOpening(page) {
@@ -68,7 +77,9 @@ export async function verifyCalendarOpening(page) {
     await field.press('Tab');
     await field.click();
     const committed = await field.inputValue();
-    const calendar = page.locator('#' + await field.getAttribute('aria-controls'));
+    // The supported minimum DateInput regenerates its aria-controls id on render.
+    // Bind to its native visible calendar anatomy, rather than retaining that id.
+    const calendar = page.locator('.bp6-date-input-popover .bp6-datepicker:visible');
     const year = calendar.getByRole('button', {name:'Year:', exact:true});
     const month = calendar.getByRole('button', {name:'Month:', exact:true});
     const expectFrames = (proof, value) => {
@@ -77,24 +88,29 @@ export async function verifyCalendarOpening(page) {
             'Calendar selection must be visible in the first painted frames: ' + JSON.stringify(frames));
         assert.equal(new Set(frames.map(frame => frame.scroll)).size, 1, 'Opening must not animate or jump the list scroll');
     };
-    expectFrames(await openingFrames(year), '2038');
+    const initialYear = await openingFrames(year);
+    expectFrames(initialYear, '2038');
     const yearMenu = page.getByRole('listbox', {name:'Year:', exact:true});
     await year.press('ArrowDown');
     assert.equal(await yearMenu.locator('[aria-selected="true"]').textContent(), '2038');
     assert.equal(await yearMenu.locator('.bp6-active').textContent(), '2039');
-    expectFrames(await openingFrames(year, true), '2038');
+    const reopenedYear = await openingFrames(year, true);
+    expectFrames(reopenedYear, '2038');
     await yearMenu.getByRole('option', {name:'2038', exact:true}).click();
     await yearMenu.waitFor({state:'detached'});
-    expectFrames(await openingFrames(month), 'December');
+    const december = await openingFrames(month);
+    expectFrames(december, 'December');
     const monthMenu = page.getByRole('listbox', {name:'Month:', exact:true});
     await monthMenu.getByRole('option', {name:'January', exact:true}).click();
     await monthMenu.waitFor({state:'detached'});
-    expectFrames(await openingFrames(month), 'January');
+    const january = await openingFrames(month);
+    expectFrames(january, 'January');
     await monthMenu.getByRole('option', {name:'December', exact:true}).click();
     await monthMenu.waitFor({state:'detached'});
     assert.equal(await field.inputValue(), committed, 'Header browsing preserves the committed input value');
     await field.fill(initial);
-    await field.press('Escape');
+    await page.getByRole('heading', {name:'Workspace design system', exact:true}).click();
     await calendar.waitFor({state:'hidden'});
     assert.equal(await field.inputValue(), initial, 'The regression restores its synthetic input');
+    console.log(JSON.stringify({calendarOpening:{year:initialYear.settled,reopenedYear:reopenedYear.settled,december:december.settled,january:january.settled}}));
 }

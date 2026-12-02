@@ -1314,7 +1314,7 @@ export function registerPack() {
                             day:`${dateProps.dayPickerProps?.classNames?.day || 'rdp-day'} bp6-popover-dismiss`,
                         }} : {}),
                     }}
-                    popoverProps={anchoredPopoverProps({captureDismiss:true,...(themed ? {shouldReturnFocusOnClose:false} : {}),...dateProps.popoverProps})}
+                    popoverProps={anchoredPopoverProps({captureDismiss:true,shouldReturnFocusOnClose:false,...dateProps.popoverProps})}
                     timezone={valueMode === 'civil' ? 'UTC' : rest.timezone}
                     value={normalizeDateInputValue(value, valueMode) || null}
                     onChange={(sel,isUserChange) => {if(isUserChange)onChange?.(serializeDateInputValue(sel, valueMode));}}

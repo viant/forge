@@ -1,3 +1,12 @@
+/* Native QueryList scrolls its menu element; keep its existing viewport here
+   rather than relying on a workspace/theme stylesheet to make it scrollable. */
+.forge-calendar-dropdown-menu.bp6-menu {
+    max-height: min(calc(var(--forge-control-height, 40px) * 6), calc(100dvh - 48px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
 /* Native calendar header anatomy; appearance comes from the semantic roles. */
 .bp6-datepicker .rdp-caption:has(.forge-calendar-dropdown) {
     display: grid;

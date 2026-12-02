@@ -2034,6 +2034,9 @@ Keep 2px between native date cells horizontally and vertically, using the shared
 spacing scale. Preserve native table semantics, day target sizes and weekday
 alignment; the spacing applies to inline and input-popover calendars alike.
 The dropdown lists retain the standard 40px option rows and 4px opening gap.
+The shared calendar owns its existing six-row/viewport menu cap and overflow;
+QueryList must scroll its own menu element without requiring a theme stylesheet.
+Date inputs keep the existing no-automatic-return-focus default in every profile: returning focus to their input would immediately reopen the calendar. Caller popover overrides remain supported.
 On each opening, the current month or year is activated and positioned by the
 native list before its first painted frame. Clear native activity only after
 closing and retain stable option identity during internal keyboard updates.
