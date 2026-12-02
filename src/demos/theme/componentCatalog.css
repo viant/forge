@@ -47,6 +47,7 @@
 .catalog-pattern-variants .catalog-preview--variant:has(.catalog-native-table){max-height:none;min-height:0}
 
 .catalog-playground-controls>label:has([aria-label="Preview variant"]){min-width:min(100%,calc(var(--forge-control-height)*6))}
+.catalog-runtime-error-frame{width:100%;min-height:520px;height:min(78vh,720px);border:var(--forge-border-width,1px) solid var(--forge-border-color);border-radius:var(--forge-radius-surface,12px);overflow:hidden;background:var(--forge-canvas);display:flex}.catalog-runtime-error-frame .forge-runtime-error-page{flex:1 1 auto;width:100%;min-height:100%;height:100%;padding:var(--forge-spacing-6,24px)}.catalog-preview--thumbnail .catalog-runtime-error-frame{min-height:180px;height:180px}.catalog-preview--thumbnail .forge-runtime-error-page__code{font-size:clamp(2.5rem,18vw,4rem)!important}.catalog-preview--thumbnail .forge-runtime-error-page__title,.catalog-preview--thumbnail .forge-runtime-error-page__description,.catalog-preview--thumbnail .forge-runtime-error-page__actions{display:none}
 
 /* The isolated review surface needs its full control width in small previews.
    Only catalog host geometry changes; component paint remains managed CSS. */

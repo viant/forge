@@ -1,7 +1,7 @@
 import React, {useEffect, useId, useMemo, useState} from 'react';
 import {signal} from '@preact/signals-react';
 import {useSignals} from '@preact/signals-react/runtime';
-import {Breadcrumbs, Button as BlueprintButton, ButtonGroup, Callout, Card, Checkbox, Dialog, Drawer, InputGroup, Menu, MenuDivider, MenuItem, NonIdealState, OverflowList, Radio, RadioCard, RadioGroup, Slider, Spinner, Tab as BlueprintTab, Tabs as BlueprintTabs, Tag, TagInput, TextArea, Toast, Tooltip, Tree} from '@blueprintjs/core';
+import {Breadcrumbs, Button as BlueprintButton, ButtonGroup, Callout, Card, Checkbox, Dialog, Drawer, InputGroup, Menu, MenuDivider, MenuItem, OverflowList, Radio, RadioCard, RadioGroup, Slider, Spinner, Tab as BlueprintTab, Tabs as BlueprintTabs, Tag, TagInput, TextArea, Toast, Tooltip, Tree} from '@blueprintjs/core';
 import {DatePicker3,TimePicker,TimezoneSelect} from '@blueprintjs/datetime2';
 import {Select} from '@blueprintjs/select';
 import {DateRangePresetInput} from '../../packs/blueprint/index.jsx';
@@ -9,6 +9,8 @@ import {resolveDateRangePreset} from '../../packs/blueprint/dateRangePreset.js';
 import {calendarComponents} from '../../packs/blueprint/CalendarDropdown.jsx';
 import {anchoredPopoverProps} from '../../components/anchoredPopoverProps.js';
 import Button from '../../components/Button.jsx';
+import EmptyState from '../../components/EmptyState.jsx';
+import RuntimeErrorPage from '../../components/RuntimeErrorPage.jsx';
 import Icon from '../../components/Icon.jsx';
 import Typography, {typographyProps} from '../../components/Typography.jsx';
 import SelectControl from '../../components/SelectControl.jsx';
@@ -459,7 +461,38 @@ export default function CatalogExample({spec,variant=spec.variants[0],state='Def
     if(id==='citation')return variant==='Source card'?<a className="catalog-clickable-card" href="#foundations"><Icon name="lucide:file-text"/><strong>Design foundations</strong><span>Source 1 · Usage guidelines</span></a>:<p>Use semantic roles for shared appearance. <a href="#foundations" className="catalog-citation" aria-label="Source 1: Design foundations">1</a></p>;
     if(id==='code')return variant==='Inline'?<code className="catalog-inline-code">--forge-surface</code>:<p>Use <code className="catalog-inline-code">variant="primary"</code> for the main action.</p>;
     if(id==='code-block')return <div className="catalog-code-example">{variant==='With copy action'&&<Button variant="ghost" icon="lucide:copy" onClick={async()=>{await navigator.clipboard.writeText(code);setCount(count+1);}}>{count?'Copied':'Copy'}</Button>}<pre><code>{code}</code></pre></div>;
-    if(id==='empty-state')return <NonIdealState icon={<Icon name={variant==='Error'?'lucide:circle-alert':'lucide:file-text'}/>} title={variant==='Error'?'Unable to load documents':variant==='No results'?'No matching documents':'Create your first document'} description={variant==='No results'?'Try a different search or clear your filters.':'Your documents will appear here.'} action={<Button variant="secondary" onClick={()=>setCount(count+1)}>{variant==='Error'?'Try again':variant==='No results'?'Clear filters':'Create document'}</Button>}/>;
+    if(id==='empty-state'){
+      const error=variant==='Error';
+      const noResults=variant==='No results';
+      const noTasks=variant==='No scheduled tasks';
+      const noRecommendations=variant==='No recommendations';
+      const copy=error
+        ?{icon:'lucide:circle-alert',title:'Unable to load documents',description:'Something went wrong while loading this list. Try again, or check back in a moment.',actionLabel:'Try again'}
+        :noResults
+          ?{icon:'lucide:list-filter-x',title:'No matching documents',description:'Try a different search or clear your filters.',actionLabel:'Clear filters'}
+          :noTasks
+            ?{icon:'lucide:calendar-clock',title:'No scheduled tasks',description:'Scheduled tasks will appear here when you add them.',actionLabel:'Schedule a task'}
+            :noRecommendations
+              ?{icon:'lucide:sparkles',title:'No recommendations',description:'Recommendations will show up here when they are available.',actionLabel:'Refresh'}
+              :{icon:'lucide:file-text',title:'Create your first document',description:'Your documents will appear here once you create one.',actionLabel:'Create document'};
+      return <EmptyState
+        tone={error?'danger':'muted'}
+        icon={copy.icon}
+        title={copy.title}
+        description={copy.description}
+        actionLabel={copy.actionLabel}
+        actionVariant="ghost"
+        onAction={()=>setCount(count+1)}
+      />;
+    }
+    if(id==='runtime-error-page'){
+      const kind=variant==='Unavailable'?'unavailable'
+        :variant==='Access denied'?'access-denied'
+          :variant==='Sign in required'?'sign-in-required'
+            :variant==='Unexpected error'?'unexpected'
+              :'not-found';
+      return <div className="catalog-runtime-error-frame"><RuntimeErrorPage kind={kind} onAction={()=>setCount(count+1)}/></div>;
+    }
     if(id==='heading')return <Typography as={variant==='Title'?'h2':variant==='Heading'?'h3':'h4'} typeRole={variant.toLowerCase()}>A shared design language</Typography>;
     if(id==='icon')return <div className="catalog-row">{['house','search','settings','calendar','message-square'].map(name=><Icon key={name} name={`lucide:${name}`} label={variant==='Informative'?name:undefined}/>)}<Icon name="lucide:megaphone" label={variant==='Informative'?'Advertising workspace':undefined}/></div>;
     if(id==='kbd')return <div className="catalog-row">{variant==='Key combination'&&<><kbd>Shift</kbd><span>+</span></>}<kbd>Enter</kbd></div>;
