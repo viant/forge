@@ -6,6 +6,7 @@ import {encodeUploadFiles} from './uploadCollectionModel.js';
 import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
 import {usePredicateSignals} from './usePredicateSignals.js';
 import {resetMutationCommandState} from './primitiveMutation.js';
+import {resolveParameters} from '../../hooks/parameters.js';
 
 export default function UploadCollection({container, context}) {
   const spec = container.uploadCollection || {};
@@ -31,7 +32,10 @@ export default function UploadCollection({container, context}) {
     const selection = next.map(({name, size, type}) => ({name, size, type}));
     for (const execution of container.on || []) {
       if (execution?.event !== 'onSelectionChange' || !execution.handler) continue;
-      context?.lookupHandler?.(execution.handler)?.({context, execution, files: selection, operation});
+      const handler = context?.lookupHandler?.(execution.handler);
+      if (!handler) continue;
+      const parameters = execution.parameters?.length ? resolveParameters(execution.parameters, context) : {};
+      handler({context, execution, parameters, files: selection, operation});
     }
   };
   const select = event => {

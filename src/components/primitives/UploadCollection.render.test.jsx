@@ -88,15 +88,18 @@ it('rejects file references when no preparation command can consume them', async
     expect(host.querySelector('button[aria-label="Upload selected files"]').disabled).toBe(true);
 });
 
-it('notifies authored selection and removal handlers with metadata only', async () => {
+it('notifies authored selection and removal handlers with resolved parameters and file metadata', async () => {
     const changed = vi.fn();
     const context = {lookupHandler: name => name === 'Files.changed' ? changed : undefined};
-    await act(async () => root.render(<UploadCollection context={context} container={{on:[{event:'onSelectionChange',handler:'Files.changed'}],uploadCollection:spec}}/>));
+    const parameters = [{name:'review',in:'const',location:'null',codec:{name:'json'}}];
+    await act(async () => root.render(<UploadCollection context={context} container={{on:[{event:'onSelectionChange',handler:'Files.changed',parameters}],uploadCollection:spec}}/>));
     const selected=file('first.csv',1);await select(selected);
     expect(changed.mock.calls[0][0]).toMatchObject({operation:'select',files:[{name:'first.csv',size:1,type:'text/csv'}]});
     expect(changed.mock.calls[0][0].files[0].arrayBuffer).toBeUndefined();
+    expect(changed.mock.calls[0][0].parameters).toEqual({review:null});
     await act(async () => host.querySelector('.bp6-tag-remove').click());
     expect(changed.mock.calls.at(-1)[0]).toMatchObject({operation:'remove',files:[]});
+    expect(changed.mock.calls.at(-1)[0].parameters).toEqual({review:null});
 });
 it.each(['disabledWhen','readOnlyWhen'])('honors container %s for selection, removal and submission', async predicate => {
     const context={handlers:{dataSource:{peekFormData:()=>({blocked:true})}}};
