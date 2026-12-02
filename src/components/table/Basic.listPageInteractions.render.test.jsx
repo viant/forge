@@ -28,7 +28,7 @@ async function fixture(mode = 'light', themeId = 'design-system-2', options = {}
     const services = {tablePreferences: {get: async () => options.preferences || null, set: saved}};
     const columns = [{id: 'starred', name: '', icon: 'lucide:star', tooltip: 'Starred', width: 48, sticky: 'left'}, {id: 'id', name: 'ID', width: 100, sticky: 'left', sortable: true}, {id: 'name', name: 'Name', width: 200, sticky: 'left', sortable: true}, {id: 'hidden', name: 'Hidden', visible: false}, {id: 'group', name: 'Group', width: 120, sortable: true}, {id: 'email', name: 'Email', width: 230, type: 'editableText', readOnlyWhen: {source: 'row', field: 'editable', equals: false}}];
     columns.push(...(options.columns || []));
-    const render = theme => root.render(<SettingProvider endpoints={{}} connectorConfig={{}} services={services}><ForgeThemeProvider themeId={theme} mode={mode} componentSystem="shared"><ForgeThemeBoundary><Basic context={context} container={{id: 'interaction-records', title: 'Records', fetchData: false, table: {presentation: 'list-page', fillRemainingWidth: options.fillRemainingWidth, toolbar: {items: options.toolbarItems || []}}}} columns={columns}/></ForgeThemeBoundary></ForgeThemeProvider></SettingProvider>);
+    const render = (theme, presentation = options.presentation || 'list-page') => root.render(<SettingProvider endpoints={{}} connectorConfig={{}} services={services}><ForgeThemeProvider themeId={theme} mode={mode} componentSystem="shared"><ForgeThemeBoundary><Basic context={context} container={{id: 'interaction-records', title: 'Records', fetchData: false, table: {presentation, fillRemainingWidth: options.fillRemainingWidth, toolbar: {items: options.toolbarItems || []}}}} columns={columns}/></ForgeThemeBoundary></ForgeThemeProvider></SettingProvider>);
     await act(async () => render(themeId));
     const order = () => [...host.querySelectorAll('thead th[data-column-id]')].map(node => node.dataset.columnId);
     const drag = async (from, to) => act(async () => {
@@ -57,6 +57,24 @@ it.each(['light', 'dark'])('reorders headers through existing preferences and pr
     expect(email.querySelector('.forge-table-header-content').tabIndex).toBe(0);
     await act(async () => email.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', altKey: true, bubbles: true, cancelable: true})));
     expect(f.order()).toEqual(['starred', 'id', 'name', 'group', 'email']);
+});
+
+it('measures the current table after switching presentation instead of observing a detached wrapper', async () => {
+    const observers = [];
+    globalThis.ResizeObserver = class {
+        constructor() { this.elements = []; this.disconnected = false; observers.push(this); }
+        observe(element) { this.elements.push(element); }
+        unobserve() {}
+        disconnect() { this.disconnected = true; }
+    };
+    const f = await fixture('light', 'design-system-2', {presentation: 'table'});
+    const previous = host.querySelector('.basic-table-wrapper');
+    await act(async () => f.render('design-system-2', 'list-page'));
+    const current = host.querySelector('.basic-table-wrapper');
+    expect(previous.isConnected).toBe(false);
+    expect(current).not.toBe(previous);
+    expect(observers.some(observer => observer.elements.includes(previous) && observer.disconnected)).toBe(true);
+    expect(observers.some(observer => observer.elements.includes(current) && !observer.disconnected)).toBe(true);
 });
 
 it.each(['light', 'dark'])('removes only the chosen applied filter using the native filter path (%s)', async mode => {

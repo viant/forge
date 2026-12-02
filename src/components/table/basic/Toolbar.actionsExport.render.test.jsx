@@ -13,13 +13,13 @@ globalThis.ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};
 afterEach(async()=>{if(root)await act(async()=>root.unmount());owner?.dispose();host?.remove();root=host=owner=null;vi.restoreAllMocks();});
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const action=label=>[...document.querySelectorAll('button,.bp6-menu-item')].find(e=>e.textContent===label);
-async function mount(mode='light',theme='design-system-2',items){
+async function mount(mode='light',theme='design-system-2',items,leftContent){
  const archive=vi.fn(),period=vi.fn();
  owner=Context(`toolbar-export-${++sequence}`,{dataSource:{rows:{autoFetch:false,selectionMode:'multi',uniqueKey:[{field:'id'}]}},actions:{import:()=>({example:{archive,period,hidden:()=>false}})}},'rows');owner.init();
  const context=owner.Context('rows'),rows=[{id:1,name:'One'},{id:2,name:'Two'}];context.handlers.dataSource.setCollection(rows);context.signals.control.value={loaded:true,inactive:false};
  const toolbarItems=items||[{id:'actions',type:'menu',label:'Actions',hideLabel:false,enableWhenSelection:true,menuItems:[{id:'archive',label:'Archive',on:[{event:'onClick',handler:'example.archive'}]}]},{id:'export',type:'tableExport',label:'Export',properties:{formats:['csv','xlsx'],filename:'records',scope:'page'}}];
  host=document.createElement('div');document.body.append(host);root=createRoot(host);
- await act(async()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{}} services={{}}><ForgeThemeProvider themeId={theme} componentSystem={theme==='sample-brand'?'shared':undefined} mode={mode}><ForgeThemeBoundary><Toolbar context={context} className="forge-list-page__actions" toolbarItems={toolbarItems} exportRows={rows} exportPageRows={rows.slice(0,1)} exportColumns={[{id:'id',name:'Record ID'},{id:'name',name:'Name'}]}/></ForgeThemeBoundary></ForgeThemeProvider></SettingProvider>));
+ await act(async()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{}} services={{}}><ForgeThemeProvider themeId={theme} componentSystem={theme==='sample-brand'?'shared':undefined} mode={mode}><ForgeThemeBoundary><Toolbar context={context} className="forge-list-page__actions" toolbarItems={toolbarItems} leftContent={leftContent} exportRows={rows} exportPageRows={rows.slice(0,1)} exportColumns={[{id:'id',name:'Record ID'},{id:'name',name:'Name'}]}/></ForgeThemeBoundary></ForgeThemeProvider></SettingProvider>));
  return {context,rows,archive,period};
 }
 async function openExport(){
@@ -109,4 +109,12 @@ it.each(['light','dark'])('uses the common dataField for an ordinary legacy sele
  await act(async()=>host.querySelector('button').click());
  await act(async()=>action('All records').click());
  expect(context.signals.windowForm.peek()).toEqual({viewMode:'all',retained:'keep'});expect(period).toHaveBeenCalledTimes(1);
+});
+
+
+it.each(['design-system-2','sample-brand'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('preserves ordinary one-argument prefix callbacks (%s/%s)',async(theme,mode)=>{
+ const prefix=vi.fn(()=> <button type="button">Prefix action</button>);
+ await mount(mode,theme,[{id:'declared',label:'Declared action',align:'left'}],prefix);
+ expect([...host.querySelector('.toolbar-left').querySelectorAll('button')].map(button=>button.textContent.trim())).toEqual(['Prefix action','Declared action']);
+ expect(prefix).toHaveBeenCalledTimes(1);
 });

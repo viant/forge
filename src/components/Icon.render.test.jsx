@@ -46,3 +46,8 @@ for (const name of iconNames) {
 }
 assert.match(renderToStaticMarkup(<AvatarIcon name="SmileyWink"/>),/lucide-smile/);
 assert.match(renderToStaticMarkup(<AvatarIcon name="UsersFour"/>),/lucide-users-round/);
+
+for (const name of ['star', 'star-empty', 'lucide:star']) {
+  assert.match(render({name}), /class="lucide lucide-star forge-icon"/);
+  assert.match(render({name}), /viewBox="0 0 24 24"/);
+}

@@ -1,4 +1,5 @@
 import UnifiedIcon from '../../Icon.jsx';
+import {iconColumnAlignment} from './buttonIcon.js';
 import React from "react";
 import {Tooltip, Position} from '@blueprintjs/core';
 import {useForgeTheme, usesSharedDesignSystem} from '../../ThemeBoundary.jsx';
@@ -59,6 +60,7 @@ const TableHeader = ({ context,
 
     const renderHeaderContent = (col) => {
         const { multiSelect, displayName, name } = col;
+        const iconAlign = iconColumnAlignment(col);
 
         // Create the header content with checkbox if needed
         const content = (
@@ -98,7 +100,7 @@ const TableHeader = ({ context,
             );
         }
 
-        return <span className="forge-table-header-content" tabIndex={sharedDesignSystem && multiSelect ? -1 : reorderable(col) && !col.sortable && !disabled ? 0 : undefined}>{content}</span>;
+        return <span className="forge-table-header-content" style={iconAlign ? {justifyContent: iconAlign === 'right' ? 'flex-end' : iconAlign === 'left' ? 'flex-start' : 'center'} : undefined} tabIndex={sharedDesignSystem && multiSelect ? -1 : reorderable(col) && !col.sortable && !disabled ? 0 : undefined}>{content}</span>;
     };
 
     return (
@@ -110,7 +112,7 @@ const TableHeader = ({ context,
 //                console.log('col =>',col)
                 const style = {
                     cursor: sortable && !disabled ? "pointer" : "default",
-                    textAlign: align || "left",
+                    textAlign: iconColumnAlignment(col) || align || "left",
                     ...(minWidth && { width: minWidth }),
                     ...(String(col?.sticky || '').toLowerCase() === 'left' ? {left: col.stickyOffset || 0} : {}),
                 };

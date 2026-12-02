@@ -605,7 +605,15 @@ const Toolbar = ({
             });
     };
 
-    const renderToolbar = exportState => (
+    const renderToolbar = exportState => {
+        const leftItems = renderAlignedItems('left');
+        let leftItemsComposed = false;
+        // Native collection composition keeps its primary before authored items
+        // and its menu after them. Existing prefix callbacks need not consume items.
+        const content = typeof leftContent === 'function'
+            ? leftContent(exportState, externalActions ? () => {leftItemsComposed = true; return leftItems;} : undefined)
+            : leftContent;
+        return (
         <div
             className={`toolbar-container${density === 'compact' ? ' is-compact' : ''}${layout === 'balanced' || layout === 'responsive' ? ' is-balanced' : ''}${layout === 'responsive' ? ' is-responsive' : ''}${leftContent ? ' has-left-content' : ''}${className ? ` ${className}` : ''}`}
             style={style}
@@ -613,8 +621,8 @@ const Toolbar = ({
         >
             {/* Items aligned to the left */}
             <div className="toolbar-left">
-                {typeof leftContent === 'function' ? leftContent(exportState) : leftContent}
-                {renderAlignedItems('left')}
+                {content}
+                {!leftItemsComposed && leftItems}
             </div>
             {/* Items aligned to the center */}
             <div className="toolbar-center">
@@ -633,6 +641,7 @@ const Toolbar = ({
             </div>
         </div>
     );
+    };
     if (menuExport && !actionsMenu) {
         const readonly = toolbarEvents[menuExport.id]?.stateEvents?.onReadonly?.() || false;
         return <TableExportOwner context={context} item={menuExport}
