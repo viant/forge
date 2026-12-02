@@ -1,0 +1,149 @@
+/* Empty guidance — quiet squared icon well, clear hierarchy. */
+.forge-empty-state {
+  --forge-empty-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --forge-empty-icon-fg: var(--forge-text);
+  --forge-empty-icon-bg: color-mix(in srgb, var(--forge-text) 5.5%, var(--forge-surface));
+  --forge-empty-icon-ring: color-mix(in srgb, var(--forge-text) 12%, transparent);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  width: 100%;
+  max-width: 24rem;
+  margin-inline: auto;
+  padding: var(--forge-spacing-8, 32px) var(--forge-spacing-5, 20px);
+  text-align: center;
+  color: var(--forge-text);
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 220ms var(--forge-empty-ease),
+    transform 220ms var(--forge-empty-ease);
+}
+
+@starting-style {
+  .forge-empty-state {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+.forge-empty-state__icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  margin: 0 0 var(--forge-spacing-5, 20px);
+  border: 1px solid var(--forge-empty-icon-ring);
+  border-radius: var(--forge-radius-surface, 12px);
+  color: var(--forge-empty-icon-fg);
+  background-color: var(--forge-empty-icon-bg);
+}
+
+.forge-empty-state__icon .forge-icon,
+.forge-empty-state__icon svg {
+  width: 18px;
+  height: 18px;
+  color: inherit;
+  stroke: currentColor;
+}
+
+.forge-empty-state__kicker {
+  margin: 0 0 var(--forge-spacing-2, 8px);
+  color: var(--forge-text-muted, var(--forge-text-secondary));
+  font-size: var(--forge-type-small-size, 0.75rem);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.forge-empty-state__title {
+  margin: 0 0 var(--forge-spacing-2, 8px);
+  color: var(--forge-text);
+  letter-spacing: -0.02em;
+}
+
+.forge-empty-state__description {
+  margin: 0;
+  max-width: 32ch;
+  color: var(--forge-text-muted, var(--forge-text-secondary));
+}
+
+.forge-empty-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--forge-spacing-2, 8px);
+  margin-top: var(--forge-spacing-5, 20px);
+}
+
+.forge-empty-state--muted {
+  --forge-empty-icon-fg: var(--forge-text);
+  --forge-empty-icon-bg: color-mix(in srgb, var(--forge-text) 5.5%, var(--forge-surface));
+  --forge-empty-icon-ring: color-mix(in srgb, var(--forge-text) 12%, transparent);
+}
+
+.forge-empty-state--danger {
+  --forge-empty-icon-fg: var(--forge-status-danger-foreground);
+  --forge-empty-icon-bg: color-mix(
+    in srgb,
+    var(--forge-status-danger-foreground) 12%,
+    var(--forge-surface)
+  );
+  --forge-empty-icon-ring: color-mix(
+    in srgb,
+    var(--forge-status-danger-foreground) 22%,
+    transparent
+  );
+}
+
+/* Color-mode only — works for every theme profile, not Design System 2.0 alone. */
+:is(
+  [data-forge-color-mode="dark"],
+  .agently-workspace[data-forge-color-mode="dark"],
+  .agently-application[data-agently-color-mode="dark"]
+) .forge-empty-state--muted {
+  --forge-empty-icon-fg: var(--forge-text);
+  --forge-empty-icon-bg: color-mix(
+    in srgb,
+    var(--forge-text) 10%,
+    var(--forge-surface-raised, var(--forge-surface))
+  );
+  --forge-empty-icon-ring: color-mix(in srgb, var(--forge-text) 14%, transparent);
+}
+
+:is(
+  [data-forge-color-mode="dark"],
+  .agently-workspace[data-forge-color-mode="dark"],
+  .agently-application[data-agently-color-mode="dark"]
+) .forge-empty-state--danger {
+  --forge-empty-icon-fg: var(--forge-status-danger-foreground);
+  --forge-empty-icon-bg: color-mix(
+    in srgb,
+    var(--forge-status-danger-foreground) 16%,
+    var(--forge-surface)
+  );
+  --forge-empty-icon-ring: color-mix(
+    in srgb,
+    var(--forge-status-danger-foreground) 28%,
+    transparent
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .forge-empty-state {
+    transition: opacity 160ms ease;
+    transform: none;
+  }
+
+  @starting-style {
+    .forge-empty-state {
+      opacity: 0;
+      transform: none;
+    }
+  }
+}

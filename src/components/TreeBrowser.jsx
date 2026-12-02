@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { NonIdealState, Tree, Tag } from '@blueprintjs/core';
+import { Tree, Tag } from '@blueprintjs/core';
+import EmptyState from './EmptyState.jsx';
 import { useSignalEffect } from '@preact/signals-react';
 import { buildTreeBrowserNodes } from './treeBrowserUtils.js';
 import { treeBrowserHandlers } from "../hooks/index.js";
@@ -183,7 +184,7 @@ export default function TreeBrowser(props) {
     }
 
     if (decoratedNodes.length === 0) {
-        return <NonIdealState icon="tree" description="No tree data" layout="horizontal" />;
+        return <EmptyState icon="lucide:folder-open" title="No tree data" />;
     }
 
     return (

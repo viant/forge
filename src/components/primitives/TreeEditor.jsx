@@ -1,5 +1,6 @@
 import React from 'react';
-import {Button, Checkbox, InputGroup, NonIdealState} from '@blueprintjs/core';
+import {Button, Checkbox, InputGroup} from '@blueprintjs/core';
+import EmptyState from '../EmptyState.jsx';
 import {useSignals} from '@preact/signals-react/runtime';
 import {resolveSelector} from '../../utils/selector.js';
 import {toggleTreeSelection} from './workflowModels.js';
@@ -85,7 +86,7 @@ export default function TreeEditor({container, context}) {
     setExcluded(sourceExcluded.map(String));
     setDirty(false);
   };
-  if (!nodes.length) return <NonIdealState icon="diagram-tree" title={spec.emptyMessage || 'No options available'}/>;
+  if (!nodes.length) return <EmptyState icon="lucide:git-compare" title={spec.emptyMessage || 'No options available'}/>;
   return (
     <div className="forge-tree-editor" data-forge-primitive="treeEditor">
       {spec.searchable !== false ? <InputGroup leftIcon="search" value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search options" aria-label="Search tree options"/> : null}

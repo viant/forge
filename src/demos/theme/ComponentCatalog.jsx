@@ -207,6 +207,8 @@ const AnatomyDescriptions={
  'Explanation heading':'Names the actual condition, such as no results or failed loading.',
  'Supporting guidance':'Explains why content is absent or what the user can do next.',
  'Recovery action':'Offers a useful response to this particular state.',
+ 'Canvas page':'Fills the workspace canvas so the failure is the only focused content.',
+ 'Status mark':'Large centered HTTP status that establishes the failure before the title.',
  'Semantic heading level':'Contributes to the document outline independently from visual size.',
  'Visual type role':'Selects the shared typography metrics for the intended hierarchy.',
  'Media frame':'Reserves the intended dimensions and crop for a visual asset.',

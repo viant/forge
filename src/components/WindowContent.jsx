@@ -7,6 +7,7 @@ import {useSignals} from '@preact/signals-react/runtime';
 
 import {Spinner} from '@blueprintjs/core';
 import SoftSkeleton, { SoftBlock } from './SoftSkeleton.jsx';
+import EmptyState from './EmptyState.jsx';
 
 import {
     activeWindows,
@@ -1803,21 +1804,20 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null}
     }, [displayState, windowId, window?.workspaceObject]);
 
     if (displayState === 'error') {
+        const failure = protectedDenial || fetchError;
+        const status = Number(failure?.status || 0);
+        const unauthorized = status === 401 || failure?.isUnauthorized;
+        const denied = status === 403;
         return (
-            <div
-                role="alert"
-                style={{
-                    margin: 16,
-                    padding: '14px 16px',
-                    border: "1px solid var(--forge-border-color, #efc7c2)",
-                    borderRadius: 8,
-                    background: "var(--forge-surface, #fff7f6)",
-                    color: "var(--forge-status-danger-foreground, #7a271a)",
-                    lineHeight: 1.4,
-                }}
-            >
-                {formatWindowMetadataError(protectedDenial || fetchError)}
-            </div>
+            <EmptyState
+                tone="danger"
+                icon={unauthorized || denied ? 'lucide:shield-alert' : 'lucide:circle-alert'}
+                title={unauthorized ? 'Sign in required' : denied ? 'Access denied' : 'Unable to load this window'}
+                description={formatWindowMetadataError(failure)}
+                actionLabel="Try again"
+                actionVariant="ghost"
+                onAction={() => setMetadataRetryVersion((value) => value + 1)}
+            />
         );
     }
 
@@ -1833,11 +1833,14 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null}
 
     if (displayState === 'empty') {
         return (
-            <div style={{ padding: 16, height: '100%', minHeight: 0, color: "var(--forge-text-muted, #888)" }}>
-                {fetchError
-                    ? <span>{formatWindowMetadataError(fetchError)}</span>
-                    : <span>No metadata available for window "{windowKey}"</span>}
-            </div>
+            <EmptyState
+                icon={fetchError ? 'lucide:circle-alert' : 'lucide:file-text'}
+                tone={fetchError ? 'danger' : 'muted'}
+                title={fetchError ? 'Unable to load this window' : 'No window content'}
+                description={fetchError
+                    ? formatWindowMetadataError(fetchError)
+                    : `No metadata available for window "${windowKey}".`}
+            />
         );
     }
 
