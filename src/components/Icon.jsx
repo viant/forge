@@ -1,4 +1,5 @@
 import React from 'react';
+import {LayoutPanelLeft, MessagesSquare, RotateCwFadingClock} from 'lucide-react';
 import {Icon as BlueprintIcon} from '@blueprintjs/core';
 import {Megaphone, Moon, Sun, SunMoon, Monitor} from 'lucide-react';
 import {ArrowLeft, ArrowRight, ArrowUp, Bell, Gauge, LogOut, Building, Camera, Check, CloudUpload, Clock3, FileText, Flag, House, LayoutGrid, Maximize, Mic, Minimize, SlidersHorizontal, Star, Funnel, ChevronDown, ChevronRight, CircleAlert, CircleHelp, CirclePause, LoaderCircle, Link, RotateCcw, FileDown, History,
@@ -33,18 +34,18 @@ const icons = {
     'brain': Brain,
 
     'arrow-left': ArrowLeft, 'arrow-right': ArrowRight, building: Building, camera: Camera,
-    'clock-3': Clock3, 'file-text': FileText, flag: Flag, house: House, 'layout-grid': LayoutGrid,
+    'clock-3': Clock3, 'file-text': FileText, flag: Flag, house: House, 'layout-grid': LayoutGrid, 'layout-panel-left': LayoutPanelLeft,
     maximize: Maximize, mic: Mic, minimize: Minimize, 'sliders-horizontal': SlidersHorizontal,
     star: Star, 'star-empty': Star, funnel: Funnel,
     'arrow-up': ArrowUp, check: Check, 'chevron-down': ChevronDown,
     'chevron-right': ChevronRight, 'circle-alert': CircleAlert, 'file-down': FileDown,
-    history: History, 'maximize-2': Maximize2, menu: Menu, 'message-square': MessageSquare,
+    history: History, 'maximize-2': Maximize2, menu: Menu, 'message-square': MessageSquare, 'messages-square': MessagesSquare,
     'minimize-2': Minimize2, paperclip: Paperclip, 'panel-right': PanelRight,
     'panel-right-close': PanelRightClose, 'panel-right-open': PanelRightOpen,
     'cloud-upload': CloudUpload, plus: Plus, 'refresh-cw': RefreshCw, search: Search, settings: Settings,
     square: Square, 'sun-moon': SunMoon, monitor: Monitor, 'trash-2': Trash2, user: User, x: X, bell: Bell, gauge: Gauge, 'log-out': LogOut,
     'zoom-in': ZoomIn, 'zoom-out': ZoomOut,
-    'circle-help': CircleHelp, 'circle-pause': CirclePause, 'loader-circle': LoaderCircle, link: Link, 'rotate-ccw': RotateCcw,
+    'circle-help': CircleHelp, 'circle-pause': CirclePause, 'loader-circle': LoaderCircle, link: Link, 'rotate-ccw': RotateCcw, 'rotate-cw-fading-clock': RotateCwFadingClock,
     'thumbs-up': ThumbsUp, 'thumbs-down': ThumbsDown, ellipsis: Ellipsis,
     // Explicit Lucide names and established action names share one stroke family.
     'arrow-down': ArrowDown,
