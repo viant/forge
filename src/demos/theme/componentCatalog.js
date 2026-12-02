@@ -221,7 +221,7 @@ const rows = {
  ['Filter Chips','Single select,Multi select,With counts,Removable Chip','FilterChips / RemovableChip','toggle','Choose one or several filters.','Keep selection visible and name the filter group.','Using a noninteractive status chip as a control.',false],
  ],
  forms:[
- ['Calendar','Single date','Blueprint DatePicker3 + Select','date','Choose a day from a visible month.','Make selected dates and month navigation clear.','Disabling dates without explaining availability.'],
+ ['Calendar','Single date','Blueprint DatePicker3 + Select','date','Choose a day from a visible month.','Make selected dates and month navigation clear. Month and year menus show their current selection as they open, without a visible scroll or later jump.','Disabling dates without explaining availability.'],
  ['Checkbox Input','Unchecked,Checked,Indeterminate','Blueprint Checkbox','choice','Choose an independent boolean option.','Use for independent or multiple choices.','Using checkboxes for exclusive alternatives.'],
  ['Complex Selector','Default,With descriptions','Select + Button + MenuItem composition','select','Choose from options with supporting detail.','Put the main label before secondary information.','Turning an option list into an unrelated settings panel.'],
  ['Date Input','Default','WidgetRenderer date','date','Enter or select a calendar date.','Explain the expected format and preserve date-only values.','Converting a calendar day through an unintended time zone.'],

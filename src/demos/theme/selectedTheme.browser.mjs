@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {verifyCalendarOpening} from './calendarOpening.browser.mjs';
 
 // Resolve selected theme roles through the browser.
 function themeStylesMatch({element, bindings, report}) {
@@ -78,6 +79,7 @@ export async function verifySelectedThemes(page, baselineCSS) {
             await dialog.waitFor({state:'hidden'});
             await page.getByRole('button', {name:'Open popup', exact:true}).click();
             await portal.waitFor({state:'hidden'});
+            await verifyCalendarOpening(page);
         }
     }
     console.log('Selected-theme contract passed: Baseline, DS2 and custom fixture; light/dark, fields, charts, portals and retained state');

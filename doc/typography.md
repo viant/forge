@@ -2034,8 +2034,10 @@ Keep 2px between native date cells horizontally and vertically, using the shared
 spacing scale. Preserve native table semantics, day target sizes and weekday
 alignment; the spacing applies to inline and input-popover calendars alike.
 The dropdown lists retain the standard 40px option rows and 4px opening gap.
-On each opening, the current month or year is the native active option and is
-scrolled into view. Arrow-key browsing remains separate from the committed
+On each opening, the current month or year is activated and positioned by the
+native list before its first painted frame. Clear native activity only after
+closing and retain stable option identity during internal keyboard updates.
+Preserve the normal popover transition; opening must not reveal a later scroll. Arrow-key browsing remains separate from the committed
 selection; choosing an option keeps the original native change callback. A month
 or year changed through the calendar arrows is the starting point on reopening.
 Header controls use the control-text role and menu-hover surface, with the

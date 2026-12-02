@@ -9,20 +9,21 @@ import {anchoredPopoverProps, menuTriggerMinWidthModifier} from '../../component
 // The date picker owns the available options and navigation bounds.
 // Its supported Dropdown slot reuses the same listbox and menu recipe as selectors.
 export default function CalendarDropdown({caption, children, name, value, onChange, 'aria-label': ariaLabel}) {
-    const items = React.Children.toArray(children).map(option => ({
+    const items = React.useMemo(() => React.Children.toArray(children).map(option => ({
         value: option.props.value,
         label: option.props.children,
         disabled: option.props.disabled,
-    }));
+    })), [children]);
     const selectedItem = items.find(item => String(item.value) === String(value));
-    const [activeValue, setActiveValue] = React.useState(value);
+    const [activeValue, setActiveValue] = React.useState(null);
     // Native Select keeps keyboard activity separate from the committed date value.
-    // Reopening starts at that current date; Select owns scrolling it into view.
+    // Activating on opening lets QueryList position the option before paint.
+    // Clear activity only after closing; the normal native transition stays intact.
     return <Select items={items} itemsEqual="value" filterable={false} resetOnQuery={false}
         activeItem={items.find(item => String(item.value) === String(activeValue)) ?? null}
         onActiveItemChange={item => setActiveValue(item?.value ?? null)}
         itemDisabled="disabled" menuProps={{'aria-label': ariaLabel, className: 'forge-calendar-dropdown-menu'}}
-        popoverProps={anchoredPopoverProps({minimal: true, captureDismiss:true, matchTargetWidth: false, modifiersCustom:[menuTriggerMinWidthModifier], popoverClassName: 'forge-dropdown-menu', onOpening: () => setActiveValue(value)})}
+        popoverProps={anchoredPopoverProps({minimal: true, captureDismiss:true, matchTargetWidth: false, modifiersCustom:[menuTriggerMinWidthModifier], popoverClassName: 'forge-dropdown-menu', onOpening: () => setActiveValue(value), onClosed: () => setActiveValue(null)})}
         itemRenderer={(item, {handleClick, handleFocus, id, modifiers, ref}) => <MenuItem key={item.value}
             ref={ref} id={id} text={name === 'years' ? <span data-forge-value-type="number">{item.label}</span> : item.label} active={modifiers.active} disabled={item.disabled}
             roleStructure="listoption" selected={String(item.value) === String(value)}
