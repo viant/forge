@@ -9,3 +9,14 @@ Customize and Filter use the existing native right-hand Drawer at 360px. Header 
 Pointer activation has no outer focus ring or glow. Keyboard focus uses the shared semantic indicator inside the existing border, including owned portals and nested menus. Open ghost dropdowns retain selection through native expanded state until dismissed. Menus have a subtle semantic border, no shadow, and committed selection colors without decorative checkmarks. These rules apply to future DS2 compositions; other profiles retain their appearance.
 
 The mounted native table regression verifies opt-in theme gating, header period, existing select bindings and drawer reuse using independently authored synthetic data.
+
+In the shared List Page action bar, keep any native primary creation action
+first, then producer-authored creation controls in their declared left-to-right
+order, followed by the native collection Actions owner. Render this sequence in the DOM so keyboard navigation follows the same
+order; do not visually reorder controls with CSS. Keep explicit disabled
+creation choices, native operation permissions and selection limits, and the
+existing nested Export owner. Other Toolbar prefix content retains its existing
+placement. This uses the shared component-system context across brands and both
+color modes, without a profile-specific behavior flag. Control geometry and
+semantic appearance values are unchanged. Pointer activation retains no outer
+ring and keyboard focus remains inside the existing control border.

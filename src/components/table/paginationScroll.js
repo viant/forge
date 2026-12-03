@@ -23,7 +23,9 @@ export function resetPaginationScroll(scroller, preserveScrollPosition = false, 
     if (container && typeof scroller.getBoundingClientRect === 'function' && typeof container.getBoundingClientRect === 'function') {
         const tableTop = scroller.getBoundingClientRect().top;
         const containerTop = container.getBoundingClientRect().top;
-        if (Number.isFinite(tableTop) && Number.isFinite(containerTop)) {
+        // A first load or refresh must not push a visible heading/toolbar out
+        // of view. Only bring the table back when it is already above the view.
+        if (Number.isFinite(tableTop) && Number.isFinite(containerTop) && tableTop < containerTop) {
             container.scrollTop = Math.max(0, container.scrollTop + tableTop - containerTop);
         }
     }

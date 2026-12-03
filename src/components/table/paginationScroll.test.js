@@ -34,6 +34,20 @@ assert.equal(scroller.scrollLeft, 120);
 assert.equal(windowScroller.scrollTop, 218);
 assert.equal(windowScroller.scrollLeft, 40);
 
+// Initial rows and a refresh must not hide an already-visible list heading.
+windowScroller.scrollTop = 0;
+scroller.scrollTop = 480;
+scroller.getBoundingClientRect = () => ({top: 161});
+assert.equal(resetPaginationScroll(scroller, false, styleReader), true);
+assert.equal(scroller.scrollTop, 0);
+assert.equal(windowScroller.scrollTop, 0);
+
+// Keep the user's outer position when the table is below the visible origin.
+windowScroller.scrollTop = 60;
+scroller.getBoundingClientRect = () => ({top: 101});
+resetPaginationScroll(scroller, false, styleReader);
+assert.equal(windowScroller.scrollTop, 60);
+
 scroller.scrollTop = 320;
 windowScroller.scrollTop = 1118;
 assert.equal(resetPaginationScroll(scroller, true, styleReader), false);

@@ -10,7 +10,7 @@
 }
 
 .basic-table-wrapper {
-    position: relative; display: flex; min-height: 0; min-width: 0; flex-direction: column; overflow: hidden;
+    position: relative; display: flex; min-height: 0; min-width: 0; max-height: var(--forge-table-available-height, none); flex-direction: column; overflow: hidden;
     border: 1px solid var(--forge-table-border, #d7dce2); border-radius: var(--forge-table-radius, 4px);
     background: var(--forge-table-surface, #fff);
 }
@@ -748,11 +748,10 @@
 
 .forge-table-error-message { color: var(--forge-text, #263244); }
 
-/* On narrow hosts, stacked toolbars must not consume the data viewport.
-   Preserve natural table content and delegate vertical scrolling to the panel. */
+/* Stacked toolbars keep the same bounded row viewport on narrow hosts. */
 @media (max-width: 600px) {
-    .basic-table-wrapper { flex-shrink: 0; min-height: min-content; }
-    .basic-table-scroll { flex: 0 0 auto; min-height: min-content; }
+    .basic-table-wrapper { flex-shrink: 0; min-height: 0; }
+    .basic-table-scroll { flex: 1 1 auto; min-height: 0; }
 }
 
 /* Conditional formatting classes for metadata rules, on rows or cells. */
@@ -775,10 +774,10 @@
 .forge-fixed-row-content > * { max-height: 100%; overflow: hidden; text-overflow: ellipsis; }
 .basic-table-wrapper.has-fixed-row-slots .table-state-spacer-row { pointer-events: none; }
 
-/* Reservation is visible space, not merely offscreen DOM rows. The enclosing
-   panel scrolls when its allocation is smaller than the requested row slots. */
-.basic-table-wrapper.has-fixed-row-slots { min-height: min-content; }
-.basic-table-wrapper.has-fixed-row-slots .basic-table-scroll { flex: 0 0 auto; min-height: min-content; }
+/* Reserved rows retain their height inside the available scrollport. A large
+   collection must not expand the enclosing page or hide its summary. */
+.basic-table-wrapper.has-fixed-row-slots { min-height: 0; }
+.basic-table-wrapper.has-fixed-row-slots .basic-table-scroll { flex: 1 1 auto; min-height: 0; }
 
 .basic-table-wrapper.is-content-width .basic-table-scroll { scrollbar-gutter: auto; }
 

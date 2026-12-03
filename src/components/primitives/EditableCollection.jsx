@@ -102,8 +102,9 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
   const menuItems = operationToolbar?.menu?.menuItems;
   const hasMenuItems = Array.isArray(menuItems) && menuItems.length > 0;
   const operationMenuDisabled = !hasMenuItems && (!selectedRows.length || !menuOperations.some(operation => operationState(operation).visible));
-  const groupedActions = exportState => operationToolbar ? <div className="forge-editable-collection__operation-bar forge-editable-collection__operation-menu">
+  const groupedActions = (exportState, renderItems) => operationToolbar && (primary || hasMenuItems || menuOperations.length > 0 || exportState) ? <div className="forge-editable-collection__operation-bar forge-editable-collection__operation-menu">
     {primary && <Button intent="primary" className="forge-toolbar-action" disabled={operationState(primary).disabled} onClick={() => invoke(primary)}>{primary.label || primary.id}</Button>}
+    {renderItems?.()}
     {(hasMenuItems || !!menuOperations.length || !!exportState) && <RegisteredPopover
       context={dataContext} item={{id:`${container.id}-operations`,type:'menu',label:operationToolbar.menu.label || 'Actions'}}
       disabled={!exportState && operationMenuDisabled} placement="bottom-start" renderContent={close => <Menu className="forge-toolbar-select-menu forge-dropdown-menu" aria-label={`${operationToolbar.menu.label || 'Actions'} menu`}>
@@ -121,7 +122,7 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
     {exportState?.error ? <span className="forge-toolbar-export-error" role="alert">{exportState.error}</span> : null}
   </div> : null;
 
-  const renderToolbarActions = exportState => <>{groupedActions(exportState)}{inlineOperations.length > 0 ? (
+  const renderToolbarActions = (exportState, renderItems) => <>{groupedActions(exportState, renderItems)}{inlineOperations.length > 0 ? (
         <ButtonGroup className="forge-editable-collection__operation-bar" minimal={false}>
           {inlineOperations.map((operation) => {
             const state = operationState(operation);

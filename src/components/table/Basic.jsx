@@ -465,7 +465,9 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
             // doing so feeds the table's previous cap back into its next measure.
             const viewport = window.visualViewport;
             const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-            setAvailableHeight(tableAvailableHeight(div, bottom));
+            // Reserve the whole list composition, including its heading,
+            // actions and summary; only its row viewport should grow/scroll.
+            setAvailableHeight(tableAvailableHeight(div.closest('.forge-list-page') || div, bottom));
         };
         const resizeObserver = new ResizeObserver(measure);
         resizeObserver.observe(div);
@@ -488,7 +490,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
             window.visualViewport?.removeEventListener('resize', measure);
             resizeObserver.disconnect();
         };
-    }, [tableRef]);
+    }, [listPage]);
 
     const columnTimeZones = useTableColumnTimeZones(columnsToUse, context);
     const exportColumns = useMemo(() => withBoundColumnTimeZones(columnsToUse, columnTimeZones), [columnsToUse, columnTimeZones]);
@@ -862,6 +864,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
             onRemove={() => {const next = {...currentFilter}; delete next[field.id]; handleApplyFilters({...activeFilterSet, filter: next});}}/>;
     }) : null;
     return <ListPagePattern title={container.title || tableTitle || 'Records'}
+        style={availableHeight ? {maxHeight: availableHeight} : undefined}
         filters={filterChips}
         period={headerItems.length ? <Toolbar context={toolbarContext} toolbarItems={headerItems}/> : null}
         actions={<Toolbar context={toolbarContext} toolbarItems={pageItems} leftContent={toolbarActions} className="forge-list-page__actions" exportRows={sortedCollection} exportPageRows={renderedCollection} exportColumns={exportColumns}/>}

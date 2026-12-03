@@ -10,7 +10,7 @@ import {removeSignalsForKey} from '../../core/store/signals.js';
 import '../../packs/blueprint/index.jsx';
 
 let serial=0;
-async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false,menuItems}={}){
+async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false,authoredCreations=false,authoredSecondary=false,menuItems}={}){
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const windowId=`operation-toolbar-${++serial}`,host=document.createElement('div');document.body.append(host);
  const root=createRoot(host),create=vi.fn(),upload=vi.fn(),save=vi.fn(),dialog=vi.fn();
@@ -38,9 +38,19 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
   delete table.table.targetOverrides['theme:design-system-2'].operationToolbar.primary;
   delete table.table.targetOverrides['theme:design-system-2'].operationToolbar.menu;
  }
+ if(authoredCreations){
+  const container=metadata.view.content.containers[0];
+  container.editableCollection.operations=operations.filter(operation=>operation.id!=='new');
+  delete container.table.targetOverrides['theme:design-system-2'].operationToolbar.primary;
+  container.table.toolbar.items.unshift(
+   {id:'createSingle',label:'New record',align:'left',intent:'primary',on:[{event:'onClick',handler:'example.create'}]},
+   {id:'createGrouped',label:'New grouped record',align:'left',disabled:true,on:[{event:'onClick',handler:'example.create'}]},
+  );
+ }
+ if(authoredSecondary)metadata.view.content.containers[0].table.toolbar.items.unshift({id:'createGrouped',label:'New grouped record',align:'left',disabled:true,on:[{event:'onClick',handler:'example.create'}]});
  if(commonDefinition){const table=metadata.view.content.containers[0].table;Object.assign(table,table.targetOverrides['theme:design-system-2']);delete table.targetOverrides;}
  const settle=async fn=>act(async()=>{fn?.();for(let i=0;i<30;i++)await Promise.resolve()});
- await settle(()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}} services={{example:{create,upload,save},dataConnectorTransport:async()=>({data:[]})}}><ForgeThemeProvider themeId={themeId} mode={mode}><WindowContent window={{windowId,windowKey:'fixture'}} selectedMetadata={metadata}/></ForgeThemeProvider></SettingProvider>));
+ await settle(()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}} services={{example:{create,upload,save},dataConnectorTransport:async()=>({data:[]})}}><ForgeThemeProvider themeId={themeId} componentSystem={authoredCreations||authoredSecondary?'shared':undefined} mode={mode}><WindowContent window={{windowId,windowKey:'fixture'}} selectedMetadata={metadata}/></ForgeThemeProvider></SettingProvider>));
  expect(getWindowContext(windowId),host.innerHTML).toBeTruthy();
  const context=getWindowContext(windowId).Context('rows');
  await settle(()=>{context.signals.windowForm.value={canCreate:true,canArchive:true,changes:0,changedRows:0};context.signals.control.value={loaded:true};context.signals.collection.value=[{id:1,name:'First',writable:true},{id:2,name:'Protected',writable:false}];});
@@ -61,8 +71,10 @@ it.each([['baseline','light'],['sample-brand','dark']])('shares nested menu acti
    {id: 'hidden', label: 'Hidden field', on: [{event: 'onVisible', handler: 'example.hidden'}]},
   ],
  }];
- const f = await fixture(theme, mode, {menuItems, withExport: true, commonDefinition: true});
+ const f = await fixture(theme, mode, {menuItems, withExport: true, commonDefinition: true, authoredSecondary: true});
  try {
+  const controls = [...f.host.querySelector('.forge-list-page__actions .toolbar-left').querySelectorAll('button')];
+  expect(controls.map(button => button.textContent.trim())).toEqual(['New record', 'New grouped record', 'Actions']);
   await f.click(f.button('Actions'));
   const branch = () => document.querySelector('[role="menuitem"][aria-label="Edit fields"]');
   expect(branch().getAttribute('aria-disabled')).toBe('true');
@@ -236,5 +248,37 @@ it.each(['first-brand','second-brand','baseline',''].flatMap(theme=>['light','da
   expect(f.button('Apply changes').getAttribute('aria-busy')).toBe('true');
   await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,changes:0,savePhase:'succeeded'};});
   expect(review().textContent).toContain('Changes Applied Successfully');expect(review().querySelectorAll('button')).toHaveLength(0);
+ }finally{await f.close();}
+});
+
+
+// Independently authored creation commands share the native operation menu.
+it.each(['design-system-2','sample-brand'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('places authored creation controls before native Actions (%s/%s)',async(theme,mode)=>{
+ const f=await fixture(theme,mode,{withExport:true,commonDefinition:true,authoredCreations:true});
+ try{
+  const controls=[...f.host.querySelector('.forge-list-page__actions .toolbar-left').querySelectorAll('button')];
+  expect(controls.map(button=>button.textContent.trim())).toEqual(['New record','New grouped record','Actions']);
+  expect(f.button('New grouped record').disabled).toBe(true);
+  await f.click(f.button('New record'));expect(f.create).toHaveBeenCalledTimes(1);
+  await f.click(f.button('New grouped record'));expect(f.create).toHaveBeenCalledTimes(1);
+  await f.click(f.button('Actions'));
+  expect(f.item('Archive').getAttribute('aria-disabled')).toBe('true');
+  expect(document.querySelector('.forge-toolbar-export-submenu')).toBeTruthy();
+  await f.select([{id:1,name:'First',writable:true}]);
+  expect(f.item('Archive').getAttribute('aria-disabled')).not.toBe('true');
+  expect(f.dialog).not.toHaveBeenCalled();
+ }finally{await f.close();}
+});
+
+
+it.each(['design-system-2','sample-brand'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('preserves native primary creation before authored secondary and Actions (%s/%s)',async(theme,mode)=>{
+ const f=await fixture(theme,mode,{withExport:true,commonDefinition:true,authoredSecondary:true});
+ try{
+  const controls=[...f.host.querySelector('.forge-list-page__actions .toolbar-left').querySelectorAll('button')];
+  expect(controls.map(button=>button.textContent.trim())).toEqual(['New record','New grouped record','Actions']);
+  expect(f.button('New grouped record').disabled).toBe(true);
+  await f.click(f.button('New record'));expect(f.create).toHaveBeenCalledTimes(1);
+  await f.click(f.button('Actions'));expect(document.querySelector('.forge-toolbar-export-submenu')).toBeTruthy();
+  expect(f.item('Archive').getAttribute('aria-disabled')).toBe('true');
  }finally{await f.close();}
 });

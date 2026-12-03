@@ -310,3 +310,24 @@ phone column projection so its authored editable fields remain reachable through
 native horizontal scrolling. Drafts stay in the existing state owner across
 desktop/phone layout changes. Explicit delivery targets and resource, actor,
 parameter or authorization changes retain fresh admission and clearing rules.
+
+
+## List viewport and icon columns
+
+The list composition reserves space for its heading, actions and summary. Only
+its row viewport grows or scrolls with large collections. Short hosts retain
+outer scrolling to reach controls. Initial load and refresh reset the row
+viewport without scrolling the outer page forward past a visible heading.
+Explicit scroll preservation and append behavior remain native.
+
+Unnamed icon columns center header and row icons through one shared alignment
+rule. Explicit producer alignment remains authoritative. Named columns and
+selection checkboxes preserve their existing layout. Legacy `star-empty`,
+`star` and `lucide:star` resolve to the shared Lucide geometry; the semantic
+pressed-state recipe owns selected fill. Button size, icon size, labels,
+permissions, inherited/disabled states and callbacks remain unchanged.
+
+These are shared component rules across brands and color modes. Pointer
+activation retains the native modality policy and keyboard navigation retains
+the existing inset focus indicator. Verify actual large lists and constrained
+hosts, both modes, frozen columns, filtering, sorting and summary visibility.
