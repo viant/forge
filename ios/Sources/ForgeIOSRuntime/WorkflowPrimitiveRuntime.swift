@@ -322,10 +322,10 @@ private func parseDurationMilliseconds(_ raw: String?) -> Double? {
     return value * multiplier
 }
 
-private func primitiveIdentityString(_ value: JSONValue) -> String? {
+func primitiveIdentityString(_ value: JSONValue) -> String? {
     switch value {
     case .string(let value): return value.isEmpty ? nil : value
-    case .number(let value): return value.rounded() == value ? String(Int(value)) : String(value)
+    case .number(let value): return Int(exactly: value).map(String.init) ?? String(value)
     case .bool(let value): return value ? "true" : "false"
     default: return nil
     }

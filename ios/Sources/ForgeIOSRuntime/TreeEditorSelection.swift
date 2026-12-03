@@ -60,8 +60,7 @@ package struct TreeSelectionHierarchy {
     package static func identity(_ row: [String: JSONValue], spec: TreeEditorSpec) -> String? {
         let field = spec.identityField ?? "id"
         let value = row[field] ?? JSONValue(any: SelectorUtil.resolve(JSONValue.object(row), selector: field))
-        if let id = value?.stringValue, !id.isEmpty { return id }
-        return value?.intValue.map(String.init)
+        return value.flatMap(primitiveIdentityString)
     }
 
     package static func children(_ row: [String: JSONValue], spec: TreeEditorSpec) -> [[String: JSONValue]] {
@@ -105,8 +104,8 @@ package struct TreeSelectionHierarchy {
 extension TreeEditorSpec {
     package func treeIDs(in form: [String: JSONValue], side: TreeSelectionSide) -> Set<String> {
         let key = side == .include ? selectedField ?? "selectedIds" : excludedField ?? "excludedIds"
-        let ids = SelectorUtil.resolve(JSONValue.object(form), selector: key) as? [Any?] ?? []
-        return Set(ids.compactMap { $0 as? String })
+        let value = form[key] ?? JSONValue(any: SelectorUtil.resolve(JSONValue.object(form), selector: key))
+        return Set(value?.arrayValue?.compactMap(primitiveIdentityString) ?? [])
     }
 
     fileprivate func replacingTreeIDs(in form: [String: JSONValue], selected: Set<String>, excluded: Set<String>) -> [String: JSONValue]? {

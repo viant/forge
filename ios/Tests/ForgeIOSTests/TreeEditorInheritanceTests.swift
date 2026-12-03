@@ -19,6 +19,8 @@ final class TreeEditorInheritanceTests: XCTestCase {
         let scenario = try JSONDecoder().decode(Scenario.self, from: Data(contentsOf: file))
         let source = #"{"selectionMode":"includeExclude","selectedField":"choice.include","excludedField":"choice.exclude","selectionPolicy":{"inheritSelection":true,"bindDraft":true,"includeWhen":{"source":"row","field":"include","equals":true},"excludeWhen":{"source":"row","field":"exclude","equals":true}}}"#
         let spec = try JSONDecoder().decode(TreeEditorSpec.self, from: Data(source.utf8))
+        XCTAssertEqual(TreeSelectionHierarchy.identity(["id": .number(1.5)], spec: spec), "1.5")
+        XCTAssertEqual(spec.treeIDs(in: ["choice": .object(["include": .array([.number(1.5), .number(17)])])], side: .include), Set(["1.5", "17"]))
         XCTAssertEqual(spec.selectionPolicy?.inheritSelection, true)
         return (spec, scenario, TreeSelectionHierarchy(scenario.nodes, spec: spec))
     }
