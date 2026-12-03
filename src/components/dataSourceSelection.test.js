@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {pageSelectionPolicy, reconcileMultiSelection, reconcileSingleSelection} from './dataSourceSelection.js';
+import {filterSelectionScope, pageSelectionPolicy, reconcileMultiSelection, reconcileSingleSelection} from './dataSourceSelection.js';
 
 const uniqueKey = (row) => row?.id;
 
@@ -25,6 +25,11 @@ assert.deepEqual(pageSelectionPolicy(query(1), query(2)), {retainMissing: true, 
 assert.deepEqual(pageSelectionPolicy(query(1), query(1)), {retainMissing: false, clear: false});
 assert.deepEqual(pageSelectionPolicy(query(1), query(2, {Name: 'other'})), {retainMissing: false, clear: true});
 assert.deepEqual(pageSelectionPolicy(query(1), query(2, {}, {OrderId: [8]})), {retainMissing: false, clear: true});
+const scope = (Field, advertiserId, channelsV2) => filterSelectionScope({Field, Body: {treeModelParam: {advertiserId, channelsV2}}});
+assert.equal(scope('DV_A', 7, ['VIDEO']), filterSelectionScope({Body: {treeModelParam: {channelsV2: ['VIDEO'], advertiserId: 7}}, Field: 'DV_A'}));
+assert.notEqual(scope('DV_A', 7, ['VIDEO']), scope('DV_B', 7, ['VIDEO']));
+assert.notEqual(scope('DV_A', 7, ['VIDEO']), scope('DV_A', 8, ['VIDEO']));
+assert.notEqual(scope('DV_A', 7, ['VIDEO']), scope('DV_A', 7, ['CTV']));
 
 console.log('dataSourceSelection ✓ reconciles multi-selection against refreshed rows');
 

@@ -8,7 +8,7 @@ import {useSignals} from '@preact/signals-react/runtime';
 import { extractData, isDeferredCacheHitEnvelope } from "./dataSourceExtract.js";
 import {collectPagedCollection} from "./pagedCollectionAggregate.js";
 import { beginDataSourceFetch, consumeDataSourceFetchRequest, reconcileRestoredPendingFetch, recoverInterruptedFetchOnMount, resolveFetchPage, shouldReplayPendingFetchOnMount, snapshotFilter, suppressRepeatedFailedFetch, withFetchedPageInfo, snapshotFetchedPageResult } from "./dataSourceFetchState.js";
-import {pageSelectionPolicy, reconcileMultiSelection, reconcileSingleSelection} from "./dataSourceSelection.js";
+import {filterSelectionScope, pageSelectionPolicy, reconcileMultiSelection, reconcileSingleSelection} from "./dataSourceSelection.js";
 import {applyFetchTransform} from "./dataSourceTransform.js";
 import {hasResolvedDependencies} from "./dataSourceDependencies.js";
 import {bindingFinalizationAction, dataSourceRequestId, isCurrentBindingGeneration} from "./primitives/bindingGeneration.js";
@@ -512,6 +512,9 @@ export default function DataSource({context, hasScheduledFetch}) {
         if (sharedInput.reviewedRequest && !reviewedInput) return;
         const inputVal = reviewedInput || sharedInput;
         let {page, filter = {}, parameters, sort = [], cache = null, invocationId = null, bindingGeneration = null} = inputVal || {};
+        const retainedFilterScope = selectionMode === 'multi' && dataSource.selectionRetention === 'filters'
+            ? filterSelectionScope(parameters) : null;
+        const retainedFilterScopeIsCurrent = () => retainedFilterScope === null || selectionPageRef.current?.scope === retainedFilterScope;
         const requestPaging = withPagingSize(paging, inputVal.pageSize);
         const parentRead = parentReader && !pagingEnabled && !appendRequested && !dataSource.dataSourceRef &&
             !resourceModelRef && !events.onFetch.isDefined() && Number(page || 1) === 1 &&
@@ -547,6 +550,11 @@ export default function DataSource({context, hasScheduledFetch}) {
             return;
         }
         setInactive(false);
+        if (retainedFilterScope !== null) {
+            const selectionScopeChanged = selectionPageRef.current && !retainedFilterScopeIsCurrent();
+            selectionPageRef.current = {scope: retainedFilterScope};
+            if (selectionScopeChanged) setSelected({selection: []});
+        }
         lastResolvedParametersRef.current = { ...(parameters || {}) };
 
         // ------------------------------------------------------------------
@@ -638,6 +646,11 @@ export default function DataSource({context, hasScheduledFetch}) {
             const payload = aggregate ? collected.payload : await fetchPage(page);
             receivedResponse = true;
             if (!authorizationIsCurrent()) return;
+            if (!retainedFilterScopeIsCurrent()) {
+                settleDataSourceRequest(requestDataSourceId, requestId,
+                    Object.assign(new Error('Datasource scope changed.'), {code: 'request_superseded'}));
+                return;
+            }
             if (append && stableSnapshotSignature(snapshotFilter({filter, parameters, sort})) !== stableSnapshotSignature(snapshotFilter({filter: input.peek()?.filter || {}, parameters: input.peek()?.parameters, sort: input.peek()?.sort || []}))) {
                 settleDataSourceRequest(requestDataSourceId, requestId, null, payload);
                 return;
@@ -744,7 +757,10 @@ export default function DataSource({context, hasScheduledFetch}) {
             control.value = { ...control.peek(), loaded: true, error: null, stale: false, failedRequestSignature: null, appended: append };
             if (selectionMode === 'multi') {
                 let reconciledSelection;
-                if (dataSource.selectionRetention === 'pages') {
+                const selectionToReconcile = retainedFilterScope === null ? currentSelection : selection.peek();
+                if (retainedFilterScope !== null) {
+                    reconciledSelection = reconcileMultiSelection(selectionToReconcile, records, getUniqueKeyValue, {retainMissing: true});
+                } else if (dataSource.selectionRetention === 'pages') {
                     const policy = pageSelectionPolicy(prevQuerySig.current, requestSig);
                     const nextSelection = policy.clear ? {selection: []} : currentSelection;
                     reconciledSelection = reconcileMultiSelection(nextSelection, records, getUniqueKeyValue,
@@ -762,7 +778,7 @@ export default function DataSource({context, hasScheduledFetch}) {
                         {preserveOffPage: preserve, pageChanged: previous?.page !== page, previousRecords: previousPageRecords});
                     selectionPageRef.current = {scope, page};
                 }
-                if (stableSnapshotSignature(currentSelection?.selection) !== stableSnapshotSignature(reconciledSelection.selection)) {
+                if (stableSnapshotSignature(selectionToReconcile?.selection) !== stableSnapshotSignature(reconciledSelection.selection)) {
                     setSelected(reconciledSelection);
                 }
             } else if (keyedSingleSelection) {
@@ -853,6 +869,7 @@ export default function DataSource({context, hasScheduledFetch}) {
                 return;
             }
             settleDataSourceRequest(requestDataSourceId, requestId, cause);
+            if (!retainedFilterScopeIsCurrent()) return;
             if (cause?.code === 'reviewed_scope_changed') return;
             if (!isCurrentBindingGeneration(input.peek()?.bindingGeneration, bindingGeneration)) {
                 try { log.debug('[doFetchRecords] ignored stale binding error', {ds: context?.identity?.dataSourceRef, bindingGeneration}); } catch (_) {}
@@ -873,7 +890,7 @@ export default function DataSource({context, hasScheduledFetch}) {
 
             notifyFetchError(err, 'doFetchRecords');
         } finally {
-            if (!authorizationIsCurrent()) return;
+            if (!authorizationIsCurrent() || !retainedFilterScopeIsCurrent()) return;
             const bindingIsCurrent = isCurrentBindingGeneration(input.peek()?.bindingGeneration, bindingGeneration);
             const nextInput = input.peek() || {};
             const finalization = bindingFinalizationAction(bindingIsCurrent, !!(nextInput.fetch || nextInput.refresh));

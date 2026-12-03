@@ -1,3 +1,5 @@
+import {snapshotFilter} from './dataSourceFetchState.js';
+
 function safeUniqueKey(getUniqueKeyValue, value) {
     try {
         const resolved = getUniqueKeyValue(value);
@@ -16,6 +18,12 @@ export function pageSelectionPolicy(previousSignature = '', currentSignature = '
         retainMissing: sameScope && Number(previous.page || 1) !== Number(current.page || 1),
         clear: !sameScope,
     };
+}
+
+// Search text changes the visible results. Only fixed parameters identify the
+// records between searches of the same datasource.
+export function filterSelectionScope(parameters) {
+    return JSON.stringify(snapshotFilter(parameters ?? {}));
 }
 
 export function reconcileMultiSelection(currentSelection = {}, records = [], getUniqueKeyValue, options = {}) {

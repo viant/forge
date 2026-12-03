@@ -1829,7 +1829,8 @@ type DataSource struct {
 	Selectors                    *Selectors                        `json:"selectors,omitempty" yaml:"selectors,omitempty"`
 	SelectionPreserveAcrossPages bool                              `json:"selectionPreserveAcrossPages,omitempty" yaml:"selectionPreserveAcrossPages,omitempty"`
 	SelectionMode                *SelectionMode                    `json:"selectionMode,omitempty" yaml:"selectionMode,omitempty"`
-	// SelectionRetention "pages" keeps selected rows when only the server page changes.
+	// SelectionRetention "pages" retains across pages in the same query. "filters"
+	// retains across server results with the same fixed datasource parameters.
 	SelectionRetention                      string        `json:"selectionRetention,omitempty" yaml:"selectionRetention,omitempty"`
 	Paging                                  *PagingConfig `json:"paging,omitempty" yaml:"paging,omitempty"`
 	FilterSet                               []Filter      `json:"filterSet,omitempty" yaml:"filterSet,omitempty"`

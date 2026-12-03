@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Tree, Tag } from '@blueprintjs/core';
 import EmptyState from './EmptyState.jsx';
 import { useSignalEffect } from '@preact/signals-react';
+import { useSignals } from '@preact/signals-react/runtime';
 import { buildTreeBrowserNodes } from './treeBrowserUtils.js';
 import { treeBrowserHandlers } from "../hooks/index.js";
 import { getLogger } from '../utils/logger.js';
@@ -51,9 +52,11 @@ function decorateNodes(nodes = [], expanded = new Set(), depth = 0, onNodeActiva
 }
 
 export default function TreeBrowser(props) {
+    useSignals();
     const { context, config = {}, isActive } = props;
     const { handlers, signals } = context;
     const { control } = signals;
+    const selection = signals.selection?.value;
     const log = getLogger('tree');
     const [treeNodes, setTreeNodes] = useState([]);
     const [expanded, setExpanded] = useState(new Set());
@@ -108,7 +111,7 @@ export default function TreeBrowser(props) {
             (node, event) => handleNodeClick(node, node.nodePath || [], event),
             ({ node, nodePath }) => handlers?.dataSource?.isSelected?.({ row: node?.nodeData, nodePath }),
         ),
-        [treeNodes, expanded, handlers?.dataSource]
+        [treeNodes, expanded, handlers?.dataSource, selection]
     );
 
     const handleNodeExpand = (nodeData, nodePath, e) => {
