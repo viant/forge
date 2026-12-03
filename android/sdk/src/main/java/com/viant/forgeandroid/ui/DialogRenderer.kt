@@ -122,6 +122,7 @@ fun DialogRenderer(runtime: ForgeRuntime, window: WindowContext, dialogs: List<D
                                     container.fileBrowser != null ||
                                     container.table != null ||
                                     container.treeBrowser != null ||
+                                    container.treeEditor != null ||
                                     container.chart != null ||
                                     container.editor != null ||
                                     container.chat != null ||
@@ -135,7 +136,8 @@ fun DialogRenderer(runtime: ForgeRuntime, window: WindowContext, dialogs: List<D
                                             window = window,
                                             // The dialog lifecycle owns the read for this datasource.
                                             container = remember(container, dialogDataSourceRef) {
-                                                if (container.dataSourceRef == null || container.dataSourceRef == dialogDataSourceRef)
+                                                val contentSource = container.treeEditor?.dataSourceRef ?: container.dataSourceRef
+                                                if (contentSource == null || contentSource == dialogDataSourceRef)
                                                     container.copy(fetchData = false) else container
                                             },
                                             selectionModeOverride = effectiveSelectionMode,

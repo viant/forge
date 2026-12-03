@@ -383,7 +383,7 @@ fun ContainerRenderer(
         }
 
         if (container.treeEditor != null) {
-            TreeEditorRenderer(runtime, window, container)
+            TreeEditorRenderer(runtime, window, container, inheritedDataSourceRef)
             return@Column
         }
 

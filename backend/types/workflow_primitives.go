@@ -248,10 +248,11 @@ type TreeEditorSpec struct {
 }
 
 type TreeEditorSelectionPolicy struct {
-	IncludeWhen  map[string]interface{} `json:"includeWhen,omitempty" yaml:"includeWhen,omitempty"`
-	ExcludeWhen  map[string]interface{} `json:"excludeWhen,omitempty" yaml:"excludeWhen,omitempty"`
-	ShownActions bool                   `json:"shownActions,omitempty" yaml:"shownActions,omitempty"`
-	BindDraft    bool                   `json:"bindDraft,omitempty" yaml:"bindDraft,omitempty"`
+	IncludeWhen      map[string]interface{} `json:"includeWhen,omitempty" yaml:"includeWhen,omitempty"`
+	ExcludeWhen      map[string]interface{} `json:"excludeWhen,omitempty" yaml:"excludeWhen,omitempty"`
+	ShownActions     bool                   `json:"shownActions,omitempty" yaml:"shownActions,omitempty"`
+	BindDraft        bool                   `json:"bindDraft,omitempty" yaml:"bindDraft,omitempty"`
+	InheritSelection bool                   `json:"inheritSelection,omitempty" yaml:"inheritSelection,omitempty"`
 }
 
 type WizardSpec struct {

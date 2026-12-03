@@ -1,0 +1,28 @@
+{
+  "nodes": [
+    {
+      "id": "family",
+      "name": "Family",
+      "include": true,
+      "exclude": true,
+      "children": [
+        {"id": "version", "name": "Version", "include": true, "exclude": true},
+        {"id": "exclude-only", "name": "Exclude only", "include": false, "exclude": true},
+        {"id": "include-only", "name": "Include only", "include": true, "exclude": false}
+      ]
+    }
+  ],
+  "steps": [
+    {"id": "version", "mode": "include", "checked": true, "selected": ["version"], "excluded": [], "family": null, "version": "include", "familyMixedInclude": true, "familyMixedExclude": false, "versionCanInclude": true, "versionCanExclude": true, "excludeOnly": null, "includeOnly": null},
+    {"id": "family", "mode": "include", "checked": true, "selected": [], "excluded": [], "family": null, "version": null, "familyMixedInclude": false, "familyMixedExclude": false, "versionCanInclude": true, "versionCanExclude": true, "excludeOnly": null, "includeOnly": null},
+    {"id": "family", "mode": "include", "checked": true, "selected": ["family"], "excluded": [], "family": "include", "version": "include", "familyMixedInclude": false, "familyMixedExclude": false, "versionCanInclude": false, "versionCanExclude": true, "excludeOnly": "exclude", "includeOnly": "include"},
+    {"id": "version", "mode": "exclude", "checked": true, "selected": ["family"], "excluded": ["version"], "family": "include", "version": "exclude", "familyMixedInclude": false, "familyMixedExclude": true, "versionCanInclude": false, "versionCanExclude": true, "excludeOnly": "exclude", "includeOnly": "include"},
+    {"id": "family", "mode": "exclude", "checked": true, "selected": [], "excluded": [], "family": null, "version": null, "familyMixedInclude": false, "familyMixedExclude": false, "versionCanInclude": true, "versionCanExclude": true, "excludeOnly": null, "includeOnly": null},
+    {"id": "family", "mode": "include", "checked": true, "selected": ["family"], "excluded": [], "family": "include", "version": "include", "familyMixedInclude": false, "familyMixedExclude": false, "versionCanInclude": false, "versionCanExclude": true, "excludeOnly": "exclude", "includeOnly": "include"},
+    {"id": "version", "mode": "exclude", "checked": true, "selected": ["family"], "excluded": ["version"], "family": "include", "version": "exclude", "familyMixedInclude": false, "familyMixedExclude": true, "versionCanInclude": false, "versionCanExclude": true, "excludeOnly": "exclude", "includeOnly": "include"},
+    {"id": "version", "mode": "exclude", "checked": false, "selected": ["family"], "excluded": [], "family": "include", "version": "include", "familyMixedInclude": false, "familyMixedExclude": false, "versionCanInclude": false, "versionCanExclude": true, "excludeOnly": "exclude", "includeOnly": "include"},
+    {"id": "family", "mode": "exclude", "checked": true, "selected": [], "excluded": ["family"], "family": "exclude", "version": "exclude", "familyMixedInclude": false, "familyMixedExclude": false, "versionCanInclude": false, "versionCanExclude": false, "excludeOnly": "exclude", "includeOnly": "include"},
+    {"id": "version", "mode": "include", "checked": true, "selected": [], "excluded": ["family"], "family": "exclude", "version": "exclude", "familyMixedInclude": false, "familyMixedExclude": false, "versionCanInclude": false, "versionCanExclude": false, "excludeOnly": "exclude", "includeOnly": "include"},
+    {"id": "family", "mode": "exclude", "checked": false, "selected": [], "excluded": [], "family": null, "version": null, "familyMixedInclude": false, "familyMixedExclude": false, "versionCanInclude": true, "versionCanExclude": true, "excludeOnly": null, "includeOnly": null}
+  ]
+}

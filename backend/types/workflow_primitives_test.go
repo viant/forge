@@ -68,6 +68,7 @@ treeEditor:
   collapsible: true
   defaultExpandedDepth: 2
   cascade: descendants
+  selectionPolicy: {inheritSelection: true, bindDraft: true}
 wizard:
   stateKey: create-record
   steps:
@@ -181,6 +182,9 @@ scheduleEditor:
 	}
 	if container.TreeEditor.Searchable == nil || !*container.TreeEditor.Searchable || container.TreeEditor.DefaultExpandedDepth != 2 {
 		t.Fatal("tree scale metadata missing")
+	}
+	if policy := container.TreeEditor.SelectionPolicy; policy == nil || !policy.InheritSelection || !policy.BindDraft {
+		t.Fatal("inherited tree draft metadata missing")
 	}
 	if container.UploadCollection == nil || container.UploadCollection.Transport != "mcpBlob" || container.UploadCollection.Multiple == nil || !*container.UploadCollection.Multiple {
 		t.Fatalf("upload contract missing: %#v", container.UploadCollection)

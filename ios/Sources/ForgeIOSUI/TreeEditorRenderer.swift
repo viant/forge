@@ -11,12 +11,17 @@ struct TreeEditorRenderer: View {
     @State private var excluded: Set<String> = []
     @State private var expanded: Set<String> = []
     @State private var search = ""
+    @Environment(\.forgeDialogPresentation) private var dialogPresentation
+    @State private var hierarchy: TreeSelectionHierarchy?
+    @State private var boundFormReady = false
+    @State private var writingSelection = false
 
     private var spec: TreeEditorSpec { container.treeEditor! }
     private var dataSourceRef: String { spec.dataSourceRef ?? container.dataSourceRef ?? "" }
     private var rows: [TreeEditorRow] { flattenTree(nodes, spec: spec, expanded: expanded, search: search) }
 
     var body: some View {
+        let states = hierarchy?.states(selected: selected, excluded: excluded)
         VStack(alignment: .leading, spacing: 10) {
             if spec.searchable != false {
                 TextField("Search", text: $search).textFieldStyle(.roundedBorder)
@@ -32,7 +37,15 @@ struct TreeEditorRenderer: View {
                                 Image(systemName: expanded.contains(row.id) ? "chevron.down" : "chevron.right")
                             }.buttonStyle(.plain).accessibilityLabel(expanded.contains(row.id) ? "Collapse \(row.label)" : "Expand \(row.label)")
                         } else { Color.clear.frame(width: 12, height: 1) }
-                        if spec.selectionMode?.lowercased() == "includeexclude" {
+                        if let state = states?[row.id] {
+                            Text(row.label)
+                            inheritedChoice(row, side: .include, state: state)
+                            if spec.selectionMode?.lowercased() == "includeexclude" {
+                                inheritedChoice(row, side: .exclude, state: state)
+                            }
+                        } else if spec.selectionPolicy?.inheritSelection == true {
+                            Text(row.label).foregroundStyle(.secondary)
+                        } else if spec.selectionMode?.lowercased() == "includeexclude" {
                             Picker(row.label, selection: includeExcludeBinding(row.id)) {
                                 Text("None").tag(0); Text("Include").tag(1); Text("Exclude").tag(2)
                             }.pickerStyle(.segmented)
@@ -60,7 +73,46 @@ struct TreeEditorRenderer: View {
             }
         }
         .task(id: "\(window.windowID)#\(dataSourceRef)") { await observeNodes() }
+        .task(id: "\(window.windowID)#\(dataSourceRef)#\(dialogPresentation?.presentation.uuidString ?? "")") {
+            guard spec.selectionPolicy?.inheritSelection == true, spec.selectionPolicy?.bindDraft == true else { return }
+            boundFormReady = false
+            let forms = await runtime.dataSourceFormUpdates(windowID: window.windowID, dataSourceRef: dataSourceRef)
+            for await form in forms {
+                guard !Task.isCancelled else { return }
+                selected = spec.treeIDs(in: form, side: .include)
+                excluded = spec.treeIDs(in: form, side: .exclude)
+                boundFormReady = true
+            }
+        }
         .accessibilityIdentifier("forge-tree-editor")
+    }
+
+    private func inheritedChoice(_ row: TreeEditorRow, side: TreeSelectionSide, state: TreeSelectionState) -> some View {
+        let isOn = state.effective == side
+        let mixed = side == .include ? state.mixedInclude : state.mixedExclude
+        let title = side == .include ? "Include" : "Exclude"
+        return Button {
+            guard let hierarchy else { return }
+            if spec.selectionPolicy?.bindDraft == true {
+                guard !writingSelection else { return }
+                writingSelection = true
+                Task {
+                    defer { writingSelection = false }
+                    await runtime.editTreeSelection(windowID: window.windowID, ref: dataSourceRef, spec: spec, hierarchy: hierarchy,
+                                                    key: row.id, side: side, checked: !isOn, dialog: dialogPresentation)
+                }
+            } else {
+                var nextSelected = selected, nextExcluded = excluded
+                hierarchy.toggle(row.id, side: side, checked: !isOn, selected: &nextSelected, excluded: &nextExcluded)
+                selected = nextSelected
+                excluded = nextExcluded
+            }
+        } label: {
+            Label(title, systemImage: isOn ? "checkmark.square" : mixed ? "minus.square" : "square")
+        }
+        .disabled(writingSelection || !(side == .include ? state.canInclude : state.canExclude) || (spec.selectionPolicy?.bindDraft == true && !boundFormReady))
+        .accessibilityLabel("\(title) \(row.label)")
+        .accessibilityValue(isOn ? "Selected" : mixed ? "Mixed" : "Not selected")
     }
 
     private func selectedBinding(_ key: String) -> Binding<Bool> {
@@ -86,8 +138,10 @@ struct TreeEditorRenderer: View {
     @MainActor
     private func observeNodes() async {
         nodes = await runtime.dataSourceCollection(windowID: window.windowID, dataSourceRef: dataSourceRef)
-        if nodes.isEmpty { await runtime.automaticallyRefreshDataSourceCollection(windowID: window.windowID, dataSourceRef: dataSourceRef) }
-        nodes = await runtime.dataSourceCollection(windowID: window.windowID, dataSourceRef: dataSourceRef)
+        if nodes.isEmpty && container.fetchData != false {
+            await runtime.automaticallyRefreshDataSourceCollection(windowID: window.windowID, dataSourceRef: dataSourceRef)
+            nodes = await runtime.dataSourceCollection(windowID: window.windowID, dataSourceRef: dataSourceRef)
+        }
         hydrateTreeState()
         let stream = await runtime.dataSourceCollectionUpdates(windowID: window.windowID, dataSourceRef: dataSourceRef)
         for await next in stream { nodes = next; hydrateTreeState() }
@@ -103,7 +157,9 @@ struct TreeEditorRenderer: View {
             if let field = spec.selectedField, row[field]?.boolValue == true { initialSelected.insert(key) }
             if let field = spec.excludedField, row[field]?.boolValue == true { initialExcluded.insert(key) }
         }
+        hierarchy = spec.selectionPolicy?.inheritSelection == true ? TreeSelectionHierarchy(nodes, spec: spec) : nil
         if expanded.isEmpty { expanded = initialExpanded }
+        if hierarchy != nil && spec.selectionPolicy?.bindDraft == true { return }
         if selected.isEmpty { selected = initialSelected }
         if excluded.isEmpty { excluded = initialExcluded }
     }
@@ -138,12 +194,11 @@ private func walkTree(_ nodes: [[String: JSONValue]], spec: TreeEditorSpec, visi
 }
 
 private func treeChildren(_ row: [String: JSONValue], spec: TreeEditorSpec) -> [[String: JSONValue]] {
-    row[spec.childrenField ?? "children"]?.arrayValue?.compactMap(\.objectValue) ?? []
+    TreeSelectionHierarchy.children(row, spec: spec)
 }
 
 private func treeIdentity(_ row: [String: JSONValue], spec: TreeEditorSpec) -> String? {
-    let value = row[spec.identityField ?? "id"]
-    switch value { case .string(let value): return value; case .number(let value): return value.rounded() == value ? String(Int(value)) : String(value); default: return nil }
+    TreeSelectionHierarchy.identity(row, spec: spec)
 }
 
 private func treeLabel(_ row: [String: JSONValue], spec: TreeEditorSpec) -> String {

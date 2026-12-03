@@ -230,7 +230,13 @@ data class PreparedSelectionDef(
 @Serializable data class AssignmentPickerSpec(val availableDataSourceRef: String, val assignedDataSourceRef: String, val identityFields: List<String> = emptyList(), val labelField: String? = null, val assign: MutationCommandDef? = null, val unassign: MutationCommandDef? = null, val allowMultiple: Boolean? = null)
 @Serializable data class StatusWorkflowSpec(val stateField: String, val transitions: List<StatusWorkflowTransitionSpec>)
 @Serializable data class StatusWorkflowTransitionSpec(val id: String, val from: List<JsonElement> = emptyList(), val to: JsonElement, val label: String, val confirm: String? = null, val availableWhen: DashboardConditionDef? = null, val command: MutationCommandDef)
-@Serializable data class TreeEditorSpec(val dataSourceRef: String? = null, val childrenField: String? = null, val identityField: String? = null, val labelField: String? = null, val selectionMode: String? = null, val selectedField: String? = null, val excludedField: String? = null, val searchable: Boolean? = null, val collapsible: Boolean? = null, val defaultExpandedDepth: Int? = null, val cascade: String? = null, val emptyMessage: String? = null, val mutation: MutationCommandDef? = null)
+@Serializable data class TreeEditorSpec(val dataSourceRef: String? = null, val childrenField: String? = null, val identityField: String? = null, val labelField: String? = null, val selectionMode: String? = null, val selectedField: String? = null, val excludedField: String? = null, val searchable: Boolean? = null, val collapsible: Boolean? = null, val defaultExpandedDepth: Int? = null, val cascade: String? = null, val emptyMessage: String? = null, val mutation: MutationCommandDef? = null, val selectionPolicy: TreeEditorSelectionPolicy? = null)
+@Serializable data class TreeEditorSelectionPolicy(
+    val includeWhen: DashboardConditionDef? = null,
+    val excludeWhen: DashboardConditionDef? = null,
+    val inheritSelection: Boolean? = null,
+    val bindDraft: Boolean? = null
+)
 @Serializable data class WizardSpec(val stateKey: String? = null, val steps: List<WizardStepSpec>, val submit: MutationCommandDef? = null)
 @Serializable data class WizardStepSpec(val id: String, val label: String, val containerId: String? = null, val visibleWhen: DashboardConditionDef? = null, val validWhen: DashboardConditionDef? = null)
 @Serializable data class UploadCollectionSpec(val accept: List<String> = emptyList(), val multiple: Boolean? = null, val maxFiles: Int? = null, val maxBytes: Long? = null, val transport: String? = null, val blobField: String? = null, val metadataField: String? = null, val emptyMessage: String? = null, val upload: MutationCommandDef)

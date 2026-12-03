@@ -3,8 +3,97 @@ import React, {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect, it} from 'vitest';
 import TreeEditor from './TreeEditor.jsx';
+import {inheritedTreeSelection, treeSelectionView, updateTreeSelection} from './treeEditorSelection.js';
+import fixture from '../../../testdata/tree-editor/inherited-selection.json';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+it('matches the cross-platform inherited selection fixture', () => {
+  const spec = {selectionMode: 'includeExclude', selectionPolicy: {
+    inheritSelection: true,
+    includeWhen: {source: 'row', field: 'include', equals: true},
+    excludeWhen: {source: 'row', field: 'exclude', equals: true},
+  }};
+  const view = treeSelectionView(fixture.nodes, spec, {}, '');
+  let selected = [];
+  let excluded = [];
+  for (const step of fixture.steps) {
+    const states = inheritedTreeSelection(view, selected, excluded);
+    ({selected, excluded} = updateTreeSelection(view, selected, excluded, step, {view, states}));
+    const after = inheritedTreeSelection(view, selected, excluded);
+    expect({selected, excluded}).toEqual({selected: step.selected, excluded: step.excluded});
+    expect(after.get('family')).toMatchObject({
+      effective: step.family, mixedInclude: step.familyMixedInclude, mixedExclude: step.familyMixedExclude,
+    });
+    expect(after.get('version')).toMatchObject({
+      effective: step.version, include: step.versionCanInclude, exclude: step.versionCanExclude,
+    });
+    expect(after.get('exclude-only').effective).toBe(step.excludeOnly);
+    expect(after.get('include-only').effective).toBe(step.includeOnly);
+  }
+});
+
+it('preserves sparse family choices and version exceptions through search and reset', async () => {
+  const both = {available: true};
+  const context = {signals: {collection: {value: [
+    {id: 'Android', name: 'Android', ...both, children: [
+      {id: 'Android/14', name: '14', ...both},
+      {id: 'Android/15', name: '15', ...both},
+    ]},
+  ]}}, handlers: {dataSource: {
+    getFormData: () => form,
+    setEditedFormData: ({values}) => {form = values;},
+  }}};
+  const initial = {targets: [], exclusions: [], unrelated: true};
+  let form = initial;
+  const available = {source: 'row', field: 'available', equals: true};
+  const spec = {selectionMode: 'includeExclude', selectedField: 'targets', excludedField: 'exclusions',
+    selectionPolicy: {includeWhen: available, excludeWhen: available, bindDraft: true, inheritSelection: true}};
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const checkbox = label => [...host.querySelectorAll('label')]
+    .find(item => item.textContent.trim() === label)?.querySelector('input');
+  const click = async element => act(async () => element.click());
+  const search = async value => act(async () => {
+    const input = host.querySelector('[aria-label="Search tree options"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  try {
+    await act(async () => root.render(<TreeEditor container={{treeEditor: spec}} context={context}/>));
+    await click(checkbox('14'));
+    expect(checkbox('Android').indeterminate).toBe(true);
+    await search('Android');
+    await click(checkbox('Android'));
+    expect(form).toEqual(initial);
+    await click(checkbox('Android'));
+    expect(form).toEqual({...initial, targets: ['Android']});
+    await search('');
+    expect(checkbox('14').checked).toBe(true);
+    expect(checkbox('14').disabled).toBe(true);
+    await click(checkbox('Exclude 14'));
+    expect(form).toEqual({...initial, targets: ['Android'], exclusions: ['Android/14']});
+    expect(checkbox('Exclude Android').indeterminate).toBe(true);
+    expect(checkbox('15').checked).toBe(true);
+    await click(checkbox('Exclude Android'));
+    expect(form).toEqual(initial);
+    await click(checkbox('Android'));
+    await click(checkbox('Exclude 14'));
+    await click(checkbox('Exclude 14'));
+    expect(form).toEqual({...initial, targets: ['Android']});
+    expect(checkbox('14').checked).toBe(true);
+    await click(checkbox('Exclude Android'));
+    expect(form).toEqual({...initial, exclusions: ['Android']});
+    expect(checkbox('Exclude 14').checked).toBe(true);
+    expect(checkbox('14').disabled).toBe(true);
+    expect(checkbox('Exclude 14').disabled).toBe(true);
+    await click([...host.querySelectorAll('button')].find(item => item.textContent === 'Reset'));
+    expect(form).toEqual(initial);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
 
 it('enforces provider sides, applies shown actions and preserves hidden draft selections', async () => {
   const nodes = [

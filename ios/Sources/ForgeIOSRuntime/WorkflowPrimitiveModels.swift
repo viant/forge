@@ -662,6 +662,7 @@ public final class TreeEditorSpec: Codable, @unchecked Sendable {
     public let identityField: String?
     public let labelField: String?
     public let selectionMode: String?
+    public let selectionPolicy: TreeEditorSelectionPolicy?
     public let selectedField: String?
     public let excludedField: String?
     public let searchable: Bool?
@@ -671,12 +672,13 @@ public final class TreeEditorSpec: Codable, @unchecked Sendable {
     public let emptyMessage: String?
     public let mutation: MutationCommandDef?
 
-    public init(dataSourceRef: String? = nil, childrenField: String? = nil, identityField: String? = nil, labelField: String? = nil, selectionMode: String? = nil, selectedField: String? = nil, excludedField: String? = nil, searchable: Bool? = nil, collapsible: Bool? = nil, defaultExpandedDepth: Int? = nil, cascade: String? = nil, emptyMessage: String? = nil, mutation: MutationCommandDef? = nil) {
+    public init(dataSourceRef: String? = nil, childrenField: String? = nil, identityField: String? = nil, labelField: String? = nil, selectionMode: String? = nil, selectionPolicy: TreeEditorSelectionPolicy? = nil, selectedField: String? = nil, excludedField: String? = nil, searchable: Bool? = nil, collapsible: Bool? = nil, defaultExpandedDepth: Int? = nil, cascade: String? = nil, emptyMessage: String? = nil, mutation: MutationCommandDef? = nil) {
         self.dataSourceRef = dataSourceRef
         self.childrenField = childrenField
         self.identityField = identityField
         self.labelField = labelField
         self.selectionMode = selectionMode
+        self.selectionPolicy = selectionPolicy
         self.selectedField = selectedField
         self.excludedField = excludedField
         self.searchable = searchable

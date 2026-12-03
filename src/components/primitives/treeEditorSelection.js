@@ -29,7 +29,35 @@ export function treeSelectionView(nodes, spec, context, query) {
   return {roots: visit(nodes), byId};
 }
 
-export function updateTreeSelection(view, selected, excluded, action) {
+export function inheritedTreeSelection(view, selected, excluded) {
+  const includedIds = new Set(selected);
+  const excludedIds = new Set(excluded);
+  const states = new Map();
+  const visit = (node, inherited) => {
+    const explicit = excludedIds.has(node.id) ? 'exclude' : includedIds.has(node.id) ? 'include' : null;
+    const forced = inherited === 'include' && !node.include && node.exclude ? 'exclude'
+      : inherited === 'exclude' && node.include && !node.exclude ? 'include' : null;
+    const effective = forced || (inherited === 'exclude' ? inherited : explicit || inherited);
+    const state = {
+      effective,
+      include: node.include && !inherited,
+      exclude: node.exclude && !forced && inherited !== 'exclude',
+      mixedInclude: false,
+      mixedExclude: false,
+    };
+    states.set(node.id, state);
+    for (const child of node.children) {
+      const childState = visit(child, effective);
+      state.mixedInclude ||= childState.mixedInclude || includedIds.has(child.id);
+      state.mixedExclude ||= childState.mixedExclude || excludedIds.has(child.id);
+    }
+    return state;
+  };
+  view.roots.forEach(node => visit(node, null));
+  return states;
+}
+
+export function updateTreeSelection(view, selected, excluded, action, inherited) {
   const include = new Set(selected);
   const exclude = new Set(excluded);
   const clear = id => {
@@ -37,19 +65,20 @@ export function updateTreeSelection(view, selected, excluded, action) {
     exclude.delete(id);
   };
   const assign = (node, mode, checked) => {
+    if (inherited && !inherited.states.get(node.id)?.[mode]) return;
     clear(node.id);
     if (checked) (mode === 'include' ? include : exclude).add(node.id);
     const opposite = mode === 'include' ? 'exclude' : 'include';
     const visit = children => {
       for (const child of children) {
         clear(child.id);
-        if (checked && !child[mode] && child[opposite]) {
+        if (!inherited && checked && !child[mode] && child[opposite]) {
           (opposite === 'include' ? include : exclude).add(child.id);
         }
         visit(child.children);
       }
     };
-    visit(node.children);
+    visit((inherited?.view.byId.get(node.id) || node).children);
   };
 
   if (action.kind === 'clearShown') {
@@ -64,7 +93,10 @@ export function updateTreeSelection(view, selected, excluded, action) {
     visit(view.roots);
   } else {
     const node = view.byId.get(action.id);
-    if (node?.[action.mode]) assign(node, action.mode, action.checked);
+    if (node?.[action.mode]) {
+      const current = inherited?.states.get(node.id);
+      assign(node, action.mode, action.checked && !current?.mixedInclude && !current?.mixedExclude);
+    }
   }
   return {selected: [...include], excluded: [...exclude]};
 }
