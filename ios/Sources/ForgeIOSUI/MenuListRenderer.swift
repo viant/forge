@@ -13,6 +13,7 @@ public struct MenuListRenderer: View {
     private let window: WindowContext?
     private let container: ContainerDef
     private let items: [ItemDef]
+    private let predicateCollectionRefs: Set<String>
 
     @State private var pendingBlurEdits: [String: Task<Void, Never>] = [:]
     @State private var windowFormValues: [String: JSONValue] = [:]
@@ -31,6 +32,7 @@ public struct MenuListRenderer: View {
         self.window = window
         self.container = container
         self.items = items
+        self.predicateCollectionRefs = menuListPredicateCollectionRefs(items)
     }
 
     public var body: some View {
@@ -127,6 +129,7 @@ public struct MenuListRenderer: View {
             window?.windowID ?? "",
             windowFormSignature,
             relevantDataSourceRefs.joined(separator: "|"),
+            predicateCollectionRefs.sorted().joined(separator: "|"),
             "data"
         ].joined(separator: ":")
     }
@@ -198,7 +201,9 @@ public struct MenuListRenderer: View {
                     if windowFormValues[start] != patch[start] || windowFormValues[end] != patch[end] {
                         Task { await runtime.setWindowFormValue(windowID: window.windowID, values: patch, bumpPrefillRevision: false) }
                     }
-                }, loadedOptions: loadedOptions(for: item), conditionalOptions: declared.map { NativeWidgetContract.options(item, declared: $0) },
+                }, loadedOptions: loadedOptions(for: item), declaredOptions: declared,
+                    evaluateOptionCondition: { evaluateCondition($0, for: item) },
+                    controlDisabled: { conditionDisables(item) || !isVisible(item) },
                     onBlur: { notifyItemBlur(item) })
             }
         }.disabled(NativeWidgetContract.presentationDisabled(item) || conditionDisables(item))
@@ -747,27 +752,30 @@ public struct MenuListRenderer: View {
         await MainActor.run {
             formValuesByDataSource = formsSnapshot
             metricsValuesByDataSource = metricsSnapshot
-            collectionValuesByDataSource = collectionsSnapshot
+            collectionValuesByDataSource = collectionValuesByDataSource
+                .filter { predicateCollectionRefs.contains($0.key) }
+                .merging(collectionsSnapshot) { _, latest in latest }
         }
     }
 
     private func observeDataSources() async {
-        guard let runtime, let window, !relevantDataSourceRefs.isEmpty else {
-            return
-        }
+        guard let runtime, let window else { return }
+        let directRefs = Set(relevantDataSourceRefs)
         let inputRefs = Set(items.filter(menuItemObservesInput).compactMap(resolveItemDataSourceRef(_:)))
         await withTaskGroup(of: Void.self) { group in
-            for ref in relevantDataSourceRefs {
-                if inputRefs.contains(ref) {
-                    group.addTask {
-                        let stream = await runtime.dataSourceInputUpdates(windowID: window.windowID, dataSourceRef: ref)
-                        for await next in stream { await MainActor.run { inputValuesByDataSource[ref] = next } }
-                    }
-                }
+            for ref in directRefs.union(predicateCollectionRefs) {
                 group.addTask {
                     let stream = await runtime.dataSourceCollectionUpdates(windowID: window.windowID, dataSourceRef: ref)
                     for await next in stream {
                         await MainActor.run { collectionValuesByDataSource[ref] = next }
+                    }
+                }
+                // Explicit predicate references observe the datasource owned by its binding.
+                guard directRefs.contains(ref) else { continue }
+                if inputRefs.contains(ref) {
+                    group.addTask {
+                        let stream = await runtime.dataSourceInputUpdates(windowID: window.windowID, dataSourceRef: ref)
+                        for await next in stream { await MainActor.run { inputValuesByDataSource[ref] = next } }
                     }
                 }
                 group.addTask {
@@ -1101,14 +1109,15 @@ public struct MenuListRenderer: View {
         let metrics = metricsValuesByDataSource[ref] ?? [:]
         let rows = collectionValuesByDataSource[ref] ?? []
         let effectiveMetrics = (rows.first ?? [:]).merging(metrics) { _, metric in metric }
-        return DashboardRuntime.evaluateDashboardCondition(
+        return evaluateMenuListCondition(
             condition,
             metrics: effectiveMetrics.mapValues { $0.menuListAnyValue as Any },
             form: (formValuesByDataSource[ref] ?? [:]).mapValues { $0.menuListAnyValue as Any },
             windowForm: windowFormValues.mapValues { $0.menuListAnyValue as Any },
-            collection: rows.map { $0.mapValues { $0.menuListAnyValue as Any } },
+            rows: rows,
             input: inputValuesByDataSource[ref].map { ParameterResolver.inputObject($0).mapValues { $0.menuListAnyValue as Any } } ?? [:],
-            authorization: authorizationValues.mapValues { $0.menuListAnyValue as Any }
+            authorization: authorizationValues.mapValues { $0.menuListAnyValue as Any },
+            collections: collectionValuesByDataSource
         )
     }
 
@@ -1340,6 +1349,67 @@ internal func mergedMenuListDataSourceRefs(
         }
     }
     return result
+}
+
+private func menuListConditionCollectionRef(_ condition: DashboardConditionDef) -> String? {
+    guard condition.source?.lowercased() == "collection" else { return nil }
+    return condition.dataSourceRef?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+}
+
+func menuListPredicateCollectionRefs(_ items: [ItemDef]) -> Set<String> {
+    var refs = Set<String>()
+    func collect(_ condition: DashboardConditionDef?) {
+        guard let condition else { return }
+        if let ref = menuListConditionCollectionRef(condition) { refs.insert(ref) }
+        condition.all.forEach { collect($0) }
+        condition.any.forEach { collect($0) }
+        collect(condition.not)
+    }
+    for item in items {
+        collect(item.visibleWhen)
+        for option in item.options {
+            collect(option.visibleWhen)
+            collect(option.hiddenWhen)
+            collect(option.disabledWhen)
+        }
+    }
+    return refs
+}
+
+func evaluateMenuListCondition(
+    _ condition: DashboardConditionDef?,
+    metrics: [String: Any] = [:],
+    form: [String: Any] = [:],
+    windowForm: [String: Any] = [:],
+    rows: [[String: JSONValue]] = [],
+    input: [String: Any] = [:],
+    authorization: [String: Any] = [:],
+    collections: [String: [[String: JSONValue]]] = [:]
+) -> Bool {
+    var resolvedCollections: [String?: [[String: Any]]] = [:]
+    return DashboardRuntime.evaluateDashboardCondition(condition, valueForCondition: { leaf in
+        var collection: [[String: Any]] = []
+        if leaf.source?.lowercased() == "collection" {
+            let ref = menuListConditionCollectionRef(leaf)
+            if let resolved = resolvedCollections[ref] {
+                collection = resolved
+            } else {
+                let sourceRows = ref.map { collections[$0] ?? [] } ?? rows
+                collection = sourceRows.map { $0.mapValues { $0.menuListAnyValue as Any } }
+                resolvedCollections[ref] = collection
+            }
+        }
+        return DashboardRuntime.resolveDashboardValue(
+            source: leaf.source,
+            selector: leaf.selector ?? leaf.field ?? leaf.key,
+            metrics: metrics,
+            form: form,
+            windowForm: windowForm,
+            collection: collection,
+            input: input,
+            authorization: authorization
+        )
+    })
 }
 
 internal func menuListSummaryMinimumWidth(isRegular: Bool) -> CGFloat {

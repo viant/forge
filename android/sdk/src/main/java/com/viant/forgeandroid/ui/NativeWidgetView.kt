@@ -38,7 +38,7 @@ import kotlinx.serialization.json.*
 import java.time.*
 
 @Composable
-internal fun NativeWidgetView(sourceItem: ItemDef, value: JsonElement?, onChange: (JsonElement) -> Unit, onAction: (() -> Unit)? = null, windowForm: Map<String, Any?> = emptyMap(), onDraftChange: ((Map<String, Any?>) -> Unit)? = null, loadedOptions: List<Pair<JsonElement, String>>? = null, fileContext: DataSourceContext? = null, fileField: String? = null, onBlur: (() -> Unit)? = null) {
+internal fun NativeWidgetView(sourceItem: ItemDef, value: JsonElement?, onChange: (JsonElement) -> Unit, onAction: (() -> Unit)? = null, windowForm: Map<String, Any?> = emptyMap(), onDraftChange: ((Map<String, Any?>) -> Unit)? = null, loadedOptions: List<Pair<JsonElement, String>>? = null, fileContext: DataSourceContext? = null, fileField: String? = null, onBlur: (() -> Unit)? = null, optionConditionMatches: (DashboardConditionDef) -> Boolean = { false }, optionConditionMatchesNow: (DashboardConditionDef) -> Boolean = optionConditionMatches) {
     val item = sourceItem.copy(properties = sourceItem.properties + buildMap {
         sourceItem.min?.let { put("min", it) }; sourceItem.max?.let { put("max", it) }
         sourceItem.accept?.let { put("accept", JsonPrimitive(it)) }; sourceItem.separator?.let { put("separator", JsonPrimitive(it)) }
@@ -89,11 +89,34 @@ internal fun NativeWidgetView(sourceItem: ItemDef, value: JsonElement?, onChange
             "select","radio","daterangepreset" -> {
                 var expanded by remember(item.id) { mutableStateOf(false) }
                 val options = loadedOptions ?: NativeWidgetContract.options(item)
+                val disableConditions = remember(item.enumValues, item.properties["enum"], item.options, loadedOptions == null) {
+                    if (loadedOptions == null) NativeWidgetContract.optionDisableConditions(item) else emptyMap()
+                }
+                val disabledOptions = disableConditions.filterValues { conditions -> conditions.any(optionConditionMatches) }
+                val currentDisableConditions by rememberUpdatedState(disableConditions)
+                val currentConditionMatches by rememberUpdatedState(optionConditionMatchesNow)
+                val currentUnavailable by rememberUpdatedState(unavailable)
+                val currentOnChange by rememberUpdatedState(onChange)
+                fun canSelect(optionValue: JsonElement): Boolean =
+                    !currentUnavailable && currentDisableConditions[optionValue]?.any(currentConditionMatches) != true
                 Text(label)
                 Box {
                     OutlinedButton(onClick = { expanded = true }, enabled = !unavailable) { Text(options.firstOrNull { NativeWidgetContract.equivalent(it.first, value) }?.second ?: "Select") }
                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        options.forEach { option -> DropdownMenuItem(text = { Text(option.second) }, onClick = { if (kind != "daterangepreset" || NativeWidgetContract.text(option.first) != "custom") onChange(option.first); expanded = false }) }
+                        options.forEach { (optionValue, optionLabel) ->
+                            DropdownMenuItem(
+                                text = { Text(optionLabel) },
+                                enabled = !unavailable && optionValue !in disabledOptions,
+                                onClick = {
+                                    if (canSelect(optionValue)) {
+                                        if (kind != "daterangepreset" || NativeWidgetContract.text(optionValue) != "custom") {
+                                            currentOnChange(optionValue)
+                                        }
+                                        expanded = false
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
                 if (kind == "daterangepreset") {
@@ -106,10 +129,18 @@ internal fun NativeWidgetView(sourceItem: ItemDef, value: JsonElement?, onChange
                     NativeDateButton("Custom end", end, false, !unavailable) { onDraftChange?.invoke(mapOf(endField to it)) }
                     Row { Text("Include partial data"); Switch(checked = windowForm[partialField] != false, onCheckedChange = { onDraftChange?.invoke(mapOf(partialField to it)) }, enabled = !unavailable) }
                     val customEnabled = item.customApplyEnabled == true || item.properties["customApplyEnabled"] == JsonPrimitive(true)
-                    TextButton(enabled = !unavailable && customEnabled && start.isNotEmpty() && end.isNotEmpty() && start <= end, onClick = {
-                        val days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(start),LocalDate.parse(end)) + 1
-                        onDraftChange?.invoke(mapOf(granularityField to if (days <= 2) "hour" else "day")); onChange(JsonPrimitive("custom"))
-                    }) { Text("Apply custom dates") }
+                    val customChoice = JsonPrimitive("custom")
+                    TextButton(
+                        enabled = !unavailable && customChoice !in disabledOptions && customEnabled &&
+                            start.isNotEmpty() && end.isNotEmpty() && start <= end,
+                        onClick = {
+                            if (canSelect(customChoice)) {
+                                val days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(start),LocalDate.parse(end)) + 1
+                                onDraftChange?.invoke(mapOf(granularityField to if (days <= 2) "hour" else "day"))
+                                currentOnChange(customChoice)
+                            }
+                        }
+                    ) { Text("Apply custom dates") }
                     if (!customEnabled) Text("Custom dates are saved as a draft and do not refresh data yet.")
                 }
             }

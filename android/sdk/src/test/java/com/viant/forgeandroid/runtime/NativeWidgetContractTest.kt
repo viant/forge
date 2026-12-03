@@ -72,7 +72,7 @@ class NativeWidgetContractTest {
     @Test fun staticOptionsApplyCurrentVisibilityAndPreservePredicateMetadata() {
         val original = JsonUtil.json.decodeFromString(ItemDef.serializer(), """
             {"type":"select","options":[
-              {"value":7,"label":"Common"},
+              {"value":7,"label":"Common","disabledWhen":{"source":"authorization","field":"principal.roles","contains":"limited"}},
               {"value":"extra","default":true,"visibleWhen":{"source":"authorization","field":"principal.features","contains":"extra"}},
               {"value":false,"hiddenWhen":{"source":"authorization","field":"principal.roles","contains":"limited"}}
             ]}
@@ -84,6 +84,10 @@ class NativeWidgetContractTest {
                 evaluateDashboardCondition(condition, authorization = authorization)
             }
             val filtered = item.copy(options = options)
+            val disabled = NativeWidgetContract.optionDisableConditions(filtered).filterValues { conditions ->
+                conditions.any { evaluateDashboardCondition(it, authorization = authorization) }
+            }
+            assertEquals(if ("limited" in roles) setOf(JsonPrimitive(7)) else emptySet(), disabled.keys)
             assertEquals(if ("extra" in features) JsonPrimitive("extra") else null, NativeWidgetContract.initialValue(filtered))
             return NativeWidgetContract.options(filtered).map { it.first }
         }

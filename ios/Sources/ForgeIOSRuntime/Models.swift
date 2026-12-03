@@ -3700,22 +3700,25 @@ public struct OptionDef: Codable, Sendable {
     public let `default`: Bool?
     public let visibleWhen: DashboardConditionDef?
     public let hiddenWhen: DashboardConditionDef?
+    public let disabledWhen: DashboardConditionDef?
 
     enum CodingKeys: String, CodingKey {
         case value
         case label
         case `default`
-        case visibleWhen, hiddenWhen
+        case visibleWhen, hiddenWhen, disabledWhen
     }
 
     public init(value: String? = nil, label: String? = nil, default: Bool? = nil,
-                visibleWhen: DashboardConditionDef? = nil, hiddenWhen: DashboardConditionDef? = nil) {
+                visibleWhen: DashboardConditionDef? = nil, hiddenWhen: DashboardConditionDef? = nil,
+                disabledWhen: DashboardConditionDef? = nil) {
         self.rawValue = value.map(JSONValue.string)
         self.value = value
         self.label = label
         self.default = `default`
         self.visibleWhen = visibleWhen
         self.hiddenWhen = hiddenWhen
+        self.disabledWhen = disabledWhen
     }
 
     public init(from decoder: Decoder) throws {
@@ -3726,6 +3729,7 @@ public struct OptionDef: Codable, Sendable {
         `default` = try container.decodeIfPresent(Bool.self, forKey: .default)
         visibleWhen = try container.decodeIfPresent(DashboardConditionDef.self, forKey: .visibleWhen)
         hiddenWhen = try container.decodeIfPresent(DashboardConditionDef.self, forKey: .hiddenWhen)
+        disabledWhen = try container.decodeIfPresent(DashboardConditionDef.self, forKey: .disabledWhen)
     }
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
@@ -3734,6 +3738,7 @@ public struct OptionDef: Codable, Sendable {
         try container.encodeIfPresent(`default`, forKey: .default)
         try container.encodeIfPresent(visibleWhen, forKey: .visibleWhen)
         try container.encodeIfPresent(hiddenWhen, forKey: .hiddenWhen)
+        try container.encodeIfPresent(disabledWhen, forKey: .disabledWhen)
     }
 }
 

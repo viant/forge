@@ -18,7 +18,9 @@ struct NativeWidgetView: View {
     var presetSyncKey: String = ""
     var onPresetSync: ((JSONValue) -> Void)? = nil
     var loadedOptions: [(JSONValue, String)]? = nil
-    var conditionalOptions: [(JSONValue, String)]? = nil
+    var declaredOptions: [OptionDef]? = nil
+    var evaluateOptionCondition: (DashboardConditionDef) -> Bool = { _ in false }
+    var controlDisabled: () -> Bool = { false }
     var onBlur: (() -> Void)? = nil
     @Environment(\.forgeThemeAppearance) private var themeAppearance
     @FocusState private var focused: Bool
@@ -31,6 +33,44 @@ struct NativeWidgetView: View {
     private var unavailable: Bool { NativeWidgetContract.disabled(item) }
     private var required: Bool { item.required == true || item.properties["required"] == .bool(true) }
     private var text: String { NativeWidgetContract.editorText(value, kind: kind) }
+    private var staticOptions: [(JSONValue, String)] {
+        NativeWidgetContract.options(item, declared: declaredOptions)
+    }
+
+    private var staticOptionDefinitions: [OptionDef] {
+        guard item.properties["enum"]?.arrayValue == nil else { return [] }
+        return (declaredOptions ?? item.options).filter { $0.rawValue != nil }
+    }
+
+    private func optionIsDisabled(_ option: OptionDef) -> Bool {
+        option.disabledWhen.map(evaluateOptionCondition) ?? false
+    }
+
+    private func acceptsSelection(of option: OptionDef) -> Bool {
+        (option.visibleWhen.map(evaluateOptionCondition) ?? true)
+            && !(option.hiddenWhen.map(evaluateOptionCondition) ?? false)
+            && !optionIsDisabled(option)
+    }
+
+    private func disabledIndices(in options: [OptionDef]) -> Set<Int> {
+        Set(options.enumerated().compactMap { optionIsDisabled($0.element) ? $0.offset : nil })
+    }
+
+    func pickerOptions() -> (choices: [(JSONValue, String)], disabledIndices: Set<Int>, selection: Binding<Int>, hasDisablePolicy: Bool) {
+        let choices = loadedOptions ?? staticOptions
+        let definitions = loadedOptions == nil ? staticOptionDefinitions : []
+        let hasDisablePolicy = loadedOptions == nil && item.properties["enum"]?.arrayValue == nil
+            && item.options.contains { $0.disabledWhen != nil }
+        let selection = Binding(
+            get: { choices.firstIndex { NativeWidgetContract.equivalent($0.0, value) } ?? -1 },
+            set: { index in
+                guard choices.indices.contains(index), !unavailable, !controlDisabled() else { return }
+                if definitions.indices.contains(index), !acceptsSelection(of: definitions[index]) { return }
+                onChange(choices[index].0)
+            }
+        )
+        return (choices, disabledIndices(in: definitions), selection, hasDisablePolicy)
+    }
     private var editText: String {
         if let draft { return draft }
         if kind == "percentfraction2input", let number = value?.widgetNumber { return String(format: "%.2f", number * 100) }
@@ -100,15 +140,47 @@ struct NativeWidgetView: View {
         case "checkbox", "toggle", "switch", "booleanpill":
             Toggle(label, isOn: Binding(get: { NativeWidgetContract.truthy(value) }, set: { onChange(.bool($0)) }))
         case "select", "radio":
-            let options = loadedOptions ?? conditionalOptions ?? NativeWidgetContract.options(item)
-            Picker(label, selection: Binding(get: { options.firstIndex { NativeWidgetContract.equivalent($0.0, value) } ?? -1 }, set: { if options.indices.contains($0) { onChange(options[$0].0) } })) {
-                Text(value == nil || value == .null ? "Select" : NativeWidgetContract.text(value)).tag(-1)
-                ForEach(options.indices, id: \.self) { index in Text(options[index].1).tag(index) }
-            }.accessibilityLabel(label)
+            let picker = pickerOptions()
+            let placeholder = value == nil || value == .null ? "Select" : NativeWidgetContract.text(value)
+            if picker.hasDisablePolicy {
+                let selected = picker.selection.wrappedValue
+                let caption = picker.choices.indices.contains(selected) ? picker.choices[selected].1 : placeholder
+                // SwiftUI Picker menu rows ignore per-row disabled modifiers on iOS.
+                Menu {
+                    ForEach(picker.choices.indices, id: \.self) { index in
+                        Button {
+                            picker.selection.wrappedValue = index
+                        } label: {
+                            if index == selected {
+                                Label(picker.choices[index].1, systemImage: "checkmark")
+                            } else {
+                                Text(picker.choices[index].1)
+                            }
+                        }
+                        .disabled(picker.disabledIndices.contains(index))
+                    }
+                } label: {
+                    HStack {
+                        Text(label).foregroundStyle(.primary)
+                        Spacer()
+                        Label(caption, systemImage: "chevron.up.chevron.down")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel(label)
+                .accessibilityValue(caption)
+            } else {
+                Picker(label, selection: picker.selection) {
+                    Text(placeholder).tag(-1)
+                    ForEach(picker.choices.indices, id: \.self) { index in
+                        Text(picker.choices[index].1).tag(index)
+                    }
+                }.accessibilityLabel(label)
+            }
         case "treemultiselect":
-            NativeTreeChoices(options: conditionalOptions ?? NativeWidgetContract.options(item), selected: value?.arrayValue ?? [], separator: item.properties["separator"]?.stringValue ?? "_", enabled: !unavailable, onChange: { onChange(.array($0)) })
+            NativeTreeChoices(options: staticOptions, selected: value?.arrayValue ?? [], separator: item.properties["separator"]?.stringValue ?? "_", enabled: !unavailable, onChange: { onChange(.array($0)) })
         case "multiselect":
-            let options = conditionalOptions ?? NativeWidgetContract.options(item)
+            let options = staticOptions
             let selected = value?.arrayValue ?? []
             ForEach(options.indices, id: \.self) { index in
                 Toggle(options[index].1, isOn: Binding(get: { selected.contains { NativeWidgetContract.equivalent($0, options[index].0) } }, set: { included in
@@ -140,7 +212,7 @@ struct NativeWidgetView: View {
             dateControl(label: "End", raw: range["end"]?.stringValue ?? "", time: false) { next in var result = range; result["end"] = .string(next); onChange(.object(result)) }
             if let start = range["start"]?.stringValue, let end = range["end"]?.stringValue, start > end { Text("Start must not be after end").foregroundStyle(.red) }
         case "daterangepreset":
-            let options = conditionalOptions ?? NativeWidgetContract.options(item)
+            let options = staticOptions
             Picker(label, selection: Binding(get: { text }, set: { if $0 != "custom" { onChange(.string($0)) } })) {
                 ForEach(options.indices, id: \.self) { index in Text(options[index].1).tag(NativeWidgetContract.text(options[index].0)) }
             }
@@ -180,6 +252,7 @@ struct NativeWidgetView: View {
         default: Text("Unsupported widget: \(kind)").foregroundStyle(.secondary)
         }
     }
+
     private func safeURL(_ text: String) -> URL? {
         guard let url = URL(string: text), ["http","https","mailto","tel","file"].contains(url.scheme?.lowercased() ?? "") else { return nil }; return url
     }

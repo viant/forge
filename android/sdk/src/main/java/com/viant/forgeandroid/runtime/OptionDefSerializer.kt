@@ -15,7 +15,8 @@ object OptionDefSerializer : KSerializer<OptionDef> {
             jsonDecoder.json.decodeFromJsonElement(DashboardConditionDef.serializer(), it)
         }
         return OptionDef(raw?.let(NativeWidgetContract::text), value["label"]?.jsonPrimitive?.contentOrNull,
-            value["default"]?.jsonPrimitive?.booleanOrNull, raw, condition("visibleWhen"), condition("hiddenWhen"))
+            value["default"]?.jsonPrimitive?.booleanOrNull, raw, condition("visibleWhen"), condition("hiddenWhen"),
+            condition("disabledWhen"))
     }
     override fun serialize(encoder: Encoder, value: OptionDef) {
         val jsonEncoder = encoder as JsonEncoder
@@ -23,6 +24,7 @@ object OptionDefSerializer : KSerializer<OptionDef> {
             value.rawValue?.let { put("value", it) }; value.label?.let { put("label", JsonPrimitive(it)) }; value.default?.let { put("default", JsonPrimitive(it)) }
             value.visibleWhen?.let { put("visibleWhen", jsonEncoder.json.encodeToJsonElement(DashboardConditionDef.serializer(), it)) }
             value.hiddenWhen?.let { put("hiddenWhen", jsonEncoder.json.encodeToJsonElement(DashboardConditionDef.serializer(), it)) }
+            value.disabledWhen?.let { put("disabledWhen", jsonEncoder.json.encodeToJsonElement(DashboardConditionDef.serializer(), it)) }
         }))
     }
 }

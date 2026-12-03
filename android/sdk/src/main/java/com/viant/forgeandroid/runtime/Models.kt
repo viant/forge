@@ -1285,7 +1285,29 @@ data class ItemDef(
     @SerialName("default") val defaultValue: JsonElement? = null,
     val valueMap: Map<String, JsonElement> = emptyMap(),
     val emptyText: String? = null
-)
+) {
+    internal val conditionCollectionRefs: Set<String> by lazy {
+        buildSet {
+            fun visit(condition: DashboardConditionDef?) {
+                if (condition == null) return
+                if (condition.source.equals("collection", ignoreCase = true)) {
+                    condition.dataSourceRef?.takeIf(String::isNotBlank)?.let(::add)
+                }
+                condition.all.forEach(::visit)
+                condition.any.forEach(::visit)
+                visit(condition.not)
+            }
+            visit(visibleWhen)
+            visit(readOnlyWhen)
+            visit(disabledWhen)
+            options.forEach { option ->
+                visit(option.visibleWhen)
+                visit(option.hiddenWhen)
+                visit(option.disabledWhen)
+            }
+        }
+    }
+}
 
 fun ItemDef.valueKey(): String? {
     return dataField?.trim()?.takeIf { it.isNotEmpty() }
@@ -1302,6 +1324,7 @@ data class OptionDef(
     val rawValue: JsonElement? = value?.let { JsonPrimitive(it) },
     val visibleWhen: DashboardConditionDef? = null,
     val hiddenWhen: DashboardConditionDef? = null,
+    val disabledWhen: DashboardConditionDef? = null,
 )
 
 @Serializable

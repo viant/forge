@@ -80,8 +80,20 @@ object NativeWidgetContract {
         if (kind in setOf("object", "keyvaluepairs")) return runCatching { Json.parseToJsonElement(text) }.getOrNull()
         return JsonPrimitive(text)
     }
-    fun options(item: ItemDef): List<Pair<JsonElement, String>> = (item.properties["enum"] as? JsonArray ?: item.enumValues.takeIf { it.isNotEmpty() }?.let(::JsonArray))?.map { it to text(it) }
+    private fun enumOptions(item: ItemDef): List<JsonElement>? =
+        item.properties["enum"] as? JsonArray ?: item.enumValues.takeIf { it.isNotEmpty() }
+
+    fun options(item: ItemDef): List<Pair<JsonElement, String>> = enumOptions(item)?.map { it to text(it) }
         ?: item.options.mapNotNull { option -> option.rawValue?.let { it to (option.label ?: text(it)) } }
+
+    fun optionDisableConditions(item: ItemDef): Map<JsonElement, List<DashboardConditionDef>> {
+        if (enumOptions(item) != null || item.options.none { it.disabledWhen != null }) return emptyMap()
+        return item.options.mapNotNull { option ->
+            val value = option.rawValue ?: return@mapNotNull null
+            val condition = option.disabledWhen ?: return@mapNotNull null
+            value to condition
+        }.groupBy({ it.first }, { it.second })
+    }
 
     fun visibleOptions(options: List<OptionDef>, evaluate: (DashboardConditionDef) -> Boolean): List<OptionDef> =
         options.filter { option ->

@@ -1386,11 +1386,36 @@ fun evaluateDashboardCondition(
     selectionValues: Map<String, Any?> = emptyMap(),
     authorization: Map<String, Any?> = emptyMap(),
     row: Map<String, Any?>? = null
+): Boolean = evaluateDashboardCondition(
+    condition, metrics, filters, selection, form, windowForm, collection, input, selectionValues,
+    authorization, row, namedCollection = null
+)
+
+internal fun evaluateDashboardCondition(
+    condition: DashboardConditionDef?,
+    metrics: Map<String, Any?> = emptyMap(),
+    filters: Map<String, Any?> = emptyMap(),
+    selection: DashboardSelectionState = DashboardSelectionState(),
+    form: Map<String, Any?> = emptyMap(),
+    windowForm: Map<String, Any?> = emptyMap(),
+    collection: List<Map<String, Any?>> = emptyList(),
+    input: Map<String, Any?> = emptyMap(),
+    selectionValues: Map<String, Any?> = emptyMap(),
+    authorization: Map<String, Any?> = emptyMap(),
+    row: Map<String, Any?>? = null,
+    namedCollection: ((String) -> List<Map<String, Any?>>?)?
 ): Boolean {
     return evaluateConditionTree(condition, record = null) { node, selector ->
-        if (row != null && node.source.equals("row", ignoreCase = true)) SelectorUtil.resolve(row, selector)
-        else resolveDashboardValue(node.source, selector, metrics, filters, selection, form, windowForm,
-            collection, input, selectionValues, authorization)
+        val collectionRef = node.dataSourceRef?.takeIf(String::isNotBlank)
+        when {
+            row != null && node.source.equals("row", ignoreCase = true) -> SelectorUtil.resolve(row, selector)
+            namedCollection != null && collectionRef != null && node.source.equals("collection", ignoreCase = true) -> {
+                val rows = namedCollection(collectionRef)
+                if (selector.isNullOrBlank()) rows else SelectorUtil.resolve(rows, selector)
+            }
+            else -> resolveDashboardValue(node.source, selector, metrics, filters, selection, form, windowForm,
+                collection, input, selectionValues, authorization)
+        }
     }
 }
 

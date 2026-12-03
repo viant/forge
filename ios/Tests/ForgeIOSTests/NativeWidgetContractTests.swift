@@ -195,6 +195,133 @@ final class NativeWidgetContractTests: XCTestCase {
         XCTAssertEqual(values(features: [], roles: ["limited"]), [.number(7)])
     }
 
+    @MainActor
+    func testPickerUsesOptionPolicyWithoutRemovingTheCurrentDisabledValue() throws {
+        let json = #"""
+        {"type":"select","options":[
+          {"value":5,"label":"Standard"},
+          {"label":"Missing value"},
+          {"value":7,"label":"Configured",
+            "visibleWhen":{"source":"authorization","field":"principal.features","contains":"extra"},
+            "disabledWhen":{"not":{"all":[
+              {"source":"collection","dataSourceRef":"settings","field":"0","exists":true},
+              {"source":"collection","dataSourceRef":"settings","field":"0.key","equals":"choiceEnabled"},
+              {"source":"collection","dataSourceRef":"settings","field":"0.value","equals":"true"}
+            ]}}},
+          {"value":8,"label":"Existing",
+            "disabledWhen":{"not":{"source":"authorization","field":"principal.features","contains":"extra"}}}
+        ]}
+        """#
+        let original = try JSONDecoder().decode(ItemDef.self, from: Data(json.utf8))
+        let item = try JSONDecoder().decode(ItemDef.self, from: JSONEncoder().encode(original))
+        XCTAssertEqual(menuListPredicateCollectionRefs([item]), ["settings"])
+        XCTAssertEqual(item.options[2].disabledWhen?.not?.all.map(\.dataSourceRef), ["settings", "settings", "settings"])
+
+        func checkPicker(features: [String], setting: String?, current: JSONValue,
+                         labels: [String], disabled: Set<Int>, selected: Int,
+                         attemptedIndex: Int, expectedChange: JSONValue?) {
+            var changes: [JSONValue] = []
+            let rows = setting.map { [["key": JSONValue.string("choiceEnabled"), "value": .string($0)]] } ?? []
+            let authorization: [String: Any] = ["principal": ["features": features]]
+            func evaluate(_ condition: DashboardConditionDef) -> Bool {
+                evaluateMenuListCondition(
+                    condition,
+                    rows: [["value": .string("true")]],
+                    authorization: authorization,
+                    collections: ["settings": rows]
+                )
+            }
+            let view = NativeWidgetView(
+                item: item, value: current, onChange: { changes.append($0) },
+                declaredOptions: NativeWidgetContract.visibleOptions(item.options, evaluate: evaluate),
+                evaluateOptionCondition: evaluate
+            )
+            let picker = view.pickerOptions()
+            XCTAssertTrue(picker.hasDisablePolicy)
+            XCTAssertEqual(picker.choices.map(\.1), labels)
+            XCTAssertEqual(picker.disabledIndices, disabled)
+            XCTAssertEqual(picker.selection.wrappedValue, selected)
+            picker.selection.wrappedValue = attemptedIndex
+            XCTAssertEqual(changes, expectedChange.map { [$0] } ?? [])
+        }
+
+        checkPicker(features: ["extra"], setting: "true", current: .number(5),
+                    labels: ["Standard", "Configured", "Existing"], disabled: [], selected: 0,
+                    attemptedIndex: 1, expectedChange: .number(7))
+        checkPicker(features: ["extra"], setting: "false", current: .string("7"),
+                    labels: ["Standard", "Configured", "Existing"], disabled: [1], selected: 1,
+                    attemptedIndex: 1, expectedChange: nil)
+        checkPicker(features: ["extra"], setting: nil, current: .number(5),
+                    labels: ["Standard", "Configured", "Existing"], disabled: [1], selected: 0,
+                    attemptedIndex: 1, expectedChange: nil)
+        checkPicker(features: [], setting: "true", current: .number(8),
+                    labels: ["Standard", "Existing"], disabled: [1], selected: 1,
+                    attemptedIndex: 0, expectedChange: .number(5))
+        checkPicker(features: [], setting: "true", current: .number(5),
+                    labels: ["Standard", "Existing"], disabled: [1], selected: 0,
+                    attemptedIndex: 2, expectedChange: nil)
+    }
+
+    @MainActor
+    func testPickerRechecksCurrentConditionsBeforeCommittingMenuSelection() throws {
+        let json = #"""
+        {"type":"select","options":[{"value":"optional",
+          "visibleWhen":{"source":"windowForm","field":"visible","equals":true},
+          "disabledWhen":{"source":"windowForm","field":"disabled","equals":true}}]}
+        """#
+        let item = try JSONDecoder().decode(ItemDef.self, from: Data(json.utf8))
+        var visible = true
+        var disabled = false
+        var controlDisabled = false
+        var changes: [JSONValue] = []
+        let picker = NativeWidgetView(
+            item: item, value: nil, onChange: { changes.append($0) },
+            evaluateOptionCondition: { condition in
+                evaluateMenuListCondition(condition, windowForm: ["visible": visible, "disabled": disabled])
+            },
+            controlDisabled: { controlDisabled }
+        ).pickerOptions()
+        XCTAssertTrue(picker.disabledIndices.isEmpty)
+
+        disabled = true
+        picker.selection.wrappedValue = 0
+        disabled = false
+        visible = false
+        picker.selection.wrappedValue = 0
+        visible = true
+        controlDisabled = true
+        picker.selection.wrappedValue = 0
+        XCTAssertTrue(changes.isEmpty)
+        controlDisabled = false
+        picker.selection.wrappedValue = 0
+        XCTAssertEqual(changes, [.string("optional")])
+    }
+
+    @MainActor
+    func testPickerPreservesLoadedOptionsAndEnumPrecedence() throws {
+        let json = #"""
+        {"type":"select","enum":["enum"],"options":[{"value":"authored","disabledWhen":{"source":"windowForm","field":"locked","equals":true}}]}
+        """#
+        let item = try JSONDecoder().decode(ItemDef.self, from: Data(json.utf8))
+        var changes: [JSONValue] = []
+        let enumPicker = NativeWidgetView(
+            item: item, value: nil, onChange: { changes.append($0) }, evaluateOptionCondition: { _ in true }
+        ).pickerOptions()
+        let loadedPicker = NativeWidgetView(
+            item: item, value: nil, onChange: { changes.append($0) }, loadedOptions: [(.number(1), "Loaded")],
+            evaluateOptionCondition: { _ in true }
+        ).pickerOptions()
+        XCTAssertEqual(enumPicker.choices.map(\.0), [.string("enum")])
+        XCTAssertEqual(loadedPicker.choices.map(\.0), [.number(1)])
+        XCTAssertTrue(enumPicker.disabledIndices.isEmpty)
+        XCTAssertTrue(loadedPicker.disabledIndices.isEmpty)
+        XCTAssertFalse(enumPicker.hasDisablePolicy)
+        XCTAssertFalse(loadedPicker.hasDisablePolicy)
+        enumPicker.selection.wrappedValue = 0
+        loadedPicker.selection.wrappedValue = 0
+        XCTAssertEqual(changes, [.string("enum"), .number(1)])
+    }
+
     func testRootWidgetAttributesAreNotLostWhenMetadataIsExported() throws {
         let item = try JSONDecoder().decode(ItemDef.self, from: Data(#"{"id":"amount","widget":"currency","default":12,"min":0,"accept":".csv","timeZone":"America/Los_Angeles"}"#.utf8))
         let encoded = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(item)).objectValue!

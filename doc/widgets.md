@@ -165,6 +165,25 @@ lookup anatomy, responsive CSS, accessibility state, and legacy fallback.
 
 *Last updated: 2026-10-05*
 
+### Disabling an option in a single-select form picker
+
+Set `disabledWhen` on a choice to keep its label visible while preventing a new
+selection. In this example a saved Express choice remains visible when the form
+switches to pickup. The user can still select Standard. Changing the condition
+alone leaves the stored choice intact.
+
+```yaml
+- id: serviceLevel
+  type: select
+  scope: form
+  dataField: serviceLevel
+  options:
+    - {value: standard, label: Standard}
+    - value: express
+      label: Express
+      disabledWhen: {source: form, field: deliveryMode, equals: pickup}
+```
+
 ### Deferred datasource options for select controls
 
 A datasource-backed `select` or `multiSelect` can opt in to fetching its choices on first keyboard

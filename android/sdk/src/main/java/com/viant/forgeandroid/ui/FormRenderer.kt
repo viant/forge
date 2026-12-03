@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -319,8 +320,11 @@ private fun FormItemRenderer(
     item: ItemDef,
     validationErrors: Map<String, String>
 ) {
-    val metadata by context.window.metadata.flow.collectAsState(initial = context.window.metadata.peek())
-    val authorization = metadata?.authorizationSnapshot?.mapValues { JsonUtil.elementToAny(it.value) }.orEmpty()
+    // Keep the metadata and input used by this render paired with their derived values.
+    val metadata = context.window.metadata.flow.collectAsState(initial = context.window.metadata.peek()).value
+    val authorization = remember(metadata?.authorizationSnapshot) {
+        metadata?.authorizationSnapshot?.mapValues { JsonUtil.elementToAny(it.value) }.orEmpty()
+    }
     val optionsDataSourceRef = item.optionsDataSourceRef?.trim().orEmpty()
         .ifBlank { (item.properties["optionsDataSourceRef"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty() }
     val optionsContext = optionsDataSourceRef.takeIf(String::isNotBlank)?.let(context.window::contextOrNull)
@@ -332,7 +336,17 @@ private fun FormItemRenderer(
     val windowFormSignal = context.window.windowFormSignal()
     val windowForm by windowFormSignal.flow.collectAsState(initial = windowFormSignal.peek())
     val collection by dataSourceContext.collection.flow.collectAsState(initial = dataSourceContext.collection.peek())
-    val input by dataSourceContext.input.flow.collectAsState(initial = dataSourceContext.input.peek())
+    val namedCollections = if (item.conditionCollectionRefs.isEmpty()) emptyMap() else buildMap {
+        for (reference in item.conditionCollectionRefs) {
+            if (metadata?.dataSources?.containsKey(reference) != true) continue
+            key(reference) {
+                val signal = context.window.signals.collection(context.window.identity.dataSourceId(reference))
+                val rows by signal.flow.collectAsState(initial = signal.peek())
+                put(reference, rows)
+            }
+        }
+    }
+    val input = dataSourceContext.input.flow.collectAsState(initial = dataSourceContext.input.peek()).value
     val boundInput = remember(input) { input.bindingValues() }
     val selection by dataSourceContext.selection.flow.collectAsState(initial = dataSourceContext.selection.peek())
     val visibleExecutions = item.on.filter { it.event == "onVisible" }
@@ -360,11 +374,38 @@ private fun FormItemRenderer(
         collection = collection,
         input = boundInput,
         selectionValues = selectionValues,
-        authorization = authorization
+        authorization = authorization,
+        namedCollection = namedCollections::get
     )
+    fun allowsNow(condition: com.viant.forgeandroid.runtime.DashboardConditionDef): Boolean {
+        val currentMetadata = context.window.metadata.peek()
+        val currentAuthorization = if (currentMetadata === metadata) authorization
+            else currentMetadata?.authorizationSnapshot?.mapValues { JsonUtil.elementToAny(it.value) }.orEmpty()
+        val currentInput = dataSourceContext.input.peek()
+        val currentSelection = dataSourceContext.selection.peek()
+        val currentCollections by lazy { mutableMapOf<String, List<Map<String, Any?>>>() }
+        return com.viant.forgeandroid.runtime.evaluateDashboardCondition(
+            condition = condition,
+            metrics = dataSourceContext.metrics.peek(),
+            filters = currentInput.filter,
+            form = dataSourceContext.form.peek(),
+            windowForm = windowFormSignal.peek(),
+            collection = dataSourceContext.collection.peek(),
+            input = if (currentInput === input) boundInput else currentInput.bindingValues(),
+            selectionValues = mapOf("selected" to currentSelection.selected, "selection" to currentSelection.selection, "rowIndex" to currentSelection.rowIndex),
+            authorization = currentAuthorization,
+            namedCollection = { reference ->
+                if (currentMetadata?.dataSources?.containsKey(reference) == true) {
+                    currentCollections.getOrPut(reference) {
+                        context.window.signals.collection(context.window.identity.dataSourceId(reference)).peek()
+                    }
+                } else null
+            }
+        )
+    }
     if (!callbackVisible || !allows(item.visibleWhen)) return
     val conditionDisabled = item.disabled == true || item.readOnly == true ||
-        itemConditionDisables(item, metrics, input.filter, form, windowForm, collection, selection, authorization, boundInput)
+        itemConditionDisables(item, metrics, input.filter, form, windowForm, collection, selection, authorization, boundInput, namedCollections)
     val options = if (item.options.any { it.visibleWhen != null || it.hiddenWhen != null }) {
         com.viant.forgeandroid.runtime.NativeWidgetContract.visibleOptions(item.options, ::allows)
     } else item.options
@@ -420,6 +461,8 @@ private fun FormItemRenderer(
             item.on.filter { it.event == "onClick" || it.event == "onPress" }.forEach { runtime.execute(it, dataSourceContext, mapOf("item" to item)) }
         }, loadedOptions = loadedNativeWidgetOptions(item, optionsCollection),
             fileContext = dataSourceContext, fileField = fileField,
+            optionConditionMatches = ::allows,
+            optionConditionMatchesNow = ::allowsNow,
             onBlur = blurEvents.takeIf { it.isNotEmpty() }?.let { events ->
                 { events.forEach { runtime.execute(it, dataSourceContext, mapOf("item" to item, "value" to dataSourceContext.peekForm()[key])) } }
             })
@@ -722,7 +765,8 @@ internal fun itemConditionDisables(
     collection: List<Map<String, Any?>> = emptyList(),
     selection: com.viant.forgeandroid.runtime.SelectionState = com.viant.forgeandroid.runtime.SelectionState(),
     authorization: Map<String, Any?> = emptyMap(),
-    input: Map<String, Any?> = emptyMap()
+    input: Map<String, Any?> = emptyMap(),
+    namedCollections: Map<String, List<Map<String, Any?>>>? = null
 ): Boolean {
     fun decoded(name: String, direct: com.viant.forgeandroid.runtime.DashboardConditionDef?): com.viant.forgeandroid.runtime.DashboardConditionDef? {
         if (direct != null) return direct
@@ -741,7 +785,8 @@ internal fun itemConditionDisables(
                 collection = collection,
                 input = input,
                 selectionValues = mapOf("selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex),
-                authorization = authorization
+                authorization = authorization,
+                namedCollection = namedCollections?.let { it::get }
             )
         }
 }
