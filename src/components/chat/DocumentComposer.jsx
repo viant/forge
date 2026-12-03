@@ -1,36 +1,36 @@
 import React, {useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
-import {Button as BlueprintButton, MenuItem} from '@blueprintjs/core';
-import {Select} from '@blueprintjs/select';
+import {Menu, MenuItem} from '@blueprintjs/core';
 import Button from '../Button.jsx';
+import DropdownMenu from '../DropdownMenu.jsx';
+import MenuField, {MenuFields} from '../MenuField.jsx';
 import Popover from '../Popover.jsx';
 import {composerMenuPlacement} from './composerMenuPlacement.js';
 import Icon from '../Icon.jsx';
-import SelectControl from '../SelectControl.jsx';
 import {typographyProps} from '../Typography.jsx';
 import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
-import {anchoredPopoverProps} from '../anchoredPopoverProps.js';
 import CameraCapture from './CameraCapture.jsx';
 import UploadChips from './UploadChips.jsx';
 import useFileDrop from './useFileDrop.js';
 import './documentChat.css';
 
-function Disclosure({icon, label, children, disabled, placementGroup}) {
+function Disclosure({icon, label, children, disabled, placementGroup, actionMenu = false}) {
     const id = useId();
     const [open, setOpen] = useState(false);
     useEffect(() => {if (disabled) setOpen(false);}, [disabled]);
+    const Panel = actionMenu ? DropdownMenu : Popover;
+    const popupKind = actionMenu ? 'menu' : 'dialog';
     // The group chooses direction before either menu opens.
-    return <Popover minimal popupKind="dialog" placement={placementGroup?.placement || 'top-start'} isOpen={open} onInteraction={setOpen}
+    return <Panel minimal popupKind={popupKind} placement={placementGroup?.placement || 'top-start'} isOpen={open} onInteraction={setOpen}
         disabled={disabled} shouldReturnFocusOnClose popoverClassName="forge-composer-popover"
+        targetProps={{onKeyDown: undefined}}
         modifiersCustom={placementGroup ? [{name: 'flip', enabled: false}] : undefined}
-        content={<div className="forge-composer-group-content" style={placementGroup ? {maxHeight: placementGroup.maxHeight} : undefined}>
+        content={actionMenu ? React.cloneElement(children, {id, style: placementGroup ? {maxHeight: placementGroup.maxHeight, overflow: 'auto'} : undefined}) : <div className="forge-composer-group-content" style={placementGroup ? {maxHeight: placementGroup.maxHeight} : undefined}>
             <div id={id} className="forge-composer-options" role="dialog" aria-label={label}>{children}</div>
         </div>}>
-        <Button variant="ghost" className="forge-composer-trigger" {...typographyProps('small')}
-            aria-label={label} aria-expanded={open} aria-controls={open ? id : undefined} aria-haspopup="dialog" disabled={disabled}
-            onKeyDown={event => {if (event.key === 'Escape') {event.preventDefault(); event.stopPropagation(); setOpen(false);}}}>
-            <Icon name={icon}/>{label === 'Add photos or files' ? null : <span>{label}</span>}
-        </Button>
-    </Popover>;
+        <Button variant="ghost" icon={icon} hideLabel title={label} className="forge-composer-trigger" {...typographyProps('small')}
+            aria-label={label} aria-expanded={open} aria-controls={open ? id : undefined} aria-haspopup={popupKind} disabled={disabled}
+            onKeyDown={event => {if (event.key === 'Escape') {event.preventDefault(); event.stopPropagation(); setOpen(false);}}}/>
+    </Panel>;
 }
 
 export default function DocumentComposer({renderInput, onSubmit, inputHostRef, draft, attachments = [], onRemoveAttachment, uploads = [], onCancelUpload, onRetryUpload,
@@ -44,43 +44,26 @@ export default function DocumentComposer({renderInput, onSubmit, inputHostRef, d
         if (!options.length) return null;
         const items = options.map(option => ({...option, value: String(option.value ?? option.id), label: option.label || option.name || option.value || option.id}));
         if (!items.some(option => option.value === String(value || ''))) items.unshift({value: '', label: 'Default'});
-        const selected = items.find(option => option.value === String(value || ''));
-        return <label className="forge-composer-setting" {...typographyProps('label')}>
-            <span>{label}</span>{usesSharedDesignSystem(theme) ? <Select items={items} itemsEqual="value" initialActiveItem={selected}
-                filterable={false} fill disabled={disabled} itemDisabled="disabled" menuProps={{'aria-label': label}}
-                popoverProps={anchoredPopoverProps({minimal: true, captureDismiss: true, matchTargetWidth: true, popoverClassName: 'forge-dropdown-menu'})}
-                itemRenderer={(item, {handleClick, handleFocus, id, modifiers, ref}) => <MenuItem key={item.value}
-                    ref={ref} id={id} text={item.label} active={modifiers.active} disabled={item.disabled}
-                    roleStructure="listoption" selected={item.value === String(value || '')} onClick={handleClick} onFocus={handleFocus}/>}
-                onItemSelect={item => change?.(item.value)}>
-                <BlueprintButton className="forge-button" data-forge-part="input" {...typographyProps('body')}
-                    fill alignText="left" aria-label={label} text={selected?.label || 'Default'}
-                    rightIcon={<Icon name="lucide:chevron-down"/>} disabled={disabled}/>
-            </Select> : <SelectControl {...typographyProps('body')} aria-label={label} value={value || ''} disabled={disabled}
-                onChange={event => change?.(event.target.value)}>
-                {items.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </SelectControl>}
-        </label>;
+        return <MenuField label={label} items={items} value={value || ''} onChange={change} disabled={disabled}/>;
     };
+    const hasChoices = !!(agentOptions.length || modelOptions.length || reasoningOptions.length);
     const showTools = !!(agentOptions.length || modelOptions.length || reasoningOptions.length || hasToolsPicker || showSettings);
-    const attachContent = <>
-        <Button variant="ghost" icon="lucide:paperclip" className="forge-composer-attachment-action" disabled={disabled} onClick={event => {
-            const disclosure = event.currentTarget.closest('details');
-            disclosure?.removeAttribute('open');
-            disclosure?.querySelector('summary')?.focus();
-            onOpenAttach?.();
-        }}>Add photos or files</Button>
+    const attachContent = <Menu role="menu" aria-label="Attachments">
+        <MenuItem text="Upload a file" icon={<Icon name="lucide:paperclip"/>}
+            className="forge-composer-attachment-action" disabled={disabled} onClick={onOpenAttach}/>
         {typeof onCaptureImage === 'function' ? <CameraCapture disabled={disabled} onCapture={onCaptureImage} documentAppearance/> : null}
-    </>;
+    </Menu>;
     const toolsContent = <>
-        {choice('Agent', agentOptions, agentValue, onAgentChange)}
-        {choice('Model', modelOptions, modelValue, onModelChange)}
-        {choice('Reasoning', reasoningOptions, reasoningValue, onReasoningChange)}
-        {hasToolsPicker ? <>
-            <label className="forge-composer-auto-tools" {...typographyProps('body')}><input type="checkbox" checked={!!autoSelectTools} disabled={disabled} onChange={event => onAutoSelectToolsChange?.(event.target.checked)}/>Auto tools</label>
-            <Button variant="ghost" disabled={disabled || !!autoSelectTools} onClick={openBundles}>Choose toolsets</Button>
-        </> : null}
-        {showSettings ? <Button variant="ghost" icon="lucide:settings" disabled={disabled} onClick={onOpenSettings}>Settings</Button> : null}
+        {hasChoices ? <MenuFields>
+            {choice('Agent', agentOptions, agentValue, onAgentChange)}
+            {choice('Model', modelOptions, modelValue, onModelChange)}
+            {choice('Reasoning', reasoningOptions, reasoningValue, onReasoningChange)}
+        </MenuFields> : null}
+        {hasToolsPicker ? <label className="forge-composer-auto-tools" {...typographyProps('body')}><input type="checkbox" checked={!!autoSelectTools} disabled={disabled} onChange={event => onAutoSelectToolsChange?.(event.target.checked)}/>Auto tools</label> : null}
+        {hasToolsPicker || showSettings ? <Menu aria-label="Tool actions">
+            {hasToolsPicker ? <MenuItem text="Choose toolsets" disabled={disabled || !!autoSelectTools} onClick={openBundles} shouldDismissPopover={false}/> : null}
+            {showSettings ? <MenuItem text="Settings" icon={<Icon name="lucide:settings"/>} disabled={disabled} onClick={onOpenSettings}/> : null}
+        </Menu> : null}
         {usageSummary ? <span {...typographyProps('metadata')} title={usageTooltip}>{usageSummary}</span> : null}
     </>;
     const toolbar = useRef(null);
@@ -134,7 +117,7 @@ export default function DocumentComposer({renderInput, onSubmit, inputHostRef, d
                 onCancel={onCancelUpload} onRetry={showUpload ? onRetryUpload : undefined} disabled={disabled}/>
             <div ref={inputHostRef} className="forge-document-input">{renderInput({className: 'forge-document-textarea', documentAppearance: true, describedBy: instructionsId})}</div>
             <div ref={toolbar} className="forge-document-toolbar" data-testid="chat-composer-bar">
-                {showUpload ? <Disclosure label="Add photos or files" icon="lucide:plus" disabled={disabled} placementGroup={placementGroup}>{attachContent}</Disclosure> : null}
+                {showUpload ? <Disclosure actionMenu label="Add photos or files" icon="lucide:plus" disabled={disabled} placementGroup={placementGroup}>{attachContent}</Disclosure> : null}
                 {showTools ? <Disclosure label="Tools" icon="lucide:sliders-horizontal" disabled={disabled} placementGroup={placementGroup}>{toolsContent}</Disclosure> : null}
                 <div className="forge-document-submit">
                     {showMic ? <Button variant="ghost" icon={micOn ? 'lucide:square' : 'lucide:mic'} hideLabel aria-label={micOn ? 'Disable mic' : 'Enable mic'} aria-pressed={micOn} disabled={disabled} data-testid="chat-composer-mic" onClick={toggleMic}/> : null}
@@ -144,7 +127,7 @@ export default function DocumentComposer({renderInput, onSubmit, inputHostRef, d
             </div>
         </div>
         <div className="forge-composer-measure forge-composer-popover" aria-hidden="true" inert="">
-            {showUpload ? <div ref={attachMeasure} className="forge-composer-options">{attachContent}</div> : null}
+            {showUpload ? <div ref={attachMeasure}>{attachContent}</div> : null}
             {showTools ? <div ref={toolsMeasure} className="forge-composer-options">{toolsContent}</div> : null}
         </div>
         <span id={instructionsId} className="forge-composer-instructions">Enter sends your message. Shift+Enter adds a new line.</span>

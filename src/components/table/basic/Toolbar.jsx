@@ -395,6 +395,7 @@ const Toolbar = ({
             const menuDisabled = toolbarItemShouldDisable(item, context, isReadonly)
                 || (item.enableWhenSelection === true && !hasSelection && !(menuExport && actionsMenu?.id === item.id))
                 || disabled;
+            const useDropdownTrigger = actionsMenu?.id === item.id && !actionIconOnly(item);
             const spanStyle = align === 'center'
                 ? {margin: '0 10px'}
                 : (align === 'right' ? {marginLeft: '10px'} : {marginRight: '10px'});
@@ -412,7 +413,8 @@ const Toolbar = ({
                             type="button"
                             icon={toolbarItemIcon(item.icon)}
                             rightIcon={(sharedDesignSystem ? actionIconOnly(item) : actionIconOnly({...item, icon: item.icon || 'export'})) ? undefined : <UnifiedIcon name={sharedDesignSystem ? 'lucide:chevron-down' : 'caret-down'}/>}
-                            className={['forge-toolbar-action', actionIconOnly(item) ? 'is-icon-only' : '', item.className].filter(Boolean).join(' ')}
+                            className={['forge-toolbar-action', actionIconOnly(item) ? 'is-icon-only' : '',
+                                useDropdownTrigger && 'forge-button forge-dropdown-trigger', item.className].filter(Boolean).join(' ')}
                             disabled={menuDisabled}
                             aria-label={actionAccessibleName(item)}
                             title={sharedDesignSystem ? undefined : item.tooltip || item.label || item.id}

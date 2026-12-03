@@ -124,7 +124,7 @@ describe('document composer and task discovery', () => {
             const other = host.querySelector('textarea');
             const home = host.querySelector('[data-testid=chat-root]');
             const input = home.querySelector('textarea');
-            await click(home.querySelector('.forge-task-row'));
+            await click(home.querySelector('.forge-list-item__row'));
             // Run the delayed task-selection focus after an editor has already been focused.
             await act(async () => {
                 input.focus();
@@ -134,7 +134,7 @@ describe('document composer and task discovery', () => {
             expect(document.activeElement).not.toBe(other);
             await change(input, 'Edited starter request.');
             await click(home.querySelector('.forge-task-back'));
-            await click(home.querySelector('.forge-task-row'));
+            await click(home.querySelector('.forge-list-item__row'));
             await act(async () => frames.splice(0).forEach(callback => callback(0)));
             expect(document.activeElement).toBe(input);
             expect(input.value).toBe('Edited starter request.');
@@ -160,7 +160,7 @@ describe('document composer and task discovery', () => {
         const chat = () => <Chat context={context} container={{chat: {appearance: 'document'}}}/>;
         try {
             await render(chat());
-            await click(host.querySelector('.forge-task-row'));
+            await click(host.querySelector('.forge-list-item__row'));
             expect(host.querySelector('textarea').dataset.starter).toBe(task.id);
             expect(host.querySelector('textarea').dataset.fingerprint).toBe(fingerprint);
             expect(host.querySelector('textarea').value).toBe(task.prompt);
@@ -192,7 +192,7 @@ describe('document composer and task discovery', () => {
         const chat = () => <Chat context={context} container={{chat: {appearance: 'document'}}}/>;
         try {
             await render(chat());
-            await click(host.querySelector('.forge-task-row'));
+            await click(host.querySelector('.forge-list-item__row'));
             await change(host.querySelector('textarea'), 'Edited local draft.');
             await render(null);
             await render(chat());
@@ -222,14 +222,14 @@ describe('document composer and task discovery', () => {
         const chat = () => <Chat context={context} container={{chat: {appearance: 'document', on: [{event: 'onSubmit', handler: 'chat.submitMessage'}]}}}/>;
         try {
             await render(chat());
-            await click(host.querySelector('.forge-task-row'));
+            await click(host.querySelector('.forge-list-item__row'));
             const oldFingerprint = new URLSearchParams(window.location.search).get('starterFingerprint');
             expect(oldFingerprint).toMatch(/^[a-f0-9]{64}$/);
             await change(host.querySelector('textarea'), 'My edited draft.');
             await click(host.querySelector('.forge-task-back'));
             task = {...task, prompt: 'Updated template.'};
             await render(chat());
-            await click(host.querySelector('.forge-task-row'));
+            await click(host.querySelector('.forge-list-item__row'));
             expect(host.querySelector('textarea').value).toBe('My edited draft.');
             expect(host.querySelector('textarea').disabled).toBe(true);
             expect(host.textContent).toContain('This template has changed');
@@ -326,7 +326,7 @@ describe('document composer and task discovery', () => {
         const chat = () => <Chat context={context} container={{chat: {appearance: 'document'}}}/>;
         try {
             await render(chat()); expect(crypto.subtle.digest).not.toHaveBeenCalled();
-            await click(host.querySelector('.forge-task-row'));
+            await click(host.querySelector('.forge-list-item__row'));
             expect(host.querySelector('textarea').disabled).toBe(true);
             expect(host.textContent).toContain('Loading this task');
             task = {...task, prompt: 'Second template.'}; await render(chat());
@@ -351,12 +351,12 @@ describe('document composer and task discovery', () => {
         };
         try {
             await render(<Chat context={context} container={{chat: {appearance: 'document'}}}/>);
-            await click(host.querySelector('.forge-task-row'));
+            await click(host.querySelector('.forge-list-item__row'));
             expect(host.querySelector('textarea').value).toBe(task.prompt);
             expect(host.querySelector('textarea').disabled).toBe(false);
             await change(host.querySelector('textarea'), 'Memory draft.');
             await click(host.querySelector('.forge-task-back'));
-            await click(host.querySelector('.forge-task-row'));
+            await click(host.querySelector('.forge-list-item__row'));
             expect(host.querySelector('textarea').value).toBe('Memory draft.');
             expect(host.querySelector('textarea').disabled).toBe(false);
         } finally {storage.mockRestore(); window.history.replaceState(null, '', '/');}
@@ -373,7 +373,7 @@ describe('document composer and task discovery', () => {
         };
         try {
             await render(<Chat context={context} container={{chat: {appearance: 'document'}}}/>);
-            await click(host.querySelector('.forge-task-row'));
+            await click(host.querySelector('.forge-list-item__row'));
             expect(host.querySelector('textarea').disabled).toBe(true);
             expect(host.querySelector('[role=alert]').textContent).toContain('HTTPS or localhost');
         } finally {window.history.replaceState(null, '', '/');}
@@ -390,7 +390,7 @@ describe('document composer and task discovery', () => {
         };
         try {
             await render(<Chat context={context} container={{chat: {appearance: 'document'}}}/>);
-            await click(host.querySelector('.forge-task-row'));
+            await click(host.querySelector('.forge-list-item__row'));
             expect(host.querySelector('textarea').disabled).toBe(true);
             expect(host.querySelector('[role=alert]').textContent).toContain('Could not prepare this task');
         } finally {window.history.replaceState(null, '', '/');}
@@ -456,7 +456,7 @@ describe('document composer and task discovery', () => {
         vi.stubGlobal('XMLHttpRequest', UploadRequest);
         try {
             await render(chat());
-            await click(host.querySelector('.forge-task-row'));
+            await click(host.querySelector('.forge-list-item__row'));
             const shell = host.querySelector('[data-testid=chat-composer-shell]');
             const dataTransfer = {types: ['Files'], files: [new File(['fixture'], 'Example.txt')]};
             await act(async () => Simulate.drop(shell, {dataTransfer}));
@@ -512,21 +512,31 @@ describe('document composer and task discovery', () => {
         const tools = host.querySelector('button[aria-label=Tools]');
         expect(tools.getAttribute('aria-haspopup')).toBe('dialog');
         tools.focus(); await click(tools);
-        await change(document.querySelector('[role=dialog][aria-label=Tools] select[aria-label=Agent]'), 'b'); expect(agent).toHaveBeenCalledWith('b');
-        await change(document.querySelector('[role=dialog][aria-label=Tools] select[aria-label=Model]'), 'm'); expect(model).toHaveBeenCalledWith('m');
-        await change(document.querySelector('[role=dialog][aria-label=Tools] select[aria-label=Reasoning]'), 'low'); expect(reasoning).toHaveBeenCalledWith('low');
-        await press(document.querySelector('[role=dialog][aria-label=Tools] select[aria-label=Reasoning]'), 'Escape', {keyCode:27,which:27});
+        // Tools reuses the shared field group, not composer-specific field markup.
+        const fields = document.querySelector('[role=dialog][aria-label=Tools] > .forge-menu-fields');
+        expect(fields).not.toBeNull();
+        expect([...fields.querySelectorAll('.forge-menu-field > span')].map(caption => caption.textContent)).toEqual(['Agent', 'Model', 'Reasoning']);
+        expect(document.querySelector('.forge-composer-setting')).toBeNull();
+        const choose = async (label, text) => {
+            await click(document.querySelector(`[role=dialog][aria-label=Tools] button[aria-label="${label}"]`));
+            const list = document.querySelector(`.forge-dropdown-menu [role=listbox][aria-label="${label}"]`);
+            await click([...list.querySelectorAll('[role=option]')].find(option => option.textContent === text).querySelector('a'));
+        };
+        await choose('Agent', 'Agent B'); expect(agent).toHaveBeenCalledWith('b');
+        await choose('Model', 'Model M'); expect(model).toHaveBeenCalledWith('m');
+        await choose('Reasoning', 'Low'); expect(reasoning).toHaveBeenCalledWith('low');
+        await press(document.querySelector('[role=dialog][aria-label=Tools] button[aria-label=Reasoning]'), 'Escape', {keyCode:27,which:27});
         await act(() => new Promise(resolve => setTimeout(resolve,350)));
         expect(tools.getAttribute('aria-expanded')).toBe('false'); expect(document.activeElement).toBe(tools);
         await click(tools); await press(tools, 'Escape');
         expect(tools.getAttribute('aria-expanded')).toBe('false');
         await act(() => new Promise(resolve => setTimeout(resolve,350)));
         await click(host.querySelector('button[aria-label="Add photos or files"]'));
-        await click([...document.querySelectorAll('[role=dialog].forge-composer-options button')].find(button => button.textContent === 'Add photos or files'));
+        await click(document.querySelector('[role=menu][aria-label=Attachments] .bp6-menu-item'));
         expect(attach).toHaveBeenCalledOnce();
     });
 
-    it.each(['design-system-2','brand-one','brand-two'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('keeps native Tools callbacks and drafts in %s %s while preserving unmarked legacy pickers', async (profile,mode) => {
+    it.each(['design-system-2','brand-one','brand-two'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('keeps native Tools callbacks and drafts in %s %s including the legacy profile boundary', async (profile,mode) => {
         const agent = vi.fn(), model = vi.fn(), reasoning = vi.fn();
         const fixture = (themeId,componentSystem) => <ForgeThemeProvider themeId={themeId} mode={mode} componentSystem={componentSystem}><ForgeThemeBoundary>
             <Composer appearance="document" draftKey="themed-tools"
@@ -566,9 +576,9 @@ describe('document composer and task discovery', () => {
         for (const themeId of ['baseline', 'example-neutral-preview', 'example-verification-preview', 'custom-2026-preview']) {
             await render(fixture(themeId));
             await click(tools);
-            expect(panel().querySelectorAll('select')).toHaveLength(3);
-            expect(panel().querySelector('select[aria-label=Agent]').value).toBe('a');
-            await press(panel().querySelector('select'), 'Escape', {keyCode: 27, which: 27});
+            expect(panel().querySelectorAll('.forge-menu-field')).toHaveLength(3);
+            expect(trigger('Agent').textContent).toContain('Agent A');
+            await press(trigger('Agent'), 'Escape', {keyCode: 27, which: 27});
             await act(() => new Promise(resolve => setTimeout(resolve, 350)));
         }
     });
@@ -598,30 +608,56 @@ describe('document composer and task discovery', () => {
         const tasks = Array.from({length: 16}, (_, i) => ({id: `task-${i}`, categoryId: `group-${i % 5}`, title: `Task ${i}`, description: `Description ${i}`, prompt: `Prompt ${i}`}));
         const categories = Array.from({length: 5}, (_, i) => ({id: `group-${i}`, title: `Group ${i}`}));
         const select = vi.fn();
-        await render(<StarterTaskBrowser tasks={tasks} categories={categories} onSelect={select}/>);
-        expect(host.querySelectorAll('.forge-task-row')).toHaveLength(5);
-        expect([...host.querySelectorAll('.forge-task-filters button')].every(node => node.dataset.forgeType === 'small')).toBe(true);
+        const renderTasks = (items, theme = {themeId: 'design-system-2'}, tokens) => render(
+            <ForgeThemeProvider {...theme}>
+                <ForgeThemeBoundary>
+                    <div style={tokens}><StarterTaskBrowser tasks={items} categories={categories} onSelect={select}/></div>
+                </ForgeThemeBoundary>
+            </ForgeThemeProvider>
+        );
+        await renderTasks(tasks);
+        expect(host.querySelectorAll('.forge-list-item__row')).toHaveLength(5);
+        expect(host.querySelector('.forge-form-panel-tabs--badges')).not.toBeNull();
+        expect(host.querySelectorAll('.forge-task-filters [role="tab"] .forge-count-badge')).toHaveLength(5);
         await click([...host.querySelectorAll('button')].find(button => button.textContent === 'Browse all 16 tasks'));
-        expect(host.querySelectorAll('.forge-task-row')).toHaveLength(16);
+        expect(host.querySelectorAll('.forge-list-item__row')).toHaveLength(16);
         expect(host.querySelectorAll('.forge-task-group')).toHaveLength(5);
         expect(document.activeElement.tagName).toBe('H1');
         await change(host.querySelector('input[type=search]'), 'no match'); expect(host.textContent).toContain('No tasks match your search');
-        await change(host.querySelector('input[type=search]'), 'Description 15'); expect(host.querySelectorAll('.forge-task-row')).toHaveLength(1);
-        await click(host.querySelector('.forge-task-row'));
+        expect(host.querySelector('.forge-empty-state[data-forge-tone="muted"] .forge-empty-state__title')?.textContent).toBe('No tasks match your search');
+        const searchField = host.querySelector('input[type=search][aria-label="Search tasks"]');
+        await act(async () => searchField.focus());
+        await change(searchField, 'Description 15');
+        await renderTasks(tasks, {themeId: 'baseline'});
+        expect(document.activeElement).toBe(searchField);
+        await renderTasks(tasks, {themeId: 'sample-brand', mode: 'dark', componentSystem: 'shared'}, {'--forge-control-bg': '#402643'});
+        expect(document.activeElement).toBe(searchField);
+        expect(searchField.value).toBe('Description 15');
+        expect(searchField.closest('[data-forge-theme]').dataset.forgeComponentSystem).toBe('shared');
+        expect(host.querySelectorAll('.forge-list-item__row')).toHaveLength(1);
+        await click(host.querySelector('.forge-list-item__row'));
         expect(select).toHaveBeenCalledWith(tasks[15], expect.objectContaining({library: true, search: 'Description 15'}));
+        const clear = host.querySelector('button[aria-label="Clear search"]');
+        expect(clear.dataset.forgeVariant).toBe('ghost');
+        expect(clear.querySelector('.lucide-x')).not.toBeNull();
+        await click(clear);
+        expect(searchField.value).toBe('');
+        expect(document.activeElement).toBe(searchField);
+        expect(host.querySelector('button[aria-label="Clear search"]')).toBeNull();
+        expect(host.querySelectorAll('.forge-list-item__row')).toHaveLength(16);
         await change(host.querySelector('input[type=search]'), 'Group 3');
-        expect(host.querySelectorAll('.forge-task-row')).toHaveLength(3);
+        expect(host.querySelectorAll('.forge-list-item__row')).toHaveLength(3);
         await change(host.querySelector('input[type=search]'), 'no match');
         await click([...host.querySelectorAll('button')].find(button => button.textContent === 'Show all tasks'));
         expect(document.activeElement).toBe(host.querySelector('input[type=search]'));
-        expect(host.querySelectorAll('.forge-task-row')).toHaveLength(16);
+        expect(host.querySelectorAll('.forge-list-item__row')).toHaveLength(16);
         await click([...host.querySelectorAll('button')].find(button => button.textContent === 'New Chat'));
-        await click(host.querySelectorAll('.forge-task-filters button')[1]);
+        await click(host.querySelectorAll('.forge-task-filters [role="tab"]')[1]);
         await click([...host.querySelectorAll('button')].find(button => button.textContent === 'Browse all 16 tasks'));
-        expect(host.querySelectorAll('.forge-task-row')).toHaveLength(16);
-        await render(<StarterTaskBrowser tasks={[{id: 'report', title: 'Example', resultLabel: 'Saved output'}]} onSelect={select}/>);
+        expect(host.querySelectorAll('.forge-list-item__row')).toHaveLength(16);
+        await renderTasks([{id: 'report', title: 'Example', resultLabel: 'Saved output'}]);
         await change(host.querySelector('input[type=search]'), 'saved output');
-        expect(host.querySelectorAll('.forge-task-row')).toHaveLength(1);
+        expect(host.querySelectorAll('.forge-list-item__row')).toHaveLength(1);
     });
 
     it('keeps uncategorized tasks visible beside declared categories in suggestions and the library', async () => {
@@ -632,20 +668,20 @@ describe('document composer and task discovery', () => {
         ];
         const select = vi.fn();
         await render(<StarterTaskBrowser tasks={tasks} categories={[{id: 'published', title: 'Published'}]} onSelect={select}/>);
-        expect(host.querySelectorAll('.forge-task-row')).toHaveLength(2);
+        expect(host.querySelectorAll('.forge-list-item__row')).toHaveLength(2);
         expect(host.textContent).toContain('Loose note');
         await click([...host.querySelectorAll('button')].find(button => button.textContent === 'Browse all 3 tasks'));
-        expect(host.querySelectorAll('.forge-task-row')).toHaveLength(3);
+        expect(host.querySelectorAll('.forge-list-item__row')).toHaveLength(3);
         expect([...host.querySelectorAll('.forge-task-group h2')].map(node => node.textContent)).toEqual(['Published', 'More']);
         await change(host.querySelector('input[type=search]'), 'Loose note');
-        expect(host.querySelectorAll('.forge-task-row')).toHaveLength(1);
-        await click(host.querySelector('.forge-task-row'));
+        expect(host.querySelectorAll('.forge-list-item__row')).toHaveLength(1);
+        await click(host.querySelector('.forge-list-item__row'));
         expect(select).toHaveBeenCalledWith(tasks[1], expect.objectContaining({library: true, search: 'Loose note'}));
         await change(host.querySelector('input[type=search]'), 'More');
-        expect(host.querySelectorAll('.forge-task-row')).toHaveLength(2);
-        await click([...host.querySelectorAll('.forge-task-filters button')].find(button => button.textContent.startsWith('More')));
-        expect(host.querySelectorAll('.forge-task-row')).toHaveLength(2);
-        expect(host.querySelector('.forge-task-note').textContent).toBe('2 tasks');
+        expect(host.querySelectorAll('.forge-list-item__row')).toHaveLength(2);
+        await click([...host.querySelectorAll('.forge-task-filters [role=tab]')].find(button => button.textContent.startsWith('More')));
+        expect(host.querySelectorAll('.forge-list-item__row')).toHaveLength(2);
+        expect(host.querySelector('.forge-task-status').textContent).toBe('2 tasks');
     });
 
     it('shows preparation, progress, failure recovery and blocks Send until files are ready', async () => {
@@ -674,7 +710,9 @@ describe('document composer and task discovery', () => {
         expect(cancel).toHaveBeenCalledWith('one');
         await render(view('done',1,[{name:file.name}]));
         expect(host.querySelector('[aria-label="File uploads"]')).toBeNull();
-        expect(host.textContent).toContain('Ready to send');
+        expect(host.textContent).toContain('CSV spreadsheet');
+        expect(host.querySelector('[role=status][aria-label="Example.csv: Ready to send"]')).not.toBeNull();
+        expect(host.querySelector('.bp6-progress-bar')).toBeNull();
         expect(host.querySelector('[data-testid=chat-composer-send]').disabled).toBe(false);
         expect(host.querySelector('textarea').value).toBe('Retained draft');
     });
@@ -689,7 +727,8 @@ describe('document composer and task discovery', () => {
         expect([...host.querySelectorAll('.forge-upload-chip')]).toEqual([first,second]);
         await render(view(files.map(file => ({...file,status:'done'})),[{name:'Second.txt',uploadId:'b'},{name:'First.txt',uploadId:'a'}]));
         expect([...host.querySelectorAll('.forge-upload-chip')]).toEqual([first,second]);
-        expect(first.textContent).toContain('Ready to send');
+        expect(first.textContent).toContain('TXT file');
+        expect(first.querySelector('[title="First.txt"]')).not.toBeNull();
         expect(host.querySelector('[role=progressbar]:not([aria-hidden=true])')).toBeNull();
         await click(host.querySelector('[aria-label="Remove First.txt"]'));
         expect(remove).toHaveBeenCalledWith(1);

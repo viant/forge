@@ -428,7 +428,7 @@ state color; otherwise the existing neutral recipe remains.
 
 ## Anchored panels stay visible
 
-The Action catalog's **Dropdown Menu Option** page is the shared option specimen.
+The Action catalog's **Dropdown option** page is the shared option specimen.
 It renders the same Blueprint `MenuItem` used by action menus, the calendar's
 month/year lists and Complex Selector. Review its leading/trailing icons,
 descriptions, scrolling, hover, selected and disabled states there. Workspace
