@@ -101,3 +101,34 @@ func TestManagementOutputsDistinguishPendingFromActive(t *testing.T) {
 		t.Fatal("unprojected release was labeled active")
 	}
 }
+
+func TestScopePreservesLegacyKeyAndValidatesOrigin(t *testing.T) {
+	key := Key{Tenant: "tenant", Account: "account", Workspace: "workspace", Namespace: "demo", Name: "stable"}
+	raw, err := json.Marshal(key)
+	const legacy = `{"tenant":"tenant","account":"account","workspace":"workspace","namespace":"demo","name":"stable"}`
+	if err != nil || string(raw) != legacy {
+		t.Fatalf("legacy key bytes changed: %s, %v", raw, err)
+	}
+	local := key
+	local.Scope = ScopeNamespace
+	if !local.Valid() || ReleaseCohortPrefix(local) == ReleaseCohortPrefix(key) {
+		t.Fatal("namespace channel requires an independent cohort identity")
+	}
+	for _, scope := range []string{"", ScopeNamespace, ScopeGlobal} {
+		if err := (ListInput{Namespace: "demo", Scope: scope}).Validate(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := (ListInput{Namespace: "demo", Scope: "unknown"}).Validate(); !errors.Is(err, ErrInvalid) {
+		t.Fatal("unknown release scope accepted")
+	}
+	for _, tc := range []struct {
+		scope string
+		valid bool
+	}{{"", false}, {ScopeNamespace, false}, {ScopeGlobal, true}} {
+		history := HistoryInput{Namespace: "demo", Name: "stable", Scope: tc.scope, SourceNamespace: "origin"}
+		if (history.Validate() == nil) != tc.valid {
+			t.Fatalf("unexpected source namespace admission: %+v", history)
+		}
+	}
+}

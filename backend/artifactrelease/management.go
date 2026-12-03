@@ -33,23 +33,34 @@ const (
 	StatusFailed  = "failed"
 )
 
+const (
+	ScopeGlobal    = "global"
+	ScopeNamespace = "namespace"
+)
+
+func validReleaseScope(scope string) bool {
+	return scope == "" || scope == ScopeGlobal || scope == ScopeNamespace
+}
+
 type ListInput struct {
+	Scope     string `json:"scope,omitempty"`
 	Namespace string `json:"namespace"`
 }
 
 func (in ListInput) Validate() error {
-	if !validName(in.Namespace) {
+	if !validReleaseScope(in.Scope) || !validName(in.Namespace) {
 		return ErrInvalid
 	}
 	return nil
 }
 
 type CandidatesInput struct {
+	Scope     string `json:"scope,omitempty"`
 	Namespace string `json:"namespace"`
 }
 
 func (in CandidatesInput) Validate() error {
-	if !validName(in.Namespace) {
+	if !validReleaseScope(in.Scope) || !validName(in.Namespace) {
 		return ErrInvalid
 	}
 	return nil
@@ -59,6 +70,7 @@ func (in CandidatesInput) Validate() error {
 // trusted adapter resolves root bytes and named policy heads, then calls
 // NewBundle and PrepareChannelUpdate inside its publication lifecycle.
 type PublishInput struct {
+	Scope            string                   `json:"scope,omitempty"`
 	Public           bool                     `json:"public,omitempty"`
 	Namespace        string                   `json:"namespace"`
 	Name             string                   `json:"name"`
@@ -69,7 +81,7 @@ type PublishInput struct {
 }
 
 func (in PublishInput) Validate() error {
-	if !validName(in.Namespace) || !validName(in.Name) || strings.TrimSpace(in.Description) != in.Description || len(in.Description) > 4096 || in.ExpectedRevision > math.MaxInt64 || (in.Public && len(in.Policies) != 0 || !in.Public && len(in.Policies) == 0) || len(in.Roots) == 0 {
+	if !validReleaseScope(in.Scope) || !validName(in.Namespace) || !validName(in.Name) || strings.TrimSpace(in.Description) != in.Description || len(in.Description) > 4096 || in.ExpectedRevision > math.MaxInt64 || (in.Public && len(in.Policies) != 0 || !in.Public && len(in.Policies) == 0) || len(in.Roots) == 0 {
 		return ErrInvalid
 	}
 	priorPolicies := map[string]bool{}
@@ -93,6 +105,8 @@ func (in PublishInput) Validate() error {
 // Promote selects a previously retained bundle. Rollback uses the same
 // operation with an older bundle hash; no producer source is rebuilt.
 type PromoteInput struct {
+	Scope            string `json:"scope,omitempty"`
+	SourceNamespace  string `json:"sourceNamespace,omitempty"`
 	Namespace        string `json:"namespace"`
 	Name             string `json:"name"`
 	BundleHash       string `json:"bundleHash"`
@@ -100,19 +114,21 @@ type PromoteInput struct {
 }
 
 func (in PromoteInput) Validate() error {
-	if !validName(in.Namespace) || !validName(in.Name) || !validHash(in.BundleHash) || in.ExpectedRevision > math.MaxInt64 {
+	if !validReleaseScope(in.Scope) || (in.SourceNamespace != "" && (in.Scope != ScopeGlobal || !validName(in.SourceNamespace))) || !validName(in.Namespace) || !validName(in.Name) || !validHash(in.BundleHash) || in.ExpectedRevision > math.MaxInt64 {
 		return ErrInvalid
 	}
 	return nil
 }
 
 type HistoryInput struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
+	Scope           string `json:"scope,omitempty"`
+	SourceNamespace string `json:"sourceNamespace,omitempty"`
+	Namespace       string `json:"namespace"`
+	Name            string `json:"name"`
 }
 
 func (in HistoryInput) Validate() error {
-	if !validName(in.Namespace) || !validName(in.Name) {
+	if !validReleaseScope(in.Scope) || (in.SourceNamespace != "" && (in.Scope != ScopeGlobal || !validName(in.SourceNamespace))) || !validName(in.Namespace) || !validName(in.Name) {
 		return ErrInvalid
 	}
 	return nil

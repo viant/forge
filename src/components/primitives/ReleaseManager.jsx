@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Button, Callout, FormGroup, HTMLSelect, InputGroup, Spinner, TextArea} from '@blueprintjs/core';
 import './ReleaseManager.css';
 
+const policyAccessDenied = Symbol();
 const rows = (value, field) => Array.isArray(value) ? value : (value?.[field] || []);
 const rootID = root => `${root.uri}\u0000${root.kind}\u0000${root.version}\u0000${root.hash}`;
 const rootOption = root => encodeURIComponent(rootID(root));
@@ -27,18 +28,19 @@ const activated = (result, expectedRevision) => {
 // Hosts own complete source selection and publication through their native API.
 // publish receives key, description, policies and expectedRevision (no fabricated
 // roots), and returns the same Result as api.publish. Admission stays server-owned.
-export default function ReleaseManager({api, channelKey, disabled = false, onActivated, renderValidation, publicationSource}) {
-  const scopeID = JSON.stringify([channelKey?.tenant, channelKey?.account, channelKey?.workspace, channelKey?.namespace]);
-  return <ScopedReleaseManager key={scopeID} api={api} channelKey={channelKey} disabled={disabled} onActivated={onActivated} renderValidation={renderValidation} publicationSource={publicationSource}/>;
+export default function ReleaseManager({api, channelKey, disabled = false, onActivated, renderValidation, publicationSource, initialChannel, onEditInNamespace}) {
+  const scopeID = JSON.stringify([channelKey?.tenant, channelKey?.account, channelKey?.workspace, channelKey?.namespace, channelKey?.scope]);
+  return <ScopedReleaseManager key={scopeID} api={api} channelKey={channelKey} disabled={disabled} onActivated={onActivated} renderValidation={renderValidation} publicationSource={publicationSource} initialChannel={initialChannel} onEditInNamespace={onEditInNamespace}/>;
 }
 
-function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderValidation, publicationSource}) {
-  const scopeID = JSON.stringify([channelKey?.tenant, channelKey?.account, channelKey?.workspace, channelKey?.namespace]);
+function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderValidation, publicationSource, initialChannel, onEditInNamespace}) {
+  const scopeID = JSON.stringify([channelKey?.tenant, channelKey?.account, channelKey?.workspace, channelKey?.namespace, channelKey?.scope]);
   const [usePublicationSource, setUsePublicationSource] = useState(false);
   const source = usePublicationSource ? publicationSource : null;
   const [channels, setChannels] = useState([]);
   const [candidates, setCandidates] = useState([]);
   const [availablePolicies, setAvailablePolicies] = useState([]);
+  const [policyDenied, setPolicyDenied] = useState(false);
   const [history, setHistory] = useState([]);
   const [selected, setSelected] = useState('');
   const [name, setName] = useState('');
@@ -60,9 +62,15 @@ function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderVal
   const request = useRef(0);
   const alive = useRef(true);
   const submitLock = useRef(false);
-  const pendingName = useRef('');
+  const initialSelection = useRef(initialChannel);
+  const pendingChannelID = useRef('');
   const pendingRevision = useRef(0);
-  const current = channels.find(channel => channelName(channel) === selected);
+  const globalScope = channelKey?.scope === 'global';
+  const channelID = key => globalScope ? JSON.stringify([key.namespace,key.name]) : key.name;
+  const channelLabel = channel => globalScope ? `${channelName(channel)} · ${channel.key.namespace}` : channelName(channel);
+  const selectedChannel = id => channels.find(channel => channelID(channel.key) === id);
+  const current = selectedChannel(selected);
+  const canPublishHere = !current || !globalScope || current.key.namespace === channelKey.namespace;
   const expectedRevision = current?.revision ?? 0;
   const key = releaseName => ({...channelKey, name: releaseName});
 
@@ -73,22 +81,35 @@ function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderVal
     setError('');
     try {
       const [nextChannels, nextCandidates, nextPolicies] = await Promise.all([
-        api.list(channelKey), api.candidates(channelKey), api.policies(channelKey),
+        api.list(channelKey), api.candidates(channelKey), Promise.resolve().then(() => api.policies(channelKey)).catch(cause => {
+          if (channelKey.scope && (cause?.status === 403 || cause?.code === 'forbidden')) return policyAccessDenied;
+          throw cause;
+        }),
       ]);
       if (ticket !== request.current) return;
       const listed = rows(nextChannels, 'channels');
       setChannels(listed);
       setCandidates(rows(nextCandidates, 'roots'));
-      setAvailablePolicies(rows(nextPolicies, 'policies'));
+      setPolicyDenied(nextPolicies === policyAccessDenied);
+      setAvailablePolicies(nextPolicies === policyAccessDenied ? [] : rows(nextPolicies, 'policies'));
       setInventoryReady(true);
-      if (pendingName.current) {
-        const outcome = listed.find(channel => channelName(channel) === pendingName.current);
+      if (initialSelection.current) {
+        const targetKey = initialSelection.current;
+        const match = listed.find(channel => ['tenant','account','workspace','namespace','name'].every(
+          field => !targetKey[field] || channel.key[field] === targetKey[field]));
+        if (!match || match.key.namespace !== channelKey.namespace) {
+          throw new Error('This release is no longer available in the selected namespace.');
+        }
+        initialSelection.current = null;
+        await choose(channelID(match.key),match);
+      } else if (pendingChannelID.current) {
+        const outcome = listed.find(channel => channelID(channel.key) === pendingChannelID.current);
         if (outcome?.releaseStatus === 'active' && outcome.activated === true && outcome.activeBundleHash && Number(outcome.revision) > Number(pendingRevision.current)) {
-          setSelected(channelName(outcome));setName(channelName(outcome));setDescription(outcome.description || '');setPolicies(outcome.policies || []);setPublicAudience(outcome.public===true);
+          setSelected(channelID(outcome.key));setName(channelName(outcome));setDescription(outcome.description || '');setPolicies(outcome.policies || []);setPublicAudience(outcome.public===true);
           setRoots(outcome.bundle?.roots || []);
-          setProgress('');setNotice('Release activated.');pendingName.current='';
+          setProgress('');setNotice('Release activated.');pendingChannelID.current='';
         } else if (outcome?.releaseStatus === 'failed') {
-          setProgress('');setError('The release failed to activate. Your selections are preserved.');pendingName.current='';
+          setProgress('');setError('The release failed to activate. Your selections are preserved.');pendingChannelID.current='';
         }
       }
     } catch (cause) {
@@ -99,12 +120,11 @@ function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderVal
   };
   useEffect(() => { alive.current=true; load(); return () => { alive.current=false; request.current++; }; }, [api, scopeID]);
 
-  const choose = async releaseName => {
+  const choose = async (id, channel = selectedChannel(id)) => {
     if (pending) return;
     const ticket = ++request.current;
-    const channel = channels.find(item => channelName(item) === releaseName);
-    setSelected(releaseName);
-    setName(releaseName);
+    setSelected(id);
+    setName(channel ? channelName(channel) : '');
     setDescription(channel?.description || '');
     setPolicies(channel?.policies || []);setPublicAudience(channel?.public===true);
     setRoots([]);
@@ -134,8 +154,8 @@ function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderVal
   };
   const refreshAfterActivation = async (channel, message, selectedRoots) => {
     if (!alive.current) return;
-    setChannels(previous => [...previous.filter(item => channelName(item) !== channelName(channel)), channel]);
-    setSelected(channelName(channel));
+    setChannels(previous => [...previous.filter(item => channelID(item.key) !== channelID(channel.key)), channel]);
+    setSelected(channelID(channel.key));
     setName(channelName(channel));
     setDescription(channel.description || '');
     setPolicies(channel.policies || []);setPublicAudience(channel.public===true);
@@ -146,9 +166,9 @@ function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderVal
     try {
       const next = rows(await api.list(channelKey), 'channels');
       if (!alive.current) return;
-      const listed = next.find(item => channelName(item) === channelName(channel));
+      const listed = next.find(item => channelID(item.key) === channelID(channel.key));
       const active = listed?.activeBundleHash === channel.activeBundleHash && Number(listed.revision) >= Number(channel.revision) ? listed : channel;
-      setChannels([...next.filter(item => channelName(item) !== channelName(channel)), active]);
+      setChannels([...next.filter(item => channelID(item.key) !== channelID(channel.key)), active]);
       const nextHistory = rows(await api.history(active.key), 'bundles').map(historyEntry);
       if (!alive.current) return;
       setHistory(nextHistory);
@@ -159,11 +179,11 @@ function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderVal
     }
   };
   const submit = async mode => {
-    if (submitLock.current || disabled || loading || !inventoryReady) return;
+    if (submitLock.current || disabled || loading || !inventoryReady || (mode === 'publish' && !canPublishHere)) return;
     const releaseName = name.trim();
-    const target = mode === 'promote' ? channels.find(channel => channelName(channel) === promotionTarget) : current;
+    const target = mode === 'promote' ? selectedChannel(promotionTarget) : current;
     const chosenRollback = history.find(bundle => bundle.hash === rollbackHash);
-    if (!releaseName || (mode === 'publish' && (!(source ? source.ready : currentRootsKnown && roots.length) || (!publicAudience && (!policiesAssignable || !policies.length)))) || (mode === 'promote' && (!current?.activeBundleHash || !target || target === current)) || (mode === 'rollback' && !chosenRollback)) return;
+    if (!releaseName || (mode === 'publish' && (!(source ? source.ready : currentRootsKnown && roots.length) || !audienceValid)) || (mode === 'promote' && (!current?.activeBundleHash || !target || target === current || target.key.namespace !== current.key.namespace)) || (mode === 'rollback' && !chosenRollback)) return;
     submitLock.current = true;
     setPending(true);
     setPendingAction(mode);
@@ -177,14 +197,14 @@ function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderVal
       const result = await (mode === 'publish' ? (source ? source.publish(input) : api.publish(input)) : api.promote(input));
       if (!alive.current) return;
       if (result?.status === 'pending' && result?.activated === false) {
-        pendingName.current = input.key.name;
+        pendingChannelID.current = channelID(input.key);
         pendingRevision.current = input.expectedRevision;
         setProgress(`${mode === 'publish' ? 'Publishing' : mode === 'promote' ? 'Promoting' : 'Rolling back'} is in progress. Refresh releases to check activation.`);
         return;
       }
       if (result?.status === 'failed') throw new Error('The release failed to activate. Your selections are preserved.');
       const channel = activated(result, input.expectedRevision);
-      if (!channel || channelName(channel) !== input.key.name || (mode !== 'publish' && channel.activeBundleHash !== input.bundleHash)) throw new Error('The release has not been confirmed active. Reload its current state before trying again.');
+      if (!channel || channelID(channel.key) !== channelID(input.key) || (mode !== 'publish' && channel.activeBundleHash !== input.bundleHash)) throw new Error('The release has not been confirmed active. Reload its current state before trying again.');
       await refreshAfterActivation(channel, mode === 'publish' ? 'Release activated.' : mode === 'promote' ? `Promoted to ${input.key.name}.` : `Rolled back ${input.key.name}.`, result.bundle?.roots || (mode === 'rollback' ? chosenRollback.roots : roots));
     } catch (cause) {
       if (alive.current) setError(cause?.message || 'The release did not activate. Your selections are preserved.');
@@ -195,7 +215,11 @@ function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderVal
   };
   const rootChoices = [...candidates, ...roots.filter(root => !candidates.some(candidate => rootID(candidate) === rootID(root)))];
   const policyChoices = [...availablePolicies, ...policies.filter(policy => !availablePolicies.some(candidate => policyID(candidate) === policyID(policy)))];
+  const sameAudience = Boolean(channelKey.scope && current && publicAudience === (current.public === true) &&
+    policies.length === (current.policies || []).length && policies.every(policy =>
+      current.policies?.some(original => policyID(original) === policyID(policy))) && (publicAudience || policies.length > 0));
   const policiesAssignable = policies.every(policy => availablePolicies.some(candidate => policyID(candidate) === policyID(policy)));
+  const audienceValid = policyDenied ? sameAudience : publicAudience || policies.length > 0 && (sameAudience || policiesAssignable);
   const artifactGroups = [...new Set(rootChoices.map(artifactID))].map(id => ({id, choices:rootChoices.filter(root => artifactID(root) === id).sort((a,b) => Number(b.version)-Number(a.version))}));
   const filteredArtifacts = artifactGroups.filter(group => group.choices.some(root => `${artifactTitle(root)} ${root.kind} ${root.uri}`.toLocaleLowerCase().includes(artifactQuery.trim().toLocaleLowerCase())));
   const pageCount = Math.max(1, Math.ceil(filteredArtifacts.length / 25));
@@ -203,7 +227,8 @@ function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderVal
   const pageArtifacts = filteredArtifacts.slice(page * 25, (page + 1) * 25);
   const currentRootsKnown = !current?.activeBundleHash || Array.isArray(current?.bundle?.roots) || history.some(bundle => bundle.hash === current.activeBundleHash && Array.isArray(bundle.roots));
   const priorReleases = history.filter(bundle => bundle.hash !== current?.activeBundleHash);
-  const promotionChannels = channels.filter(channel => channelName(channel) !== selected);
+  const selectedTarget = selectedChannel(promotionTarget);
+  const promotionChannels = current ? channels.filter(channel => channelID(channel.key) !== selected && channel.key.namespace === current.key.namespace) : [];
 
   return <section className="forge-release-manager" aria-label="Releases">
     <h2>Releases</h2>
@@ -217,16 +242,23 @@ function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderVal
     <FormGroup label="Release channel" labelFor="release-channel">
       <HTMLSelect id="release-channel" fill value={selected} disabled={disabled || pending || loading || !inventoryReady} onChange={event => choose(event.target.value)}>
         <option value="">New release</option>
-        {channels.map(channel => <option key={channelName(channel)} value={channelName(channel)}>{channelName(channel)} · revision {channel.revision}</option>)}
+        {channels.map(channel => <option key={channelID(channel.key)} value={channelID(channel.key)}>{channelLabel(channel)} · revision {channel.revision}</option>)}
       </HTMLSelect>
     </FormGroup>
+    {!canPublishHere && <Callout intent="primary">
+      Select the {current.key.namespace} namespace to publish changes to this channel.
+      {onEditInNamespace && <Button onClick={async () => {
+        try { await onEditInNamespace(current.key); }
+        catch (cause) { if (alive.current) setError(cause?.message || 'Could not open the source namespace.'); }
+      }} disabled={disabled || pending || loading}>Edit assets in {current.key.namespace}</Button>}
+    </Callout>}
     <FormGroup label="Name" labelFor="release-name">
       <InputGroup id="release-name" value={name} disabled={disabled || pending || loading || Boolean(current)} onChange={event => { setName(event.target.value); setNotice(''); }}/>
     </FormGroup>
     <FormGroup label="Description" labelFor="release-description">
-      <TextArea id="release-description" fill value={description} disabled={disabled || pending || loading} onChange={event => { setDescription(event.target.value); setNotice(''); }}/>
+      <TextArea id="release-description" fill value={description} disabled={disabled || pending || loading || !canPublishHere} onChange={event => { setDescription(event.target.value); setNotice(''); }}/>
     </FormGroup>
-    <fieldset disabled={disabled || pending || loading || !inventoryReady}><legend>Who can use this?</legend>
+    <fieldset disabled={disabled || pending || loading || !inventoryReady || !canPublishHere || policyDenied}><legend>Who can use this?</legend>
       <FormGroup label="Audience" labelFor="release-audience">
         <HTMLSelect id="release-audience" fill value={publicAudience?'public':'policies'} onChange={event=>{setPublicAudience(event.target.value==='public');setNotice('');}}>
           <option value="policies">Selected policy members</option><option value="public">Public</option>
@@ -234,17 +266,18 @@ function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderVal
       </FormGroup>
       {publicAudience?<p>Anyone can read the published contents. Editing and publishing still require permission.</p>:policyChoices.length ? policyChoices.map(policy => <label key={policyID(policy)} className="forge-release-manager-choice">
         <input type="checkbox" checked={policies.some(item => policyID(item) === policyID(policy))} disabled={!availablePolicies.some(candidate => policyID(candidate) === policyID(policy)) && !policies.some(item => policyID(item) === policyID(policy))} onChange={() => toggle(policies, setPolicies, policy, policyID)}/>
-        <span>{policyLabel(policy)}{!availablePolicies.some(candidate => policyID(candidate) === policyID(policy)) ? ' · Unavailable for new releases' : ''}</span>
-      </label>) : !error && <p>No policies are available for this release. Create an account policy in Security, then reload.</p>}
+        <span>{policyLabel(policy)}{!policyDenied && !availablePolicies.some(candidate => policyID(candidate) === policyID(policy)) ? ' · Unavailable for new releases' : ''}</span>
+      </label>) : !error && !policyDenied && <p>No policies are available for this release. Create an account policy in Security, then reload.</p>}
     </fieldset>
-    {!publicAudience && !policiesAssignable && <Callout intent="warning">Remove unavailable policies before publishing. The server will verify every chosen policy again.</Callout>}
+    {policyDenied && <Callout>{current ? 'The current audience is retained when you publish asset changes.' : 'Policy access is required to create a release.'}</Callout>}
+    {!policyDenied && !publicAudience && !sameAudience && !policiesAssignable && <Callout intent="warning">Remove unavailable policies before publishing. The server will verify every chosen policy again.</Callout>}
     {publicationSource && <FormGroup label="Release contents" labelFor="release-contents">
-      <HTMLSelect id="release-contents" fill value={usePublicationSource ? 'source' : 'artifacts'} disabled={disabled || pending || loading || !inventoryReady} onChange={event => {setUsePublicationSource(event.target.value === 'source');setError('');setNotice('');}}>
+      <HTMLSelect id="release-contents" fill value={usePublicationSource ? 'source' : 'artifacts'} disabled={disabled || pending || loading || !inventoryReady || !canPublishHere} onChange={event => {setUsePublicationSource(event.target.value === 'source');setError('');setNotice('');}}>
         <option value="artifacts">Stamped artifacts</option>
         <option value="source">{publicationSource.label}</option>
       </HTMLSelect>
     </FormGroup>}
-    {source ? source.render({disabled:disabled || pending || loading || !inventoryReady}) : <fieldset disabled={disabled || pending || loading || !inventoryReady}><legend>Included artifacts</legend>
+    {source ? source.render({disabled:disabled || pending || loading || !inventoryReady || !canPublishHere}) : <fieldset disabled={disabled || pending || loading || !inventoryReady || !canPublishHere}><legend>Included artifacts</legend>
       <FormGroup label="Find artifacts" labelFor="release-artifact-query"><InputGroup id="release-artifact-query" type="search" value={artifactQuery} onChange={event=>{setArtifactQuery(event.target.value);setArtifactPage(0);}} placeholder="Search name, type or URI"/></FormGroup>
       <p role="status">{filteredArtifacts.length} artifacts · {roots.length} included · Page {page+1} of {pageCount}</p>
       {pageArtifacts.length ? pageArtifacts.map(({id, choices}, index) => {
@@ -271,23 +304,23 @@ function ScopedReleaseManager({api, channelKey, disabled, onActivated, renderVal
       {!!policies.length && <ul>{policies.map(policy => <li key={policyID(policy)}>{policyLabel(policy)} · {policy.resource?.kind}:{policy.resource?.id} · resource v{policy.resource?.version} · policy revision {policy.revision}</li>)}</ul>}
       {!source && !!roots.length && <ul>{roots.map(root => <li key={rootID(root)}>{root.kind} · {root.uri} · revision {root.version} · hash <code title={root.hash}>{shortHash(root.hash)}</code></li>)}</ul>}
     </details>
-    <Button intent="primary" loading={pendingAction === 'publish'} disabled={disabled || pending || loading || !inventoryReady || !(source ? source.ready : currentRootsKnown && roots.length) || !name.trim() || (!publicAudience && (!policiesAssignable || !policies.length))} onClick={() => submit('publish')}>Publish</Button>
+    <Button intent="primary" loading={pendingAction === 'publish'} disabled={disabled || pending || loading || !inventoryReady || !canPublishHere || !(source ? source.ready : currentRootsKnown && roots.length) || !name.trim() || !audienceValid} onClick={() => submit('publish')}>Publish</Button>
     {current && <section aria-label="Promotion and rollback">
       <h3>Promotion and rollback</h3>
       <FormGroup label="Promote to…" labelFor="release-promotion-target">
         <HTMLSelect id="release-promotion-target" fill value={promotionTarget} disabled={disabled || pending || loading || !inventoryReady || !promotionChannels.length} onChange={event => setPromotionTarget(event.target.value)}>
           <option value="">Choose a channel</option>
-          {promotionChannels.map(channel => <option key={channelName(channel)} value={channelName(channel)}>{channelName(channel)}{channel.description ? ` · ${channel.description}` : ''}</option>)}
+          {promotionChannels.map(channel => <option key={channelID(channel.key)} value={channelID(channel.key)}>{channelLabel(channel)}{channel.description ? ` · ${channel.description}` : ''}</option>)}
         </HTMLSelect>
       </FormGroup>
-      <Button disabled={disabled || pending || loading || !inventoryReady || !promotionTarget || !current.activeBundleHash} loading={pendingAction === 'promote'} onClick={() => submit('promote')}>Promote to {promotionTarget || 'channel'}</Button>
+      <Button disabled={disabled || pending || loading || !inventoryReady || !promotionTarget || !current.activeBundleHash} loading={pendingAction === 'promote'} onClick={() => submit('promote')}>Promote to {selectedTarget ? channelLabel(selectedTarget) : 'channel'}</Button>
       <FormGroup label="Roll back to…" labelFor="release-rollback-target">
         <HTMLSelect id="release-rollback-target" fill value={rollbackHash} disabled={disabled || pending || loading || !inventoryReady || !priorReleases.length} onChange={event => setRollbackHash(event.target.value)}>
           <option value="">Choose a prior release</option>
           {priorReleases.map(bundle => <option key={bundle.hash} value={bundle.hash}>{historyLabel(bundle)}</option>)}
         </HTMLSelect>
       </FormGroup>
-      <Button disabled={disabled || pending || loading || !inventoryReady || !rollbackHash} loading={pendingAction === 'rollback'} onClick={() => submit('rollback')}>Roll back {selected}</Button>
+      <Button disabled={disabled || pending || loading || !inventoryReady || !rollbackHash} loading={pendingAction === 'rollback'} onClick={() => submit('rollback')}>Roll back {channelLabel(current)}</Button>
     </section>}
   </section>;
 }

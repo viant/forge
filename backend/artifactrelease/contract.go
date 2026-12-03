@@ -36,6 +36,7 @@ type Key struct {
 	Workspace string `json:"workspace"`
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
+	Scope     string `json:"scope,omitempty"`
 }
 
 func (k Key) Valid() bool {
@@ -44,7 +45,7 @@ func (k Key) Valid() bool {
 			return false
 		}
 	}
-	return validName(k.Namespace) && validName(k.Name)
+	return (k.Scope == "" || k.Scope == ScopeNamespace) && validName(k.Namespace) && validName(k.Name)
 }
 
 // Bundle contains exact producer-published revisions, including their payload

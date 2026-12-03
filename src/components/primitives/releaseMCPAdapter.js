@@ -18,9 +18,11 @@ const array = (value, field) => {
 
 // callTool is the Studio's existing authenticated MCP transport. The verified
 // actor and account scope remain server-owned; only namespace/name go on wire.
-export function createReleaseMCPAdapter({callTool, namespace, listPolicies}) {
+export function createReleaseMCPAdapter({callTool, namespace, scope = '', listPolicies}) {
   if (typeof callTool !== 'function' || typeof listPolicies !== 'function' || !namespace) throw new TypeError('An authenticated release adapter and selected namespace are required.');
-  const invoke = (method, input) => callTool(method, input);
+  if (!['','namespace','global'].includes(scope)) throw new TypeError('Invalid release scope.');
+  const invoke = (method, input) => callTool(method, scope ? {...input,scope} : input);
+  const source = key => scope === 'global' ? {sourceNamespace:key.namespace} : {};
   return {
     async list() {
       const result = await invoke('releases/list',{namespace});
@@ -35,13 +37,14 @@ export function createReleaseMCPAdapter({callTool, namespace, listPolicies}) {
       return Array.isArray(result) ? result : array(result,'policies');
     },
     publish(input) {
+      if (scope === 'global' && input.key.namespace !== namespace) throw new Error('Select the source namespace before publishing this channel.');
       return invoke('releases/publish',{namespace,name:input.key.name,description:input.description,roots:input.roots,...(input.public?{public:true}:{}),policies:input.policies,expectedRevision:input.expectedRevision});
     },
     promote(input) {
-      return invoke('releases/promote',{namespace,name:input.key.name,bundleHash:input.bundleHash,expectedRevision:input.expectedRevision});
+      return invoke('releases/promote',{namespace,...source(input.key),name:input.key.name,bundleHash:input.bundleHash,expectedRevision:input.expectedRevision});
     },
     async history(key) {
-      const result = await invoke('releases/history',{namespace,name:key.name});
+      const result = await invoke('releases/history',{namespace,...source(key),name:key.name});
       return array(result,'entries').filter(item => item.status === 'active').map(item => ({hash:item.bundleHash,revision:item.revision,description:item.description,activatedAt:item.appliedAt || item.createdAt}));
     },
   };

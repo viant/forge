@@ -366,3 +366,96 @@ it('publishes an explicit public audience without requiring or sending named pol
     expect(adapter.publish).toHaveBeenCalledWith(expect.objectContaining({public:true,policies:[]}));
   }finally{await view.close();}
 });
+
+
+it('distinguishes global channels with the same name and routes rollback to the selected origin',async()=>{
+  const remote={...channel,key:{...channel.key,namespace:'analytics'}};
+  const adapter=api({
+    list:vi.fn(async()=>[channel,remote,main]),
+    promote:vi.fn(async()=>({channel:{...remote,revision:5,activeBundleHash:'sha256:older'},status:'active',activated:true})),
+  });
+  const view=await render(adapter,{...scope,scope:'global'});
+  try{
+    const picker=view.host.querySelector('#release-channel');
+    const opts=[...picker.options];
+    expect(opts.map(opt=>opt.textContent)).toEqual(expect.arrayContaining(['poc · sales · revision 4','poc · analytics · revision 4']));
+    await select(picker,opts.find(opt=>opt.textContent.startsWith('poc · analytics')).value);
+    expect(adapter.history).toHaveBeenCalledWith(remote.key);
+    expect(button(view.host,'Publish').disabled).toBe(true);
+    expect(view.host.querySelector('#release-promotion-target').disabled).toBe(true);
+    await select(view.host.querySelector('#release-rollback-target'),'sha256:older');
+    await click(button(view.host,'Roll back poc · analytics'));
+    expect(adapter.promote).toHaveBeenCalledWith({key:remote.key,bundleHash:'sha256:older',expectedRevision:4});
+    expect(adapter.publish).not.toHaveBeenCalled();
+  }finally{await view.close();}
+});
+
+it.each(['namespace','global'])('edits the exact retained assets in a %s channel and keeps its stored audience',async scopeKind=>{
+  const nextRoot={...rootRef,uri:'window://sales/detail',title:'Detail'};
+  const removed={...rootRef,uri:'window://sales/summary',title:'Summary'};
+  const original={...channel,bundle:{roots:[olderRoot,removed]}};
+  const adapter=api({
+    list:vi.fn(async()=>[original]),
+    candidates:vi.fn(async()=>[rootRef,olderRoot,removed,nextRoot]),
+    policies:vi.fn(async()=>{throw Object.assign(new Error('Policy management forbidden'),{status:403});}),
+  });
+  const view=await render(adapter,{...scope,scope:scopeKind});
+  try {
+    const picker=view.host.querySelector('#release-channel');
+    await select(picker,picker.options[1].value);
+    expect(view.host.querySelector('#release-audience').closest('fieldset').disabled).toBe(true);
+    const assetSelects=[...view.host.querySelectorAll('select[id^="release-artifact-"]')];
+    const [edit,remove,add]=assetSelects;
+    const option=(el,n)=>[...el.options].find(o=>o.textContent.startsWith('Revision '+n)).value;
+    await select(edit,option(edit,3)); await select(remove,''); await select(add,option(add,3));
+    await click(button(view.host,'Publish'));
+    expect(adapter.publish).toHaveBeenCalledOnce();
+    expect(adapter.publish.mock.calls[0][0]).toEqual(expect.objectContaining({
+      key:{...scope,scope:scopeKind,name:'poc'},expectedRevision:4,
+      roots:[rootRef,nextRoot].map(({uri,kind,version,hash})=>({uri,kind,version,hash})),
+      policies:[{resource:policy.resource,revision:7}],
+    }));
+  } finally {await view.close();}
+});
+
+it('opens a foreign channel for editing through the namespace owner and reloads the exact current revision',async()=>{
+  const remote={...channel,key:{...channel.key,namespace:'finance'}};
+  const refreshed={...remote,revision:8};
+  const initialAPI=api({list:vi.fn(async()=>[channel,remote])});
+  const targetAPI=api({list:vi.fn(async()=>[channel,refreshed])});
+  const switchOrigin=vi.fn();
+  const host=document.createElement('div'); document.body.append(host);
+  const root=createRoot(host);
+  try{
+    await act(async()=>root.render(<ReleaseManager channelKey={{...scope,scope:'global'}} api={initialAPI} onEditInNamespace={switchOrigin}/>));
+    const picker=host.querySelector('#release-channel');
+    await select(picker,[...picker.options].find(o=>o.textContent.includes('finance')).value);
+    await click(button(host,'Edit assets in finance'));
+    expect(switchOrigin).toHaveBeenCalledWith(remote.key);
+    expect(initialAPI.publish).not.toHaveBeenCalled();
+    await act(async()=>root.render(<ReleaseManager channelKey={{...scope,namespace:'finance',scope:'global'}} api={targetAPI} initialChannel={switchOrigin.mock.calls[0][0]} onEditInNamespace={switchOrigin}/>));
+    expect(targetAPI.candidates).toHaveBeenCalledOnce();
+    expect(targetAPI.policies).toHaveBeenCalledOnce();
+    expect(targetAPI.history).toHaveBeenCalledWith(refreshed.key);
+    expect(host.querySelector('#release-channel').selectedOptions[0].textContent).toContain('poc · finance · revision 8');
+    await click(button(host,'Publish'));
+    expect(targetAPI.publish).toHaveBeenCalledWith(expect.objectContaining({key:{...scope,namespace:'finance',scope:'global',name:'poc'},expectedRevision:8}));
+  } finally {await act(async()=>root.unmount());host.remove();}
+});
+
+it('keeps scoped creation unavailable after policy denial and reports service errors on inventory refresh',async()=>{
+  const scoped={...scope,scope:'namespace'};
+  const forbidden=api({policies:vi.fn(async()=>{throw Object.assign(new Error('denied'),{code:'forbidden'});})});
+  const view=await render(forbidden,scoped);
+  try{
+    await text(view.host.querySelector('#release-name'),'new-channel');
+    await include(view.host,3);
+    expect(view.host.querySelector('#release-audience').closest('fieldset').disabled).toBe(true);
+    expect(button(view.host,'Publish').disabled).toBe(true);
+    const down=api({list:vi.fn(async()=>[channel]),policies:vi.fn(async()=>{throw Object.assign(new Error('Policy service unavailable'),{status:503});})});
+    await view.update(down,scoped);
+    expect(view.host.querySelector('[role="alert"]').textContent).toContain('Policy service unavailable');
+    expect(button(view.host,'Publish').disabled).toBe(true);
+    expect(down.publish).not.toHaveBeenCalled();
+  } finally { await view.close(); }
+});

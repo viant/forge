@@ -43,3 +43,32 @@ test('adapter sends only namespace/name and exact references through authenticat
   assert.equal(JSON.stringify(calls).includes('trusted-account'),false);
   assert.equal(JSON.stringify(calls).includes('trusted-workspace'),false);
 });
+
+
+test('global release history and promotion retain active namespace and identify the selected origin',async()=>{
+  const calls=[];
+  const wire=async(method,input)=>{calls.push([method,input]); return {entries:[],channels:[],artifacts:[]};};
+  const api=createReleaseMCPAdapter({callTool:wire,namespace:'sales',scope:'global',listPolicies:async()=>[]});
+  const origin={...key,namespace:'operations'};
+  await api.list();
+  await api.candidates();
+  await api.history(origin);
+  await api.promote({key:origin,bundleHash:'abc',expectedRevision:3});
+  assert.deepEqual(calls,[
+    ['releases/list',{namespace:'sales',scope:'global'}],
+    ['releases/candidates',{namespace:'sales',scope:'global'}],
+    ['releases/history',{namespace:'sales',scope:'global',sourceNamespace:'operations',name:'poc'}],
+    ['releases/promote',{namespace:'sales',scope:'global',sourceNamespace:'operations',name:'poc',bundleHash:'abc',expectedRevision:3}],
+  ]);
+  assert.throws(()=>api.publish({key:origin}),/Select the source namespace/);
+});
+
+
+test('explicit namespace list is distinct from the legacy request shape',async()=>{
+  const adapter=createReleaseMCPAdapter({namespace,scope:'namespace',listPolicies:async()=>[],callTool:async(method,input)=>{
+    assert.equal(method,'releases/list');
+    assert.deepEqual(input,{namespace,scope:'namespace'});
+    return {channels:[]};
+  }});
+  assert.deepEqual(await adapter.list(),[]);
+});
