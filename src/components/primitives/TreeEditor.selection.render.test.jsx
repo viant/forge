@@ -3,8 +3,10 @@ import React, {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect, it} from 'vitest';
 import TreeEditor from './TreeEditor.jsx';
-import {inheritedTreeSelection, treeSelectionView, updateTreeSelection} from './treeEditorSelection.js';
+import {inheritedTreeSelection, leafSelectionIndex, leafTreeSelection, treeSelectionView, updateLeafTreeSelection, updateTreeSelection} from './treeEditorSelection.js';
 import fixture from '../../../testdata/tree-editor/inherited-selection.json';
+
+import leafFixture from '../../../testdata/tree-editor/leaf-selection.json';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -155,6 +157,66 @@ it('enforces provider sides, applies shown actions and preserves hidden draft se
     await click(button('Reset'));
     expect(form).toEqual(initial);
     expect(updates).toHaveLength(5);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+const leafSelectionSpec = {
+  defaultExpandedDepth: 2,
+  selectedField: 'targets',
+  excludedField: 'exclusions',
+  selectionPolicy: {
+    bindDraft: true,
+    includeWhen: {source: 'row', field: 'eligible', equals: true},
+    leafSelection: {exclusiveGroupField: 'group', exclusiveBranchField: 'branch'},
+  },
+};
+
+it('matches the cross-platform exclusive branch fixture', () => {
+  const index = leafSelectionIndex(treeSelectionView(leafFixture.nodes, leafSelectionSpec, {}, ''));
+  let selected = [];
+  for (const step of leafFixture.steps) {
+    selected = updateLeafTreeSelection(leafTreeSelection(index, selected), selected, {...step, mode: 'include'});
+    const state = leafTreeSelection(index, selected);
+    expect(selected).toEqual(step.selected);
+    expect(state.get('a-medium').mixedInclude).toBe(step.mediumMixed);
+    expect(state.get('a-high').include).toBe(step.highEnabled);
+  }
+});
+
+it('keeps filtered competitors locked and binds only eligible leaves', async () => {
+  let form = {targets: [], exclusions: [], unrelated: true};
+  const context = {signals: {collection: {value: leafFixture.nodes}}, handlers: {dataSource: {
+    getFormData: () => form,
+    setEditedFormData: ({values}) => { form = values; },
+  }}};
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const checkbox = label => [...host.querySelectorAll('label')]
+    .find(item => item.textContent.trim() === label)?.querySelector('input');
+  const click = async element => act(async () => element.click());
+  const search = async value => act(async () => {
+    const input = host.querySelector('[aria-label="Search tree options"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  try {
+    await act(async () => root.render(<TreeEditor container={{treeEditor: leafSelectionSpec}} context={context}/>));
+    expect(checkbox('Unavailable').disabled).toBe(true);
+    expect(checkbox('Empty branch').disabled).toBe(true);
+    await click(checkbox('First eligible'));
+    expect(checkbox('Medium A').indeterminate).toBe(true);
+    await search('High leaf');
+    expect(checkbox('High leaf').disabled).toBe(true);
+    await search('Medium A');
+    await click(checkbox('Medium A'));
+    expect(form).toEqual({targets: ['a-1', 'a-2'], exclusions: [], unrelated: true});
+    await click(checkbox('Medium A'));
+    expect(form.targets).toEqual([]);
+    await search('High leaf');
+    expect(checkbox('High leaf').disabled).toBe(false);
   } finally {
     await act(async () => root.unmount());
     host.remove();

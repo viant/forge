@@ -44,7 +44,7 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
     val dataSourceRef = spec.dataSourceRef ?: container.dataSourceRef ?: inheritedDataSourceRef ?: return
     val context = window.contextOrNull(dataSourceRef) ?: return
     val nodes by context.collection.flow.collectAsState(initial = context.collection.peek())
-    val inherited = spec.selectionPolicy?.inheritSelection == true
+    val inherited = spec.selectionPolicy?.usesHierarchy == true
     val bindDraft = inherited && spec.selectionPolicy?.bindDraft == true
     val hierarchy = remember(nodes, spec) { if (inherited) TreeSelectionHierarchy(nodes, spec) else null }
     val dialog = LocalDialogPresentation.current
@@ -104,7 +104,7 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
                 if (state != null) {
                     InheritedTreeCheckbox("Include ${row.label}", state.effective == TreeSelectionSide.Include,
                         state.mixedInclude, row.matchesSearch && state.canInclude) { edit(row.id, TreeSelectionSide.Include, it) }
-                    if (spec.selectionMode.equals("includeExclude", true)) {
+                    if (spec.selectionPolicy?.leafSelection == null && spec.selectionMode.equals("includeExclude", true)) {
                         InheritedTreeCheckbox("Exclude ${row.label}", state.effective == TreeSelectionSide.Exclude,
                             state.mixedExclude, row.matchesSearch && state.canExclude) { edit(row.id, TreeSelectionSide.Exclude, it) }
                     }
@@ -158,7 +158,7 @@ private data class AndroidTreeRow(val id: String, val label: String, val depth: 
 
 private fun flattenTree(nodes: List<Map<String, Any?>>, spec: TreeEditorSpec, expanded: Set<String>, search: String): List<AndroidTreeRow> {
     val result = mutableListOf<AndroidTreeRow>()
-    val inherited = spec.selectionPolicy?.inheritSelection == true
+    val inherited = spec.selectionPolicy?.usesHierarchy == true
     val query = if (inherited) search.trim() else search
     fun visit(rows: List<Map<String, Any?>>, depth: Int) {
         rows.forEach { row ->
@@ -181,7 +181,7 @@ private fun flattenTree(nodes: List<Map<String, Any?>>, spec: TreeEditorSpec, ex
 
 private fun hydrateTree(nodes: List<Map<String, Any?>>, spec: TreeEditorSpec): Triple<Set<String>, Set<String>, Set<String>> {
     val selected = mutableSetOf<String>(); val excluded = mutableSetOf<String>(); val expanded = mutableSetOf<String>()
-    val inherited = spec.selectionPolicy?.inheritSelection == true
+    val inherited = spec.selectionPolicy?.usesHierarchy == true
     fun visit(rows: List<Map<String, Any?>>, depth: Int) {
         rows.forEach { row ->
             val id = if (inherited) treeSelectionIdentity(row, spec) else treeIdentity(row, spec)

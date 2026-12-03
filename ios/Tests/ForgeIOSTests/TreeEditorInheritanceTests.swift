@@ -79,3 +79,46 @@ extension TreeEditorInheritanceTests {
         XCTAssertEqual(stored, expected)
     }
 }
+
+extension TreeEditorInheritanceTests {
+    func testLeafSelectionPublishesOnlyEligibleLeavesAndPreservesTheDraft() async throws {
+        struct Scenario: Decodable {
+            struct Step: Decodable {
+                let id: String
+                let checked: Bool
+                let selected: [String]
+                let mediumMixed, highEnabled: Bool
+            }
+            let nodes: [[String: JSONValue]]
+            let steps: [Step]
+        }
+        let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
+        let scenario = try JSONDecoder().decode(Scenario.self, from: Data(contentsOf: root.appendingPathComponent("testdata/tree-editor/leaf-selection.json")))
+        let specJSON = #"{"selectedField":"choice.include","excludedField":"choice.exclude","selectionPolicy":{"bindDraft":true,"includeWhen":{"source":"row","field":"eligible","equals":true},"leafSelection":{"exclusiveGroupField":"group","exclusiveBranchField":"branch"}}}"#
+        let spec = try JSONDecoder().decode(TreeEditorSpec.self, from: Data(specJSON.utf8))
+        let hierarchy = TreeSelectionHierarchy(scenario.nodes, spec: spec)
+        let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(#"{"view":{"content":{}},"dataSource":{"draft":{}}}"#.utf8))
+        let runtime = ForgeRuntime()
+        let windowID = await runtime.openWindowInline(key: "leaf-tree", title: "Tree", metadata: metadata).id
+        await runtime.setDataSourceForm(windowID: windowID, dataSourceRef: "draft", values: ["choice": .object(["exclude": .array([.string("obsolete")]), "title": .string("Keep")])])
+        for step in scenario.steps {
+            await runtime.editTreeSelection(windowID: windowID, ref: "draft", spec: spec, hierarchy: hierarchy,
+                                            key: step.id, side: .include, checked: step.checked, dialog: nil)
+            let published = await runtime.dataSourceForm(windowID: windowID, dataSourceRef: "draft")
+            let stored = await runtime.formJSONValue(windowID: windowID, dataSourceRef: "draft")
+            XCTAssertEqual(published, stored)
+            let selected = spec.treeIDs(in: published, side: .include)
+            let excluded = spec.treeIDs(in: published, side: .exclude)
+            XCTAssertEqual(selected, Set(step.selected), step.id)
+            XCTAssertEqual(excluded, step.id == "empty-tier" ? Set(["obsolete"]) : [])
+            XCTAssertEqual(published["choice"]?.objectValue?["title"], .string("Keep"))
+            let states = hierarchy.states(selected: selected, excluded: excluded)
+            XCTAssertEqual(states["a-medium"]?.mixedInclude, step.mediumMixed, step.id)
+            XCTAssertEqual(states["a-high"]?.canInclude, step.highEnabled, step.id)
+        }
+        await runtime.editTreeSelection(windowID: windowID, ref: "draft", spec: spec, hierarchy: hierarchy,
+                                        key: "a-4", side: .include, checked: false, dialog: ("closed", UUID()))
+        let final = await runtime.formJSONValue(windowID: windowID, dataSourceRef: "draft")
+        XCTAssertEqual(spec.treeIDs(in: final, side: .include), Set(["b-1", "a-4"]))
+    }
+}

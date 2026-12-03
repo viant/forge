@@ -38,10 +38,14 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeE
         val include: Boolean,
         val exclude: Boolean,
         var end: Int,
+        val isLeaf: Boolean,
+        val group: String?,
+        val branch: String?,
     )
 
     private val nodes = mutableListOf<Node>()
     private val offsets = mutableMapOf<String, Int>()
+    private val leafPolicy = spec.selectionPolicy?.leafSelection
 
     init {
         val policy = spec.selectionPolicy
@@ -55,11 +59,15 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeE
                 val id = treeSelectionIdentity(row, spec) ?: continue
                 if (id in offsets) continue
                 val offset = nodes.size
+                val childItems = treeSelectionChildItems(row, spec)
+                fun field(selector: String) = SelectorUtil.resolve(row, selector)?.toString()?.takeIf(String::isNotBlank)
                 val node = Node(id, parent, include != null && evaluateDashboardCondition(include, row = row),
-                    exclude != null && evaluateDashboardCondition(exclude, row = row), offset + 1)
+                    exclude != null && evaluateDashboardCondition(exclude, row = row), offset + 1,
+                    childItems == null, leafPolicy?.let { field(it.exclusiveGroupField) },
+                    leafPolicy?.let { field(it.exclusiveBranchField) })
                 offsets[id] = offset
                 nodes += node
-                visit(treeSelectionChildren(row, spec), offset)
+                visit(childItems?.map(JsonUtil::asStringMap).orEmpty(), offset)
                 node.end = nodes.size
             }
         }
@@ -67,6 +75,10 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeE
     }
 
     fun states(selection: TreeSelection): Map<String, TreeSelectionState> {
+        if (leafPolicy != null) {
+            val active = activeBranches(selection.selected)
+            return nodes.indices.associate { index -> nodes[index].id to leafState(index, selection.selected, active).state }
+        }
         val states = mutableMapOf<String, TreeSelectionState>()
         for (node in nodes) {
             states[node.id] = state(node, node.parent?.let { states[nodes[it].id]?.effective }, selection)
@@ -82,6 +94,16 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeE
 
     fun toggle(selection: TreeSelection, id: String, side: TreeSelectionSide, checked: Boolean): TreeSelection {
         val offset = offsets[id] ?: return selection
+        if (leafPolicy != null) {
+            if (side != TreeSelectionSide.Include) return selection
+            val result = leafState(offset, selection.selected, activeBranches(selection.selected))
+            if (!result.state.canInclude) return selection
+            val selected = if (checked && !result.fullySelected) selection.selected + result.leaves
+                else (selection.selected - result.leaves).let {
+                    if (result.state.effective == TreeSelectionSide.Include) it - id else it
+                }
+            return TreeSelection(selected)
+        }
         fun current(index: Int): TreeSelectionState {
             val node = nodes[index]
             return state(node, node.parent?.let { current(it).effective }, selection)
@@ -100,6 +122,42 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeE
         // A direct click on a mixed row first clears both sides of its subtree.
         if (checked && !mixed) (if (side == TreeSelectionSide.Include) selected else excluded).add(id)
         return TreeSelection(selected, excluded)
+    }
+
+    private data class LeafState(val state: TreeSelectionState, val leaves: Set<String>, val fullySelected: Boolean)
+
+    private fun activeBranches(selected: Set<String>): Map<String, Set<String>> {
+        val result = mutableMapOf<String, MutableSet<String>>()
+        for (id in selected) {
+            val node = offsets[id]?.let(nodes::get) ?: continue
+            if (!node.isLeaf || !node.include || node.group == null || node.branch == null) continue
+            result.getOrPut(node.group) { mutableSetOf() }.add(node.branch)
+        }
+        return result
+    }
+
+    private fun leafState(index: Int, selected: Set<String>, active: Map<String, Set<String>>): LeafState {
+        val node = nodes[index]
+        val checked = node.isLeaf && node.id in selected
+        var selectedCount = 0
+        var compatible = true
+        val groups = mutableMapOf<String, String>()
+        val leaves = mutableSetOf<String>()
+        for (offset in index until node.end) {
+            val leaf = nodes[offset]
+            if (!leaf.isLeaf || !leaf.include) continue
+            if (leaf.id in selected) selectedCount++
+            val branches = active[leaf.group]
+            if (branches != null && (branches.size != 1 || leaf.branch !in branches)) continue
+            if (leaf.group != null && leaf.branch != null) {
+                val previous = groups.put(leaf.group, leaf.branch)
+                if (previous != null && previous != leaf.branch) compatible = false
+            }
+            leaves.add(leaf.id)
+        }
+        return LeafState(TreeSelectionState(if (checked) TreeSelectionSide.Include else null,
+            node.include && ((compatible && leaves.isNotEmpty()) || checked), false,
+            mixedInclude = !node.isLeaf && selectedCount > 0), leaves, selectedCount > 0 && selectedCount == leaves.size)
     }
 
     private fun state(node: Node, inherited: TreeSelectionSide?, selection: TreeSelection): TreeSelectionState {
@@ -129,4 +187,7 @@ internal fun treeSelectionIdentity(row: Map<String, Any?>, spec: TreeEditorSpec)
     SelectorUtil.resolve(row, spec.identityField ?: "id")?.toString()?.takeIf(String::isNotBlank)
 
 internal fun treeSelectionChildren(row: Map<String, Any?>, spec: TreeEditorSpec): List<Map<String, Any?>> =
-    (SelectorUtil.resolve(row, spec.childrenField ?: "children") as? List<*>)?.map(JsonUtil::asStringMap).orEmpty()
+    treeSelectionChildItems(row, spec)?.map(JsonUtil::asStringMap).orEmpty()
+
+private fun treeSelectionChildItems(row: Map<String, Any?>, spec: TreeEditorSpec): List<*>? =
+    SelectorUtil.resolve(row, spec.childrenField ?: "children") as? List<*>

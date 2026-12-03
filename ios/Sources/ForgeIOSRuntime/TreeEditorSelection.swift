@@ -5,6 +5,14 @@ public struct TreeEditorSelectionPolicy: Codable, Sendable {
     public let excludeWhen: DashboardConditionDef?
     public let inheritSelection: Bool?
     public let bindDraft: Bool?
+    public let leafSelection: TreeEditorLeafSelectionPolicy?
+
+    package var usesHierarchy: Bool { inheritSelection == true || leafSelection != nil }
+}
+
+public struct TreeEditorLeafSelectionPolicy: Codable, Sendable {
+    public let exclusiveGroupField: String
+    public let exclusiveBranchField: String
 }
 
 package enum TreeSelectionSide: String { case include, exclude }
@@ -25,12 +33,18 @@ package struct TreeSelectionHierarchy {
         var end: Int
         let include: Bool
         let exclude: Bool
+        let isLeaf: Bool
+        let group: String?
+        let branch: String?
     }
     private var nodes: [Node] = []
     private var offsets: [String: Int] = [:]
+    private let leafSelection: Bool
 
     package init(_ rows: [[String: JSONValue]], spec: TreeEditorSpec) {
         let policy = spec.selectionPolicy
+        let leafPolicy = policy?.leafSelection
+        leafSelection = leafPolicy != nil
         func rowPredicate(_ condition: DashboardConditionDef?) -> Bool {
             guard let condition, condition.dataSourceRef == nil else { return false }
             let children = condition.all + condition.any + [condition.not].compactMap { $0 }
@@ -49,8 +63,14 @@ package struct TreeSelectionHierarchy {
                 guard let id = Self.identity(row, spec: spec), offsets[id] == nil else { continue }
                 let offset = nodes.count
                 offsets[id] = offset
-                nodes.append(Node(id: id, parent: parent, end: offset + 1, include: allowed(include, row), exclude: allowed(exclude, row)))
-                visit(Self.children(row, spec: spec), parent: offset)
+                let childItems = Self.childItems(row, spec: spec)
+                func field(_ selector: String) -> String? {
+                    JSONValue(any: SelectorUtil.resolve(JSONValue.object(row), selector: selector)).flatMap(primitiveIdentityString)
+                }
+                nodes.append(Node(id: id, parent: parent, end: offset + 1, include: allowed(include, row), exclude: allowed(exclude, row),
+                                  isLeaf: childItems == nil, group: leafPolicy.flatMap { field($0.exclusiveGroupField) },
+                                  branch: leafPolicy.flatMap { field($0.exclusiveBranchField) }))
+                visit(childItems?.compactMap(\.objectValue) ?? [], parent: offset)
                 nodes[offset].end = nodes.count
             }
         }
@@ -64,12 +84,22 @@ package struct TreeSelectionHierarchy {
     }
 
     package static func children(_ row: [String: JSONValue], spec: TreeEditorSpec) -> [[String: JSONValue]] {
+        childItems(row, spec: spec)?.compactMap(\.objectValue) ?? []
+    }
+
+    private static func childItems(_ row: [String: JSONValue], spec: TreeEditorSpec) -> [JSONValue]? {
         let field = spec.childrenField ?? "children"
         let value = row[field] ?? (field.contains(".") ? JSONValue(any: SelectorUtil.resolve(JSONValue.object(row), selector: field)) : nil)
-        return value?.arrayValue?.compactMap(\.objectValue) ?? []
+        return value?.arrayValue
     }
 
     package func states(selected: Set<String>, excluded: Set<String>) -> [String: TreeSelectionState] {
+        if leafSelection {
+            let active = activeBranches(selected)
+            return Dictionary(uniqueKeysWithValues: nodes.indices.map { index in
+                (nodes[index].id, leafState(at: index, selected: selected, active: active).state)
+            })
+        }
         var states: [String: TreeSelectionState] = [:]
         for node in nodes {
             let inherited = node.parent.flatMap { states[nodes[$0].id]?.effective }
@@ -89,7 +119,21 @@ package struct TreeSelectionHierarchy {
     }
 
     package func toggle(_ id: String, side: TreeSelectionSide, checked: Bool, selected: inout Set<String>, excluded: inout Set<String>) {
-        guard let start = offsets[id], let state = states(selected: selected, excluded: excluded)[id],
+        guard let start = offsets[id] else { return }
+        if leafSelection {
+            guard side == .include else { return }
+            let result = leafState(at: start, selected: selected, active: activeBranches(selected))
+            guard result.state.canInclude else { return }
+            if checked && !result.fullySelected {
+                selected.formUnion(result.leaves)
+            } else {
+                selected.subtract(result.leaves)
+                if result.state.effective == .include { selected.remove(id) }
+            }
+            excluded.removeAll()
+            return
+        }
+        guard let state = states(selected: selected, excluded: excluded)[id],
               side == .include ? state.canInclude : state.canExclude else { return }
         for node in nodes[start..<nodes[start].end] {
             selected.remove(node.id)
@@ -98,6 +142,41 @@ package struct TreeSelectionHierarchy {
         if checked && !state.mixedInclude && !state.mixedExclude {
             if side == .include { selected.insert(id) } else { excluded.insert(id) }
         }
+    }
+
+    private func activeBranches(_ selected: Set<String>) -> [String: Set<String>] {
+        var result: [String: Set<String>] = [:]
+        for id in selected {
+            guard let index = offsets[id] else { continue }
+            let node = nodes[index]
+            guard node.isLeaf, node.include, let group = node.group, let branch = node.branch else { continue }
+            result[group, default: []].insert(branch)
+        }
+        return result
+    }
+
+    private func leafState(at index: Int, selected: Set<String>, active: [String: Set<String>])
+        -> (state: TreeSelectionState, leaves: [String], fullySelected: Bool) {
+        let node = nodes[index]
+        let checked = node.isLeaf && selected.contains(node.id)
+        var selectedCount = 0
+        var compatible = true
+        var groups: [String: String] = [:]
+        var leaves: [String] = []
+        for leaf in nodes[index..<node.end] where leaf.isLeaf && leaf.include {
+            if selected.contains(leaf.id) { selectedCount += 1 }
+            if let group = leaf.group, let branches = active[group],
+               branches.count != 1 || leaf.branch.map(branches.contains) != true { continue }
+            if let group = leaf.group, let branch = leaf.branch,
+               let previous = groups.updateValue(branch, forKey: group), previous != branch {
+                compatible = false
+            }
+            leaves.append(leaf.id)
+        }
+        let state = TreeSelectionState(effective: checked ? .include : nil,
+                                       canInclude: node.include && ((compatible && !leaves.isEmpty) || checked),
+                                       canExclude: false, mixedInclude: !node.isLeaf && selectedCount > 0)
+        return (state, leaves, selectedCount > 0 && selectedCount == leaves.count)
     }
 }
 

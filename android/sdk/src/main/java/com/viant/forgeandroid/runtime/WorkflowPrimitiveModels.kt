@@ -235,8 +235,12 @@ data class PreparedSelectionDef(
     val includeWhen: DashboardConditionDef? = null,
     val excludeWhen: DashboardConditionDef? = null,
     val inheritSelection: Boolean? = null,
-    val bindDraft: Boolean? = null
-)
+    val bindDraft: Boolean? = null,
+    val leafSelection: TreeEditorLeafSelectionPolicy? = null,
+) {
+    internal val usesHierarchy: Boolean get() = inheritSelection == true || leafSelection != null
+}
+@Serializable data class TreeEditorLeafSelectionPolicy(val exclusiveGroupField: String, val exclusiveBranchField: String)
 @Serializable data class WizardSpec(val stateKey: String? = null, val steps: List<WizardStepSpec>, val submit: MutationCommandDef? = null)
 @Serializable data class WizardStepSpec(val id: String, val label: String, val containerId: String? = null, val visibleWhen: DashboardConditionDef? = null, val validWhen: DashboardConditionDef? = null)
 @Serializable data class UploadCollectionSpec(val accept: List<String> = emptyList(), val multiple: Boolean? = null, val maxFiles: Int? = null, val maxBytes: Long? = null, val transport: String? = null, val blobField: String? = null, val metadataField: String? = null, val emptyMessage: String? = null, val upload: MutationCommandDef)

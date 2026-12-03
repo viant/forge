@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.viant.forgeandroid.runtime.DataSourceDef
 import com.viant.forgeandroid.runtime.DialogDef
 import com.viant.forgeandroid.runtime.ForgeRuntime
@@ -87,6 +88,70 @@ class TreeEditorInheritanceTest {
             runtime.closeDialogPublic(window.windowId, "selection")
             staleClick()
             assertEquals(listOf("parent"), draft.peekForm()["excludedIds"])
+        }
+    }
+
+    @Test
+    fun leafCategoryWritesOnlyLeavesAndLocksOtherBranchesAcrossSearch() {
+        val window = runtime.windowContext("leaf-selection")
+        val dialog = JsonUtil.json.decodeFromString<DialogDef>(
+            """
+            {
+              "id":"leaf", "title":"Selection", "dataSourceRef":"draft", "fetchOnOpen":false,
+              "content":{"treeEditor":{
+                "defaultExpandedDepth":2,
+                "selectionPolicy":{
+                  "bindDraft":true,
+                  "includeWhen":{"source":"row","field":"eligible","equals":true},
+                  "leafSelection":{"exclusiveGroupField":"group","exclusiveBranchField":"branch"}
+                }
+              }}
+            }
+            """.trimIndent(),
+        )
+        fun leaf(id: String, name: String, group: String, branch: String, eligible: Boolean = true) =
+            mapOf("id" to id, "name" to name, "group" to group, "branch" to branch, "eligible" to eligible)
+        window.metadata.set(WindowMetadata(
+            dataSources = mapOf("draft" to DataSourceDef(autoFetch = false)),
+            dialogs = listOf(dialog),
+        ))
+        val draft = window.context("draft")
+        draft.collection.set(listOf(
+            mapOf("id" to "root", "name" to "Root", "children" to listOf(
+                leaf("category", "Category A", "g", "a") + ("children" to listOf(
+                    leaf("a1", "First", "g", "a"), leaf("a2", "Second", "g", "a"),
+                    leaf("disabled", "Unavailable", "g", "a", eligible = false),
+                )),
+                leaf("b1", "Sibling branch", "g", "b"),
+            )),
+            leaf("c1", "Independent", "h", "b"),
+            mapOf("id" to "empty-tier", "name" to "Empty branch", "eligible" to true, "children" to emptyList<Any>()),
+        ))
+        draft.setForm(mapOf("title" to "Original"))
+        runtime.openDialog(window.windowId, "leaf", emptyMap())
+        compose.setContent { MaterialTheme { DialogRenderer(runtime, window, listOf(dialog)) } }
+
+        val search = compose.onNodeWithText("Search")
+        search.performTextInput("Empty")
+        compose.onNodeWithContentDescription("Include Empty branch").assertIsNotEnabled()
+        search.performTextReplacement("Category")
+        compose.onNodeWithContentDescription("Include First").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Include Category A").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("a1", "a2"), draft.peekForm()["selectedIds"])
+            draft.setFormField("title", "Edited elsewhere")
+        }
+        search.performTextReplacement("Sibling")
+        compose.onNodeWithContentDescription("Include Sibling branch").assertIsNotEnabled()
+        search.performTextReplacement("Independent")
+        compose.onNodeWithContentDescription("Include Independent").assertIsEnabled().performClick()
+        search.performTextReplacement("Category")
+        compose.onNodeWithContentDescription("Include Category A").performClick()
+        search.performTextReplacement("Sibling")
+        compose.onNodeWithContentDescription("Include Sibling branch").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(mapOf("title" to "Edited elsewhere", "selectedIds" to listOf("b1", "c1"),
+                "excludedIds" to emptyList<String>()), draft.peekForm())
         }
     }
 }

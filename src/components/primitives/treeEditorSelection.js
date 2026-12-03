@@ -16,14 +16,20 @@ export function treeSelectionView(nodes, spec, context, query) {
   const visit = rows => (rows || []).map(row => {
     const id = String(resolveSelector(row, spec.identityField || 'id') ?? '');
     const matches = !search || String(resolveSelector(row, spec.labelField || 'name') ?? '').toLowerCase().includes(search);
+    const children = resolveSelector(row, spec.childrenField || 'children');
     const entry = {
       id,
+      ...(policy.leafSelection && {
+        group: resolveSelector(row, policy.leafSelection.exclusiveGroupField || '') || '',
+        branch: resolveSelector(row, policy.leafSelection.exclusiveBranchField || '') || '',
+        category: Array.isArray(children),
+      }),
       include: Boolean(id && matches && canInclude && evaluatePlainVisibleWhen(policy.includeWhen, context, row)),
       exclude: Boolean(id && matches && spec.selectionMode === 'includeExclude' && canExclude &&
         evaluatePlainVisibleWhen(policy.excludeWhen, context, row)),
     };
     byId.set(id, entry);
-    entry.children = visit(resolveSelector(row, spec.childrenField || 'children'));
+    entry.children = visit(children);
     return entry;
   });
   return {roots: visit(nodes), byId};
@@ -99,4 +105,67 @@ export function updateTreeSelection(view, selected, excluded, action, inherited)
     }
   }
   return {selected: [...include], excluded: [...exclude]};
+}
+
+export function leafSelectionIndex(view) {
+  const entries = new Map();
+  const collect = node => {
+    const leaves = node.category
+      ? node.children.flatMap(collect)
+      : node.include ? [node] : [];
+    entries.set(node.id, {...node, leaves});
+    return leaves;
+  };
+  view.roots.forEach(collect);
+  return entries;
+}
+
+export function leafTreeSelection(index, selected) {
+  const selectedIds = new Set(selected);
+  const activeBranches = new Map();
+  for (const id of selectedIds) {
+    const node = index.get(id);
+    if (!node?.group || !node.branch || node.category || !node.include) continue;
+    const branches = activeBranches.get(node.group) || new Set();
+    branches.add(node.branch);
+    activeBranches.set(node.group, branches);
+  }
+  const states = new Map();
+  for (const [id, node] of index) {
+    const leaves = node.leaves.filter(leaf => {
+      const branches = activeBranches.get(leaf.group);
+      return !branches?.size || (branches.size === 1 && branches.has(leaf.branch));
+    });
+    const selectedCount = node.leaves.filter(leaf => selectedIds.has(leaf.id)).length;
+    const fullySelected = selectedCount > 0 && selectedCount === leaves.length;
+    // A malformed category spanning competing branches cannot pick a tier for the user.
+    const groups = new Map();
+    const compatible = leaves.every(leaf => {
+      if (!leaf.group || !leaf.branch) return true;
+      const branch = groups.get(leaf.group);
+      groups.set(leaf.group, leaf.branch);
+      return !branch || branch === leaf.branch;
+    });
+    states.set(id, {
+      include: node.include && ((compatible && leaves.length > 0) || (!node.category && selectedIds.has(id))),
+      effective: !node.category && selectedIds.has(id) ? 'include' : null,
+      mixedInclude: node.category && selectedCount > 0,
+      fullySelected,
+      leaves,
+    });
+  }
+  return states;
+}
+
+export function updateLeafTreeSelection(states, selected, action) {
+  const state = states.get(action.id);
+  if (!state?.include || action.mode !== 'include') return selected;
+  const next = new Set(selected);
+  const checked = action.checked && !state.fullySelected;
+  if (!checked && state.effective === 'include') next.delete(action.id);
+  for (const leaf of state.leaves) {
+    if (checked) next.add(leaf.id);
+    else next.delete(leaf.id);
+  }
+  return [...next];
 }

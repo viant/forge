@@ -1,0 +1,29 @@
+{
+  "nodes": [
+    {"id":"root-a","name":"Root A","children":[
+      {"id":"a-medium","name":"Medium A","group":"root-a","branch":"medium","eligible":true,"children":[
+        {"id":"a-1","name":"First eligible","group":"root-a","branch":"medium","eligible":true},
+        {"id":"a-2","name":"Second eligible","group":"root-a","branch":"medium","eligible":true},
+        {"id":"a-3","name":"Unavailable","group":"root-a","branch":"medium","eligible":false}
+      ]},
+      {"id":"a-high","name":"High A","group":"root-a","branch":"high","eligible":true,"children":[
+        {"id":"a-4","name":"High leaf","group":"root-a","branch":"high","eligible":true}
+      ]}
+    ]},
+    {"id":"empty-tier","name":"Empty branch","eligible":true,"children":[]},
+    {"id":"root-b","name":"Root B","children":[
+      {"id":"b-medium","name":"Medium B","group":"root-b","branch":"medium","eligible":true,"children":[
+        {"id":"b-1","name":"Other root","group":"root-b","branch":"medium","eligible":true}
+      ]}
+    ]}
+  ],
+  "steps": [
+    {"id":"empty-tier","checked":true,"selected":[],"mediumMixed":false,"highEnabled":true},
+    {"id":"a-1","checked":true,"selected":["a-1"],"mediumMixed":true,"highEnabled":false},
+    {"id":"a-medium","checked":true,"selected":["a-1","a-2"],"mediumMixed":true,"highEnabled":false},
+    {"id":"a-high","checked":true,"selected":["a-1","a-2"],"mediumMixed":true,"highEnabled":false},
+    {"id":"b-medium","checked":true,"selected":["a-1","a-2","b-1"],"mediumMixed":true,"highEnabled":false},
+    {"id":"a-medium","checked":true,"selected":["b-1"],"mediumMixed":false,"highEnabled":true},
+    {"id":"a-4","checked":true,"selected":["b-1","a-4"],"mediumMixed":false,"highEnabled":true}
+  ]
+}

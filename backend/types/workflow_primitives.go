@@ -248,11 +248,17 @@ type TreeEditorSpec struct {
 }
 
 type TreeEditorSelectionPolicy struct {
-	IncludeWhen      map[string]interface{} `json:"includeWhen,omitempty" yaml:"includeWhen,omitempty"`
-	ExcludeWhen      map[string]interface{} `json:"excludeWhen,omitempty" yaml:"excludeWhen,omitempty"`
-	ShownActions     bool                   `json:"shownActions,omitempty" yaml:"shownActions,omitempty"`
-	BindDraft        bool                   `json:"bindDraft,omitempty" yaml:"bindDraft,omitempty"`
-	InheritSelection bool                   `json:"inheritSelection,omitempty" yaml:"inheritSelection,omitempty"`
+	IncludeWhen      map[string]interface{}   `json:"includeWhen,omitempty" yaml:"includeWhen,omitempty"`
+	ExcludeWhen      map[string]interface{}   `json:"excludeWhen,omitempty" yaml:"excludeWhen,omitempty"`
+	ShownActions     bool                     `json:"shownActions,omitempty" yaml:"shownActions,omitempty"`
+	BindDraft        bool                     `json:"bindDraft,omitempty" yaml:"bindDraft,omitempty"`
+	InheritSelection bool                     `json:"inheritSelection,omitempty" yaml:"inheritSelection,omitempty"`
+	LeafSelection    *TreeEditorLeafSelection `json:"leafSelection,omitempty" yaml:"leafSelection,omitempty"`
+}
+
+type TreeEditorLeafSelection struct {
+	ExclusiveGroupField  string `json:"exclusiveGroupField,omitempty" yaml:"exclusiveGroupField,omitempty"`
+	ExclusiveBranchField string `json:"exclusiveBranchField,omitempty" yaml:"exclusiveBranchField,omitempty"`
 }
 
 type WizardSpec struct {

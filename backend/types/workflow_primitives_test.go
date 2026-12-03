@@ -284,3 +284,25 @@ func TestMutationCommandResultState(t *testing.T) {
 		}
 	}
 }
+
+func TestLeafSelectionContractRoundTrip(t *testing.T) {
+	var authored TreeEditorSpec
+	if err := yaml.Unmarshal([]byte("selectionPolicy:\n  bindDraft: true\n  leafSelection: {exclusiveGroupField: group, exclusiveBranchField: branch}\n"), &authored); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(authored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compiled TreeEditorSpec
+	if err := json.Unmarshal(raw, &compiled); err != nil {
+		t.Fatal(err)
+	}
+	policy := compiled.SelectionPolicy
+	if policy == nil || !policy.BindDraft || policy.InheritSelection || policy.LeafSelection == nil {
+		t.Fatalf("lost the opt-in leaf policy: %s", raw)
+	}
+	if policy.LeafSelection.ExclusiveGroupField != "group" || policy.LeafSelection.ExclusiveBranchField != "branch" {
+		t.Fatalf("lost group or branch identity: %s", raw)
+	}
+}

@@ -40,10 +40,10 @@ struct TreeEditorRenderer: View {
                         if let state = states?[row.id] {
                             Text(row.label)
                             inheritedChoice(row, side: .include, state: state)
-                            if spec.selectionMode?.lowercased() == "includeexclude" {
+                            if spec.selectionPolicy?.leafSelection == nil && spec.selectionMode?.lowercased() == "includeexclude" {
                                 inheritedChoice(row, side: .exclude, state: state)
                             }
-                        } else if spec.selectionPolicy?.inheritSelection == true {
+                        } else if spec.selectionPolicy?.usesHierarchy == true {
                             Text(row.label).foregroundStyle(.secondary)
                         } else if spec.selectionMode?.lowercased() == "includeexclude" {
                             Picker(row.label, selection: includeExcludeBinding(row.id)) {
@@ -74,7 +74,7 @@ struct TreeEditorRenderer: View {
         }
         .task(id: "\(window.windowID)#\(dataSourceRef)") { await observeNodes() }
         .task(id: "\(window.windowID)#\(dataSourceRef)#\(dialogPresentation?.presentation.uuidString ?? "")") {
-            guard spec.selectionPolicy?.inheritSelection == true, spec.selectionPolicy?.bindDraft == true else { return }
+            guard spec.selectionPolicy?.usesHierarchy == true, spec.selectionPolicy?.bindDraft == true else { return }
             boundFormReady = false
             let forms = await runtime.dataSourceFormUpdates(windowID: window.windowID, dataSourceRef: dataSourceRef)
             for await form in forms {
@@ -110,7 +110,8 @@ struct TreeEditorRenderer: View {
         } label: {
             Label(title, systemImage: isOn ? "checkmark.square" : mixed ? "minus.square" : "square")
         }
-        .disabled(writingSelection || !(side == .include ? state.canInclude : state.canExclude) || (spec.selectionPolicy?.bindDraft == true && !boundFormReady))
+        .disabled(writingSelection || !row.matchesSearch || !(side == .include ? state.canInclude : state.canExclude)
+                  || (spec.selectionPolicy?.bindDraft == true && !boundFormReady))
         .accessibilityLabel("\(title) \(row.label)")
         .accessibilityValue(isOn ? "Selected" : mixed ? "Mixed" : "Not selected")
     }
@@ -157,7 +158,7 @@ struct TreeEditorRenderer: View {
             if let field = spec.selectedField, row[field]?.boolValue == true { initialSelected.insert(key) }
             if let field = spec.excludedField, row[field]?.boolValue == true { initialExcluded.insert(key) }
         }
-        hierarchy = spec.selectionPolicy?.inheritSelection == true ? TreeSelectionHierarchy(nodes, spec: spec) : nil
+        hierarchy = spec.selectionPolicy?.usesHierarchy == true ? TreeSelectionHierarchy(nodes, spec: spec) : nil
         if expanded.isEmpty { expanded = initialExpanded }
         if hierarchy != nil && spec.selectionPolicy?.bindDraft == true { return }
         if selected.isEmpty { selected = initialSelected }
@@ -170,19 +171,27 @@ private struct TreeEditorRow: Identifiable {
     let label: String
     let depth: Int
     let hasChildren: Bool
+    let matchesSearch: Bool
 }
 
 private func flattenTree(_ nodes: [[String: JSONValue]], spec: TreeEditorSpec, expanded: Set<String>, search: String) -> [TreeEditorRow] {
     var result: [TreeEditorRow] = []
+    let leafSelection = spec.selectionPolicy?.leafSelection != nil
+    let query = leafSelection ? search.trimmingCharacters(in: .whitespacesAndNewlines) : search
     func visit(_ rows: [[String: JSONValue]], depth: Int) {
         for row in rows {
             guard let id = treeIdentity(row, spec: spec) else { continue }
             let label = treeLabel(row, spec: spec)
             let children = treeChildren(row, spec: spec)
-            if search.isEmpty || label.localizedCaseInsensitiveContains(search) {
-                result.append(TreeEditorRow(id: id, label: label, depth: depth, hasChildren: !children.isEmpty))
+            let matches = query.isEmpty || label.localizedCaseInsensitiveContains(query)
+            let position = result.count
+            if matches || leafSelection {
+                result.append(TreeEditorRow(id: id, label: label, depth: depth, hasChildren: !children.isEmpty, matchesSearch: matches))
             }
-            if expanded.contains(id) || !search.isEmpty { visit(children, depth: depth + 1) }
+            if expanded.contains(id) || !query.isEmpty || (leafSelection && spec.collapsible == false) {
+                visit(children, depth: depth + 1)
+            }
+            if leafSelection && !matches && result.count == position + 1 { result.removeLast() }
         }
     }
     visit(nodes, depth: 0)
@@ -202,5 +211,9 @@ private func treeIdentity(_ row: [String: JSONValue], spec: TreeEditorSpec) -> S
 }
 
 private func treeLabel(_ row: [String: JSONValue], spec: TreeEditorSpec) -> String {
-    row[spec.labelField ?? "label"]?.stringValue ?? treeIdentity(row, spec: spec) ?? "Item"
+    if spec.selectionPolicy?.leafSelection != nil {
+        return SelectorUtil.resolve(JSONValue.object(row), selector: spec.labelField ?? "name") as? String
+            ?? treeIdentity(row, spec: spec) ?? "Item"
+    }
+    return row[spec.labelField ?? "label"]?.stringValue ?? treeIdentity(row, spec: spec) ?? "Item"
 }

@@ -48,6 +48,42 @@ class TreeEditorInheritanceTest {
     }
 
     @Test
+    fun usesTheSharedLeafSelectionContractAndPreservesTheDraft() {
+        val fixture = JsonUtil.asStringMap(JsonUtil.elementToAny(Json.parseToJsonElement(
+            File("../../testdata/tree-editor/leaf-selection.json").readText(),
+        )))
+        val spec = JsonUtil.json.decodeFromString<TreeEditorSpec>(
+            """
+            {
+              "selectedField":"choice.include", "excludedField":"choice.exclude",
+              "selectionPolicy":{
+                "bindDraft":true,
+                "includeWhen":{"source":"row","field":"eligible","equals":true},
+                "leafSelection":{"exclusiveGroupField":"group","exclusiveBranchField":"branch"}
+              }
+            }
+            """.trimIndent(),
+        )
+        fun records(key: String) = (fixture[key] as List<*>).map(JsonUtil::asStringMap)
+        val hierarchy = TreeSelectionHierarchy(records("nodes"), spec)
+        var form: Map<String, Any?> = mapOf("choice" to mapOf("title" to "Keep", "exclude" to listOf("obsolete")))
+        for (step in records("steps")) {
+            val id = step.getValue("id") as String
+            val before = TreeSelection.readForm(form, spec)
+            val after = hierarchy.toggle(before, id, TreeSelectionSide.Include, step["checked"] == true)
+            form = after.writeForm(form, spec)
+
+            assertEquals(after, TreeSelection.readForm(form, spec))
+            assertEquals((step["selected"] as List<*>).toSet(), after.selected, id)
+            assertEquals(if (id == "empty-tier") setOf("obsolete") else emptySet(), after.excluded, id)
+            assertEquals("Keep", SelectorUtil.resolve(form, "choice.title"))
+            val states = hierarchy.states(after)
+            assertEquals(step["mediumMixed"], states.getValue("a-medium").mixedInclude, id)
+            assertEquals(step["highEnabled"], states.getValue("a-high").canInclude, id)
+        }
+    }
+
+    @Test
     fun appliesBothBoundSelectorsWhilePreservingSiblingValues() {
         val spec = TreeEditorSpec(selectedField = "selection.0.selected", excludedField = "selection.0.excluded")
         val form = mapOf("name" to "Original", "selection" to listOf(mapOf("label" to "Existing")))
