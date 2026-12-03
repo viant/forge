@@ -727,6 +727,9 @@
           "additionalProperties": {},
           "type": "object"
         },
+        "displayName": {
+          "type": "string"
+        },
         "emptyText": {
           "type": "string"
         },
@@ -2217,7 +2220,7 @@
           "type": "boolean"
         },
         "selectionRetention": {
-          "description": "SelectionRetention \"pages\" keeps selected rows when only the server page changes.",
+          "description": "SelectionRetention \"pages\" retains across pages in the same query. \"filters\"\nretains across server results with the same fixed datasource parameters.",
           "type": "string"
         },
         "selectors": {
@@ -3362,6 +3365,10 @@
         "fallbackOptionsDataSourceRef": {
           "type": "string"
         },
+        "field": {
+          "description": "Field retains the existing toolbar binding alias; DataField is canonical.",
+          "type": "string"
+        },
         "format": {
           "type": "string"
         },
@@ -3405,6 +3412,7 @@
           },
           "type": "array"
         },
+        "minWidth": {},
         "mutationCommand": {
           "$ref": "#/$defs/MutationCommand"
         },
@@ -3492,6 +3500,9 @@
         "valueMap": {
           "additionalProperties": {},
           "type": "object"
+        },
+        "variant": {
+          "type": "string"
         },
         "visibleWhen": {
           "additionalProperties": {},
@@ -4009,6 +4020,10 @@
         "reconcile": {
           "$ref": "#/$defs/ReconcileSpec"
         },
+        "recovery": {
+          "$ref": "#/$defs/MutationRecovery",
+          "description": "Recovery checks the original write through an authoritative reader when its receipt is unknown."
+        },
         "refresh": {
           "items": {
             "$ref": "#/$defs/RefreshSpec"
@@ -4042,7 +4057,18 @@
           "type": "string"
         },
         "settledFormPatch": {
-          "description": "SettledFormPatch projects an acknowledged verification result into the submitting dialog.",
+          "description": "SettledFormPatch names the action that projects verified evidence into the submitting dialog.",
+          "type": "string"
+        },
+        "settledFormPatchFields": {
+          "description": "SettledFormPatchFields protects submitted form values and file choices through receipt settlement.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "settledFormPatchSource": {
+          "description": "SettledFormPatchSource opts into a confirmed writer receipt instead of verified readback.",
           "type": "string"
         },
         "successFormState": {
@@ -4089,6 +4115,19 @@
         "when": {
           "additionalProperties": {},
           "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "MutationRecovery": {
+      "additionalProperties": true,
+      "properties": {
+        "dataSourceRef": {
+          "type": "string"
+        },
+        "parameter": {
+          "description": "Parameter names the same scalar correlation parameter on the writer and the reader.",
+          "type": "string"
         }
       },
       "type": "object"
@@ -4780,6 +4819,7 @@
       "additionalProperties": true,
       "properties": {
         "afterDialogAction": {
+          "description": "AfterDialogAction defers this refresh until the named footer dismisses the verified presentation.",
           "type": "string"
         },
         "bypassCache": {
@@ -6093,6 +6133,12 @@
         "fillRemainingWidth": {
           "type": "boolean"
         },
+        "filterSets": {
+          "items": {
+            "$ref": "#/$defs/Filter"
+          },
+          "type": "array"
+        },
         "formattingRules": {
           "items": {
             "$ref": "#/$defs/TableFormattingRule"
@@ -6110,6 +6156,10 @@
             "$ref": "#/$defs/Execute"
           },
           "type": "array"
+        },
+        "operationToolbar": {
+          "additionalProperties": {},
+          "type": "object"
         },
         "pagination": {},
         "presentation": {
@@ -6143,6 +6193,10 @@
           },
           "type": "object"
         },
+        "title": {
+          "description": "Common renderer configuration; independent of brand/profile selection.",
+          "type": "string"
+        },
         "toolbar": {
           "$ref": "#/$defs/Toolbar"
         },
@@ -6155,6 +6209,9 @@
     "TableCellBadge": {
       "additionalProperties": true,
       "properties": {
+        "appearance": {
+          "type": "string"
+        },
         "className": {
           "type": "string"
         },
@@ -6686,6 +6743,29 @@
       },
       "type": "object"
     },
+    "TreeEditorSelectionPolicy": {
+      "additionalProperties": true,
+      "properties": {
+        "bindDraft": {
+          "type": "boolean"
+        },
+        "excludeWhen": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "includeWhen": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "inheritSelection": {
+          "type": "boolean"
+        },
+        "shownActions": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "TreeEditorSpec": {
       "additionalProperties": true,
       "properties": {
@@ -6727,6 +6807,9 @@
         },
         "selectionMode": {
           "type": "string"
+        },
+        "selectionPolicy": {
+          "$ref": "#/$defs/TreeEditorSelectionPolicy"
         }
       },
       "type": "object"
@@ -7943,7 +8026,7 @@
   "$ref": "#/$defs/Window",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "x-forge-provenance": {
-    "baseCommit": "1b5e0bf16be94d9320dc8c56cb94fcdc8cc81467",
+    "baseCommit": "4b649cc6b063d829708d137aa65b85dc5343a71d",
     "generator": "scripts/window-schema/main.go",
     "sha256": {
       "choice_browser.go": "935cbeddb231dd329374114c5f38454dc7c44c2ab70a45ea3c0f37ce7f3aee26",
@@ -7988,8 +8071,8 @@
       "host_content.go": "f9f870afe88756eb3abd04b79cc717f60a696a5dc2501dec11ffba0f87dbc0fd",
       "json_metadata_clone.go": "baa9bde7e567774737f28b87c45a2bb145d9c5b2fadc81da3024578b17c6c09c",
       "local_state_owner.go": "987402ce2487f4b7714a3991c405aab0dda74a573d8690f8f6561d4ce020ab8f",
-      "model.go": "4ff4bccce7a6d47c345c2f16fd42e7c73b912960a88ebe8fc077dcd8bd5b4b5f",
-      "mutation_preparation.go": "f4ac5bb5b245e25ca31a1b904e7ac2f54432bdf156c15e786618c77bbf330503",
+      "model.go": "b7bcc089afa678ff472becdb5b6266f094da45e652e83bf73ce41bfda88aebd7",
+      "mutation_preparation.go": "9f86ffd47e15ea7b0fb85fde00ec0e13e25720fa278501bf45bfd6d4e6ef5a9f",
       "mutation_readback.go": "947e63e5bb42d63420a5dbe5d0309d0b88d2722b1149565ed95a409f4e68e0b0",
       "parameter_editor.go": "a176f3b63d74714d216daf57ba5c3c3ee8e12aaf8ccf2c0ee1b663c95a657bf6",
       "predicate_composition_editor.go": "881bcf68a5f5e16cae2f58ef7495ac14582398236cfd263cc8585e89f97cab4b",
@@ -8000,19 +8083,19 @@
       "resource_field_attributes.go": "fc2ef49fcc4e88a78849581a9ccbdf62d2968023a5c76282e8b42ec488653c70",
       "resource_invariant.go": "9dee76d65b3161d019c6b446c764b54603416fa7bc5927b87d06bc79ca3687d4",
       "resource_model.go": "f04bef9d5a9594a318c3f547ef502ec943287cc09ac9af32d01fd646f0e6a9b5",
-      "resource_model_validation.go": "96288865aea6938ed1b402ae9c01c1a227c53f7fa63cda8fde44f4b1f3ef6879",
+      "resource_model_validation.go": "54b3d5fe4079dca4f5587bfcaba830e38e3ff79c0093a00c90916cddcf77839d",
       "resource_policy_editor.go": "6f3a00bf5ac0751a133fe121e727f5aa2671489dfb07b98a29314cc7a380b8c2",
       "result_preview.go": "bd913237174dc663cf40a5cd30bf5e835ec077930e7f0916f7ce906671f3dbff",
       "rule_editor.go": "3eda2833f57c5a64adec603e42213423907151451998fa4ba538fe258273f6e6",
       "selection_preparation.go": "3440053c5bd9237c2695e681b0d6257e4042db99505a1123d4f9805e0ea0f05c",
       "window_compiled_resource.go": "12eddf7313e2a4a52f81fe5fa68b67e2c284f07b5947e9bdb2dea833cfd20cc1",
       "window_consumer.go": "68fb1c0e6023416f0f27420c0a5fcd0c08b1ce6502ca63cf97a96236e0918837",
-      "window_descriptor.go": "99170237b79c06523e72302b7917e0f573ef5f54bbc4bf0b8a4625915274c789",
-      "window_reference_legacy.go": "013864c78676878e1c2dc2af275ff6dbc55870ba355f3b27759f7af64c017b76",
+      "window_descriptor.go": "894ad692ce9fb1337222870ee6120796e5a89d24c72c475ba2adc5c1d83f79d6",
+      "window_reference_legacy.go": "abc5ef0a6602930513b9d2730be89adc34cea70117a16b3e52df3d92ffb18a9b",
       "window_reference_manifest.go": "e8245d783f99d3a59143fd1e37e364c040389fa409b457207da567d9112ddb5b",
       "window_resource.go": "a991b091b9b4b45a999cca138fa8f6c0fa90b9ed0dc63bfce2ace576700ca872",
       "window_target_proof.go": "53605c132aae2b8c8d6e377daaae416f347e0ff8c48a39fb2a0f15f95ad5faeb",
-      "workflow_primitives.go": "4a454f5e869019e6646f6d083a2e9e324cf1c23a85404afe6e78fcaab1bb32f5",
+      "workflow_primitives.go": "413aa2e72eae49f2b6da3ded30457965b03c56eb6f586446ea243f5621b06725",
       "workspace_summary.go": "d9cf3867d3d3bfa3f65c9fdeccad91d21bd9d2602e066823bb36cbff079c86c1"
     },
     "sourceNote": "Generated from committed canonical Forge authored model and Forge-owned public contracts; SHA-256 identifies every parsed source file."
