@@ -537,7 +537,7 @@ is complete; the consumer must not use that producer for replacement writes.
 | `assignmentPicker` | `availableDataSourceRef`, `assignedDataSourceRef` | `identityFields`, `labelField`, `allowMultiple`, `assign`, `unassign` | identity-safe dual-list selection, duplicate suppression, assign/unassign lifecycle |
 | `mutationCommand` | `dataSourceRef` | `commandId`, `label`, `intent`, `confirm`, `parameters`, typed `payload`, `validateWhen`, `invalidMessage`, `timeoutMs`, `invocationParameter`, lifecycle states, `reconcile`, `refresh` | standalone trigger and writer/sync presentation; optional resource-model payload preparation; composes `MutationCommand` with `CommandExecutor` |
 | `statusWorkflow` | `stateField`, `transitions` | transition `from`, `to`, `availableWhen`, `confirm`, `command` | expose legal transitions only; writer still revalidates state |
-| `treeEditor` | `dataSourceRef` | child/identity/label fields, include/exclude fields, `searchable`, `collapsible`, `defaultExpandedDepth`, `cascade`, `mutation` | hydrate/reset selections, search/expand hierarchy, descendant cascade, include/exclude accessibility |
+| `treeEditor` | `dataSourceRef` | child/identity/label fields, include/exclude fields, `searchable`, `collapsible`, `defaultExpandedDepth`, `cascade`, `selectionPolicy`, `mutation` | hydrate/reset selections, search/expand hierarchy, descendant cascade, include/exclude accessibility |
 | `wizard` | `steps` | `stateKey`, step `containerId`, `visibleWhen`, `validWhen`, `submit` | reactive step validity, step-ID persistence, focus/announcement, submit lifecycle |
 | `uploadCollection` | `upload` | `accept`, `multiple`, limits, `transport: mcpBlob`, blob/metadata fields | validate files, encode actual bytes plus filename/MIME, lock pending input, submit one writer |
 | `derivedDataSource` | `sources`, `pipeline` | `version`, `maxRows`, projections, group measures, join type/cardinality | bounded declarative client composition; reject malformed/oversized plans and propagate source state |
@@ -551,6 +551,10 @@ is complete; the consumer must not use that producer for replacement writes.
 ## Structured workflows
 
 - `treeEditor`: hierarchical selection with optional descendant cascade and `includeExclude` mode.
+
+On the web, `treeEditor.selectionPolicy` can bind `includeWhen` and `excludeWhen` to predicates on each producer row. An omitted predicate disables that side. Choosing a parent retains that parent and any visible descendants that allow only the opposite side. The editor leaves selections outside the filtered projection intact.
+
+Set `shownActions: true` to enable Select All Shown and Clear All Shown. Select All Shown requires a search and prefers Include when a node permits both sides. Search ancestors that do not match the query remain available for navigation. Set `bindDraft: true` to publish selected and excluded IDs through the existing datasource draft fields without submitting a mutation.
 - `wizard`: visible/valid step predicates, step container IDs, Back/Next state, and a final command.
 - `uploadCollection`: accepted types, file/byte limits, single/multiple selection, MCP JSON blob encoding (base64 bytes plus filename/MIME metadata), blob field, metadata field, and upload command. Multipart is intentionally not claimed by this primitive; it requires a connector-level upload API with progress and cancellation.
 - `scheduleEditor`: start/end/time-zone fields, overlap and minimum-duration validation, add/remove policy, and save command.

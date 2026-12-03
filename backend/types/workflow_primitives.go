@@ -231,19 +231,27 @@ type StatusWorkflowTransition struct {
 }
 
 type TreeEditorSpec struct {
-	DataSourceRef        string           `json:"dataSourceRef,omitempty" yaml:"dataSourceRef,omitempty"`
-	ChildrenField        string           `json:"childrenField,omitempty" yaml:"childrenField,omitempty"`
-	IdentityField        string           `json:"identityField,omitempty" yaml:"identityField,omitempty"`
-	LabelField           string           `json:"labelField,omitempty" yaml:"labelField,omitempty"`
-	SelectionMode        string           `json:"selectionMode,omitempty" yaml:"selectionMode,omitempty"`
-	SelectedField        string           `json:"selectedField,omitempty" yaml:"selectedField,omitempty"`
-	ExcludedField        string           `json:"excludedField,omitempty" yaml:"excludedField,omitempty"`
-	Searchable           *bool            `json:"searchable,omitempty" yaml:"searchable,omitempty"`
-	Collapsible          *bool            `json:"collapsible,omitempty" yaml:"collapsible,omitempty"`
-	DefaultExpandedDepth int              `json:"defaultExpandedDepth,omitempty" yaml:"defaultExpandedDepth,omitempty"`
-	Cascade              string           `json:"cascade,omitempty" yaml:"cascade,omitempty"`
-	EmptyMessage         string           `json:"emptyMessage,omitempty" yaml:"emptyMessage,omitempty"`
-	Mutation             *MutationCommand `json:"mutation,omitempty" yaml:"mutation,omitempty"`
+	DataSourceRef        string                     `json:"dataSourceRef,omitempty" yaml:"dataSourceRef,omitempty"`
+	ChildrenField        string                     `json:"childrenField,omitempty" yaml:"childrenField,omitempty"`
+	IdentityField        string                     `json:"identityField,omitempty" yaml:"identityField,omitempty"`
+	LabelField           string                     `json:"labelField,omitempty" yaml:"labelField,omitempty"`
+	SelectionMode        string                     `json:"selectionMode,omitempty" yaml:"selectionMode,omitempty"`
+	SelectedField        string                     `json:"selectedField,omitempty" yaml:"selectedField,omitempty"`
+	ExcludedField        string                     `json:"excludedField,omitempty" yaml:"excludedField,omitempty"`
+	Searchable           *bool                      `json:"searchable,omitempty" yaml:"searchable,omitempty"`
+	Collapsible          *bool                      `json:"collapsible,omitempty" yaml:"collapsible,omitempty"`
+	DefaultExpandedDepth int                        `json:"defaultExpandedDepth,omitempty" yaml:"defaultExpandedDepth,omitempty"`
+	Cascade              string                     `json:"cascade,omitempty" yaml:"cascade,omitempty"`
+	SelectionPolicy      *TreeEditorSelectionPolicy `json:"selectionPolicy,omitempty" yaml:"selectionPolicy,omitempty"`
+	EmptyMessage         string                     `json:"emptyMessage,omitempty" yaml:"emptyMessage,omitempty"`
+	Mutation             *MutationCommand           `json:"mutation,omitempty" yaml:"mutation,omitempty"`
+}
+
+type TreeEditorSelectionPolicy struct {
+	IncludeWhen  map[string]interface{} `json:"includeWhen,omitempty" yaml:"includeWhen,omitempty"`
+	ExcludeWhen  map[string]interface{} `json:"excludeWhen,omitempty" yaml:"excludeWhen,omitempty"`
+	ShownActions bool                   `json:"shownActions,omitempty" yaml:"shownActions,omitempty"`
+	BindDraft    bool                   `json:"bindDraft,omitempty" yaml:"bindDraft,omitempty"`
 }
 
 type WizardSpec struct {
