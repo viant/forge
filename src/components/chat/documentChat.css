@@ -87,7 +87,10 @@
 .forge-task-browser.is-library { margin-top: 0; }
 .forge-task-browser.is-library > h1 { margin: 0 0 12px; }
 .forge-task-intro { margin: 0 0 22px; color: var(--chat-muted); }
-.forge-task-back.forge-button { margin-bottom: var(--forge-spacing-4, 16px); }
+.forge-task-back.forge-button {
+    min-height: var(--forge-touch-target-min, 44px);
+    margin-bottom: var(--forge-spacing-4, 16px);
+}
 .forge-task-group { margin-top: 28px; }
 .forge-task-group > h2 { margin: 0 0 10px; }
 

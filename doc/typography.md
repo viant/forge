@@ -712,9 +712,10 @@ without a separate filled-icon API or dependency.
 `chat.appearance: document` uses the actual shared composer and task browser.
 Message input and queue previews consume body; task titles consume label,
 descriptions consume small and optional outcome captions consume caption.
-Every category control, including Suggested or All tasks, and the Browse/library
-return actions consume small. Other action labels consume label, and queue
-status uses metadata. The host's document messages also consume body, including
+The Contained category tabs use body metrics and the active tab uses the section
+weight. Count badges use caption. Browse and the prepared task's return action
+consume small. Other action labels consume label, and queue status uses metadata.
+The host's document messages also consume body, including
 rich prose inheritance. See [chat composer](chat-composer.md#document-presentation)
 for behavior, activation, compatibility and verification. Workspace fonts and
 palette remain outside Forge. Existing legacy presentation remains available.
@@ -740,10 +741,11 @@ slot after task discovery. Library mode hides the Home question, composer and
 recent slot; prepared-task Back preserves the mounted browser's filters and
 the editable draft. The actual native Chat Home is rendered in Agently's
 ChatSpecimen, so the existing desktop/touch typography runner checks its short
-content allocation as well as the separate composer/task consumers. Five-property
-small-role perturbations cover category controls and task descriptions, and
-body-role perturbations cover real message content. Keep workspace-selected
-sizes, palettes, fonts and task wording outside this shared recipe.
+content allocation as well as the separate composer/task consumers. The browser
+checks cover the category tabs' accessible names and body metrics, all five
+small-role properties on task descriptions, and the message body role. Keep
+workspace-selected sizes, palettes, fonts and task wording outside this shared
+recipe.
 
 The selected starter's return action reuses the library's `Button variant="link"`
 with the `small` role and `forge-task-back` geometry. A content-width frame aligns
