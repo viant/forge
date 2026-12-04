@@ -60,10 +60,11 @@ export async function verifyComposerMenuDirection(page) {
     const panel = page.locator('.forge-composer-popover.forge-anchored-popover:visible');
     const inspectPair = async expected => {
         const sides = [];
-        for (const label of ['Add photos or files','Tools']) {
-            const trigger = composer.getByRole('button',{name:label,exact:true});
+        for (const [label, role, name] of [['Add photos or files', 'menu', 'Attachments'], ['Tools', 'dialog', 'Tools']]) {
+            const trigger = composer.getByRole('button', {name:label, exact:true});
+            assert.equal(await trigger.getAttribute('aria-haspopup'), role);
             await trigger.click();
-            await page.getByRole('dialog',{name:label,exact:true}).waitFor();
+            await page.getByRole(role, {name, exact:true}).waitFor();
             await page.waitForFunction(side => {
                 const node=document.querySelector('.forge-composer-popover.forge-anchored-popover');
                 return node?.classList.contains(`bp6-popover-placement-${side}`);
@@ -87,7 +88,7 @@ export async function verifyComposerMenuDirection(page) {
     await page.setViewportSize({width:original.width,height:260});
     await inspectPair('top');
     await composer.getByRole('button',{name:'Tools',exact:true}).click();
-    const lastField=page.getByRole('dialog',{name:'Tools',exact:true}).getByRole('combobox').last();
+    const lastField=page.getByRole('dialog', {name:'Tools', exact:true}).getByRole('button', {name:'Reasoning', exact:true});
     await lastField.focus();
     assert.equal(await panel.locator('.forge-composer-group-content').evaluate(node=>node.scrollHeight>node.clientHeight&&node.scrollTop>0),true);
     await lastField.press('Escape');

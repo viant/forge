@@ -1331,15 +1331,16 @@ presentation, motion, and unchanged legacy dialog behavior.
 ### Stable attachment cards
 
 Document Composer uses one keyed UploadChips list for preparing, uploading,
-finishing and ready attachments. A card retains its width and progress row
-through completion, so changing status does not resize or replace it. Completed
-progress is hidden visually and from assistive technology. Ready files say Ready
-to send and retain the existing remove action. Filenames can wrap at narrow widths.
+finishing and ready attachments. A card retains its width and identity through
+completion. The progress row is removed when the file is ready, so the card can
+become shorter. Ready cards show the file type, announce Ready to send to
+assistive technology, and retain the existing remove action. Long filenames
+truncate with the full name available on the filename and remove control.
 Chat keeps an internal, non-enumerable uploadId on ready files to preserve card
 identity and selection order when uploads finish out of order; the message
 payload fields stay unchanged. Canonical attachment indices still drive removal.
-The real specimen and existing desktop/phone browser checks assert stable card
-identity and dimensions, alongside component coverage for out-of-order completion
+The real specimen and existing desktop and phone browser checks assert stable
+card identity and width, alongside component coverage for out-of-order completion
 and correct removal. No size animation, dependency or service change is added.
 
 ### Draft initialization and defaults
