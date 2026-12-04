@@ -27,3 +27,20 @@ html=renderToStaticMarkup(<ReportRuntime {...input}/>);
 assert.match(html,/grid-template-columns:minmax\(0, 1fr\)/);
 assert.doesNotMatch(html,/data-report-runtime-block-id="left"/);
 console.log('native weighted composites render proportional tracks and normalize hidden children');
+
+const metric = id => ({id,kind:'kpiBlock',title:id,content:{value:42,rowCount:1,valueLabel:id}});
+const renderDocumentMetrics = blocks => renderToStaticMarkup(<ReportRuntime
+  reportSpec={{title:'Synthetic metrics',viewer:{appearance:'document'},blocks}}
+  reportFill={{blocks,datasets:[],diagnostics:[]}}
+/>);
+const compactMetric = /class="forge-report-document-metric forge-report-document-metric--standalone"/;
+assert.match(renderDocumentMetrics([metric('standalone')]),compactMetric);
+assert.doesNotMatch(renderDocumentMetrics([metric('first'),metric('second')]),compactMetric);
+assert.match(renderDocumentMetrics([
+  {id:'single-group',kind:'compositeBlock',childBlockIds:['summary']},
+  metric('summary'),
+]),compactMetric);
+const detailed = metric('detailed');
+detailed.content.description = 'This metric carries a supporting description.';
+assert.doesNotMatch(renderDocumentMetrics([detailed]),compactMetric);
+console.log('Only standalone document summaries use the compact metric width.');

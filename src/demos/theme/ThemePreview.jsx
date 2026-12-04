@@ -43,7 +43,7 @@ function App() {
                     {input('amount', 'number')}
                     {input('notes', 'textarea')}
                     {input('disabled', 'text', {disabled: true})}
-                    {input('invalid', 'text', {required: true})}
+                    {input('invalid', 'text', {required: true, validationError: 'Enter a value.'})}
                     {input('save', 'button')}
                     {input('disabled-button', 'button', {disabled: true})}
                     <Popover content={<div style={{padding: 16}}><Typography typeRole="metadata">Portal metadata</Typography>{input('portal', 'text')}<Button onClick={() => setDialogOpen(true)}>Open dialog</Button></div>}>

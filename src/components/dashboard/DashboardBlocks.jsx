@@ -35,6 +35,7 @@ import "./Dashboard.css";
 import "./documentTable.css";
 import "../table/tableTheme.css";
 import SharedIcon from "../Icon.jsx";
+import Button from "../Button.jsx";
 import {documentTableColumns, documentTableLayout} from "./documentTable.js";
 
 const EMPTY_REPORT_RUNTIME_SPEC = {};
@@ -1503,6 +1504,10 @@ export function DashboardEditableTable({container, context, embedded = false}) {
         setPage(Math.ceil((latest.length + 1) / pageSize));
     };
     const removeRow = (rowIndex) => commit(currentRows().filter((_, index) => index !== rowIndex));
+    const addRowLabel = container?.addRow?.label || 'Add row';
+    const showQuickFilter = container?.quickFilter !== false;
+    const showAddRow = container?.allowAdd !== false;
+    const showToolbar = !documentTable || showQuickFilter || showAddRow;
     const frequencyParts = (value) => {
         const match = String(value || '').trim().match(/^(\d+(?:\.\d+)?)\s+per\s+(\d+(?:\.\d+)?)\s+(hour|day|week)s?$/i);
         return match ? {count: match[1], interval: match[2], unit: match[3].toLowerCase()} : {count: '', interval: '1', unit: 'day'};
@@ -1566,14 +1571,17 @@ export function DashboardEditableTable({container, context, embedded = false}) {
     };
 
     const content = (
-            <div className={`forge-editable-collection${mobileCards ? ' forge-editable-collection--mobile-cards' : ''}`} data-revision={revision}>
-                <div className="forge-editable-collection__toolbar">
-                    {container?.quickFilter !== false ? <input className="forge-editable-collection__filter" type="search" value={filterText} placeholder={embedded ? `Filter selected ${String(container?.selectedFilterLabel || container?.title || 'rows').toLowerCase()}…` : `Filter ${String(container?.title || 'collection').toLowerCase()} rows…`} aria-label={embedded ? `Filter selected ${container?.selectedFilterLabel || container?.title || 'rows'}` : `Filter ${container?.title || 'collection'} rows`} onChange={(event) => { setFilterText(event.target.value); setPage(1); }}/> : null}
-                    <span>{filteredEntries.length} of {rows.length} {rows.length === 1 ? 'row' : 'rows'}</span>
-                    {container?.allowAdd !== false ? (
-                        <button type="button" className="forge-editable-collection__icon-action" aria-label={container?.addRow?.label || 'Add row'} title={container?.addRow?.label || 'Add row'} onClick={addRow}><Icon icon="plus" size={14}/></button>
+            <div className={`forge-editable-collection${mobileCards ? ' forge-editable-collection--mobile-cards' : ''}`} data-revision={revision}
+                data-forge-table-variant={documentTable ? 'document' : undefined}>
+                {showToolbar && <div className="forge-editable-collection__toolbar">
+                    {showQuickFilter ? <input className={documentTable ? "forge-dashboard-search" : "forge-editable-collection__filter"} type="search" value={filterText} placeholder={embedded ? `Filter selected ${String(container?.selectedFilterLabel || container?.title || 'rows').toLowerCase()}…` : `Filter ${String(container?.title || 'collection').toLowerCase()} rows…`} aria-label={embedded ? `Filter selected ${container?.selectedFilterLabel || container?.title || 'rows'}` : `Filter ${container?.title || 'collection'} rows`} onChange={(event) => { setFilterText(event.target.value); setPage(1); }}/> : null}
+                    {!documentTable && <span>{filteredEntries.length} of {rows.length} {rows.length === 1 ? 'row' : 'rows'}</span>}
+                    {showAddRow ? (
+                        documentTable
+                            ? <Button variant="secondary" icon="lucide:plus" hideLabel aria-label={addRowLabel} title={addRowLabel} onClick={addRow}/>
+                            : <button type="button" className="forge-editable-collection__icon-action" aria-label={addRowLabel} title={addRowLabel} onClick={addRow}><Icon icon="plus" size={14}/></button>
                     ) : null}
-                </div>
+                </div>}
                 <div className={`forge-editable-collection__table-wrap${documentTable ? ' forge-document-table-wrap' : ''}`} data-forge-table-variant={documentTable ? 'document' : undefined} role={documentTable ? 'region' : undefined} aria-label={documentTable ? `${container.title || 'Editable'} table` : undefined} tabIndex={documentTable ? 0 : undefined}>
                     <table onFocusCapture={documentTable ? event => {
                         const field=event.target, cell=field.closest('td[data-column-key]');

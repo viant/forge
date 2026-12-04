@@ -7,7 +7,7 @@ import { useDataSourceState } from "../hooks/useDataSourceState.js";
 import MessageFeed from "./chat/MessageFeed.jsx";
 import "./chat/ChatContainer.css";
 import StarterTaskBrowser from './chat/StarterTaskBrowser.jsx';
-import Typography, {typographyProps} from './Typography.jsx';
+import Typography from './Typography.jsx';
 import SharedButton from './Button.jsx';
 import useStarterSelection, {isNamespaceStarterTask, useLocalStarterFingerprint} from './chat/useStarterSelection.js';
 import useComposerDraft from './chat/useComposerDraft.js';
@@ -1180,7 +1180,9 @@ export default function Chat({
 
             {documentAppearance && showStarterTasks ? <>
                 {selectedStarter ? <div className="forge-chat-task-back">
-                    <SharedButton className="forge-task-back" variant="link" {...typographyProps('small')} icon="lucide:arrow-left" onClick={() => setSelectedStarter(null)}>{selectedStarter.source.library ? 'All tasks' : 'New Chat'}</SharedButton>
+                    <SharedButton className="forge-task-back" variant="ghost" icon="lucide:arrow-left" onClick={() => setSelectedStarter(null)}>
+                        {selectedStarter.source.library ? 'All tasks' : 'New Chat'}
+                    </SharedButton>
                     {staleStarter ? <p role="status">{starterCatalogPending ? 'Loading this task…' : 'This task has changed or is unavailable. Return to the task list to reopen it.'}</p> : null}
                     {localPending ? <p role="status">Loading this task…</p>
                         : localTemplate?.error ? <p role="alert">{localTemplate.error === 'secureContext' ? 'Task drafts require a secure browser context. Open this workspace over HTTPS or localhost.' : 'Could not prepare this task. Reload and try again.'}</p>

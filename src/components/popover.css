@@ -130,3 +130,51 @@
     border-radius: var(--forge-menu-radius, var(--forge-control-radius, 8px));
     box-shadow: none;
 }
+
+.forge-searchable-dropdown-option {
+    display: flex;
+    flex-direction: column;
+    gap: var(--forge-spacing-1, 4px);
+}
+.forge-searchable-dropdown-option > :last-child {
+    color: var(--forge-text-secondary);
+}
+.forge-searchable-dropdown-inline {
+    display: inline-block;
+    max-inline-size: 100%;
+    vertical-align: baseline;
+}
+.forge-searchable-dropdown-trigger.forge-button[data-forge-variant="ghost"] {
+    --forge-inline-picker-height: 1lh;
+    max-inline-size: 100%;
+    min-height: var(--forge-inline-picker-height);
+    margin-block: calc((1lh - var(--forge-inline-picker-height)) / 2);
+    padding: 0 var(--forge-spacing-1, 4px);
+    gap: var(--forge-spacing-1, 4px);
+    border-width: 0;
+    font: inherit;
+    letter-spacing: inherit;
+    color: var(--forge-interaction-color);
+}
+.forge-searchable-dropdown-value {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.forge-searchable-dropdown-panel {
+    inline-size: min(20rem, calc(100vw - 24px));
+}
+.forge-searchable-dropdown-panel .bp6-input-group {
+    margin: var(--forge-spacing-2, 8px) var(--forge-spacing-2, 8px) 0;
+}
+.forge-searchable-dropdown-panel .bp6-menu-item-label {
+    font-variant-numeric: tabular-nums;
+}
+@media (pointer: coarse) {
+    .forge-searchable-dropdown-trigger.forge-button[data-forge-variant="ghost"] {
+        --forge-inline-picker-height: max(1lh, var(--forge-touch-target-min, 44px));
+        /* Let wrapped lines reserve the full, non-overlapping touch target. */
+        margin-block: 0;
+    }
+}

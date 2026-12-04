@@ -24,7 +24,7 @@ for(const [kind,appearance] of [['checkbox',''],['toggle',''],['radio',''],['rad
 const multiselectOptions = [
     {value: 'full', label: 'Full', disabled: true},
     {value: 'selected', label: 'Selected', disabled: true},
-    {value: 'open', label: 'Open'},
+    {value: 'open', label: 'Open', icon: 'lucide:radio'},
 ];
 
 for (const appearance of ['checkboxes', 'pills', undefined]) {
@@ -44,8 +44,14 @@ for (const appearance of ['checkboxes', 'pills', undefined]) {
                 const search = host.querySelector('input');
                 await act(async () => search.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true})));
             }
-            const option = label => appearance ? host.querySelector(`[aria-label="${label}"]`)
+            const option = label => appearance === 'pills'
+                ? [...host.querySelectorAll('.forge-filter-chips button')].find(node => node.textContent.trim() === label)
+                : appearance === 'checkboxes' ? host.querySelector(`[aria-label="${label}"]`)
                 : [...document.querySelectorAll('[role=option]')].find(node => node.textContent.trim() === label)?.querySelector('a');
+            if (appearance === 'pills') {
+                expect(option('Open').querySelector('svg.lucide-radio')?.getAttribute('aria-hidden')).toBe('true');
+                expect(option('Selected').getAttribute('aria-pressed')).toBe('true');
+            }
             const full = option('Full');
             expect(full).toBeDefined();
             expect(full.disabled || full.getAttribute('aria-disabled') === 'true').toBe(true);

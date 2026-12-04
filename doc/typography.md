@@ -443,7 +443,7 @@ settings panels and contextual content. Library-owned Select panels receive
 it never forces a panel outside the visible viewport.
 
 - Try the preferred side, then available bottom/top/right/left alternatives.
-- Keep at least 12px from viewport edges and an 8px gap from the trigger when
+- Keep at least 12px from viewport edges and a 4px gap from the trigger when
   space permits. Shift inside those edges if no side fits completely.
 - Render through the existing theme-owned portal using fixed positioning so
   scroll containers and headers cannot crop the panel.
@@ -747,8 +747,13 @@ small-role properties on task descriptions, and the message body role. Keep
 workspace-selected sizes, palettes, fonts and task wording outside this shared
 recipe.
 
-The selected starter's return action reuses the library's `Button variant="link"`
-with the `small` role and `forge-task-back` geometry. A content-width frame aligns
+Chat Home and the task library use Display for the page title, Heading for
+sections and task groups, Body for guidance, and Label for task titles. Task
+descriptions use Small with the secondary text role. Keep guidance within a
+68ch measure when space permits.
+
+The selected starter and task library use `Button variant="ghost"` with the
+standard Label role and `forge-task-back` geometry. A content-width frame aligns
 the compact action with the Home heading without stretching its hit area across
 the page. Both return paths keep the 44px target, keyboard focus and independent
 Home/starter drafts; returning from a library selection retains search and filters.
@@ -860,8 +865,26 @@ Document `infoPanelBlock` and `calloutBlock` use the shared quiet assessment
 surface, real icons, semantic tones and heading/body/metadata roles. Workspaces
 may select reviewed values for the complete heading role at this boundary. Badges use
 small; repeated collections use label/body/metadata/metric as appropriate.
+Warning assessments use a borderless status tint, a label-sized heading and
+supporting copy aligned with the heading. The leading icon stays centered on
+the first line when the heading wraps.
 List collections remain compact, while grid collections stack by container size.
 Omitting the document viewer preserves legacy presentation.
+
+### Structured output in chat
+
+The Analytical Report catalog's Inline content example uses the same Forge
+`ReportRuntime` as report documents and structured output in a conversation.
+A lone summary metric uses the compact card. The chart uses the existing
+Chart and Table tabs, and an authored `tableBlock` uses the sortable Report
+Table. Authors declare the layout and table width alongside the report data.
+
+Agently composes the chat transcript, including reply prose, inline forms,
+and failed-request notices. Its host specimen exercises the Retry action
+against the native composer. Both libraries use the same semantic surface,
+type, status, border, and focus roles. Existing Markdown pipe tables and legacy
+chart fences retain their renderers, including rich cells and generated-file
+links in Markdown tables.
 
 A canonical read-only `tableBlock` can select `recordTitleField` using one of its
 existing column keys. In the document viewer, each row becomes a native details
@@ -952,8 +975,9 @@ The neutral ReportDocumentSpecimen exercises both, including empty-state roles.
 A document composite containing only KPI blocks defaults to a responsive metric
 grid when no layout was authored. Detailed metrics use three, two or one columns
 based on the report container. Plain summaries fit readable tracks to available
-width, with a 220px default minimum and 128px below 600px. An explicit `stack`
-or `responsiveGrid` keeps its prior behavior.
+width, with a 220px default minimum and 128px below 600px. A standalone
+stat-only card caps at 16rem and shrinks with the containing report. An
+explicit `stack` or `responsiveGrid` keeps its declared arrangement.
 
 KPI value typography scales with the card content width at 15cqi, capped by
 the theme metric size and floored at 1rem. The sizing leaves room for common
@@ -965,6 +989,19 @@ Document-table defaults give a non-identifier dimension the flexible column when
 no `flex` was authored. Explicit flex selections keep priority; width applies
 to bounded columns, while the flexible column uses minWidth. Measures and
 identifiers stay bounded so readable names can grow. Legacy tables are unchanged.
+
+Document reports use Display for the report title, Heading for top-level report
+sections, Section for narrative subheads, Body for prose and Small for dates and
+section descriptions. KPI labels use Label and the values keep their Metric
+formatting. Prose uses a 75ch maximum with paragraph spacing and relaxed leading.
+Tables and charts retain their available width.
+
+The Chart and Table choices in a document chart use native Tabs with the
+Segmented appearance. The two related views share a rounded track. A filled
+surface marks the selected tab. Arrow keys move focus and Enter or Space opens the
+associated panel. Table uses the same document table as authored report sections.
+Its values come from the chart's rows and keep their declared formats.
+Unformatted measures show full numbers in the table.
 
 Inline static datasets named `primary` resolve their own field catalog, like other
 static dataset IDs. This supports both populated and empty primary charts without
@@ -980,7 +1017,7 @@ Changing the chart/data switching policy must retain independent viewer settings
 It preserves `appearance: document`; an empty legacy viewer still normalizes to
 null. The production ReportBuilder and neutral analytical specimen use this same
 helper. Existing required theme checks cover Allow, Hide and Default transitions
-and confirm the specimen retains its actual document root and title role.
+and confirm the specimen retains its actual document root and heading semantics.
 
 ### Review locking and local form changes
 
@@ -1234,7 +1271,7 @@ host's header appearance without creating a second navigation state.
 
 ## Document report presentation follow-up
 
-Document prose fills the available width inside its padding. Empty Markdown lines
+Document prose follows the reading measure inside its padding. Empty Markdown lines
 do not add spacer rows; flat numbered and bullet sequences retain semantic lists,
 inline emphasis and original priorities. Fenced code stays literal. Nested lists
 and continuation blocks are outside this bounded parser. Legacy prose retains its

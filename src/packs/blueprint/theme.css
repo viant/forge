@@ -351,6 +351,336 @@
     border-color: var(--forge-lookup-border, #bfd7c4);
 }
 
+:is(
+    .bp6-input:is([data-forge-widget="text"], [data-forge-widget="number"], [data-forge-widget="textarea"]),
+    .bp6-date-input > input.bp6-input,
+    .forge-date-range-preset .bp6-button[aria-haspopup="dialog"],
+    button.forge-time-zone-trigger[data-forge-part="input"],
+    .forge-inline-time-input
+) {
+    --forge-text-input-hover-border: color-mix(in srgb, var(--forge-control-border, currentColor) 72%, var(--forge-control-text, currentColor));
+}
+
+:is(.bp6-date-input, .bp6-date-range-input, .forge-date-range-input) input.bp6-input::placeholder {
+    font-family: var(--forge-font-family, sans-serif);
+    font-variant-numeric: normal;
+}
+
+.forge-inline-time-input {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    gap: var(--forge-spacing-2, 8px);
+    min-block-size: var(--forge-control-height, 40px);
+    min-inline-size: 0;
+    padding-inline: var(--forge-control-padding-inline, 16px);
+    border: var(--forge-border-width, 1px) solid var(--forge-control-border, currentColor);
+    border-radius: var(--forge-control-radius, 8px);
+    background-color: var(--forge-control-bg);
+    color: var(--forge-control-text);
+}
+
+.forge-inline-time-input[aria-disabled="true"] {
+    background-color: var(--forge-disabled-bg);
+    color: var(--forge-disabled-text);
+}
+
+.forge-inline-time-input[data-readonly] {
+    background-color: var(--forge-surface-subtle);
+}
+
+.forge-inline-time-input[aria-invalid="true"] {
+    border-color: var(--forge-invalid-border, var(--forge-status-danger-border));
+}
+
+:is(.agently-workspace, .agently-application) .forge-inline-time-input > .bp6-timepicker {
+    gap: 0;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+:is(.agently-workspace, .agently-application) .forge-inline-time-input .bp6-timepicker > .bp6-timepicker-input-row {
+    min-block-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    outline: none;
+    box-shadow: none;
+}
+
+:is(.agently-workspace, .agently-application) .forge-inline-time-input .bp6-timepicker-input {
+    font-family: var(--forge-font-family-monospace, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-variant-numeric: tabular-nums;
+}
+
+/* The native calendar, time editor and timezone selector share the footer grid. */
+:is(.agently-workspace, .agently-application) .bp6-date-input-popover .bp6-datepicker .bp6-datepicker-content:has(> .forge-date-time-zone) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--forge-spacing-2, 8px);
+    align-items: stretch;
+}
+
+:is(.agently-workspace, .agently-application) .bp6-date-input-popover .bp6-datepicker .bp6-datepicker-content > .bp6-datepicker-timepicker-wrapper:has(+ .forge-date-time-zone) {
+    grid-area: 2 / 1;
+    min-inline-size: 0;
+    margin: 0;
+}
+
+:is(.agently-workspace, .agently-application) .bp6-date-input-popover .bp6-datepicker .bp6-datepicker-content > .forge-date-time-zone {
+    grid-area: 2 / 2;
+    min-inline-size: 0;
+    margin: 0;
+}
+
+:is(.agently-workspace, .agently-application) .bp6-date-input-popover .bp6-datepicker .bp6-datepicker-content:has(> .forge-date-time-zone) .bp6-timepicker {
+    gap: 0;
+    inline-size: 100%;
+    padding: 0;
+    margin: 0;
+    border: 0;
+}
+
+:is(.agently-workspace, .agently-application) .bp6-date-input-popover .bp6-datepicker .bp6-datepicker-content:has(> .forge-date-time-zone) .bp6-timepicker-input-row {
+    inline-size: 100%;
+    min-inline-size: 0;
+    flex: 1 1 0;
+    margin-inline: 0;
+    justify-content: center;
+}
+
+:is(.agently-workspace, .agently-application) .bp6-date-input-popover .bp6-datepicker .bp6-datepicker-content:has(> .forge-date-time-zone) .bp6-timepicker-input {
+    flex: 0 1 calc(2ch + var(--forge-spacing-2, 8px));
+    inline-size: calc(2ch + var(--forge-spacing-2, 8px));
+    min-inline-size: 0;
+}
+
+.forge-date-time-zone .forge-time-zone-trigger[data-forge-part="input"] {
+    justify-content: space-between;
+    padding-inline: var(--forge-control-padding-inline, 16px);
+}
+
+.forge-time-zone-trigger .bp6-button-text {
+    flex: 1;
+    text-align: start;
+}
+
+.forge-anchored-popover.forge-time-zone-popover.bp6-popover {
+    inline-size: min(320px, calc(100dvw - 24px));
+    min-inline-size: 0;
+}
+
+.forge-time-zone-popover > .bp6-popover-content > div {
+    box-sizing: border-box;
+    display: grid;
+    gap: var(--forge-spacing-2, 8px);
+    padding: var(--forge-spacing-2, 8px);
+}
+
+.forge-time-zone-popover.forge-dropdown-menu .bp6-menu {
+    padding: 0;
+}
+
+.forge-time-zone-popover .bp6-menu-item-label {
+    flex: none;
+    white-space: nowrap;
+    color: var(--forge-text-secondary);
+}
+
+:is(.agently-workspace, .agently-application) .forge-date-range-preset .bp6-button[aria-haspopup="dialog"] {
+    block-size: var(--forge-control-height, 40px);
+    min-inline-size: 0;
+}
+
+:is(.agently-workspace, .agently-application) .forge-date-range-preset .bp6-button[aria-haspopup="dialog"] > .bp6-button-text {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+:is(.agently-workspace, .agently-application) .forge-date-range-preset .bp6-button[aria-haspopup="dialog"] > .bp6-icon {
+    flex: none;
+}
+
+/* Editable inputs and picker triggers share the same neutral hover border. */
+:is(.agently-application, .agently-workspace)
+    :is(
+        .bp6-input:is([data-forge-widget="text"], [data-forge-widget="number"], [data-forge-widget="textarea"]),
+        .bp6-date-input > input.bp6-input,
+        .forge-date-range-preset .bp6-button[aria-haspopup="dialog"],
+        button.forge-time-zone-trigger[data-forge-part="input"],
+        .forge-inline-time-input
+    ):not(:disabled, [readonly], [data-readonly], [aria-disabled="true"], [aria-invalid="true"], .bp6-intent-danger, .bp6-intent-danger > *):hover {
+    border-color: var(--forge-text-input-hover-border) !important;
+}
+
+/* Leave the validation border in charge and keep the active border while a picker is open. */
+:is(.agently-application, .agently-workspace)
+    :is(
+        .bp6-input:is([data-forge-widget="text"], [data-forge-widget="number"], [data-forge-widget="textarea"]),
+        .bp6-date-input > input.bp6-input,
+        .forge-date-range-preset .bp6-button[aria-haspopup="dialog"],
+        button.forge-time-zone-trigger[data-forge-part="input"],
+        .forge-inline-time-input
+    ):not(:disabled, [readonly], [data-readonly], [aria-disabled="true"], [aria-invalid="true"], .bp6-intent-danger, .bp6-intent-danger > *):is(input:focus, textarea:focus, .forge-inline-time-input:focus-within, :focus-visible, :active, [aria-expanded="true"]) {
+    border-color: var(--forge-focus-color, var(--forge-interaction-color)) !important;
+}
+
+/* Map the existing calendar paint roles to Disabled unless the field is read-only. */
+:is(.agently-application, .agently-workspace) .bp6-date-input > input.bp6-input:disabled:not([readonly]) {
+    --forge-text-secondary: var(--forge-disabled-text);
+    --forge-surface-subtle: var(--forge-disabled-bg);
+    color: var(--forge-disabled-text);
+    background-color: var(--forge-disabled-bg);
+}
+
+/* The range picker stays closed in Read only and retains readable field colors. */
+.forge-date-range-preset[data-readonly] button[aria-haspopup="dialog"]:disabled {
+    --forge-disabled-bg: var(--steward-semantic-component-input-read-only-background, var(--forge-surface-subtle));
+    --forge-disabled-text: var(--steward-semantic-component-input-read-only-text, var(--forge-text-secondary));
+    --forge-border-color: var(--steward-semantic-component-input-read-only-border, var(--forge-control-border));
+    color: var(--forge-disabled-text);
+    background-color: var(--forge-disabled-bg);
+    border-color: var(--forge-border-color);
+}
+
+/* Keep read-only multiline content as readable as the single-line input. */
+textarea.bp6-input.forge-textarea[data-forge-part="input"][readonly]:not(:disabled) {
+    background-color: var(--steward-semantic-component-input-read-only-background, var(--forge-surface-subtle));
+    color: var(--forge-text-secondary, currentColor);
+}
+
+:is(.agently-application, .agently-workspace)
+    textarea.bp6-input.forge-textarea[data-forge-widget="textarea"][data-forge-part="input"]:disabled {
+    resize: none;
+}
+
+/* Use the same error border in a standalone editor and a composed field. */
+:is(.agently-application, .agently-workspace)
+    :is(input, textarea).bp6-input:is([data-forge-widget="text"], [data-forge-widget="number"], [data-forge-widget="textarea"])[data-forge-part="input"][aria-invalid="true"] {
+    border-color: var(--forge-invalid-border, var(--forge-status-danger-border));
+}
+
+.forge-text-input-trailing-icon {
+    display: flex;
+    align-items: center;
+    block-size: var(--forge-control-height, 36px);
+    padding-inline: var(--forge-control-padding-inline, 12px);
+    color: var(--forge-text-secondary, currentColor);
+    pointer-events: none;
+}
+
+.bp6-input-group.bp6-disabled .forge-text-input-trailing-icon > .forge-icon {
+    color: var(--forge-disabled-text);
+}
+
+/* The registered number widget keeps Blueprint's native stepper inside its
+   existing input border. Native DOM order preserves the configured side. */
+.forge-number-input.bp6-numeric-input:has(> .bp6-button-group) {
+    --forge-number-stepper-width: calc(var(--forge-spacing-6, 24px) + var(--forge-spacing-1, 4px));
+    --forge-number-stepper-stroke: var(--forge-border-width, 1px) solid var(--forge-control-border, ButtonBorder);
+    --forge-number-stepper-radius: max(0px, calc(var(--forge-control-radius, 8px) - var(--forge-border-width, 1px)));
+    position: relative;
+}
+
+.forge-number-input.bp6-numeric-input:has(> .bp6-button-group) > .bp6-input-group {
+    inline-size: 100%;
+}
+
+.forge-number-input.bp6-numeric-input > .bp6-input-group:has(+ .bp6-button-group) > .bp6-input[data-forge-widget="number"] {
+    padding-inline-end: calc(var(--forge-control-padding-inline, 12px) + var(--forge-number-stepper-width)) !important;
+}
+
+.forge-number-input.bp6-numeric-input > .bp6-button-group + .bp6-input-group > .bp6-input[data-forge-widget="number"] {
+    padding-inline-start: calc(var(--forge-control-padding-inline, 12px) + var(--forge-number-stepper-width));
+    padding-inline-end: var(--forge-control-padding-inline, 12px) !important;
+}
+
+.forge-number-input.bp6-numeric-input > .bp6-button-group.bp6-vertical.bp6-fixed {
+    position: absolute;
+    display: grid;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    inset-block: var(--forge-border-width, 1px);
+    inset-inline-start: auto;
+    /* Override the managed stylesheet's older inset on native number buttons. */
+    inset-inline-end: var(--forge-border-width, 1px) !important;
+    inline-size: var(--forge-number-stepper-width);
+    block-size: auto;
+    transform: none;
+    margin: 0;
+    border-inline-start: var(--forge-number-stepper-stroke);
+    border-start-end-radius: var(--forge-number-stepper-radius);
+    border-end-end-radius: var(--forge-number-stepper-radius);
+}
+
+.forge-number-input.bp6-numeric-input > .bp6-button-group.bp6-vertical.bp6-fixed:has(+ .bp6-input-group) {
+    inset-inline-start: var(--forge-border-width, 1px);
+    inset-inline-end: auto !important;
+    border-inline-start: 0;
+    border-inline-end: var(--forge-number-stepper-stroke);
+    border-start-start-radius: var(--forge-number-stepper-radius);
+    border-end-start-radius: var(--forge-number-stepper-radius);
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+}
+
+.forge-number-input.bp6-numeric-input > .bp6-button-group.bp6-vertical.bp6-fixed > .bp6-button {
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    box-shadow: none;
+    color: var(--forge-text-secondary, currentColor);
+}
+
+.forge-number-input.bp6-numeric-input > .bp6-button-group.bp6-vertical.bp6-fixed > .bp6-button:first-child {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+}
+
+.forge-number-input.bp6-numeric-input > .bp6-button-group.bp6-vertical.bp6-fixed > .bp6-button + .bp6-button {
+    border-block-start: var(--forge-number-stepper-stroke);
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+}
+
+.forge-number-input.bp6-numeric-input > .bp6-button-group.bp6-vertical.bp6-fixed > .bp6-button:hover:not(:disabled) {
+    background: var(--forge-surface-subtle);
+}
+
+.forge-number-input.bp6-numeric-input > .bp6-button-group.bp6-vertical.bp6-fixed > .bp6-button:active:not(:disabled) {
+    background: var(--forge-selected-background);
+}
+
+.forge-number-input.bp6-numeric-input > .bp6-button-group.bp6-vertical.bp6-fixed > .bp6-button:disabled {
+    color: var(--forge-disabled-text);
+}
+
+/* The read-only stepper is inset over the read-only field surface. */
+.forge-number-input.bp6-numeric-input:has(> .bp6-input-group > input[readonly]:not(:disabled))
+    > .bp6-button-group.bp6-vertical.bp6-fixed > .bp6-button:disabled {
+    background: transparent !important;
+}
+
+@media (pointer: coarse) {
+    .forge-number-input.bp6-numeric-input:has(> .bp6-button-group) {
+        --forge-number-stepper-width: var(--forge-touch-target-min, 44px);
+        block-size: auto;
+    }
+
+    .forge-number-input.bp6-numeric-input:has(> .bp6-button-group) > .bp6-input-group > .bp6-input {
+        min-block-size: max(var(--forge-control-height, 40px), calc(2 * var(--forge-spacing-6, 24px) + 2 * var(--forge-border-width, 1px)));
+    }
+}
+
 /* Required lookup: green surface with a required red frame. */
 .forge-required-input .forge-text-lookup input:not(:disabled):not([readonly]):not([aria-invalid="true"]) {
     background-color: var(--forge-lookup-bg, #f1f8f2);

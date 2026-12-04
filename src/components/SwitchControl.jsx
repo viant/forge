@@ -31,7 +31,7 @@ export default function SwitchControl({ value = false, onChange, readOnly, disab
         return (
             <span className={['forge-switch-field', className].filter(Boolean).join(' ')}>
                 {control}
-                <span className="forge-switch-field__state">{stateLabel}</span>
+                <span className="forge-switch-field__state" data-forge-type="body">{stateLabel}</span>
             </span>
         );
     }

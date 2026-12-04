@@ -57,7 +57,7 @@ console.log('report runtime semantic theme contract passed');
 const documentStyles=fs.readFileSync(new URL('./reportDocument.css',import.meta.url),'utf8');
 assert.match(runtime,/normalizeReportViewerSettings\(reportSpec\?\.viewer \?\? reportDocument\?\.viewer\)\?\.appearance === 'document'/);
 assert.match(runtime,/tablePresentation:\{variant:'document',recordTitleField:authoredBlock.recordTitleField\}/);
-for(const role of ['title','section','body','metadata','metric'])assert.ok(runtime.includes(`typeRole="${role}"`)||runtime.includes(`'${role}'`),`Document report must apply ${role}`);
+for(const role of ['display','heading','section','body','small','metadata','label','metric'])assert.ok(runtime.includes(`typeRole="${role}"`)||runtime.includes(`'${role}'`),`Document report must apply ${role}`);
 assert.doesNotMatch(documentStyles,/!important|#[0-9a-f]{3,8}\b|font-size:\s*\d|font-weight:\s*\d|line-height:\s*\d|letter-spacing:\s*[\d.-]/i);
 
 for(const functionName of ['TimelineBlock','GeoMapBlock','BlockDiagnosticsCallout','BlockErrorCallout']) {

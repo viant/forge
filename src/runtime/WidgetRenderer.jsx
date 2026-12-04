@@ -362,7 +362,10 @@ function WidgetRendererContent({
         validationError: validationMsg || item?.validationError,
         widgetKey,
     });
-    const renderRequiredState = requiredState && (
+    // Plain text fields use the required marker while empty. The native
+    // required constraint and the owner's explicit validation still apply.
+    const plainRequiredText = ['text', 'textarea'].includes(widgetKey) && !item?.lookup && !item?.optionsDataSourceRef;
+    const renderRequiredState = requiredState && !(plainRequiredText && requiredState === 'missing') && (
         requiredState !== 'resolved' || usesResolvedRequiredPastel({widgetKey, item})
     );
     if (renderRequiredState) {

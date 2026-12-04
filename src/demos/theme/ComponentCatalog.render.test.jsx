@@ -23,8 +23,8 @@ const mount=async(spec,props={})=>{
 };
 
 it('covers the reference inventory, preserves unique routes and supplies the full documentation contract',()=>{
- expect(referenceComponents).toHaveLength(87);
- expect(componentCatalog).toHaveLength(104);
+ expect(referenceComponents).toHaveLength(85);
+ expect(componentCatalog).toHaveLength(105);
  expect(findComponent('table-edit-review-bar')).toMatchObject({implementation:'TableEditReview',family:'table',section:'components',navigationGroup:'table'});
  expect(findComponent('table-edit-review-bar').states).toEqual(['Default','Changes Applying','Changes Applied Successfully']);
  expect(new Set(componentCatalog.map(item=>item.id)).size).toBe(componentCatalog.length);
@@ -79,6 +79,7 @@ it('uses native form validation for the full screen section outline after Create
  await act(async()=>form.querySelector('button[type=submit]').click());
  expect(form.querySelectorAll('[aria-invalid=true]')).toHaveLength(4);
  expect(form.querySelectorAll('.forge-fullscreen-destination[data-invalid=true]')).toHaveLength(2);
+ expect(form.querySelectorAll('.forge-field-label__required[aria-hidden=true]')).toHaveLength(5);
  expect(form.querySelectorAll('.forge-fullscreen-section-title[data-invalid=true]')).toHaveLength(2);
  expect(form.querySelector('[role=alert]').textContent).toBe('Organization is required.');
  expect(form.querySelector('.forge-fullscreen-footer').textContent).toBe('CancelCreate Workspace');
@@ -110,6 +111,13 @@ it('uses native form validation for the full screen section outline after Create
  expect([...disabledForm.querySelectorAll('input,select')].every(field=>field.disabled)).toBe(true);
  expect(disabledForm.querySelector('button[type=submit]').disabled).toBe(true);
  expect(disabledForm.querySelector('.forge-fullscreen-destination').disabled).toBe(false);
+});
+
+it('renders inline output with the native metric, report table and warning',async()=>{
+ await mount(findComponent('analytical-report'),{variant:'Inline content',thumbnail:false});
+ expect(host.querySelector('.forge-report-document-metric--standalone')?.textContent).toContain('Reviewed items');
+ expect(host.querySelector('table.forge-document-table')?.textContent).toContain('Components');
+ expect(host.querySelector('.forge-report-document-assessment[data-forge-status="warning"] h2')?.textContent).toBe('Some review results are preliminary');
 });
 
 it.each([0,73])('follows the full screen native scroll and edited section with a %spx header inset',async inset=>{
@@ -476,9 +484,9 @@ it('shows native Workspace close and expand actions without touching real window
  expect([...host.querySelectorAll('.forge-window-tab-action')].every(button=>button.disabled)).toBe(true);
 });
 
-it('keeps Contained tabs on the native panel owner with selection and disabled semantics',async()=>{
- await mount(findComponent('tab-list'),{variant:'Contained'});
- const tabs=[...host.querySelectorAll('.forge-form-panel-tabs [role="tab"]')];
+it.each(['Contained','Segmented'])('keeps %s tabs on the native panel owner with selection and disabled semantics',async variant=>{
+ await mount(findComponent('tab-list'),{variant});
+ const tabs=[...host.querySelectorAll('[role="tab"]')];
  expect(tabs).toHaveLength(3);
  expect(tabs[0].getAttribute('aria-selected')).toBe('true');
  await act(async()=>tabs[1].click());
@@ -486,7 +494,7 @@ it('keeps Contained tabs on the native panel owner with selection and disabled s
  const panel=host.querySelector('[role="tabpanel"]');
  expect(panel.getAttribute('aria-labelledby')).toBe(tabs[1].id);
  expect(panel.textContent).toContain('Recent updates');
- await mount(findComponent('tab-list'),{variant:'Contained',state:'Disabled'});
+ await mount(findComponent('tab-list'),{variant,state:'Disabled'});
  expect([...host.querySelectorAll('[role="tab"]')].every(tab=>tab.getAttribute('aria-disabled')==='true')).toBe(true);
 });
 
@@ -687,10 +695,30 @@ it('distinguishes empty disabled checkboxes from selected disabled checkboxes',a
 it('combines a required field with a working help explanation',async()=>{
  await mount(findComponent('field'),{variant:'Required + With help'});
  const input=host.querySelector('input');expect(input.getAttribute('aria-required')).toBe('true');
+ expect(input.getAttribute('aria-invalid')).toBe('false');
+ expect(host.querySelector('[role=alert]')).toBeNull();
  expect(host.querySelector('label').textContent.match(/\*/g)).toHaveLength(1);
  const help=host.querySelector('button[aria-label="Help for Project name"]');expect(help).toBeTruthy();
- await act(async()=>help.click());
- expect(document.querySelector('[role="dialog"][aria-label="Help for Project name"]').textContent).toContain('Use a descriptive name');
+ expect(help.closest('label')).toBeNull();
+ expect(help.querySelector('svg.lucide-info')).not.toBeNull();
+ expect(host.querySelector('label').htmlFor).toBe(input.id);
+ expect(host.querySelector('.forge-field-label__required').getAttribute('aria-hidden')).toBe('true');
+ vi.useFakeTimers();
+ try{
+  await act(async()=>{
+   help.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+   await vi.advanceTimersByTimeAsync(250);
+  });
+  const tooltip=document.querySelector('[role="tooltip"]');
+  expect(tooltip.textContent).toContain('Use a descriptive name');
+  expect(help.getAttribute('aria-describedby')).toBe(tooltip.id);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async()=>{
+   help.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+   await vi.advanceTimersByTimeAsync(500);
+  });
+  expect(help.getAttribute('aria-describedby')).toBeNull();
+ }finally{vi.useRealTimers();}
 });
 
 it('filters a searchable dropdown without clearing its committed value',async()=>{
@@ -752,12 +780,21 @@ it('edits the complete tokenizer collection without losing hidden tokens',async(
  expect(host.querySelector('.forge-tokenizer-trigger').getAttribute('title')).not.toContain('Foundations');
 });
 
-it('changes the native time picker between AM and PM',async()=>{
- await mount(findComponent('time-input'));
- await act(async()=>host.querySelector('.catalog-time-trigger').click());
- const ampm=document.querySelector('.bp6-timepicker-ampm-select select');expect(ampm.value).toBe('am');
- await act(async()=>{ampm.value='pm';ampm.dispatchEvent(new Event('change',{bubbles:true}));});
- expect(host.querySelector('.catalog-time-trigger').textContent).toContain('10:30 PM');
+it('edits time directly in 24-hour segments',async()=>{
+ const spec=findComponent('time-input');
+ await mount(spec,{variant:'With seconds'});
+ const field=host.querySelector('.forge-inline-time-input');
+ const [hour,minutes,seconds]=field.querySelectorAll('input');
+ expect([hour.value,minutes.value,seconds.value]).toEqual(['10','30','00']);
+ expect(hour.getAttribute('aria-label')).toBe('hours (24hr clock)');
+ expect(field.querySelector('.bp6-timepicker-ampm-select')).toBeNull();
+ expect(host.querySelector('[aria-haspopup]')).toBeNull();
+ await act(async()=>{
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(hour,'22');
+  hour.dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ await act(async()=>hour.dispatchEvent(new FocusEvent('focusout',{bubbles:true})));
+ expect([hour.value,minutes.value,seconds.value]).toEqual(['22','30','00']);
 });
 
 it('assembles a component page with all documentation sections and an actual stateful playground',async()=>{

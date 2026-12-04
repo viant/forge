@@ -9,7 +9,7 @@ import {buildRuntimeTableRows,buildAnalyticalRuntimeTableRows} from "../../repor
 import ReportDatasetPager from "./ReportDatasetPager.jsx";
 import {normalizeReportViewerSettings, resolveReportChartTableSwitch} from "../../reporting/reportViewerSettings.js";
 import {DocumentPresentationContext} from '../documentPresentation.js';
-import Typography from '../Typography.jsx';
+import Typography, {typographyProps} from '../Typography.jsx';
 import Button from '../Button.jsx';
 import ForgeIcon from '../Icon.jsx';
 import '../documentPresentation.css';
@@ -211,8 +211,8 @@ function RuntimePanel({ title = "", subtitle = "", children, className = "", sty
       {title || subtitle || headerAction ? (
         <header className="forge-report-runtime-panel__header">
           <span className="forge-report-runtime-panel__heading">
-            {title ? (documentPresentation ? <Typography as="h2" typeRole="section" className="forge-report-document-panel-title">{title}</Typography> : <h3 className="forge-report-runtime-panel__title">{title}</h3>) : null}
-            {subtitle ? (documentPresentation ? <Typography as="p" typeRole="metadata" className="forge-report-document-panel-subtitle">{subtitle}</Typography> : <p className="forge-report-runtime-panel__subtitle">{subtitle}</p>) : null}
+            {title ? (documentPresentation ? <Typography as="h2" typeRole="heading" className="forge-report-document-panel-title">{title}</Typography> : <h3 className="forge-report-runtime-panel__title">{title}</h3>) : null}
+            {subtitle ? (documentPresentation ? <Typography as="p" typeRole="small" className="forge-report-document-panel-subtitle">{subtitle}</Typography> : <p className="forge-report-runtime-panel__subtitle">{subtitle}</p>) : null}
           </span>
           {headerAction}
         </header>
@@ -1558,7 +1558,13 @@ function BadgesBlock({ block = {}, locale = "en-US", theme = {} }) {
   );
 }
 
-function KpiBlock({ block = {}, diagnostics = [], locale = "en-US", onRetryProviderActions = null, providerActionsLoading = false, theme = {} }) {
+function isSummaryMetric(block) {
+  const content = block.content || {};
+  return !content.secondaryField && !content.sparkline && !content.bodyMarkdown && !content.description
+    && !["body", "both"].includes(normalizeString(content.presentationMode || block.presentationMode).toLowerCase());
+}
+
+function KpiBlock({ block = {}, diagnostics = [], locale = "en-US", onRetryProviderActions = null, providerActionsLoading = false, theme = {}, standalone = false }) {
   const documentPresentation = React.useContext(DocumentPresentationContext);
   const content = block?.content && typeof block.content === "object" && !Array.isArray(block.content)
     ? block.content
@@ -1596,16 +1602,17 @@ function KpiBlock({ block = {}, diagnostics = [], locale = "en-US", onRetryProvi
   const invalidDiagnostic = (Array.isArray(diagnostics) ? diagnostics : [])
     .find((diagnostic) => normalizeString(diagnostic?.severity || "info").toLowerCase() === "error")
     || null;
-  if (documentPresentation) return <section className="forge-report-document-metric" data-report-runtime-kpi-tone={normalizeString(content?.tone) || 'neutral'}>
+  const compactMetric = standalone && !invalidDiagnostic && isSummaryMetric(block);
+  if (documentPresentation) return <section className={`forge-report-document-metric${compactMetric ? ' forge-report-document-metric--standalone' : ''}`} data-report-runtime-kpi-tone={normalizeString(content?.tone) || 'neutral'}>
     <BlockDiagnosticsCallout diagnostics={diagnostics} onRetryProviderActions={onRetryProviderActions} providerActionsLoading={providerActionsLoading}/>
     {invalidDiagnostic ? <BlockErrorCallout diagnostic={invalidDiagnostic}/> : !rowCount || !hasPrimaryValue ?
       <dl>
-        <Typography as="dt" typeRole="metadata">{blockTitle === 'KPI' ? valueLabel : blockTitle}</Typography>
+        <Typography as="dt" typeRole="label">{blockTitle === 'KPI' ? valueLabel : blockTitle}</Typography>
         <Typography as="dd" typeRole="body">{normalizeString(content?.emptyLabel || 'No KPI value available.')}</Typography>
       </dl> : <>
       {showCard ? <>
         <dl>
-          <Typography as="dt" typeRole="metadata">{blockTitle === 'KPI' ? valueLabel : blockTitle}</Typography>
+          <Typography as="dt" typeRole="label">{blockTitle === 'KPI' ? valueLabel : blockTitle}</Typography>
           <Typography as="dd" typeRole="metric">{formattedPrimaryValue}</Typography>
         </dl>
         {showValueLabel && blockTitle !== 'KPI' ? <Typography as="p" typeRole="metadata">{valueLabel}</Typography> : null}
@@ -1938,10 +1945,11 @@ function DocumentNotice({block}) {
   const tone = normalizeString(content.tone || block.tone || 'neutral');
   const badges = Array.isArray(content.badges || block.badges) ? content.badges || block.badges : [];
   const icon = normalizeString(content.icon || block.icon);
+  const warning = tone === "warning";
   return <section className="forge-report-document-assessment" data-forge-status={tone}>
-    <div className="forge-report-document-assessment-heading">
+    <div className="forge-report-document-assessment-heading" {...(warning ? typographyProps("label") : {})}>
       {icon ? <ForgeIcon name={icon}/> : null}
-      <Typography as="h2" typeRole="heading">{normalizeString(block.title || content.title)}</Typography>
+      <Typography as="h2" typeRole={warning ? "label" : "heading"}>{normalizeString(block.title || content.title)}</Typography>
     </div>
     {content.eyebrow || block.eyebrow ? <Typography as="p" typeRole="metadata">{content.eyebrow || block.eyebrow}</Typography> : null}
     {content.description || block.description ? <Typography as="p" typeRole="body">{content.description || block.description}</Typography> : null}
@@ -3422,13 +3430,14 @@ export default function ReportRuntime({
     [allRuntimeBlocks],
   );
 
-  const renderBlock = (block) => {
-    const visibilityDataset = resolveRuntimeDataset(block);
-    if (!isReportRuntimeBlockVisible(block, {
-      metrics: visibilityDataset?.rows?.[0] || {},
-      filters: runtimeFilterValues,
-      selection: runtimeSelection,
-    })) {
+  const isRuntimeBlockVisible = (block) => isReportRuntimeBlockVisible(block, {
+    metrics: resolveRuntimeDataset(block)?.rows?.[0] || {},
+    filters: runtimeFilterValues,
+    selection: runtimeSelection,
+  });
+
+  const renderBlock = (block, standaloneMetric = false) => {
+    if (!isRuntimeBlockVisible(block)) {
       return null;
     }
     const kind = normalizeString(block?.kind);
@@ -3461,7 +3470,7 @@ export default function ReportRuntime({
     }
     if (kind === "kpiBlock") {
       const dataset = datasetIndex.get(resolveRuntimeBlockDatasetRef(block, { availableDatasetRefs }).datasetRef) || null;
-      return <KpiBlock key={block.id} block={block} diagnostics={resolveDatasetBackedBlockDiagnostics(block, blockDiagnosticsIndex.get(normalizeString(block?.id)) || [], dataset, publicDiagnosticsMode)} locale={locale} onRetryProviderActions={retryProviderActions} providerActionsLoading={providerActionsLoading} theme={runtimeTheme} />;
+      return <KpiBlock key={block.id} block={block} standalone={standaloneMetric} diagnostics={resolveDatasetBackedBlockDiagnostics(block, blockDiagnosticsIndex.get(normalizeString(block?.id)) || [], dataset, publicDiagnosticsMode)} locale={locale} onRetryProviderActions={retryProviderActions} providerActionsLoading={providerActionsLoading} theme={runtimeTheme} />;
     }
     if (kind === "collectionBlock") {
       const dataset = datasetIndex.get(resolveRuntimeBlockDatasetRef(block, { availableDatasetRefs }).datasetRef) || null;
@@ -3664,18 +3673,14 @@ export default function ReportRuntime({
       const childBlocks = childBlockIds
         .map((blockId) => runtimeBlockIndex.get(normalizeString(blockId)) || null)
         .filter(Boolean)
-        .filter(child => isReportRuntimeBlockVisible(child, {metrics: resolveRuntimeDataset(child)?.rows?.[0] || {}, filters: runtimeFilterValues, selection: runtimeSelection}));
+        .filter(isRuntimeBlockVisible);
       const compositeLayout = resolveReportRuntimeCompositeLayout(block);
       const compositeColumns = resolveReportRuntimeCompositeColumns(block, runtimeViewportWidth);
       const bare = compositeBare(block);
       const hasAuthoredCompositeLayout = !!normalizeString(block?.content?.layout || block?.layout);
       const documentMetricGrid = documentPresentation && !hasAuthoredCompositeLayout && childBlocks.length > 0
         && childBlocks.every(child => child.kind === "kpiBlock");
-      const summaryMetrics = documentMetricGrid && childBlocks.every(child => {
-        const content = child.content || {};
-        return !content.secondaryField && !content.sparkline && !content.bodyMarkdown && !content.description
-          && !["body", "both"].includes(normalizeString(content.presentationMode || child.presentationMode).toLowerCase());
-      });
+      const summaryMetrics = documentMetricGrid && childBlocks.every(isSummaryMetric);
       return (
         <RuntimePanel
           key={block.id}
@@ -3690,7 +3695,7 @@ export default function ReportRuntime({
               className={documentMetricGrid ? `forge-report-document-metrics${summaryMetrics ? " is-summary" : ""}` : undefined}
             >
               {childBlocks.map((childBlock) => {
-                const rendered = renderBlock(childBlock);
+                const rendered = renderBlock(childBlock, summaryMetrics && childBlocks.length === 1);
                 if (rendered == null) return null;
                 return <div
                   key={`runtime:${normalizeString(block?.id || "composite")}:${childBlock?.id || "block"}`}
@@ -3713,11 +3718,7 @@ export default function ReportRuntime({
   };
 
   const materializedSections = buildRuntimeSections(allRuntimeBlocks, runtimeCompositeConfig.childBlockIdSet)
-    .filter((section) => !section.block || isReportRuntimeBlockVisible(section.block, {
-      metrics: resolveRuntimeDataset(section.block)?.rows?.[0] || {},
-      filters: runtimeFilterValues,
-      selection: runtimeSelection,
-    }));
+    .filter((section) => !section.block || isRuntimeBlockVisible(section.block));
   // A streamed projection contains only ready blocks. Pending navigation is
   // declared separately; it must never be evaluated against invented empty rows.
   const runtimeSections = Array.isArray(sectionNavigation)
@@ -3768,6 +3769,8 @@ export default function ReportRuntime({
     if (!Array.isArray(blocks) || blocks.length === 0) {
       return null;
     }
+    const standaloneMetric = documentPresentation
+      && blocks.filter(block => block?.kind === "kpiBlock" && isRuntimeBlockVisible(block)).length === 1;
     return (
       <div
         style={{
@@ -3780,7 +3783,7 @@ export default function ReportRuntime({
         data-report-runtime-layout-columns={runtimeGridColumns}
       >
         {blocks.map((block) => {
-          const rendered = renderBlock(block);
+          const rendered = renderBlock(block, standaloneMetric);
           if (rendered == null) return null;
           return <div
             key={`${keyPrefix}:${block?.id || "block"}`}
@@ -3818,7 +3821,7 @@ export default function ReportRuntime({
     <DocumentPresentationContext.Provider value={documentPresentation}>
     <div ref={reportRootRef} data-forge-report-active-section={resolvedActiveSectionId} data-forge-report-section-state={sectionError?'error':sectionLoading?'loading':'ready'} data-forge-report-appearance={documentPresentation ? 'document' : undefined} style={documentPresentation ? undefined : { display: "flex", flexDirection: "column", gap: 16 }}>
       {documentPresentation && (title || reportDocument?.title || reportSpec?.title || subtitle || reportDocument?.subtitle || reportActions || topFilterBarBlocks.length > 0) ? <header className="forge-report-document-header">
-        <div>{title || reportDocument?.title || reportSpec?.title ? <Typography as="h1" typeRole="title">{title || reportDocument?.title || reportSpec?.title}</Typography> : null}{subtitle || reportDocument?.subtitle ? <Typography as="p" typeRole="body">{subtitle || reportDocument.subtitle}</Typography> : null}</div>
+        <div>{title || reportDocument?.title || reportSpec?.title ? <Typography as="h1" typeRole="display">{title || reportDocument?.title || reportSpec?.title}</Typography> : null}{subtitle || reportDocument?.subtitle ? <Typography as="p" typeRole="small">{subtitle || reportDocument.subtitle}</Typography> : null}</div>
         <div className="forge-report-document-actions">{reportActions}{topFilterBarBlocks.length ? <Button variant="ghost" icon="lucide:sliders-horizontal" hideLabel aria-label="Toggle report filters" aria-pressed={filterPanelOpen} onClick={() => setFilterPanelOpen(open => !open)}/> : null}{filterToolbarModel.activeCount > 0 && clearableScopeFilters.length > 0 && typeof runtimeHandlers?.clearScopeParams === 'function' ? <Button variant="link" aria-label="Clear all report filters" onClick={() => runtimeHandlers.clearScopeParams(clearableScopeFilters)}>Clear all</Button> : null}</div>
       </header> : null}
       {showContextSummary && !reportPresentation ? (
