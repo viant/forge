@@ -233,7 +233,7 @@ console.log('actual document layout, native paired dates, summary roles, visible
 const {default: ReportDocumentSpecimen} = await import('../../demos/theme/ReportDocumentSpecimen.jsx');
 const analyticalDocument = renderToStaticMarkup(<ReportDocumentSpecimen/>);
 assert.match(analyticalDocument,/data-forge-report-appearance="document"/);
-assert.match(analyticalDocument,/<h1[^>]*data-forge-type="title"/);
+assert.match(analyticalDocument,/<h1[^>]*data-forge-type="display"/);
 assert.match(analyticalDocument,/data-forge-type="metric"/);
 assert.doesNotMatch(analyticalDocument,/font-weight:800|forge-report-runtime-kpi-panel/);
 const {normalizeReportViewerSettings,resolveReportChartTableSwitch} = await import('../../reporting/reportViewerSettings.js');
@@ -316,7 +316,7 @@ assert.match(analyticalDocument,/class="forge-report-document-metrics"/);
 assert.match(analyticalDocument,/class="forge-report-document-metrics is-summary"/,'Plain summary metrics use compact responsive composition alongside rich metric cards');
 assert.match(analyticalDocument,/<p[^>]*data-forge-type="body"[^>]*>No status information available.<\/p>/);
 assert.doesNotMatch(analyticalDocument,/No pills configured/);
-for(const label of ['Forecast records','Estimated amount'])assert.match(analyticalDocument,new RegExp(`<dt[^>]*data-forge-type="metadata"[^>]*>${label}</dt><dd[^>]*data-forge-type="body"[^>]*>No KPI value available.</dd>`),'Unavailable document metrics retain a labeled value');
+for(const label of ['Forecast records','Estimated amount'])assert.match(analyticalDocument,new RegExp(`<dt[^>]*data-forge-type="label"[^>]*>${label}</dt><dd[^>]*data-forge-type="body"[^>]*>No KPI value available.</dd>`),'Unavailable document metrics retain a labeled value');
 const explicitStackSource={title:'Explicit stack',viewer:{appearance:'document'},blocks:[{id:'a',kind:'kpiBlock',value:1},{id:'b',kind:'kpiBlock',value:2},{id:'group',kind:'compositeBlock',layout:'stack',childBlockIds:['a','b']}]};
 const explicitStack=compileGeographicReport({reportId:'explicit-stack',grammar:'report-document-v1',source:explicitStackSource});
 assert.doesNotMatch(renderToStaticMarkup(<GeographicReportRuntime {...explicitStack}/>),/class="forge-report-document-metrics"/,'Explicit composite layouts remain authoritative');

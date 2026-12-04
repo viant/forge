@@ -618,7 +618,11 @@ export function registerPack() {
             return (
                 <NumericInput
                     {...rest}
-                    className={mergeClassNames('forge-number-input', fieldTrackControl && 'forge-field-track-number', className)}
+                    className={mergeClassNames(
+                        rest['data-forge-widget'] === 'number' && 'forge-number-input',
+                        fieldTrackControl && 'forge-field-track-number',
+                        className,
+                    )}
                     fill={resolveFieldTrackFill(fieldTrackControl, fill)}
                     buttonPosition={fieldTrackControl && buttonPosition === undefined ? 'none' : buttonPosition}
                     value={empty ? '' : (value ?? '')}
