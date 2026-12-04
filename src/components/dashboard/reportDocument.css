@@ -1,22 +1,56 @@
 /* Analytical reports use the same reading document and semantic roles as forms. */
 [data-forge-report-appearance="document"] { display: flex; flex-direction: column; gap: var(--forge-document-section-gap, 28px); min-width: 0; }
-.forge-report-document-header { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--forge-spacing-4, 16px); flex-wrap: wrap; }
-.forge-report-document-header > div:first-child { flex: 1 1 300px; min-width: 0; }
+.forge-report-document-header { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--forge-spacing-2, 8px) var(--forge-spacing-4, 16px); flex-wrap: wrap; }
+.forge-report-document-header > div:first-child {
+    flex: 1 1 300px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--forge-spacing-3, 12px);
+    min-width: 0;
+}
+.forge-report-document-header:has(> div:first-child > p) {
+    padding-block-end: var(--forge-spacing-2, 8px);
+}
 .forge-report-document-header :is(h1, p) { margin: 0; }
-.forge-report-document-header p { color: var(--forge-text-muted); margin-top: var(--forge-spacing-1, 4px); }
+.forge-report-document-header p { color: var(--forge-text-secondary); }
 .forge-report-document-actions { display: flex; align-items: flex-start; gap: var(--forge-spacing-2, 8px); flex-wrap: wrap; }
 [data-forge-report-appearance="document"] .forge-report-runtime-panel { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 0; gap: var(--forge-spacing-3, 12px); }
 .forge-report-document-panel-title, .forge-report-document-panel-subtitle, .forge-report-document-copy { margin: 0; }
-.forge-report-document-panel-subtitle { color: var(--forge-text-muted); }
-.forge-report-document-prose { display: flex; flex-direction: column; gap: var(--forge-spacing-3, 12px); }
+.forge-report-document-panel-subtitle { color: var(--forge-text-secondary); }
+.forge-report-document-header h1,
+.forge-report-document-panel-title,
+.forge-report-document-prose h3 { text-wrap: balance; overflow-wrap: anywhere; }
+.forge-report-document-prose {
+    display: flex;
+    flex-direction: column;
+    gap: var(--forge-spacing-3, 12px);
+    max-inline-size: 75ch;
+    font-family: var(--forge-type-body-family, var(--forge-font-family, system-ui));
+    font-size: var(--forge-type-body-size, 14px);
+}
+.forge-report-document-prose :is(p, li) {
+    line-height: calc(var(--forge-type-body-line-height, 20px) * 1.2);
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+}
+.forge-report-document-prose h3:not(:first-child) { margin-block-start: var(--forge-spacing-2, 8px); }
 .forge-report-document-list { display: grid; gap: var(--forge-spacing-3, 12px); margin: 0; padding-inline-start: var(--forge-spacing-6, 24px); list-style-type: disc; }
 ol.forge-report-document-list { list-style-type: decimal; }
 .forge-report-document-code { background: var(--forge-surface-subtle); border-radius: var(--forge-control-radius, 8px); padding-inline: var(--forge-spacing-1, 4px); }
 .forge-report-document-code-block { background: var(--forge-surface-subtle); border-radius: var(--forge-control-radius, 8px); padding: var(--forge-spacing-3, 12px); margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .forge-report-document-metric dl { margin: 0; }
 .forge-report-document-metric { display: flex; flex-direction: column; gap: var(--forge-spacing-2, 8px); min-width: 0; }
+.forge-report-document-metric:has(> dl) {
+    padding: var(--forge-spacing-4, 16px);
+    border-radius: var(--forge-radius-surface, 12px);
+    background: var(--forge-surface-subtle);
+}
+.forge-report-document-metric--standalone {
+    box-sizing: border-box;
+    inline-size: min(100%, 16rem);
+}
 .forge-report-document-metric p { margin: 0; }
-.forge-report-document-metric dt { color: var(--forge-text-muted); }
+.forge-report-document-metric dt { color: var(--forge-text-secondary); overflow-wrap: anywhere; }
 .forge-report-document-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--forge-spacing-6, 24px); }
 .forge-report-document-metrics.is-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--forge-report-summary-metric-min-width, 220px)), 1fr)); }
 @container (max-width: 760px) { .forge-report-document-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -42,7 +76,22 @@ ol.forge-report-document-list { list-style-type: decimal; }
 .forge-report-document-assessment { display: flex; flex-direction: column; gap: var(--forge-spacing-3, 12px); border: var(--forge-border-width, 1px) solid var(--forge-border-color); border-radius: var(--forge-radius-surface, 12px); background: var(--forge-surface-subtle); padding: var(--forge-spacing-5, 20px); min-width: 0; }
 .forge-report-document-assessment :is(h2,p) { margin: 0; }
 .forge-report-document-assessment-heading { display: flex; align-items: baseline; gap: var(--forge-spacing-2, 8px); }
-.forge-report-document-assessment[data-forge-status="warning"] { background: var(--forge-status-warning-background); border-color: var(--forge-status-warning-border); }
+.forge-report-document-assessment[data-forge-status="warning"] {
+    gap: var(--forge-spacing-1, 4px);
+    border: 0;
+    background: var(--forge-status-warning-background);
+    padding: var(--forge-spacing-3, 12px) var(--forge-spacing-4, 16px);
+}
+.forge-report-document-assessment[data-forge-status="warning"] > .forge-report-document-assessment-heading {
+    align-items: flex-start;
+}
+.forge-report-document-assessment[data-forge-status="warning"] .forge-report-document-assessment-heading > .forge-icon {
+    margin-block-start: calc((1lh - var(--forge-icon-size, 16px)) / 2);
+    color: var(--forge-status-warning-foreground);
+}
+.forge-report-document-assessment[data-forge-status="warning"]:has(> .forge-report-document-assessment-heading > .forge-icon) > :not(.forge-report-document-assessment-heading) {
+    margin-inline-start: calc(var(--forge-icon-size, 16px) + var(--forge-spacing-2, 8px));
+}
 .forge-report-document-assessment[data-forge-status="danger"] { background: var(--forge-status-danger-background); border-color: var(--forge-status-danger-border); }
 .forge-report-document-assessment[data-forge-status="success"] { background: var(--forge-status-success-background); border-color: var(--forge-status-success-border); }
 .forge-report-document-collection { display: grid; grid-template-columns: repeat(var(--forge-report-collection-columns, 2), minmax(0, 1fr)); gap: var(--forge-spacing-4, 16px); }

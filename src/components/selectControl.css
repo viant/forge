@@ -52,6 +52,12 @@
     color: var(--forge-disabled-text);
     cursor: not-allowed;
 }
+/* Keep native validation visible through the dropdown's hover and open states. */
+button.forge-dropdown-trigger[aria-invalid="true"] {
+    --forge-dropdown-default-border: var(--forge-invalid-border, var(--forge-status-danger-border, currentColor));
+    --forge-dropdown-hover-border: var(--forge-dropdown-default-border);
+    --forge-dropdown-pressed-border: var(--forge-dropdown-default-border);
+}
 /* Geometry for the Dropdown Menu's own button, which carries no button variant. */
 button.forge-dropdown-trigger.forge-button:not(.bp6-button):not([data-forge-variant]) {
     box-sizing: border-box;

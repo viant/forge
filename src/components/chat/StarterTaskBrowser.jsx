@@ -49,6 +49,7 @@ export default function StarterTaskBrowser({tasks = [], categories = [], onSelec
     const suggested = groups.length ? groups.map(group => members.get(group)[0]) : tasks.slice(0, 5);
     const visible = library || active ? filtered : [...new Set(suggested)];
     const visibleSet = new Set(visible);
+    const guidance = library || active ? active?.description : 'A few ways to get started, one from each category.';
     if (!tasks.length) return null;
     const rows = items => <List>{items.map(task => <ListItem key={`${task.agentId || ''}:${task.id}`} title={task.title} description={task.description || task.agentName || ''} meta={task.resultLabel || undefined} trailingIcon="lucide:arrow-right" onClick={() => onSelect?.(task, {library, category, search})}/>)}</List>;
     return <section className={`forge-task-browser${library ? ' is-library' : ''}`} ref={browserRef} aria-label="Starter tasks" data-testid="chat-starter-tasks">
@@ -57,7 +58,7 @@ export default function StarterTaskBrowser({tasks = [], categories = [], onSelec
             <Typography as="h1" typeRole="display" tabIndex={-1}>All tasks</Typography>
             <Typography className="forge-task-intro" as="p" typeRole="body">Explore what {assistantName || 'your assistant'} can help you do. Choose a task to review the details and get started.</Typography>
         </> : <div className="forge-task-heading">
-            <Typography as="h2" typeRole="section">Start with a task</Typography>
+            <Typography as="h2" typeRole="heading">Start with a task</Typography>
             <Button className="forge-task-browse" variant="ghost" {...typographyProps('small')} onClick={() => {setLibrary(true); setCategory(''); setSearch('');}}>Browse all {tasks.length} tasks<Icon name="lucide:arrow-right"/></Button>
         </div>}
         {library ? <TextInput
@@ -74,11 +75,11 @@ export default function StarterTaskBrowser({tasks = [], categories = [], onSelec
         /> : null}
         <Tabs id={`${tabBase}-tasks`} className="forge-task-filters forge-form-panel-tabs forge-form-panel-tabs--contained forge-form-panel-tabs--badges forge-form-panel-tabs--content" selectedTabId={active ? `${tabBase}-category-${key(active)}` : `${tabBase}-${library ? 'all' : 'suggested'}`} onChange={id => setCategory(id === `${tabBase}-all` || id === `${tabBase}-suggested` ? '' : id.slice(`${tabBase}-category-`.length))} animate={false} renderActiveTabPanelOnly>
             {[{id: `${tabBase}-${library ? 'all' : 'suggested'}`, title: library ? <span className="forge-form-panel-tab-title">All tasks <CountBadge count={tasks.length}/></span> : 'Suggested'}, ...groups.map(group => ({id: `${tabBase}-category-${key(group)}`, title: <span className="forge-form-panel-tab-title">{group.title}<CountBadge count={members.get(group).length}/></span>}))].map(tab => <Tab key={tab.id} id={tab.id} title={tab.title} panelClassName="forge-form-panel-tabs__panel" panel={<>
-                {library || active ? (active?.description ? <Typography as="p" className="forge-task-note" typeRole="small">{active.description}</Typography> : null) : <Typography as="p" className="forge-task-note" typeRole="small">A few ways to get started, one from each category.</Typography>}
+                {guidance ? <Typography as="p" className="forge-task-note" typeRole="body">{guidance}</Typography> : null}
                 {library ? <Typography as="p" className="forge-task-status" typeRole="small" role="status">{`${visible.length} ${visible.length === 1 ? 'task' : 'tasks'}`}</Typography> : null}
                 {library && !active && groups.length ? groups.map(group => {
                     const items = members.get(group).filter(task => visibleSet.has(task));
-                    return items.length ? <section className="forge-task-group" key={key(group)}><Typography as="h2" typeRole="section">{group.title}</Typography>{rows(items)}</section> : null;
+                    return items.length ? <section className="forge-task-group" key={key(group)}><Typography as="h2" typeRole="heading">{group.title}</Typography>{rows(items)}</section> : null;
                 }) : rows(visible)}
                 {!visible.length ? <EmptyState className="forge-task-empty" icon="lucide:search" title="No tasks match your search" description="Try another term or category." actionLabel="Show all tasks" onAction={() => {setSearch(''); setCategory(''); searchRef.current?.focus();}}/> : null}
             </>}/>)}

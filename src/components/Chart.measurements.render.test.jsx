@@ -80,14 +80,30 @@ it('gates chart/table switching independently and returns to chart when disabled
  const height=vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(320);
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  const container={id:'switch-gate',dataSourceRef:'daily',chart:{type:'line',xAxis:{dataKey:'day'},series:{values:[{value:'count',label:'Count'}]}}};
- const context={identity:{dataSourceRef:'daily'},signals:{collection:{value:[{day:'one',count:10},{day:'two',count:20}]},control:{value:{}},metrics:{value:{}},windowForm:{value:{}}}};
- const render=async(allowTableSwitch,showControls=true)=>act(async()=>root.render(<Chart container={container} context={context} allowTableSwitch={allowTableSwitch} showControls={showControls}/>));
+ const context={identity:{dataSourceRef:'daily'},signals:{collection:{value:[{day:12345,count:12000},{day:'two',count:2000}]},control:{value:{}},metrics:{value:{}},windowForm:{value:{}}}};
+ const render=async(allowTableSwitch,showControls=true,appearance)=>act(async()=>root.render(<Chart
+  container={{...container,chart:{...container.chart,appearance}}} context={context} allowTableSwitch={allowTableSwitch} showControls={showControls}/>));
  const button=name=>[...host.querySelectorAll('button')].find(b=>b.textContent===name);
  try{
   await render(false);expect(button('Table')).toBeUndefined();
   await render(true,false);expect(button('Table')).toBeTruthy();
-  await act(async()=>button('Table').click());expect(host.querySelector('table')).toBeTruthy();
+  await act(async()=>button('Table').click());expect(host.querySelector('.forge-chart-table')).toBeTruthy();
   await render(false,false);expect(button('Table')).toBeUndefined();expect(host.querySelector('table')).toBeNull();
+  await render(true,false,'document');
+  const tab = name => [...host.querySelectorAll('[role="tab"]')].find(node => node.textContent === name);
+  const currentPanel = () => host.querySelector('[role="tabpanel"][aria-hidden="false"]');
+  expect(tab('Chart').getAttribute('aria-selected')).toBe('true');
+  expect(tab('Chart').getAttribute('aria-controls')).toBe(currentPanel().id);
+  await act(async()=>tab('Table').click());
+  expect(tab('Table').getAttribute('aria-selected')).toBe('true');
+  expect(currentPanel().getAttribute('aria-labelledby')).toBe(tab('Table').id);
+  const documentTable=host.querySelector('.forge-document-table-wrap .forge-document-table');
+  expect(documentTable.querySelector('tbody td').textContent).toBe('12345');
+  expect(documentTable.textContent).toContain('12,000');
+  await act(async()=>documentTable.querySelector('button[aria-label="Sort by Count"]').click());
+  expect(documentTable.querySelector('tbody tr').textContent).toContain('2,000');
+  await act(async()=>tab('Chart').click());
+  expect(host.querySelector('table')).toBeNull();
  }finally{await act(async()=>root.unmount());host.remove();width.mockRestore();height.mockRestore();}
 });
 

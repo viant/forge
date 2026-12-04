@@ -79,10 +79,10 @@ export async function verifyChartFoundation(page,{expectedFont}={}) {
       assert.equal(await example(id).locator('[data-forge-donut-center]').evaluate(node=>{const cx=Number(node.dataset.centerCx),cy=Number(node.dataset.centerCy),r=Number(node.dataset.centerRadius);return [...node.querySelectorAll('text')].every(text=>{const b=text.getBBox();return [[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]].every(([x,y])=>Math.hypot(x-cx,y-cy)<=r+1);});}),true,'Center text fits its hole');
     }
     const pie=example('pie');
-    await pie.getByRole('button',{name:'Table',exact:true}).click();
+    await pie.getByRole('tab',{name:'Table',exact:true}).click();
     assert.equal(await pie.locator('tbody tr').count(),3);
     assert.match(await pie.locator('table').textContent(),/Primary.*55/);
-    await pie.getByRole('button',{name:'Chart',exact:true}).click();
+    await pie.getByRole('tab',{name:'Chart',exact:true}).click();
     const state=specimen.getByRole('combobox',{name:'Example chart state',exact:true});
     const selectGeometry=await state.evaluate(node=>{const css=getComputedStyle(node);return {height:node.getBoundingClientRect().height,padding:parseFloat(css.paddingInlineEnd),coarse:matchMedia('(pointer:coarse)').matches,roleHeight:parseFloat(css.getPropertyValue('--forge-control-height')) || 36};});
     assert.ok(selectGeometry.height>=Math.max(selectGeometry.roleHeight,selectGeometry.coarse?44:0));

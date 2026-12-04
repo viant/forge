@@ -295,8 +295,9 @@
 .forge-dashboard-table-tools {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+}
+.forge-dashboard-table-tools:has(+ :is(.forge-dashboard-table-wrap, .forge-document-record-list)) {
+    margin-block-end: var(--forge-spacing-4, 16px);
 }
 .forge-dashboard-table-pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 10px; color: var(--forge-dashboard-table-muted-text, #657487); font-size: var(--forge-dashboard-table-small-size, 12px); line-height: var(--forge-dashboard-table-small-line-height, normal); font-weight: 700; }
 .forge-dashboard-table-pager button { min-height: 30px; border: 1px solid var(--forge-dashboard-table-control-border, #ccd8e5); border-radius: 8px; background: var(--forge-dashboard-table-control-surface, #fff); color: var(--forge-dashboard-table-control-text, #34516e); padding: 4px 9px; cursor: pointer; }
@@ -7404,9 +7405,15 @@ button.forge-report-builder__dialog-source-card:focus-visible {
 
 .forge-editable-collection { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .forge-editable-collection__toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--forge-text-muted, #657487); font-size: 12px; font-weight: 700; }
-.forge-editable-collection__toolbar button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; border: 1px solid var(--forge-interaction-color, #9bb6de); border-radius: 9px; background: var(--forge-surface-subtle, #eef4ff); color: var(--forge-interaction-color, #214f9a); padding: 5px 10px; font-weight: 700; cursor: pointer; }
+.forge-editable-collection__toolbar button:where(:not(.forge-button)) { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; border: 1px solid var(--forge-interaction-color, #9bb6de); border-radius: 9px; background: var(--forge-surface-subtle, #eef4ff); color: var(--forge-interaction-color, #214f9a); padding: 5px 10px; font-weight: 700; cursor: pointer; }
 .forge-editable-collection__toolbar .forge-editable-collection__icon-action { width: 32px; min-width: 32px; padding: 0; justify-content: center; }
 .forge-editable-collection__filter { flex: 1 1 260px; max-width: 420px; min-height: 34px; border: 1px solid var(--forge-border-color, #cdd9e5); border-radius: 9px; background: var(--forge-surface, #fff); padding: 6px 10px; }
+.forge-editable-collection[data-forge-table-variant="document"] { gap: var(--forge-spacing-4, 16px); }
+.forge-editable-collection[data-forge-table-variant="document"] > .forge-editable-collection__toolbar {
+    gap: var(--forge-spacing-2, 8px);
+}
+.forge-editable-collection__toolbar > .forge-dashboard-search { min-inline-size: 0; }
+.forge-editable-collection[data-forge-table-variant="document"] > .forge-editable-collection__toolbar > .forge-button { margin-inline-start: auto; }
 .forge-editable-collection__table-wrap { overflow-x: auto; border: 1px solid var(--forge-border-color, #dce5ee); border-radius: 12px; }
 .forge-editable-collection__table-wrap { container-type: inline-size; }
 .forge-editable-collection__table { width: 100%; border-collapse: collapse; background: var(--forge-surface, #fff); }
@@ -7524,7 +7531,7 @@ button.forge-report-builder__dialog-source-card:focus-visible {
 @media (max-width: 600px) {
     .forge-editable-collection--mobile-cards > .forge-editable-collection__table-wrap { display: none; }
     .forge-editable-collection--mobile-cards > .forge-editable-collection__cards { display: grid; gap: 10px; }
-    .forge-editable-collection__toolbar { align-items: flex-start; }
+    .forge-editable-collection:not([data-forge-table-variant="document"]) > .forge-editable-collection__toolbar { align-items: flex-start; }
     .forge-dashboard-table-wrap--mobile-cards,
     .forge-dashboard-table-scroll-hint--mobile-cards { display: none; }
     .forge-dashboard-table-cards { display: grid; gap: 10px; }

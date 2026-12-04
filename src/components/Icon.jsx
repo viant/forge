@@ -1,13 +1,20 @@
 import React from 'react';
-import {LayoutPanelLeft, MessagesSquare, RotateCwFadingClock} from 'lucide-react';
+import {LayoutPanelLeft, Lock, MessagesSquare, RotateCwFadingClock} from 'lucide-react';
 import {Icon as BlueprintIcon} from '@blueprintjs/core';
-import {Megaphone, Moon, Sun, SunMoon, Monitor} from 'lucide-react';
+import {CirclePlay, Headphones, MapPin, Megaphone, Moon, Monitor, Radio, Share2, Smartphone, Sun, SunMoon, Tv} from 'lucide-react';
 import {ArrowLeft, ArrowRight, ArrowUp, Bell, Gauge, LogOut, Building, Camera, Check, CloudUpload, Clock3, FileText, Flag, House, LayoutGrid, Maximize, Mic, Minimize, SlidersHorizontal, Star, Funnel, ChevronDown, ChevronRight, CircleAlert, CircleHelp, CirclePause, LoaderCircle, Link, RotateCcw, FileDown, History,
     Maximize2, Menu, MessageSquare, Minimize2, Paperclip, PanelRight, PanelRightClose,
     PanelRightOpen, Plus, RefreshCw, Search, Settings, Square, ThumbsUp, ThumbsDown, Ellipsis, Trash2, User, X, ZoomIn, ZoomOut, ArrowDown, Bot, Briefcase, Calendar, CalendarClock, ChartNoAxesCombined, ChevronLeft, ChevronUp, ChevronsLeft, ChevronsRight, ChevronsUpDown, Circle, CircleCheck, CircleX, Clipboard, Code, Columns3, Copy, Database, DollarSign, Download, EllipsisVertical, ExternalLink, Eye, EyeOff, FileSpreadsheet, Folder, FolderOpen, GitCompare, GripVertical, Info, ListFilter, FilterX, LogIn, Mail, Pause, Pencil, Play, Redo2, Rows3, Save, Send, Sparkles, Table, Target, Terminal, TriangleAlert, Undo2, Wrench, Users, Minus, Bug, ChartPie, Blend, FlaskConical, Globe, Handshake, Image, Palette, Route, Rocket, ShieldAlert, Tag, Activity, Layers, TrendingUp, Network, Gamepad2, List, CircleUserRound, Lightbulb, Brain} from 'lucide-react';
 import './foundations.css';
 
 const icons = {
+    'circle-play': CirclePlay,
+    headphones: Headphones,
+    'map-pin': MapPin,
+    radio: Radio,
+    'share-2': Share2,
+    smartphone: Smartphone,
+    tv: Tv,
     moon: Moon,
     sun: Sun,
     'megaphone': Megaphone,
@@ -65,6 +72,7 @@ const icons = {
     'database': Database,
     'eye': Eye,
     'eye-off': EyeOff,
+    lock: Lock,
     'undo-2': Undo2,
     'redo-2': Redo2,
     'wrench': Wrench,

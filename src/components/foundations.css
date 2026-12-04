@@ -7,6 +7,7 @@
     /* Responsive foundation roles. Breakpoint numbers live in responsive.js;
        these geometry roles are overridable by a host boundary. */
     --forge-touch-target-min: 44px;
+    --forge-choice-label-gap: 8px;
     --forge-layout-page-gutter: var(--forge-spacing-6, 24px);
     --forge-layout-page-gutter-compact: var(--forge-spacing-4, 16px);
     --forge-layout-section-gap: var(--forge-spacing-6, 24px);
@@ -184,8 +185,8 @@
 :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) .bp6-date-input-popover .bp6-popover-arrow { display: none; }
 :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) .bp6-date-input-popover { max-width: min(320px, calc(100dvw - 24px)); }
 /* Native calendar dialogs follow the selected theme, even when the OS prefers Dark. */
-:is(.agently-workspace[data-forge-component-system="shared"][data-forge-color-mode="light"], .agently-application[data-agently-component-system="shared"][data-agently-color-mode="light"]) :is(input[type="date"], input[type="datetime-local"], input[type="month"], input[type="week"], .bp6-date-input, .bp6-date-input-popover) { color-scheme: light; }
-:is(.agently-workspace[data-forge-component-system="shared"][data-forge-color-mode="dark"], .agently-application[data-agently-component-system="shared"][data-agently-color-mode="dark"]) :is(input[type="date"], input[type="datetime-local"], input[type="month"], input[type="week"], .bp6-date-input, .bp6-date-input-popover) { color-scheme: dark; }
+:is(.agently-workspace[data-forge-component-system="shared"][data-forge-color-mode="light"], .agently-application[data-agently-component-system="shared"][data-agently-color-mode="light"]) :is(input[type="date"], input[type="datetime-local"], input[type="month"], input[type="week"], .bp6-date-input-popover) { color-scheme: light; }
+:is(.agently-workspace[data-forge-component-system="shared"][data-forge-color-mode="dark"], .agently-application[data-agently-component-system="shared"][data-agently-color-mode="dark"]) :is(input[type="date"], input[type="datetime-local"], input[type="month"], input[type="week"], .bp6-date-input-popover) { color-scheme: dark; }
 :is(.agently-workspace, .agently-application) .bp6-date-input-popover .bp6-datepicker {
     background: var(--forge-surface-raised, var(--forge-surface, var(--bp-surface-background-color-default-rest, Canvas)));
     color: var(--forge-text, var(--bp-typography-color-default-rest, CanvasText));
@@ -223,13 +224,135 @@
 :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) .bp6-menu-item .bp6-menu-item-selected-icon { display: none; }
 :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) .bp6-menu-item.bp6-menu-item-is-selectable,
 :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) .bp6-menu-item.bp6-menu-item-is-selectable.bp6-selected { padding-inline-start: var(--forge-spacing-3, 12px); }
+/* Native tabs for switching between adjacent views on one shared track. */
+.forge-segmented-tabs {
+    min-width: 0;
+}
+
+.forge-segmented-tabs > .bp6-tab-list {
+    display: inline-flex;
+    flex-wrap: wrap;
+    max-inline-size: 100%;
+    margin: 0;
+    padding: var(--forge-spacing-1, 4px);
+    gap: calc(var(--forge-spacing-1, 4px) / 2);
+    border-radius: calc(var(--forge-control-radius, 8px) + var(--forge-spacing-1, 4px));
+    background: var(--forge-surface-subtle);
+}
+
+.forge-segmented-tabs > .bp6-tab-list > .bp6-tab {
+    min-block-size: var(--forge-segmented-option-height, 30px);
+    max-inline-size: 100%;
+    margin: 0;
+    padding: var(--forge-spacing-1, 4px) var(--forge-spacing-3, 12px);
+    border: var(--forge-border-width, 1px) solid transparent;
+    border-radius: var(--forge-control-radius, 8px);
+    background: transparent;
+    color: var(--forge-text-secondary);
+    font: var(--forge-type-label-weight, 600) var(--forge-type-body-size, 14px) / var(--forge-type-body-line-height, 20px) var(--forge-type-body-family, var(--forge-font-family, system-ui));
+    letter-spacing: var(--forge-type-body-letter-spacing, 0);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.forge-segmented-tabs > .bp6-tab-list > .bp6-tab:not([aria-disabled="true"]):hover {
+    color: var(--forge-text);
+}
+
+.forge-segmented-tabs > .bp6-tab-list > .bp6-tab[aria-selected="true"] {
+    background: var(--forge-surface);
+    color: var(--forge-text);
+    box-shadow: none;
+}
+
+.forge-segmented-tabs > .bp6-tab-list > .bp6-tab[aria-disabled="true"] {
+    color: var(--forge-disabled-text);
+}
+
+.forge-segmented-tabs > .bp6-tab-list > .bp6-tab:focus-visible {
+    outline: var(--forge-focus-width, 2px) solid var(--forge-focus-color, currentColor);
+    outline-offset: calc(-1 * var(--forge-focus-width, 2px));
+}
+
+.forge-segmented-tabs > .bp6-tab-panel {
+    min-width: 0;
+    margin-block-start: var(--forge-spacing-3, 12px);
+}
+
+@media (pointer: coarse) {
+    .forge-segmented-tabs > .bp6-tab-list > .bp6-tab {
+        min-block-size: var(--forge-touch-target-min, 44px);
+    }
+}
+
 .forge-segmented-control[data-forge-type] { border-color: transparent; background: var(--forge-surface-subtle); gap: var(--forge-spacing-1, 4px); }
 .forge-segmented-control__option[data-forge-type] { transition-property: background-color, color, border-color; transition-duration: var(--forge-motion-fast, 120ms); transition-timing-function: var(--forge-motion-easing); }
 .forge-segmented-control__option[data-forge-type][aria-pressed="true"] { background: var(--forge-surface); color: var(--forge-interaction-color); font-weight: inherit; box-shadow: 0 1px 2px color-mix(in srgb, var(--forge-text) 8%, transparent); }
 .forge-segmented-control__option[data-forge-type]:focus-visible, .forge-switch[data-forge-type]:focus-visible { outline: var(--forge-focus-width, 2px) solid var(--forge-focus-color); outline-offset: var(--forge-focus-offset, 2px); }
+/* Align native checkbox and radio labels with the shared switch label gap.
+ * Control cards keep their native flex alignment. */
+:is(.agently-workspace, .agently-application) .bp6-control:is(.bp6-checkbox, .bp6-radio) {
+    --forge-choice-indicator-size: 20px;
+    --forge-choice-label-inset: calc(var(--forge-choice-indicator-size) + var(--forge-choice-label-gap));
+    font-size: var(--forge-type-body-size, var(--agently-theme-type-body-size, var(--forge-default-type-body-size, 14px)));
+    line-height: var(--forge-type-body-line-height, var(--agently-theme-type-body-line-height, var(--forge-default-type-body-line-height, 20px)));
+}
+:is(.agently-workspace, .agently-application) .bp6-control:is(.bp6-checkbox, .bp6-radio) > .bp6-control-indicator,
+:is(.agently-workspace, .agently-application) .bp6-control.bp6-checkbox > .bp6-control-indicator::before {
+    width: var(--forge-choice-indicator-size);
+    height: var(--forge-choice-indicator-size);
+}
+:is(.agently-workspace, .agently-application) .bp6-control.bp6-radio > .bp6-control-indicator {
+    font-size: var(--forge-choice-indicator-size);
+}
+@media (forced-colors: active) and (prefers-color-scheme: dark) {
+    :is(.agently-workspace, .agently-application) .bp6-control.bp6-radio input:checked ~ .bp6-control-indicator::before {
+        margin: 3px;
+    }
+}
+:is(.agently-workspace, .agently-application) .bp6-control:is(.bp6-checkbox, .bp6-radio):not(.bp6-align-right, :where(.bp6-control-card *)) {
+    padding-inline-start: var(--forge-choice-label-inset);
+}
+:is(.agently-workspace, .agently-application) .bp6-control:is(.bp6-checkbox, .bp6-radio):not(.bp6-align-right, :where(.bp6-control-card *)) > .bp6-control-indicator {
+    margin-inline-start: calc(-1 * var(--forge-choice-label-inset));
+    margin-inline-end: var(--forge-choice-label-gap);
+}
+:is(.agently-workspace, .agently-application) .bp6-control:is(.bp6-checkbox, .bp6-radio).bp6-align-right:not(:where(.bp6-control-card *)) {
+    padding-right: var(--forge-choice-label-inset);
+}
+:is(.agently-workspace, .agently-application) .bp6-control:is(.bp6-checkbox, .bp6-radio).bp6-align-right:not(:where(.bp6-control-card *)) > .bp6-control-indicator {
+    margin-right: calc(-1 * var(--forge-choice-label-inset));
+    margin-left: var(--forge-choice-label-gap);
+}
+[dir="rtl"] :is(.agently-workspace, .agently-application) .bp6-control:is(.bp6-checkbox, .bp6-radio).bp6-align-left:not(:where(.bp6-control-card *)) {
+    padding-inline-start: 0;
+    padding-left: var(--forge-choice-label-inset);
+}
+[dir="rtl"] :is(.agently-workspace, .agently-application) .bp6-control:is(.bp6-checkbox, .bp6-radio).bp6-align-left:not(:where(.bp6-control-card *)) > .bp6-control-indicator {
+    margin-inline-start: var(--forge-choice-label-gap);
+    margin-left: calc(-1 * var(--forge-choice-label-inset));
+}
+:is(.agently-workspace, .agently-application) .bp6-card.bp6-control-card > label.bp6-control:is(.bp6-checkbox, .bp6-radio) {
+    column-gap: var(--forge-choice-label-gap);
+}
+@media (hover: hover) {
+    :is(.agently-workspace, .agently-application) .bp6-control.bp6-radio:hover > input[type="radio"]:enabled ~ .bp6-control-indicator {
+        border-color: var(--forge-interaction-hover-color, var(--forge-interaction-color, Highlight));
+    }
+    :is(.agently-workspace, .agently-application) .bp6-control.bp6-radio:hover > input:enabled:not(:checked) ~ .bp6-control-indicator {
+        background-color: var(--forge-surface-subtle, ButtonFace);
+    }
+    :is(.agently-workspace, .agently-application) .bp6-radio-control-card:hover:has(> .bp6-control > input:enabled) {
+        background-color: var(--forge-surface-subtle, ButtonFace);
+        border-color: var(--forge-border-strong, currentColor);
+    }
+    :is(.agently-workspace, .agently-application) .bp6-radio-control-card:hover:has(> .bp6-control > input:enabled:checked) {
+        background-color: color-mix(in srgb, var(--forge-selected-background, ButtonFace) 92%, var(--forge-interaction-color, Highlight));
+        border-color: var(--forge-interaction-color, Highlight);
+    }
+}
 :is(.agently-workspace, .agently-application) .forge-blueprint-checkbox-compat > .bp6-control-indicator {
-    width: 18px;
-    height: 18px;
     border-radius: 4px;
 }
 :is(.agently-workspace, .agently-application) .forge-blueprint-checkbox-compat > input[type="checkbox"]:checked ~ .bp6-control-indicator {
@@ -237,8 +360,6 @@
     border-color: var(--forge-button-bg);
 }
 :is(.agently-workspace, .agently-application) .forge-blueprint-checkbox-compat > input[type="checkbox"]:checked ~ .bp6-control-indicator::before {
-    width: 18px;
-    height: 18px;
     background: var(--forge-button-text);
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M12 5a1 1 0 0 0-.71.29L7 9.59l-2.29-2.3a1 1 0 1 0-1.42 1.42l3 3a1 1 0 0 0 1.42 0l5-5A1 1 0 0 0 12 5Z'/%3E%3C/svg%3E") center / contain no-repeat;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M12 5a1 1 0 0 0-.71.29L7 9.59l-2.29-2.3a1 1 0 1 0-1.42 1.42l3 3a1 1 0 0 0 1.42 0l5-5A1 1 0 0 0 12 5Z'/%3E%3C/svg%3E") center / contain no-repeat;

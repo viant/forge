@@ -1,0 +1,412 @@
+
+/* Shared Full screen composition. Appearance comes from existing semantic roles. */
+.bp6-dialog-container:has(>.forge-fullscreen-dialog) {
+    align-items: stretch;
+    min-height: 100%;
+    height: 100%;
+    padding: 0
+}
+/* A full viewport opens in place; do not inherit the small-dialog zoom. */
+.bp6-dialog-container:has(>.forge-fullscreen-dialog)>.bp6-dialog.forge-fullscreen-dialog {
+    opacity: 1;
+    transform: none;
+    transition: none
+}
+.bp6-overlay:has(.forge-fullscreen-dialog)>.bp6-overlay-backdrop {
+    opacity: 1;
+    transition: none
+}
+.bp6-dialog.forge-fullscreen-dialog {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--forge-canvas);
+    box-shadow: none;
+    overflow: hidden
+}
+.forge-fullscreen-form {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    background: var(--forge-canvas);
+    color: var(--forge-text);
+    text-align: start
+}
+.forge-fullscreen-header {
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: var(--forge-spacing-6);
+    min-height: calc(var(--forge-control-height) + var(--forge-spacing-6));
+    padding: var(--forge-spacing-2) var(--forge-spacing-6);
+    border-block-end: var(--forge-border-width) solid var(--forge-border-color);
+    background: var(--forge-surface);
+    box-sizing: border-box
+}
+.forge-fullscreen-header>h2 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere
+}
+.forge-fullscreen-body {
+    box-sizing: border-box;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--forge-spacing-6);
+    scroll-padding-block: var(--forge-spacing-6)
+}
+.forge-fullscreen-content {
+    display: grid;
+    grid-template-columns: 200px minmax(0,1fr);
+    align-items: start;
+    gap: calc(var(--forge-spacing-6) + var(--forge-spacing-4));
+    width: 100%;
+    max-width: 1200px;
+    min-width: 0;
+    margin-inline: auto
+}
+.forge-fullscreen-outline {
+    position: sticky;
+    top: 0;
+    min-width: 0;
+    background: var(--forge-canvas)
+}
+.forge-fullscreen-outline ol {
+    display: flex;
+    flex-direction: column;
+    gap: var(--forge-spacing-2);
+    list-style: none;
+    margin: 0;
+    padding: 0
+}
+.forge-fullscreen-outline li {
+    min-width: 0;
+    margin: 0
+}
+.forge-fullscreen-form .forge-fullscreen-outline .forge-fullscreen-destination.forge-button[data-forge-variant="ghost"][data-forge-size="default"] {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--forge-spacing-4);
+    width: 100%;
+    height: auto!important;
+    min-height: calc(var(--forge-control-height) + var(--forge-spacing-2))!important;
+    padding: var(--forge-spacing-1)!important;
+    color: var(--forge-text-secondary);
+    text-align: start;
+    white-space: normal
+}
+.forge-fullscreen-destination-copy {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: normal
+}
+/* Keep the full accessible title; only the visible navigation label truncates. */
+.forge-fullscreen-outline .forge-fullscreen-destination-copy > [data-forge-type="section"] {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
+}
+.forge-fullscreen-number {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 var(--forge-spacing-6);
+    width: var(--forge-spacing-6);
+    height: var(--forge-spacing-6);
+    border-radius: var(--forge-radius-pill);
+    background: var(--forge-button-bg)!important;
+    color: var(--forge-button-text);
+    font: var(--forge-type-section-weight) var(--forge-type-small-size)/var(--forge-type-small-line-height) var(--forge-type-small-family);
+    font-variant-numeric: tabular-nums
+}
+.forge-fullscreen-form .forge-fullscreen-outline .forge-fullscreen-destination.forge-button[data-forge-variant="ghost"][data-forge-size="default"]:not([aria-current="location"],:disabled,[aria-disabled="true"]):hover {
+    background: var(--forge-surface-subtle,var(--forge-surface-subtle))!important;
+    color: var(--forge-text,var(--forge-text))!important
+}
+.forge-fullscreen-form .forge-fullscreen-outline .forge-fullscreen-destination.forge-button[data-forge-variant="ghost"][data-forge-size="default"][aria-current="location"]:not(:disabled,[aria-disabled="true"]) {
+    background: var(--forge-menu-selected-background,var(--forge-selected-background))!important;
+    color: var(--forge-menu-selected-text,var(--forge-interaction-color))!important
+}
+:is(.forge-fullscreen-destination,.forge-fullscreen-section-title)[data-invalid="true"] .forge-fullscreen-number {
+    background: var(--forge-status-danger-foreground)!important;
+    color: var(--forge-surface)
+}
+.forge-fullscreen-sections {
+    display: flex;
+    flex-direction: column;
+    gap: var(--forge-spacing-4);
+    min-width: 0
+}
+.forge-fullscreen-section[data-forge-component="section"] {
+    --forge-section-header-min-height: 0;
+    --forge-section-header-padding: 0;
+    --forge-section-header-border: transparent;
+    --forge-section-primary-header-surface: var(--forge-surface);
+    --forge-section-primary-content-padding: 0;
+    display: flex;
+    gap: var(--forge-spacing-6);
+    padding: var(--forge-spacing-6);
+    border-color: var(--forge-border-color)!important;
+    border-radius: var(--forge-radius-surface)!important;
+    background: var(--forge-surface);
+    box-shadow: none
+}
+.forge-fullscreen-section>.bp6-section-header {
+    min-height: 0!important;
+    padding: 0!important;
+    border: 0;
+    background: var(--forge-surface)
+}
+.forge-fullscreen-section-title {
+    display: flex;
+    align-items: center;
+    gap: var(--forge-spacing-4)
+}
+.forge-fullscreen-fields {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: var(--forge-spacing-4);
+    width: 100%;
+    min-width: 0
+}
+.forge-fullscreen-fields .bp6-form-group {
+    margin: 0;
+    min-width: 0
+}
+.forge-fullscreen-fields .forge-grid-control-cell > .forge-control-wrapper {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+}
+.forge-fullscreen-required {
+    color: var(--forge-status-danger-foreground)
+}
+.forge-fullscreen-footer {
+    flex: none;
+    padding: var(--forge-spacing-4) var(--forge-spacing-6);
+    border-block-start: var(--forge-border-width) solid var(--forge-border-color);
+    background: var(--forge-surface)
+}
+.forge-fullscreen-footer-content {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--forge-spacing-4);
+    width: 100%;
+    max-width: 1200px;
+    min-width: 0;
+    margin-inline: auto
+}
+.forge-fullscreen-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--forge-spacing-4)
+}
+.forge-fullscreen-section>[data-forge-part="section-content"] {
+    padding: 0!important
+}
+.forge-fullscreen-fields .forge-select-control {
+    display: flex;
+    width: 100%;
+    min-width: 0
+}
+.forge-fullscreen-fields .forge-select-control>select {
+    width: 100%;
+    padding-inline-end: calc(var(--forge-control-padding-inline) + var(--forge-icon-size) + var(--forge-spacing-2))!important
+}
+.forge-fullscreen-fields :is(input,select)[aria-invalid="true"] {
+    border-color: var(--forge-invalid-border)!important
+}
+.forge-fullscreen-destination[aria-current="location"] .forge-fullscreen-destination-copy>[data-forge-type="section"] {
+    color: var(--forge-menu-selected-text,var(--forge-interaction-color))
+}
+.forge-fullscreen-destination[data-invalid="true"] .forge-fullscreen-destination-copy>[data-forge-type="section"] {
+    color: var(--forge-status-danger-foreground)
+}
+.forge-fullscreen-field-feedback {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--forge-spacing-1)
+}
+.forge-fullscreen-field-feedback>.forge-icon {
+    flex: none
+}
+.forge-fullscreen-section>.bp6-section-header>.bp6-section-header-left {
+    padding: 0
+}
+@media (max-width:800px) {
+.forge-fullscreen-body {
+    padding: 0;
+    scroll-padding-block-start: calc(var(--forge-control-height) + var(--forge-spacing-2) + 2*var(--forge-spacing-1) + var(--forge-border-width) + var(--forge-spacing-4));
+    scroll-padding-block-end: var(--forge-spacing-6)
+}
+}
+@media (max-width:800px) {
+.forge-fullscreen-content {
+    grid-template-columns: minmax(0,1fr);
+    gap: var(--forge-spacing-4)
+}
+}
+@media (max-width:800px) {
+.forge-fullscreen-outline {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    box-sizing: border-box;
+    width: 100%;
+    overflow: auto;
+    padding: var(--forge-spacing-1) var(--forge-spacing-6);
+    border-block-end: var(--forge-border-width) solid var(--forge-border-color);
+    background: var(--forge-surface)
+}
+}
+@media (max-width:800px) {
+.forge-fullscreen-outline ol {
+    flex-direction: row;
+    align-items: stretch;
+    width: max-content;
+    min-width: 100%
+}
+}
+@media (max-width:800px) {
+.forge-fullscreen-outline li {
+    width: 200px;
+    flex: none
+}
+}
+@media (max-width:800px) {
+.forge-fullscreen-sections {
+    box-sizing: border-box;
+    padding: 0 var(--forge-spacing-6) var(--forge-spacing-6)
+}
+}
+@media (max-width:480px) {
+:is(.forge-fullscreen-header,.forge-fullscreen-footer) {
+    padding-inline: var(--forge-spacing-4);
+    gap: var(--forge-spacing-3)
+}
+}
+@media (max-width:480px) {
+.forge-fullscreen-body {
+    padding: 0;
+    scroll-padding-block-end: var(--forge-spacing-4)
+}
+}
+@media (max-width:480px) {
+.forge-fullscreen-outline {
+    padding-inline: var(--forge-spacing-4)
+}
+}
+@media (max-width:480px) {
+.forge-fullscreen-sections {
+    padding-inline: var(--forge-spacing-4);
+    padding-block-end: var(--forge-spacing-4)
+}
+}
+@media (max-width:480px) {
+.forge-fullscreen-section[data-forge-component="section"] {
+    padding: var(--forge-spacing-4)
+}
+}
+@media (max-width:480px) {
+.forge-fullscreen-footer-content {
+    flex-wrap: wrap
+}
+}
+.forge-fullscreen-brand {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+}
+.forge-fullscreen-fields > [data-forge-part="container-content"] {
+    min-width: 0;
+}
+/* Native authored fields use the same label/control rhythm as the catalog form. */
+.bp6-dialog.forge-view-dialog.forge-fullscreen-dialog {
+    max-height: none;
+}
+.forge-fullscreen-fields [data-forge-part="label"] {
+    font-family: var(--forge-type-body-family);
+    font-size: var(--forge-type-body-size);
+    font-weight: var(--forge-type-body-weight);
+    line-height: var(--forge-type-body-line-height);
+    letter-spacing: var(--forge-type-body-letter-spacing);
+    color: var(--forge-text);
+}
+.forge-fullscreen-fields .forge-fields-grid {
+    gap: var(--forge-spacing-4);
+    margin: 0;
+}
+/* Native nested field groups keep the same rhythm as ordinary form rows.
+   Authored inline grid gaps retain precedence. */
+.forge-fullscreen-fields [data-forge-part="container-content"] > div {
+    row-gap: var(--forge-spacing-4);
+}
+.forge-fullscreen-fields [data-forge-widget="select"] {
+    justify-content: space-between;
+    text-align: start;
+}
+.forge-fullscreen-fields [data-forge-widget="select"] .bp6-button-text {
+    flex: 1;
+    text-align: start;
+}
+.forge-fullscreen-fields [data-forge-part="label"] > .bp6-text-muted {
+    color: var(--forge-status-danger-foreground);
+}
+
+
+/* Readonly and validation are independent of the default field surface. */
+.forge-fullscreen-fields {
+    --forge-required-bg: var(--forge-control-bg);
+    --forge-lookup-bg: var(--forge-control-bg);
+    --forge-required-border: var(--forge-control-border);
+}
+.bp6-dialog.forge-fullscreen-dialog .forge-fullscreen-form[data-validation-attempted="false"] .forge-fullscreen-fields :is(input,textarea,select,button[data-forge-widget="select"]):not(:disabled,[readonly],[aria-disabled="true"]) {
+    border-color:var(--forge-required-border) !important;
+    background:var(--forge-required-bg) !important;
+}
+.forge-fullscreen-form[data-validation-attempted="false"] .forge-fullscreen-fields [data-forge-part="validation-message"] {display:none;}
+.bp6-dialog.forge-fullscreen-dialog .forge-fullscreen-form[data-validation-attempted="false"] .forge-file-control__input > input[type="file"]:not(:disabled,[readonly],[aria-disabled="true"]) + .bp6-file-upload-input {
+    border-color: var(--forge-required-border) !important;
+    background: var(--forge-required-bg) !important;
+}
+.bp6-dialog.forge-fullscreen-dialog .forge-fullscreen-form[data-validation-attempted="false"] .forge-fullscreen-fields :is(input,textarea,select,button[data-forge-widget="select"]):not(:disabled,[readonly],[aria-disabled="true"]):focus {
+    border-color:var(--forge-interaction-color) !important;
+}
+.forge-fullscreen-form[data-validation-attempted="true"] .forge-fullscreen-fields :is(input,textarea,select,button)[aria-invalid="true"] {
+    border-color:var(--forge-invalid-border) !important;
+}
+
+.forge-fullscreen-form[data-validation-attempted="true"] .bp6-form-group.bp6-intent-danger [data-forge-widget="select"] {border-color:var(--forge-invalid-border) !important;}
+
+/* Full screen required markers are independent of reported field errors. */
+.forge-fullscreen-fields .bp6-form-group:has([aria-required="true"], [required])
+    > [data-forge-part="label"] .bp6-text-muted > span[aria-hidden="true"],
+.forge-fullscreen-fields .forge-field-label-content span[aria-hidden="true"] {
+    color: var(--forge-status-danger-foreground);
+}
