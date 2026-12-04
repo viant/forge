@@ -664,8 +664,11 @@
 
 /* Contained styling preserves the native one-line strip and panel sizing. */
 .forge-form-panel-tabs--contained > [role="tablist"] {
+    align-items: center;
     flex-wrap: nowrap;
     gap: var(--forge-spacing-2, 8px);
+    /* Let the strip grow when a native horizontal scrollbar takes up space. */
+    min-height: calc(var(--forge-control-height, 40px) + var(--forge-spacing-2, 8px));
     max-width: 100%;
     border-bottom: 0;
     overflow-x: auto;

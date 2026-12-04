@@ -43,7 +43,6 @@ import {
     Radio,
     ProgressBar,
     Label,
-    Tooltip,
     AnchorButton,
     FileInput,
 } from '@blueprintjs/core';
@@ -376,7 +375,7 @@ export function DateRangePresetInput({
                             onClick={() => choosePreset(option)}>{option.label}</Button>)}
                     </div>}
                     <div style={{margin: '12px -12px', borderTop: themedCalendar ? '1px solid var(--forge-border-color)' : '1px solid #e4e7ee'}} />
-                    <div style={{fontSize: 12, fontWeight: 700, color: themedCalendar ? 'var(--forge-text)' : '#394257', marginBottom: 8}}>Custom dates</div>
+                    <div style={{fontSize: 12, fontWeight: 700, color: themedCalendar ? 'var(--forge-text)' : '#394257', marginBottom: 8}}>Custom</div>
                     <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8}}>
                         <label style={{display: 'grid', gap: 4, fontSize: 11, color: themedCalendar ? 'var(--forge-text-secondary)' : '#596579'}}>
                             Start
@@ -419,15 +418,15 @@ export function DateRangePresetInput({
                 </div>
     );
     return (
-        <div className="forge-date-range-preset" style={{position:'relative',minWidth:0,width:'100%'}}>
+        <div className="forge-date-range-preset" data-readonly={readOnly && !disabled || undefined} style={{position:'relative',minWidth:0,width:'100%'}}>
             {themedCalendar ? <Popover minimal matchTargetWidth popupKind="dialog" isOpen={open} disabled={readOnly || disabled}
                 onInteraction={next => {if(next && !open)setCustomDraft({start,end});setOpen(next);}}
                 content={panel} targetProps={{onKeyDown:undefined}}>
                 <Button ref={triggerRef} type="button" rightIcon={open ? 'chevron-up' : 'chevron-down'}
-                    aria-haspopup="dialog" aria-expanded={open} disabled={readOnly || disabled}
+                    aria-haspopup="dialog" aria-expanded={open} disabled={readOnly || disabled} title={triggerLabel}
                     style={{width:'100%',justifyContent:'space-between'}}>{triggerLabel}</Button>
             </Popover> : <>
-                <Button ref={triggerRef} type="button" rightIcon={open ? 'chevron-up' : 'chevron-down'} aria-haspopup="dialog" aria-expanded={open} disabled={readOnly || disabled} onClick={toggleOpen} style={{width:'100%',justifyContent:'space-between'}}>{triggerLabel}</Button>
+                <Button ref={triggerRef} type="button" rightIcon={open ? 'chevron-up' : 'chevron-down'} aria-haspopup="dialog" aria-expanded={open} disabled={readOnly || disabled} title={triggerLabel} onClick={toggleOpen} style={{width:'100%',justifyContent:'space-between'}}>{triggerLabel}</Button>
                 {open && typeof document !== 'undefined' ? createPortal(panel,document.body) : null}
             </>}
             {controlled && presetPending && <span role="status">Resolving date preset…</span>}
@@ -619,9 +618,7 @@ export function registerPack() {
             return (
                 <NumericInput
                     {...rest}
-                    className={fieldTrackControl
-                        ? mergeClassNames('forge-field-track-number', className)
-                        : className}
+                    className={mergeClassNames('forge-number-input', fieldTrackControl && 'forge-field-track-number', className)}
                     fill={resolveFieldTrackFill(fieldTrackControl, fill)}
                     buttonPosition={fieldTrackControl && buttonPosition === undefined ? 'none' : buttonPosition}
                     value={empty ? '' : (value ?? '')}
@@ -712,7 +709,7 @@ export function registerPack() {
     registerWidget('contentCarousel', props => <ContentCarousel {...props}/>, {framework: 'blueprint'});
     registerWidget('cardRail', props => <CardRail {...props}/>, {framework: 'blueprint'});
     registerWidget('cardRailGroup', props => <CardRailGroup {...props}/>, {framework: 'blueprint'});
-    registerWidget('filterChips', props => <FilterChips {...props}/>, {framework: 'blueprint'});
+    registerWidget('filterChips', props => <FilterChips {...props} options={permittedOptions(props.options, props.context)}/>, {framework: 'blueprint'});
     for (const key of ['contentCarousel', 'cardRail', 'cardRailGroup']) registerEventAdapter(key, {
         onClick: () => () => {}, onTagClick: () => () => {}, onCountClick: () => () => {}
     });
@@ -1018,46 +1015,22 @@ export function registerPack() {
             }
 
             if (String(appearance || '').toLowerCase() === 'pills') {
-                const pillContainerStyle = {
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: 6,
-                    alignItems: 'center',
-                    ...(style || {}),
-                };
-                return (
-                    <div {...lazyGroup} style={pillContainerStyle} className="forge-pills-container">
-                        {normalizedOptions.map((opt) => {
-                            const optionValue = `${opt?.value ?? ''}`;
-                            const selected = selectedSet.has(optionValue);
-                            const optionLabel = opt?.label || optionValue;
-                            return (
-                                <Button
-                                    key={optionValue}
-                                    aria-label={optionLabel}
-                                    aria-pressed={selected}
-                                    data-selected={selected ? 'true' : 'false'}
-                                    small
-                                    disabled={unavailable || optionDisabled(opt)}
-                                    outlined={false}
-                                    minimal={!selected}
-                                    intent="none"
-                                    style={{
-                                        borderRadius: 999,
-                                        minWidth: 34,
-                                        height: 30,
-                                        padding: '0 10px',
-                                        background: selected ? '#e2e8f0' : 'transparent',
-                                        boxShadow: selected ? 'inset 0 0 0 1px #cbd5e1' : 'none',
-                                    }}
-                                    onClick={() => toggle(opt)}
-                                >
-                                    <span className="forge-pill-label">{optionLabel}</span>
-                                </Button>
-                            );
-                        })}
-                    </div>
-                );
+                const chipOptions = normalizedOptions.map(option => ({
+                    ...option,
+                    value: String(option?.value ?? ''),
+                    label: option?.label || String(option?.value ?? ''),
+                    disabled: !String(option?.value ?? '') || optionDisabled(option),
+                }));
+                return <div {...lazyGroup} style={style} className="forge-pills-container">
+                    <FilterChips aria-label={ariaLabel} value={selectedValues} options={chipOptions} disabled={unavailable}
+                        onChange={next => {
+                            const changed = normalizedOptions.find(option => {
+                                const key = String(option?.value ?? '');
+                                return selectedSet.has(key) !== next.includes(key);
+                            });
+                            if (changed) toggle(changed);
+                        }}/>
+                </div>;
             }
 
             const remove = (tag, index) => {
@@ -1320,6 +1293,7 @@ export function registerPack() {
                         'aria-describedby':rest['aria-describedby'],'aria-invalid':rest['aria-invalid'],
                         'aria-required':rest['aria-required'],required:rest.required,'data-forge-type':rest['data-forge-type'],
                         ...dateProps.inputProps,
+                        readOnly: readOnly && !rest.disabled ? true : dateProps.inputProps?.readOnly,
                     }}
                     canClearSelection={dateProps.canClearSelection ?? (themed ? false : undefined)}
                     dayPickerProps={{...dateProps.dayPickerProps,
@@ -1682,18 +1656,6 @@ registerWrapper('blueprint', (item, container, children, context, accessibility 
             {...(item?.properties?.typographyRole ? typographyProps('metadata') : {})}
             id={accessibility.helperId} data-forge-part="validation-message" role="alert">{item.validationError}</div>}</>;
 
-        const helpName = `Help for ${typeof item.label === 'string' ? item.label : 'this field'}`;
-        let labelContent = item.hideLabel ? undefined : item.tooltip ? <span className="forge-field-label-content">
-            <Tooltip content={item.tooltip} hoverOpenDelay={250}><span>{item.label}{required&&<span aria-hidden="true"> *</span>}</span></Tooltip>
-            <Popover popupKind="dialog" autoFocus targetProps={{onKeyDown:undefined}}
-                content={<div className="forge-field-help" role="dialog" aria-label={helpName} tabIndex={-1}><Typography typeRole="body">{item.tooltip}</Typography></div>}>
-                <ForgeButton variant="ghost" size="compact" icon="lucide:circle-help" hideLabel aria-label={helpName}/>
-            </Popover>
-        </span> : item.label;
-
-        if (item?.properties?.typographyRole && labelContent) {
-            labelContent = <Typography typeRole="label">{labelContent}</Typography>;
-        }
         return (
             <ForgeFormGroup
                 feedbackRole={accessibility.feedbackRole}
@@ -1701,8 +1663,9 @@ registerWrapper('blueprint', (item, container, children, context, accessibility 
                     requiredEditable ? 'forge-required-input' : '',
                     item?.requiredState ? `forge-required-${item.requiredState}` : '',
                 ].filter(Boolean).join(' ') || undefined}
-                label={labelContent}
-                labelInfo={required && !item.tooltip ? <span aria-hidden="true">*</span> : undefined}
+                label={item.hideLabel ? undefined : item.label}
+                required={required}
+                help={item.tooltip}
                 inline={inline}
                 labelFor={accessibility.controlId || item.id}
                 labelId={accessibility.labelId}

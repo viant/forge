@@ -140,6 +140,11 @@
     outline: var(--forge-focus-width, 2px) solid var(--forge-focus-color);
     outline-offset: var(--forge-focus-offset, 2px);
 }
+/* Show the constraint state of the native editor without changing its edit lifecycle. */
+.forge-document-table-wrap .forge-document-table input:invalid:not(:disabled):not([readonly]) {
+    border-color: var(--forge-invalid-border, var(--forge-status-danger-foreground));
+    background: var(--forge-control-bg, var(--forge-surface));
+}
 .forge-document-table input[type=number] { appearance: textfield; }
 .forge-document-table input[type=number]::-webkit-inner-spin-button,
 .forge-document-table input[type=number]::-webkit-outer-spin-button { appearance: none; margin: 0; }

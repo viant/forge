@@ -1,5 +1,7 @@
 import React from 'react';
-import {Button} from '@blueprintjs/core';
+import Button from './Button.jsx';
+import RemovableChip from './RemovableChip.jsx';
+import StatusChip from './StatusChip.jsx';
 import './ChipList.css';
 
 function normalizeChip(value, index) {
@@ -18,8 +20,9 @@ export default function ChipList({value = [], onChange, readOnly = true, maxVisi
     const [expanded, setExpanded] = React.useState(false);
     const values = Array.isArray(value) ? value : (value == null || value === '' ? [] : [value]);
     const chips = values.map(normalizeChip).filter((chip) => chip.label);
-    const visible = expanded ? chips : chips.slice(0, Math.max(1, Number(maxVisible) || 4));
-    const hiddenCount = Math.max(0, chips.length - visible.length);
+    const limit = Math.max(1, Number(maxVisible) || 4);
+    const overflowCount = Math.max(0, chips.length - limit);
+    const visible = expanded ? chips : chips.slice(0, limit);
     const remove = (chip) => {
         if (readOnly || typeof onChange !== 'function') return;
         onChange(values.filter((entry) => entry !== chip.original));
@@ -27,15 +30,22 @@ export default function ChipList({value = [], onChange, readOnly = true, maxVisi
     if (chips.length === 0) return <span className="forge-chip-list__empty">{emptyText}</span>;
     return (
         <div className={`forge-chip-list${compact ? ' is-compact' : ''}`}>
-            {visible.map((chip) => (
-                <span key={chip.key} className={`forge-chip${chip.excluded ? ' is-excluded' : ' is-included'}`} title={`${chip.excluded ? 'Exclude' : 'Include'}: ${chip.label}`}>
-                    <span className="forge-chip__mode" aria-hidden="true">{chip.excluded ? '−' : '+'}</span>
-                    <span className="forge-chip__label">{chip.label}</span>
-                    {!readOnly ? <button type="button" className="forge-chip__remove" aria-label={`Remove ${chip.label}`} onClick={() => remove(chip)}>×</button> : null}
-                </span>
-            ))}
-            {hiddenCount > 0 ? <Button minimal small className="forge-chip-list__more" onClick={() => setExpanded(true)}>+{hiddenCount} more</Button> : null}
-            {expanded && chips.length > Math.max(1, Number(maxVisible) || 4) ? <Button minimal small className="forge-chip-list__more" onClick={() => setExpanded(false)}>Show less</Button> : null}
+            {visible.map((chip) => {
+                const category = chip.excluded ? 'Exclude' : undefined;
+                const title = `${category || 'Include'}: ${chip.label}`;
+                if (!readOnly) {
+                    return <RemovableChip key={chip.key} label={chip.label} category={category}
+                        title={title} removeLabel={`Remove ${chip.label}`} onRemove={() => remove(chip)}/>;
+                }
+                return <StatusChip key={chip.key} tone={chip.excluded ? 'danger' : 'neutral'} title={title}>
+                    <span className="forge-chip-list__label">{category ? `${category}: ${chip.label}` : chip.label}</span>
+                </StatusChip>;
+            })}
+            {overflowCount > 0 && (
+                <Button variant="ghost" size="compact" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+                    {expanded ? 'Show less' : `+${overflowCount} more`}
+                </Button>
+            )}
         </div>
     );
 }

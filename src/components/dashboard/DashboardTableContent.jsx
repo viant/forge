@@ -288,7 +288,6 @@ export default function DashboardTableContent({
                         aria-label="Filter table rows"
                         onChange={(event) => setQuickFilter(event.target.value)}
                     />
-                    <span style={subtitleStyle}>{allSortedRows.length} rows</span>
                 </div>
             ) : null}
             {sortedRows.length > 0 || summaryRow ? (

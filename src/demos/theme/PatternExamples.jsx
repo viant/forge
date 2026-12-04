@@ -32,7 +32,8 @@ export function DocumentFormExample({variant = 'Default', thumbnail = false}) {
     }}/>;
     const details = <div className="catalog-pattern-fields">
         {field('name', 'Document name', {required: true})}
-        <label className="catalog-field-label" htmlFor={`${id}-owner`}>Owner
+        <label className="catalog-field-label" htmlFor={`${id}-owner`}>
+            <Typography typeRole="label" className="catalog-pattern-field-label">Owner</Typography>
             <SelectControl id={`${id}-owner`} value={fields[0].owner}
                 onChange={event => fields[1](current => ({...current, owner: event.target.value}))}>
                 <option value="design">Design team</option>
@@ -42,11 +43,11 @@ export function DocumentFormExample({variant = 'Default', thumbnail = false}) {
         </label>
     </div>;
     return <div className="catalog-pattern-example" data-pattern-variant={variant}>
-        <form className="catalog-pattern-sheet" aria-label="Project brief example"
+        <form className="catalog-pattern-sheet catalog-pattern-form" aria-label="Project brief example"
             onChange={() => setSaved(false)} onSubmit={event => {event.preventDefault(); setSaved(true);}}
             onReset={() => {fields[1]({...initialBrief}); setRange(reviewRange); setPreset('review'); setSaved(false);}}>
             <header className="catalog-pattern-header">
-                <div><Typography as="h2" typeRole="heading">Project brief</Typography>
+                <div><Typography as="h2" typeRole="title">Project brief</Typography>
                     {!thumbnail && <Typography as="p" typeRole="body">Keep the purpose, ownership and review dates together.</Typography>}
                 </div>
                 <StatusChip tone="neutral">Draft</StatusChip>
@@ -106,18 +107,30 @@ const reportSource = {
     ],
 };
 
+const inlineReportSource = {
+    title: 'Library review summary',
+    viewer: reportSource.viewer,
+    blocks: [
+        ...reportSource.blocks.filter(block => ['reviewed', 'distribution', 'area-records'].includes(block.id)),
+        {id: 'review-warning', kind: 'calloutBlock', tone: 'warning', icon: 'lucide:triangle-alert',
+            title: 'Some review results are preliminary',
+            body: 'Coverage may change as the remaining examples are reviewed.'},
+    ],
+};
+
 export function AnalyticalReportExample({variant = 'Overview', thumbnail = false}) {
-    const compiled = useMemo(() => compileInlineReport({reportId: 'catalog-quality-review', grammar: 'report-document-v1', source: reportSource,
-        dataSources: {summary: {rows: [{reviewed: 124, coverage: .89, findings: 8}]}, areas: {rows: categories}}}), []);
+    const source = variant === 'Inline content' ? inlineReportSource : reportSource;
+    const compiled = useMemo(() => compileInlineReport({reportId: 'catalog-quality-review', grammar: 'report-document-v1', source,
+        dataSources: {summary: {rows: [{reviewed: 124, coverage: .89, findings: 8}]}, areas: {rows: categories}}}), [source]);
     const [section, setSection] = useState(variant === 'Records' ? 'records' : 'overview');
     if (thumbnail) return <div className="catalog-stack catalog-full">
-        <Typography as="strong" typeRole="label">Library quality review</Typography>
+        <Typography as="strong" typeRole="label">{source.title}</Typography>
         {variant === 'Records' ? <dl className="catalog-metadata catalog-full">{categories.map(row => <div key={row.area}><dt>{row.area}</dt><dd>{row.reviewed} reviewed</dd></div>)}</dl>
             : <><Typography typeRole="metric">124</Typography><Typography typeRole="small">Reviewed items · 8 open findings</Typography></>}
     </div>;
     return <div className="catalog-pattern-example" data-pattern-variant={variant}>
         <div className="catalog-pattern-sheet catalog-pattern-report">
-            <ReportRuntime {...compiled} title={reportSource.title} subtitle={reportSource.subtitle} presentationMode="report"
+            <ReportRuntime {...compiled} title={source.title} subtitle={source.subtitle} presentationMode="report"
                 selectedSectionId={section} onSectionChange={setSection}/>
         </div>
     </div>;
@@ -135,17 +148,17 @@ const formatChange = value => `${value > 0 ? '+' : ''}${value} items`;
 export function ComparisonLayoutExample({variant = 'Wide', thumbnail = false}) {
     const [selected, setSelected] = useState(null);
     return <div className="catalog-pattern-example" data-pattern-variant={variant}>
-        <section className={`catalog-pattern-sheet forge-chart-document${variant === 'Narrow' ? ' catalog-pattern-sheet--narrow' : ''}`} aria-label="Documentation comparison">
+        <section className={`catalog-pattern-sheet catalog-pattern-comparison forge-chart-document${variant === 'Narrow' ? ' catalog-pattern-sheet--narrow' : ''}`} aria-label="Documentation comparison">
             <header className="catalog-pattern-header"><div>
-                <Typography as="h2" typeRole="heading">Documentation changes</Typography>
+                <Typography as="h2" typeRole="title">Documentation changes</Typography>
                 {!thumbnail && <Typography as="p" typeRole="body">Change in documented items compared with the previous review.</Typography>}
             </div></header>
             <ComparisonBars rows={thumbnail ? comparisonRows.slice(0, 2) : comparisonRows} series={comparisonSeries} categoryKey="area" formatter={formatChange}
                 onSelect={thumbnail ? undefined : setSelected}/>
-            {!thumbnail && <>
+            {!thumbnail && <footer className="catalog-pattern-comparison-notes">
+                <Typography as="p" typeRole="label" role="status">{selected ? `${selected.area}: ${selected.change == null ? 'Unavailable' : formatChange(selected.change)}.` : 'Select a row to inspect its value.'}</Typography>
                 <Typography as="p" typeRole="small" className="catalog-muted">Both directions use the same scale. Zero means no change; unavailable means no observation.</Typography>
-                <Typography as="p" typeRole="small" role="status">{selected ? `${selected.area}: ${selected.change == null ? 'Unavailable' : formatChange(selected.change)}.` : 'Select a row to inspect its value.'}</Typography>
-            </>}
+            </footer>}
         </section>
     </div>;
 }

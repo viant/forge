@@ -78,6 +78,27 @@ describe('real Blueprint datasource-backed lazy multi-select',()=>{
   await f.finish([{caption:'First category'}]);expect(host.textContent).toContain('First category');
  });
 
+ it('renders authored pill icons through the shared control and writes the selected values',async()=>{
+  const f=fixture({
+   type:'multiSelect',properties:{appearance:'pills'},optionsDataSourceRef:undefined,
+   options:[
+    {value:1,label:'Audio',icon:'lucide:headphones'},
+    {value:2,label:'Video',icon:'lucide:circle-play'},
+    {value:3,label:'Display',icon:'lucide:monitor',disabledWhen:{source:'form',field:'locked',equals:true}},
+    {value:4,label:'Preview',icon:'lucide:tv',visibleWhen:{source:'form',field:'canPreview',equals:true}},
+   ],
+  });
+  f.form.value={category:['1'],locked:true,canPreview:false};
+  await f.render();
+  const chips=[...host.querySelectorAll('.forge-filter-chips button')];
+  expect(chips.map(button=>button.textContent)).toEqual(['Audio','Video','Display']);
+  expect(chips[0].getAttribute('aria-pressed')).toBe('true');
+  expect(chips[1].querySelector('svg.lucide-circle-play')?.getAttribute('aria-hidden')).toBe('true');
+  expect(chips[2].disabled).toBe(true);
+  await act(async()=>chips[1].click());
+  expect(f.form.peek().category).toEqual(['1','2']);
+ });
+
  it('retains selected IDs before loading and replaces them with producer labels',async()=>{
   const f=fixture({type:'multiSelect',optionValueField:'id'});f.form.value={category:['IAB1']};await f.render();
   expect(host.textContent).toContain('IAB1');expect(f.fetchCollection).not.toHaveBeenCalled();

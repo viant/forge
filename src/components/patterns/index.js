@@ -6,6 +6,7 @@
  */
 export {default as SectionPattern} from './SectionPattern.jsx';
 export {default as ListPagePattern} from './ListPagePattern.jsx';
+export {default as FullScreenPattern} from './FullScreenPattern.jsx';
 export {
     resolveSectionAppearance,
     resolveSectionContentInset,
@@ -18,6 +19,10 @@ export const patternCatalog = Object.freeze({
     listPage: Object.freeze({
         component: 'ListPagePattern',
         regions: Object.freeze(['title', 'period', 'actions', 'table', 'summary']),
+    }),
+    fullScreen: Object.freeze({
+        component: 'FullScreenPattern',
+        regions: Object.freeze(['header', 'outline', 'sections', 'footer']),
     }),
     section: Object.freeze({
         component: 'SectionPattern',

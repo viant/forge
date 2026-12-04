@@ -1,0 +1,134 @@
+.catalog-choice-copy {
+    display: inline-grid;
+    min-inline-size: 0;
+    gap: var(--forge-spacing-1, 4px);
+    vertical-align: top;
+}
+
+.catalog-choice-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--forge-spacing-2, 8px);
+}
+
+.catalog-choice-description {
+    color: var(--forge-text-secondary, var(--forge-text-muted));
+    overflow-wrap: anywhere;
+}
+
+.catalog-choice-group,
+.catalog-choice-options {
+    display: grid;
+    gap: var(--forge-spacing-2, 8px);
+    min-inline-size: 0;
+}
+
+.catalog-choice-options > .bp6-checkbox {
+    margin-block-end: 0;
+}
+
+.catalog-choice-group--cards,
+.catalog-switch-trailing {
+    inline-size: 100%;
+}
+
+.catalog-radio-field-copy {
+    display: grid;
+    gap: var(--forge-spacing-1, 4px);
+}
+
+.catalog-radio-list.bp6-radio-group {
+    display: grid;
+    gap: var(--forge-spacing-2, 8px);
+}
+
+.catalog-radio-list.bp6-radio-group > :is(.bp6-label, .bp6-control, .bp6-radio-control-card) {
+    margin: 0;
+}
+
+.catalog-radio-list--horizontal.bp6-radio-group {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+.catalog-radio-list--horizontal > .bp6-label {
+    flex-basis: 100%;
+}
+
+.catalog-radio-list .catalog-choice-surface.bp6-radio-control-card > label.bp6-control.bp6-radio {
+    align-items: flex-start;
+}
+
+.catalog-choice-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+    gap: var(--forge-spacing-3, 12px);
+}
+
+.catalog-choice-described > .bp6-control-indicator {
+    vertical-align: top;
+    margin-top: 0;
+}
+
+.bp6-card.catalog-choice-surface {
+    border: var(--forge-border-width, 1px) solid var(--forge-border-color);
+    border-radius: var(--forge-radius-surface, 12px);
+    background: var(--forge-surface);
+    box-shadow: none;
+    color: var(--forge-text);
+    min-inline-size: 0;
+}
+
+.bp6-card.catalog-choice-surface:is(.bp6-selected, [data-checked="true"]) {
+    border-color: var(--forge-interaction-color);
+    background: var(--forge-selected-background);
+}
+
+.catalog-choice-surface.bp6-control-card > label.bp6-control.bp6-control {
+    align-items: flex-start;
+    padding: var(--forge-spacing-4, 16px);
+    min-block-size: 100%;
+}
+
+.catalog-choice-surface.bp6-control-card .bp6-control-card-label {
+    min-inline-size: 0;
+    flex: 1;
+}
+
+.catalog-choice-icon {
+    --forge-icon-size: 20px;
+    color: var(--forge-interaction-color);
+}
+
+.catalog-choice-icon-card .catalog-choice-icon {
+    margin-block-end: var(--forge-spacing-1, 4px);
+}
+
+.catalog-switch-leading,
+.catalog-switch-trailing,
+.catalog-switch-card {
+    display: flex;
+    gap: var(--forge-choice-label-gap, 8px);
+    min-inline-size: 0;
+}
+
+.catalog-switch-leading {
+    align-items: flex-start;
+}
+
+.catalog-switch-trailing,
+.catalog-switch-card {
+    align-items: flex-start;
+    justify-content: space-between;
+}
+
+.catalog-switch-card {
+    padding: var(--forge-spacing-4, 16px);
+}
+
+.catalog-switch-leading > .forge-switch,
+.catalog-switch-trailing > .forge-switch,
+.catalog-switch-card > .forge-switch {
+    flex: none;
+}

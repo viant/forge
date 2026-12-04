@@ -1,0 +1,43 @@
+.forge-field-label {
+    --forge-field-label-gap: var(--forge-spacing-1, 4px);
+    --forge-field-label-font-size: var(--forge-type-body-size, var(--forge-default-type-body-size, 14px));
+    --forge-field-label-line-height: var(--forge-type-body-line-height, var(--forge-default-type-body-line-height, 20px));
+    display: flex;
+    align-items: center;
+    gap: var(--forge-field-label-gap);
+    min-width: 0;
+}
+.forge-field-label > .forge-field-label__text {
+    color: var(--forge-text-secondary, var(--forge-text, inherit));
+    font-family: var(--forge-type-body-family, inherit);
+    font-size: var(--forge-field-label-font-size);
+    font-weight: var(--forge-type-section-weight, var(--forge-default-type-section-weight, 600));
+    line-height: var(--forge-field-label-line-height);
+    letter-spacing: var(--forge-type-body-letter-spacing, inherit);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.forge-field-label__required {
+    margin-inline-start: var(--forge-field-label-gap);
+    color: var(--forge-status-danger-foreground, currentColor);
+}
+.forge-field-label .forge-field-label__help.forge-button--icon-only[data-forge-variant] {
+    align-self: flex-start;
+    justify-content: flex-start;
+    font-size: var(--forge-field-label-font-size);
+    line-height: var(--forge-field-label-line-height);
+    block-size: 1lh;
+    /* Inline help follows the label line over the standard icon-button minimum. */
+    min-block-size: 0 !important;
+    border-inline-start-width: 0;
+}
+.forge-field-label .forge-field-label__help.forge-button--icon-only[data-forge-variant]:not(:disabled):is(:hover, :active) {
+    background: transparent;
+}
+.bp6-form-group > .forge-field-label {
+    margin-block-end: var(--forge-spacing-2, 8px);
+}
+.bp6-form-group.bp6-inline > .forge-field-label {
+    margin-block-end: 0;
+    margin-inline-end: var(--forge-spacing-2, 8px);
+}

@@ -87,6 +87,7 @@ export {SectionPattern, ListPagePattern, patternCatalog} from './patterns/index.
 export {FORGE_FORM_FACTOR_BREAKPOINTS, FORGE_RESPONSIVE_VARIABLES, forgeFormFactorForWidth} from './responsive.js';
 
 export {default as SelectControl} from './SelectControl.jsx';
+export {default as SearchableDropdown} from './SearchableDropdown.jsx';
 
 export {default as ReviewTable} from './dashboard/ReviewTable.jsx';
 
@@ -98,3 +99,5 @@ export {anchoredPopoverProps} from './anchoredPopoverProps.js';
 export {default as GuidedResult} from './GuidedResult.jsx';
 
 export {resolveComponentSystem, usesSharedDesignSystem} from '../utils/componentSystem.js';
+
+export {default as FieldLabel} from './FieldLabel.jsx';

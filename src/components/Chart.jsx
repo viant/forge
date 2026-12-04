@@ -19,6 +19,8 @@ import {
     HTMLSelect,
     RadioGroup,
     Radio,
+    Tab,
+    Tabs,
     Tooltip as BpTooltip,
 } from "@blueprintjs/core";
 import {
@@ -113,6 +115,7 @@ import ChartPoint from './ChartPoint.jsx';
 import Typography, {typographyProps} from './Typography.jsx';
 import SelectControl from './SelectControl.jsx';
 import SharedButton from './Button.jsx';
+import DashboardTableContent from './dashboard/DashboardTableContent.jsx';
 import {validateChartAppearance, resolveDocumentChartStyle, sharedChartDomain} from './chartAppearance.js';
 
 let categoryTickMeasureCanvas = null;
@@ -315,6 +318,37 @@ export function chartTableColumnMeta(columnKey, xAxis = {}, seriesDefinitions = 
 export function formatChartTableCell(value, meta = {}, resolvedTickFormat = '', resolvedTickValueMode = '') {
     if (meta.format === 'xAxis') return formatChartXAxisValue(value, resolvedTickFormat, resolvedTickValueMode);
     return formatValueByFormat(value, meta.format);
+}
+
+function DocumentChartTable({rows, columnMeta, widths, tickFormat, tickValueMode}) {
+    // Dashboard tables resolve dotted paths. Keep chart fields flat and stable across column changes.
+    const fieldKeys = columnMeta.map(({key}) => key.replaceAll('%', '%25').replaceAll('.', '%2E'));
+    const columns = columnMeta.map((meta, index) => {
+        const dimension = meta.format === 'xAxis';
+        return {
+            key: fieldKeys[index],
+            label: meta.label,
+            kind: dimension ? 'dimension' : 'measure',
+            format: dimension ? (tickFormat ? 'date' : undefined) : meta.format || 'number',
+            align: dimension ? 'left' : 'right',
+            width: widths[meta.key],
+            minWidth: widths[meta.key],
+        };
+    });
+    const collection = rows.map(row => Object.fromEntries(columnMeta.map((meta, index) => {
+        const value = readChartDataValue(row, meta.key) ?? '';
+        const key = fieldKeys[index];
+        if (meta.format === 'xAxis') return [key, tickFormat ? value : String(value)];
+        return [key, isChartNumericValue(value) ? Number(value) : value];
+    })));
+
+    return <DashboardTableContent
+        container={{tablePresentation:{variant:'document'}, dashboard:{table:{columns, density:'compact'}}}}
+        context={{signals:{collection:{value:collection}}}}
+        formatValue={(value, format) => format === 'date' && tickFormat
+            ? formatChartXAxisValue(value, tickFormat, tickValueMode)
+            : formatChartDisplayValue(value, format)}
+    />;
 }
 
 function shouldRenderSeriesDataLabels(series = {}, chartType = "", rowCount = 0, embedded = false) {
@@ -611,6 +645,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
     const selectionStateRef = React.useRef({initialized: false, touched: false});
     const lastRenderableStateRef = React.useRef(null);
     const [viewMode, setViewMode] = useState("chart");
+    const chartViewId = React.useId();
     const [showColumnDialog, setShowColumnDialog] = useState(false);
     const [columnWidths, setColumnWidths] = useState({});
     const [expandedCell, setExpandedCell] = useState(null);
@@ -1591,6 +1626,15 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         position: "relative",
     };
     const chartCanRenderViewport = chartSize.width > 0 && chartSize.height > 0;
+    const renderView = (panel) => viewSwitchEnabled && documentAppearance && showSeriesSelectionControls ? (
+        <div role="group" aria-label="Chart view">
+            <Tabs id={chartViewId} className="forge-segmented-tabs" animate={false}
+                selectedTabId={viewMode} onChange={setViewMode}>
+                <Tab id="chart" title="Chart" panel={viewMode === "chart" ? panel : null}/>
+                <Tab id="table" title="Table" panel={viewMode === "table" ? panel : null}/>
+            </Tabs>
+        </div>
+    ) : panel;
     return (
         <div
             style={{width: resolvedWidth, minWidth: 0, display: "flex", flexDirection: "column", gap: 8, position: "relative"}}
@@ -1694,12 +1738,12 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                             ))}
                         </RadioGroup>
                     ) : null}
-                    <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8, flexWrap: "wrap"}}>
-                        {viewSwitchEnabled && <div style={{display: "flex", gap: 6}}>
-                            <ChartActionButton documentAppearance={documentAppearance} active={viewMode === "chart"} onClick={() => setViewMode("chart")}>
+                    {(controlsVisible || !documentAppearance) && <div className={documentAppearance ? 'forge-chart-document-toolbar' : undefined} style={documentAppearance ? undefined : {display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8, flexWrap: "wrap"}}>
+                        {viewSwitchEnabled && !documentAppearance && <div style={{display: "flex", gap: 6}}>
+                            <ChartActionButton active={viewMode === "chart"} onClick={() => setViewMode("chart")}>
                                 Chart
                             </ChartActionButton>
-                            <ChartActionButton documentAppearance={documentAppearance} active={viewMode === "table"} onClick={() => setViewMode("table")}>
+                            <ChartActionButton active={viewMode === "table"} onClick={() => setViewMode("table")}>
                                 Table
                             </ChartActionButton>
                         </div>}
@@ -1711,14 +1755,14 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                                     <ChartActionButton documentAppearance={documentAppearance} onClick={downloadCsv}>CSV</ChartActionButton>
                                 </div>
                             ))}
-                    </div>
+                    </div>}
                 </>
             ) : null}
             {chartErrorMessage && (
                 <div role={documentAppearance ? 'alert' : undefined} style={{color: 'var(--forge-status-danger-foreground, #a82a2a)', padding: 4}}>{chartErrorMessage}</div>
             )}
 
-            {viewMode === "chart" ? (
+            {renderView(viewMode === "chart" ? (
                 <div ref={chartRef} data-forge-part="chart-viewport" style={chartViewportStyle}>
                     {effectiveLoading && !staleWhileLoading && !showResolvedEmptyStateWhileLoading && !error ? (
                         <div
@@ -1858,6 +1902,9 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                         </ResponsiveContainer>
                     ) : null}
                 </div>
+            ) : documentAppearance ? (
+                <DocumentChartTable rows={chartData} columnMeta={tableColumnMeta} widths={columnWidths}
+                    tickFormat={resolvedTickFormat} tickValueMode={resolvedTickValueMode}/>
             ) : (
                 <div className="forge-chart-table-scroll">
                     <table className="forge-chart-table" style={{minWidth: resolveChartTableMinWidth(tableColumnWidths)}}>
@@ -1887,7 +1934,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                         </tbody>
                     </table>
                 </div>
-            )}
+            ))}
 
             {centerState.resolved && centerNeedsDetails && !showZeroDataMessage && !showEmptyDataMessage && !showSelectionMessage && <DonutCenterDetails center={centerState.resolved}/>}
             {staleWhileLoading ? (

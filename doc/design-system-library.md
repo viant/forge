@@ -80,11 +80,9 @@ Keep host token exports and font assets with their owner.
 ## Local component documentation
 
 `design-system-2-library.html` is the shared library entry point. It contains
-88 retained entries from the Astryx overview inventory, grouped in the same eleven
-reference categories, plus ten Forge-specific entries. Typeahead, Typeahead Item
-and the three rich-text editor entries were removed from the catalog by request.
-Layout retains only Form Layout; its other nine entries were also removed.
-Searchable Dropdown is the standalone searchable selection field. This is a
+105 examples across the retained reference components and Forge-specific
+components and patterns. Open Searchable Dropdown as a field or choose In a
+prompt to review the inline trigger. This is a
 local review website; building it does not publish a site, a package, or a theme.
 
 The gallery, searchable sidebar and component routes share
@@ -95,21 +93,55 @@ interaction behavior, keyboard behavior, responsive behavior and semantic roles.
 explicitly identified semantic HTML compositions. Compositions are not new
 public component exports. The component page includes a live playground,
 variant and state examples, source, documentation and resolved theme values.
+Chat Layout links to the composer, messages, report and form examples, and
+to the list, tabs and count badge used by the starter browser. Chat Composer
+links to Searchable Dropdown and Dropdown Option. Review Analytical Report
+with the Inline content variant for chart, table, metric and warning output
+inside a conversation. Agently owns how prompts bind to authorized lookup
+sources and how the host opens a report, handles failure, or retries.
 The catalog uses one default control size in its gallery, examples, foundations
 and documentation. Icon Button additionally offers Small through the existing
 compact icon API, with its target supplied by the semantic theme.
 
-Chat Composer showcases attachment, Tools, microphone and Send/Stop controls.
+Chat Composer showcases attachments, Tools, microphone and Send/Stop controls.
+The Plus menu opens the file chooser with **Upload a file** or the native
+camera dialog with **Add a Photo**. Preview attachments are kept locally
+and can be removed from the draft.
 Its theme can keep these controls compact as the chat narrows into an overlay
 or split panel. The tool-activity recipe uses independent native disclosures
 for working steps and command output. The shared stylesheet supplies the neutral
 `forge-text-shimmer` motion; the selected theme supplies its text colors, size
 and duration, with a static treatment for reduced motion and forced colors.
 
+Open **Analytical Report** and select **Inline content** to review the compact
+metric card, chart with the Chart and Table switch, sortable Report Table, and
+borderless warning together. The example runs through Forge's report compiler
+and renderer with synthetic data. Agently's request lifecycle specimen covers
+the live chat failure notice and its Retry action.
+
+**Filter Chips** includes a **With icons** example. Each option can supply
+a decorative Lucide icon, and authored multi-select fields with
+`appearance: pills` use the same control and selection behavior.
+**Field** includes Hover and Typing presets alongside its editable example.
+
+**Full Screen** uses `FullScreenPattern` from `forge/patterns`. Pass the
+title, the existing close handler, the section content and the footer
+actions. Sections have stable IDs and can receive error counts from the
+form's validation owner. The pattern manages section navigation and
+exposes `focusSection(id, field)` for the first-invalid-field flow.
+Blueprint Dialog owns modality and focus return, while the consumer
+owns validation, drafts and submission.
+
 Routes use `#components/<component-id>`, `#category/<category-id>`, `#variables`,
 and `#guidelines`. Foundations use `#foundations` within the same library shell.
 The existing broad review specimens remain at `#specimens`;
 existing `#foundation-*` and `#ds2-*` specimen links remain supported.
+
+For workspace visual review, launch the library with
+`VITE_DESIGN_SYSTEM_THEME_CSS` pointing to the prepared workspace stylesheet.
+The stylesheet must resolve in the preview, including its registered fonts.
+Without it, the catalog displays the neutral review and cannot demonstrate
+the workspace's colors, typography, or surface boundaries.
 
 The existing `VITE_DESIGN_SYSTEM_*` asset inputs supply the host theme. A local
 review can load an export of the authoring service's Global CSS working draft;
@@ -168,7 +200,7 @@ and focus pause behavior.
 
 Charts use the native renderer for every catalog variant and state: bars,
 lines, area, stacked bars, long-label comparisons, pie, donut and heatmap.
-Choose a type for the question being answered; keep units, period, complete
+Choose a type for the question being answered. Keep units, period, complete
 labels and the native table view available. The loaded theme supplies the six
 series roles and readable primary/secondary chart text. The themed specimens
 author their explicit range and matrix palettes from those same loaded values.
@@ -183,6 +215,17 @@ zero, unavailable, failed and long values. The document report root supplies
 the existing container-query boundary so metric groups stack inside narrow
 panels independently of the browser width.
 
+Use the Tab List catalog’s Segmented variant for a compact pair of views of
+the same content. Apply `forge-segmented-tabs` to the existing Blueprint Tabs
+and supply each Tab with its matching panel. In a document report, Chart and
+Table use that track and the report’s existing view selection.
+
+
+### Dropdown panel and options
+
+The outer panel owns a single 1px border. Option rows have an 8px radius and
+zero border. A selected and disabled option keeps the selected text color
+and uses a softer selected fill. Anchored menus open 4px from their trigger.
 
 ### Dropdown option with fields
 
@@ -226,7 +269,7 @@ Creation and Actions use spacing-4 (16px), including grouped operations.
 Pointer/touch adds no focus decoration; native keyboard modality retains the
 shared inset indicator in both modes. Baseline and legacy remain unchanged.
 
-Table Export reuses native MenuItem and the shared 8px panel gap. Its native
+Table Export reuses native MenuItem and the shared 4px panel gap. Its native
 collision handling prefers right, then left; vertical shifting keeps the options
 within a short viewport before vertical fallback is considered. This setting
 belongs to Table Export only; ordinary menu limits and navigation rules stay
