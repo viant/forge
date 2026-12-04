@@ -1437,7 +1437,8 @@ export function DashboardEditableTable({container, context, embedded = false}) {
     const [draftRows, setDraftRows] = useState(null);
     const [filterText, setFilterText] = useState('');
     const [page, setPage] = useState(1);
-    const sourceRows = dataSource?.peekFullCollection?.() || dataSource?.peekCollection?.() || [];
+    const publishedRows = dataSourceContext?.signals?.collection?.value;
+    const sourceRows = dataSource?.peekFullCollection?.() || dataSource?.peekCollection?.() || publishedRows || [];
     const sourceSignature = JSON.stringify(sourceRows);
     useEffect(() => setDraftRows(null), [dataSourceRef, sourceSignature]);
     const currentRows = () => draftRows || sourceRows;
