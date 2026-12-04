@@ -1,8 +1,8 @@
 export function cameraErrorMessage(error) {
     if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') return 'Camera access was denied. Allow camera access in your browser, then try again.';
-    if (error?.name === 'NotFoundError') return 'No camera was found. Connect a camera, or use Add photos or files.';
+    if (error?.name === 'NotFoundError') return 'No camera was found. Connect a camera, or use Upload a file.';
     if (error?.name === 'NotReadableError') return 'The camera is unavailable. Close other apps using it, then try again.';
-    return error?.message || 'Could not open the camera. Try again or use Add photos or files.';
+    return error?.message || 'Could not open the camera. Try again or use Upload a file.';
 }
 
 // Owns the stream even if permission resolves after the dialog was dismissed.
@@ -11,7 +11,7 @@ export function createCameraSession(mediaDevices) {
     let stream = null;
     return {
         async start() {
-            if (!mediaDevices?.getUserMedia) throw new Error('Camera access is unavailable in this browser. Use Add photos or files.');
+            if (!mediaDevices?.getUserMedia) throw new Error('Camera access is unavailable in this browser. Use Upload a file.');
             const result = await mediaDevices.getUserMedia({video: {facingMode: 'user'}, audio: false});
             if (closed) {
                 result.getTracks().forEach(track => track.stop());

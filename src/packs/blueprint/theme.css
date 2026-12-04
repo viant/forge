@@ -569,3 +569,13 @@
 @media (prefers-reduced-motion: reduce) {
     .forge-button[data-forge-type] { transition-duration: 0s; }
 }
+
+.forge-text-search > input[type="search"]::-webkit-search-cancel-button {
+    display: none;
+}
+
+.forge-text-search > .bp6-input-action {
+    top: 50%;
+    transform: translateY(-50%);
+    padding-inline-end: var(--forge-spacing-1, 4px);
+}

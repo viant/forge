@@ -156,7 +156,15 @@
 .forge-form-panel-tab-title {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: var(--forge-spacing-2, 8px);
+}
+.forge-form-panel-tabs--badges .forge-count-badge {
+    border: 0;
+    background: var(--forge-surface-subtle, var(--forge-surface));
+    color: var(--forge-text-secondary);
+}
+.forge-form-panel-tabs--badges [aria-selected="true"] .forge-count-badge {
+    background: var(--forge-surface);
 }
 
 .forge-form-panel-tabs.forge-form-panel-tabs--pills > :is(.bp4-tab-list, .bp5-tab-list, .bp6-tab-list) {
@@ -653,3 +661,47 @@
     margin-bottom: var(--forge-fields-margin-bottom, 4px);
     gap: var(--forge-fields-gap, 1rem);
 }
+
+/* Contained styling preserves the native one-line strip and panel sizing. */
+.forge-form-panel-tabs--contained > [role="tablist"] {
+    flex-wrap: nowrap;
+    gap: var(--forge-spacing-2, 8px);
+    max-width: 100%;
+    border-bottom: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+.forge-form-panel-tabs--contained > [role="tablist"] > [role="tab"] {
+    flex: 0 0 auto;
+    min-height: var(--forge-control-height, 40px);
+    padding: var(--forge-spacing-2, 8px) var(--forge-control-padding-inline, 12px);
+    border: 0;
+    border-radius: var(--forge-control-radius, 8px);
+    background: transparent;
+    box-shadow: none;
+    font-size: var(--forge-type-body-size, 14px);
+    line-height: var(--forge-type-body-line-height, 20px);
+    font-weight: var(--forge-type-body-weight, 400);
+}
+.forge-form-panel-tabs--contained > [role="tablist"] > [role="tab"]:not([aria-disabled="true"]) {
+    color: var(--forge-text-secondary);
+}
+.forge-form-panel-tabs--contained > [role="tablist"] > [role="tab"]:not([aria-disabled="true"]):hover {
+    background: var(--forge-surface-subtle);
+    color: var(--forge-text);
+}
+.forge-form-panel-tabs--contained > [role="tablist"] > [role="tab"][aria-selected="true"]:not([aria-disabled="true"]) {
+    background: var(--forge-selected-background);
+    color: var(--forge-interaction-color);
+    font-weight: var(--forge-section-tab-font-weight, var(--forge-type-section-weight, 600));
+}
+.forge-form-panel-tabs--contained > [role="tablist"] > [role="tab"][aria-disabled="true"] {
+    color: var(--forge-disabled-text);
+    cursor: not-allowed;
+}
+.forge-form-panel-tabs--contained > [role="tablist"] > [role="tab"]:focus { outline: 0; }
+.forge-form-panel-tabs--contained > [role="tablist"] > [role="tab"]:focus-visible {
+    outline: var(--forge-focus-width, 2px) solid var(--forge-focus-color);
+    outline-offset: var(--forge-focus-offset, -2px);
+}
+.forge-form-panel-tabs--badges [aria-disabled="true"] .forge-count-badge { color: inherit; }

@@ -184,6 +184,23 @@ the existing container-query boundary so metric groups stack inside narrow
 panels independently of the browser width.
 
 
+### Dropdown option with fields
+
+Use `MenuFields` and `MenuField` to group labeled choices in an anchored
+panel. Chat Tools uses this group for Agent, Model and Reasoning. Each field
+uses the standard dropdown choices and accepts the same selected value,
+disabled items and change callback in every theme. Escape closes the open
+choice list first and returns focus to its field.
+
+The default group width is 280px, capped by the panel. The panel inset and
+field gap are 12px. An 8px gap separates each Small caption from its field.
+The shared `menu-field-*` variables expose these values to the theme.
+
+Chat Starter and Recent conversations use `List` and `ListItem` for their
+native button and link rows. Task categories use Contained tabs with
+`CountBadge`. Task search uses the shared text field, including the clear
+action and focus return.
+
 ### DS2 export menus
 
 When an authored List Page supplies Actions and a native export, compose Export

@@ -27,66 +27,56 @@
 .forge-document-chat > .chat-feed-stage > :is(.app-chat-feed, .chat-feed) { width: min(100%, 748px); margin-inline: auto; }
 .forge-document-chat .forge-document-composer { background: transparent; padding-top: 0; }
 .forge-document-composer { width: min(100%, 748px); margin: auto auto 0; flex: none; }
-.forge-document-composer-shell { position: relative; display: flex; flex-direction: column; gap: var(--forge-spacing-2, 8px); padding: 12px 12px 10px 16px; border: var(--forge-border-width, 1px) solid var(--chat-border); border-radius: var(--chat-radius); background: var(--chat-surface); }
+.forge-document-composer-shell { position: relative; display: flex; flex-direction: column; gap: var(--forge-spacing-2, 8px); padding: var(--forge-spacing-3, 12px) var(--forge-spacing-3, 12px) calc(var(--forge-spacing-2, 8px) + var(--forge-spacing-1, 4px) / 2) var(--forge-spacing-4, 16px); border: var(--forge-border-width, 1px) solid var(--chat-border); border-radius: var(--chat-radius); background: var(--chat-surface); }
 .forge-document-composer-shell.is-file-dragging { border-color: var(--forge-interaction-color); border-style: dashed; }
 .forge-composer-file-drop { position: absolute; inset: 0; z-index: 1; pointer-events: none; display: flex; align-items: center; justify-content: center; gap: var(--forge-spacing-2, 8px); padding: var(--forge-spacing-4, 16px); border-radius: inherit; background: var(--chat-selected); color: var(--chat-text); }
 .forge-document-composer.is-keyboard-focus .forge-document-composer-shell:has(.forge-document-textarea:focus-visible) { outline: var(--forge-focus-width, 2px) solid var(--chat-focus); outline-offset: var(--forge-focus-offset, 2px); }
 .forge-document-input { min-width: 0; }
-.forge-document-input .forge-document-textarea { display: block; box-sizing: border-box; width: 100%; min-height: 36px; max-height: 200px; padding: 6px 0; resize: none; overflow-y: auto; border: 0; border-radius: 0; box-shadow: none; background: transparent; color: var(--chat-text); caret-color: var(--chat-text); }
+.forge-document-input .forge-document-textarea { display: block; box-sizing: border-box; width: 100%; min-height: 36px; max-height: 200px; padding: calc(var(--forge-spacing-1, 4px) * 1.5) 0; resize: none; overflow-y: auto; border: 0; border-radius: 0; box-shadow: none; background: transparent; color: var(--chat-text); caret-color: var(--chat-text); }
 .forge-document-input .forge-document-textarea:focus { outline: 0; box-shadow: none; }
 .forge-document-textarea::placeholder { color: var(--chat-muted); opacity: 1; }
-.forge-document-toolbar { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.forge-document-toolbar { display: flex; align-items: center; gap: calc(var(--forge-spacing-1, 4px) * 1.5); min-width: 0; }
 .forge-document-toolbar .forge-icon { width: var(--forge-icon-size, 16px); height: var(--forge-icon-size, 16px); }
-.forge-document-submit { margin-left: auto; display: flex; gap: 6px; align-items: center; }
-.forge-document-chat .forge-document-submit > .forge-button[data-forge-variant] { min-width: 44px; min-height: 44px; padding: 0; }
-.forge-document-chat .forge-document-submit > .forge-document-send[data-forge-variant] { width: 44px; min-width: 44px; height: 44px; min-height: 44px; border-radius: var(--forge-control-radius, 8px); }
-.forge-composer-trigger.forge-button { flex: none; gap: 6px; min-width: 44px; min-height: 44px; padding-inline: 10px; }
-.forge-composer-popover .forge-composer-options { display: flex; flex-direction: column; gap: var(--forge-spacing-3, 12px); width: 280px; max-width: 100%; padding: var(--forge-spacing-3, 12px); color: var(--forge-text); }
+.forge-document-submit { margin-left: auto; display: flex; gap: calc(var(--forge-spacing-1, 4px) * 1.5); align-items: center; }
+.forge-document-chat .forge-document-submit > .forge-button[data-forge-variant] { min-width: var(--forge-touch-target-min, 44px); min-height: var(--forge-touch-target-min, 44px); padding: 0; }
+.forge-document-chat .forge-document-submit > .forge-document-send[data-forge-variant] { width: var(--forge-touch-target-min, 44px); min-width: var(--forge-touch-target-min, 44px); height: var(--forge-touch-target-min, 44px); min-height: var(--forge-touch-target-min, 44px); border-radius: var(--forge-control-radius, 8px); }
+.forge-composer-trigger.forge-button { flex: none; gap: calc(var(--forge-spacing-1, 4px) * 1.5); min-width: var(--forge-touch-target-min, 44px); min-height: var(--forge-touch-target-min, 44px); padding-inline: calc(var(--forge-spacing-2, 8px) + var(--forge-spacing-1, 4px) / 2); }
+/* Icon-only composer triggers are squares at the same size as the send button. The shared icon-only width would otherwise
+   resolve to the 40px control height while the height keeps 44px, which reads as a tall, non-square hover target. */
+.forge-composer-trigger.forge-button.forge-button--icon-only { width: var(--forge-touch-target-min, 44px); min-width: var(--forge-touch-target-min, 44px); height: var(--forge-touch-target-min, 44px); min-height: var(--forge-touch-target-min, 44px); }
+/* Every composer popover surface uses the control radius, including the Tools panel before its Agent list opens.
+   Without this its outer corner falls back to the 6px Blueprint surface while the Add menu's corner is 8px. */
+.forge-composer-popover.forge-anchored-popover.bp6-popover > .bp6-popover-content { border-radius: var(--forge-control-radius, 8px); }
+.forge-composer-popover .forge-composer-options { box-sizing: border-box; display: flex; flex-direction: column; gap: calc(var(--forge-spacing-1, 4px) / 2); width: var(--forge-menu-field-width, 280px); max-width: 100%; padding: var(--forge-spacing-2, 8px); color: var(--forge-text); }
+/* A panel of fields owns its own inset; any other content keeps the shared menu inset. */
+.forge-composer-popover .forge-composer-options:has(> .forge-menu-fields) { gap: 0; padding: 0; }
+.forge-composer-options > .forge-menu-fields { width: 100%; }
+.forge-composer-options:has(> .forge-menu-fields) > :not(.forge-menu-fields, .bp6-menu) { margin: var(--forge-spacing-2, 8px) var(--forge-menu-field-padding, 12px); }
 .forge-composer-group-content { overflow: auto; overscroll-behavior: contain; }
-.forge-composer-measure { position: fixed; top: 0; left: 0; width: min(280px, calc(100vw - 24px)); height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
-.forge-composer-options > .forge-button { justify-content: flex-start; }
-:is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) .forge-composer-options:has(> .forge-composer-attachment-action) {
-    width: max-content;
-}
-:is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"]) .forge-composer-options > .forge-button[data-forge-type] {
-    font-weight: var(--forge-type-body-weight, 400);
-}
-.forge-composer-setting { display: flex; flex-direction: column; gap: var(--forge-spacing-1, 4px); }
-.forge-composer-setting select { width: 100%; }
+.forge-composer-measure { position: fixed; top: 0; left: 0; width: min(var(--forge-menu-field-width, 280px), calc(100vw - 24px)); height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
 .forge-composer-auto-tools { display: flex; align-items: center; gap: var(--forge-spacing-2, 8px); }
-.forge-task-browser { margin-top: 30px; }
-.forge-task-heading { margin-bottom: 8px; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: var(--forge-spacing-3, 12px); flex-wrap: wrap; }
+.forge-task-browser { margin-top: var(--forge-spacing-8, 32px); }
+.forge-task-heading { margin-bottom: var(--forge-spacing-2, 8px); min-height: var(--forge-touch-target-min, 44px); display: flex; align-items: center; justify-content: space-between; gap: var(--forge-spacing-3, 12px); flex-wrap: wrap; }
 .forge-task-heading h2 { margin: 0; }
-.forge-task-filters { display: flex; flex-wrap: wrap; gap: var(--forge-spacing-1, 4px); margin-block: 0 12px; }
-.forge-task-filters > .forge-button { min-height: 44px; padding: 8px 10px; border: 0; color: var(--forge-text-secondary); gap: 3px; }
-.forge-task-filters > .forge-button:hover { background: var(--chat-subtle); }
-.forge-task-heading .forge-task-browse { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; border: 0; text-decoration: none; }
-.forge-task-heading .forge-task-browse:hover { background: transparent; border-color: transparent; text-decoration: underline; }
+/* Category tabs use the shared Contained tab list. The page keeps their panel in the document flow. */
+.forge-task-filters.forge-form-panel-tabs { flex: 0 0 auto; width: 100%; min-height: 0; margin-block: 0 var(--forge-spacing-3, 12px); }
+.forge-task-filters > .forge-form-panel-tabs__panel { margin-top: var(--forge-spacing-2, 8px); }
+/* Browse all is the shared ghost Button: size, padding, radius and hover come from that variant. */
 .forge-task-browse .forge-icon { width: 14px; height: 14px; }
-.forge-task-filters [aria-pressed='true'] { background: var(--chat-selected); border-color: transparent; color: var(--forge-interaction-color); }
-.forge-task-note { color: var(--chat-muted); margin: 0 0 12px; }
-.forge-task-list { border-top: var(--forge-border-width, 1px) solid var(--chat-divider); }
-.forge-task-row { font: inherit; display: flex; justify-content: space-between; align-items: center; gap: 18px; width: 100%; padding: 17px 2px; border: 0; border-bottom: var(--forge-border-width, 1px) solid var(--chat-divider); background: transparent; color: var(--chat-text); text-align: left; cursor: pointer; }
-.forge-task-row:hover strong { color: var(--forge-interaction-color); }
-.forge-task-row > span { flex: 1; min-width: 0; display: block; }
-.forge-task-row > span > * { display: block; }
-.forge-task-row [data-forge-type='small'] { margin-top: 3px; }
-.forge-task-row [data-forge-type='caption'] { margin-top: 5px; }
-.forge-task-row > .forge-icon { width: 16px; height: 18px; color: var(--chat-muted); }
-.forge-task-row :is([data-forge-type='small'], [data-forge-type='caption']) { color: var(--chat-muted); }
-.forge-task-search { display: flex; box-sizing: border-box; min-height: 44px; align-items: center; gap: var(--forge-spacing-2, 8px); margin-block: var(--forge-spacing-4, 16px); padding: var(--forge-spacing-2, 8px); border: var(--forge-border-width, 1px) solid var(--chat-border); border-radius: var(--forge-control-radius, 6px); }
-.forge-task-search input { width: 100%; min-width: 0; border: 0; background: transparent; color: inherit; }
+.forge-task-note { color: var(--chat-muted); margin: 0 0 var(--forge-spacing-2, 8px); }
+.forge-task-search { margin-block: var(--forge-spacing-4, 16px); }
+/* The result count is announced to assistive technology but not shown; the tab badge already displays it. */
+.forge-task-status { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .forge-document-chat :is(button, summary, input):focus:not(:focus-visible) { outline: 0; }
 .forge-document-chat :is(button, summary, input):focus-visible { outline: var(--forge-focus-width, 2px) solid var(--chat-focus); outline-offset: var(--forge-focus-offset, 2px); }
 @media (max-width: 760px) {
     .forge-document-chat, .forge-document-chat.is-starting { padding: var(--forge-spacing-4, 16px); }
     .forge-document-chat.is-starting { padding: 48px 24px 36px; }
-    .forge-document-chat .forge-document-input .forge-document-textarea[data-forge-type] { --forge-chat-touch-size: 16px; font-size: var(--forge-chat-touch-size); min-height: 44px; padding-block: 10px; }
-    .forge-document-chat .forge-task-search input[data-forge-type] { --forge-chat-touch-size: 16px; font-size: var(--forge-chat-touch-size); }
-    .forge-task-heading > .forge-button { min-height: 44px; }
-    .forge-document-composer-shell { padding: 10px 10px 8px 16px; }
+    .forge-document-chat .forge-document-input .forge-document-textarea[data-forge-type] { --forge-chat-touch-size: 16px; font-size: var(--forge-chat-touch-size); min-height: var(--forge-touch-target-min, 44px); padding-block: calc(var(--forge-spacing-2, 8px) + var(--forge-spacing-1, 4px) / 2); }
+    .forge-task-heading > .forge-button { min-height: var(--forge-touch-target-min, 44px); }
+    .forge-document-composer-shell { padding: calc(var(--forge-spacing-2, 8px) + var(--forge-spacing-1, 4px) / 2) calc(var(--forge-spacing-2, 8px) + var(--forge-spacing-1, 4px) / 2) var(--forge-spacing-2, 8px) var(--forge-spacing-4, 16px); }
 }
-@media (max-width: 760px), (pointer: coarse) { .forge-document-chat .forge-document-submit > .forge-document-send[data-forge-variant] { min-width: 44px; min-height: 44px; } }
+@media (max-width: 760px), (pointer: coarse) { .forge-document-chat .forge-document-submit > .forge-document-send[data-forge-variant] { min-width: var(--forge-touch-target-min, 44px); min-height: var(--forge-touch-target-min, 44px); } }
 
 .forge-composer-instructions { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .forge-chat-task-back { align-self: flex-start; order: -1; }
@@ -97,13 +87,9 @@
 .forge-task-browser.is-library { margin-top: 0; }
 .forge-task-browser.is-library > h1 { margin: 0 0 12px; }
 .forge-task-intro { margin: 0 0 22px; color: var(--chat-muted); }
-.forge-task-back.forge-button { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 16px; padding: 0; border: 0; text-decoration: none; gap: 6px; }
-.forge-task-back .forge-icon { width: 14px; height: 18px; }
+.forge-task-back.forge-button { margin-bottom: var(--forge-spacing-4, 16px); }
 .forge-task-group { margin-top: 28px; }
 .forge-task-group > h2 { margin: 0 0 10px; }
-
-.forge-task-category-count { margin-inline-start: 3px; }
-.forge-task-heading .forge-task-browse { border-radius: 0; }
 
 /* Conversation geometry follows the same document frame around any output. */
 .forge-document-chat:not(.is-starting) { padding: 0; gap: 0; }

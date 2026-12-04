@@ -1,0 +1,76 @@
+/* Quiet list: rows separate by spacing and a hover surface. No rules, no outer ring on pointer. */
+.forge-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.forge-list-item { margin: 0; padding: 0; }
+
+.forge-list-item__row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--forge-spacing-4, 16px);
+  width: 100%;
+  margin: 0;
+  padding: 14px 12px;
+  border: 0;
+  border-radius: var(--forge-control-radius, 8px);
+  background: transparent;
+  color: var(--forge-text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.forge-list-item__row:hover { background: var(--forge-surface-subtle); }
+.forge-list-item__row:hover .forge-list-item__title,
+.forge-list-item__row:hover .forge-list-item__trailing { color: var(--forge-interaction-color); }
+
+.forge-list-item__row:focus { outline: 0; }
+.forge-list-item__row:focus-visible {
+  outline: var(--forge-focus-width, 2px) solid var(--forge-focus-color);
+  outline-offset: var(--forge-focus-offset, -2px);
+}
+
+.forge-list-item__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.forge-list-item__title {
+  display: block;
+  color: var(--forge-text);
+  overflow-wrap: anywhere;
+}
+
+.forge-list-item__description,
+.forge-list-item__meta {
+  display: block;
+  color: var(--forge-text-muted, var(--forge-text-secondary));
+}
+.forge-list-item__description { margin-top: 3px; }
+.forge-list-item__meta { margin-top: 5px; }
+
+.forge-list-item__trailing {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--forge-spacing-2, 8px);
+  color: var(--forge-text-muted, var(--forge-text-secondary));
+  white-space: nowrap;
+}
+.forge-list-item__trailing .forge-icon { width: 16px; height: 18px; color: inherit; }
+
+@media (max-width: 760px) {
+  .forge-list-item__row { align-items: flex-start; }
+  .forge-list-item__trailing { white-space: normal; }
+}

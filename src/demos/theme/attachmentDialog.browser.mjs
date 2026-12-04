@@ -55,7 +55,10 @@ export async function verifyComposerFileDrop(page) {
     assert.equal(await specimen.getByTestId('chat-composer-send').isDisabled(),false);
     const readySize = await card.boundingBox();
     assert.equal(await card.evaluate(node=>node === window.__uploadCard),true,'The same card survives completion');
-    assert.ok(Math.abs(readySize.width-size.width)<1 && Math.abs(readySize.height-size.height)<1,'The card keeps its dimensions');
+    assert.ok(Math.abs(readySize.width-size.width)<1, 'The card keeps its width');
+    assert.ok(readySize.height<=size.height, 'A ready card fits without the upload progress row');
+    assert.equal(await card.getByRole('status', {name:'Example.csv: Ready to send'}).isVisible(), true);
+    assert.equal(await card.getByRole('button', {name:'Remove Example.csv', exact:true}).isEnabled(), true);
     await files.dispose();
 }
 

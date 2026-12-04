@@ -78,6 +78,8 @@ export {default as Button, buttonVariants, buttonSizes} from './Button.jsx';
 export {default as StatusChip, statusChipTones} from './StatusChip.jsx';
 export {default as RemovableChip} from './RemovableChip.jsx';
 export {default as CountBadge} from './CountBadge.jsx';
+export {default as List, ListItem} from './content/List.jsx';
+export {default as MenuField, MenuFields} from './MenuField.jsx';
 export {default as TableEditReview} from './TableEditReview.jsx';
 export {default as Icon, iconNames} from './Icon.jsx';
 export {default as AccessibleSection} from './AccessibleSection.jsx';
