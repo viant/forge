@@ -117,10 +117,10 @@ places the message field above an internal toolbar with Uploads, Tools, micropho
 Send or Stop in the same action position. Tools groups the existing agent/model/reasoning,
 auto-tool, toolset and settings callbacks. Camera uses the existing capture and
 upload lifecycle. Queued turns keep Steer, remove, move and edit callbacks.
-Design System 2.0 reuses the installed Blueprint Select and shared anchored menu
-recipe for Agent, Model and Reasoning. It preserves their existing options,
-callbacks and default selection, with nested dropdown placement, keyboard
-navigation and focus return. Other profiles retain the native SelectControl.
+The shared `MenuField` uses Blueprint Select and the anchored menu recipe for
+Agent, Model and Reasoning across appearance profiles. The fields preserve the
+existing options, callbacks and default selection, with nested dropdown
+placement, keyboard navigation and focus return.
 
 The message field grows to 200px, recalculates on text and width changes and when
 the current font-loading promise resolves, then scrolls. Enter sends, Shift+Enter
@@ -180,19 +180,18 @@ Back restores that state and the editable draft. These are actual application
 components, not a proof-only page.
 
 Task titles use label, descriptions use small, and optional outcome captions use
-caption. Every category control, including Suggested or All tasks, uses small;
-Browse and the library return action also use small. Counts inherit that role.
-All five properties come from the selected role. Workspace metadata may supply
+caption. The Contained tabs use body metrics and the active tab uses the section
+weight. Count badges use caption. Browse and the prepared task's return action
+use small. Workspace metadata may supply
 `inputProps.placeholder` through the host input component; the existing default
 remains when omitted.
 
 The native Chat Home in Agently's existing ChatSpecimen verifies that even a
 short task list keeps the composer 25px below the question and before the task
-browser. The existing desktop/touch browser runner also checks small-role
-markers on category controls and changes all five small-role properties on
-categories/descriptions, alongside the real message body-role checks. Shared
-geometry keeps the microphone and send controls aligned: desktop send is 36px;
-phone/coarse-pointer send and microphone retain 44px targets with a 6px gap.
+browser. The desktop and touch browser checks verify the category tabs'
+accessible names and body metrics, all five small-role properties on task
+descriptions, and the real message body role. The microphone and Send use the
+shared 44px touch-target token and a 6px gap at desktop and phone widths.
 The idle send surface consumes the workspace disabled-background role.
 
 ### Conversation frame and host outputs
