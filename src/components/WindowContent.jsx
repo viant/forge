@@ -515,6 +515,10 @@ function collectRequiredDataSourceRefs(node, scope, refs, viewState = {}, fetchU
     for (const operation of node.editableCollection?.operations || []) addCommand(operation?.mutation);
     for (const transition of node.statusWorkflow?.transitions || []) addCommand(transition?.command);
     addCommand(node.treeEditor?.mutation);
+    if (node.treeEditor?.lazyChildren) {
+        addRef(node.treeEditor.dataSourceRef, node.fetchData === false);
+        deferRef(node.treeEditor.lazyChildren.dataSourceRef);
+    }
     addCommand(node.scheduleEditor?.mutation);
     addCommand(node.wizard?.submit);
     addCommand(node.draftForm?.submit);

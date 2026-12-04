@@ -306,3 +306,36 @@ func TestLeafSelectionContractRoundTrip(t *testing.T) {
 		t.Fatalf("lost group or branch identity: %s", raw)
 	}
 }
+
+func TestTreeEditorLazyChildrenContractRoundTrip(t *testing.T) {
+	const source = `identityField: key.id
+lazyChildren:
+  dataSourceRef: children
+  parentParameter: ParentID
+  hasChildrenField: branch
+  parameters:
+    - {from: "roots:input", to: "children:parameters", location: parameters.Scope, name: Scope, required: true}
+`
+	var authored TreeEditorSpec
+	if err := yaml.Unmarshal([]byte(source), &authored); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(authored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compiled TreeEditorSpec
+	if err := json.Unmarshal(raw, &compiled); err != nil {
+		t.Fatal(err)
+	}
+	binding := compiled.LazyChildren
+	if binding == nil || binding.DataSourceRef != "children" || binding.ParentParameter != "ParentID" ||
+		binding.HasChildrenField != "branch" || len(binding.Parameters) != 1 {
+		t.Fatalf("lost lazy children binding: %s", raw)
+	}
+	parameter := binding.Parameters[0]
+	if parameter.From != "roots:input" || parameter.To != "children:parameters" ||
+		parameter.Location != "parameters.Scope" || parameter.Name != "Scope" || parameter.Required == nil || !*parameter.Required {
+		t.Fatalf("lost required scope parameter: %s", raw)
+	}
+}

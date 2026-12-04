@@ -1,12 +1,73 @@
 package com.viant.forgeandroid.runtime
 
 import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 
 class TreeEditorInheritanceTest {
+    @Test
+    fun readsTheScopedBranchAndKeepsParentAndChildChoicesIndependent() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(403))
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json")
+                .setBody("""{"data":{"nodes":[{"id":{"id":"child:8"},"eligible":true}]}}"""))
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                val runtime = ForgeRuntime(mapOf("local" to EndpointConfig(server.url("/").toString())), scope)
+                val metadata = WindowMetadata(view = ViewDef(content = ContentDef()), dataSources = mapOf(
+                    "roots" to DataSourceDef(autoFetch = false),
+                    "children" to DataSourceDef(autoFetch = false,
+                        service = ServiceDef(endpoint = "local", uri = "/v1/api/datasources/tree/fetch", method = "POST"),
+                        selectors = SelectorDef(data = "data.nodes")),
+                ))
+                val window = runtime.windowContext(runtime.openWindowInline("tree", metadata = metadata).windowId)
+                val source = window.context("roots")
+                source.setInputParameters(mapOf("Field" to "example", "Namespace" to "group", "Revision" to 10,
+                    "Body" to mapOf("treeModelParam" to mapOf("scope" to "stable", "kinds" to listOf("a")))))
+                val spec = JsonUtil.json.decodeFromString<TreeEditorSpec>("""
+                    {"identityField":"id.id","selectionPolicy":{"includeWhen":{"source":"row","field":"eligible","equals":true}},
+                    "lazyChildren":{"dataSourceRef":"children","parentParameter":"ParentID","hasChildrenField":"branch","parameters":[
+                      {"from":"roots:input","to":"children:parameters","location":"parameters.Field","name":"Field","required":true},
+                      {"from":"roots:input","to":"children:parameters","location":"parameters.Body.treeModelParam","name":"Model","required":true},
+                      {"from":"roots:input","to":"children:parameters","location":"parameters.Namespace","name":"Namespace","required":true}
+                    ]}}
+                """.trimIndent())
+                val binding = checkNotNull(spec.lazyChildren)
+                val denied = assertFailsWith<HttpResponseException> {
+                    runtime.readTreeEditorChildren(source, binding, "root:7") { true }
+                }
+                assertEquals(403, denied.status)
+                val rows = runtime.readTreeEditorChildren(source, binding, "root:7") { true }
+                assertEquals(listOf("child:8"), rows.map { treeSelectionIdentity(it, spec) })
+                repeat(2) {
+                    val request = checkNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+                    val envelope = JsonUtil.asStringMap(JsonUtil.elementToAny(Json.parseToJsonElement(request.body.readUtf8())))
+                    assertEquals(mapOf("Field" to "example", "Namespace" to "group", "ParentID" to "root:7",
+                        "Model" to mapOf("scope" to "stable", "kinds" to listOf("a"))), envelope["inputs"])
+                }
+                assertEquals(emptyList(), window.context("children").collection.peek())
+                val tree = TreeSelectionHierarchy(listOf(mapOf("id" to mapOf("id" to "root:7"), "eligible" to true, "children" to rows)), spec)
+                val child = TreeSelection(setOf("child:8"))
+                val both = tree.toggle(child, "root:7", TreeSelectionSide.Include, true)
+                assertEquals(setOf("root:7", "child:8"), both.selected)
+                assertEquals(child, tree.toggle(both, "root:7", TreeSelectionSide.Include, false))
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
     @Test
     fun usesTheSharedInheritedSelectionContract() {
         val fixture = JsonUtil.asStringMap(JsonUtil.elementToAny(Json.parseToJsonElement(

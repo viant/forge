@@ -2,6 +2,23 @@ import XCTest
 @testable import ForgeIOSRuntime
 
 final class TreeEditorInheritanceTests: XCTestCase {
+    func testLazyBranchSelectionKeepsEachExplicitIdentity() throws {
+        let spec = try JSONDecoder().decode(TreeEditorSpec.self, from: Data(#"""
+        {"identityField":"id.id","lazyChildren":{"dataSourceRef":"children","parentParameter":"ParentID","hasChildrenField":"branch"},
+        "selectionPolicy":{"includeWhen":{"source":"row","field":"eligible","equals":true}}}
+        """#.utf8))
+        let rows = try JSONDecoder().decode([[String: JSONValue]].self, from: Data(#"""
+        [{"id":{"id":"root:7"},"eligible":true,"children":[{"id":{"id":"child:8"},"eligible":true}]}]
+        """#.utf8))
+        let hierarchy = TreeSelectionHierarchy(rows, spec: spec)
+        var selected: Set<String> = ["child:8"]
+        var excluded: Set<String> = []
+        hierarchy.toggle("root:7", side: .include, checked: true, selected: &selected, excluded: &excluded)
+        XCTAssertEqual(selected, ["root:7", "child:8"])
+        hierarchy.toggle("root:7", side: .include, checked: false, selected: &selected, excluded: &excluded)
+        XCTAssertEqual(selected, ["child:8"])
+    }
+
     private struct Scenario: Decodable {
         let nodes: [[String: JSONValue]]
         let steps: [Step]

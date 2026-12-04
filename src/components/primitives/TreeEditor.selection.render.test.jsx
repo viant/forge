@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import React, {act} from 'react';
 import {createRoot} from 'react-dom/client';
+import {signal} from '@preact/signals-react';
 import {expect, it} from 'vitest';
 import TreeEditor from './TreeEditor.jsx';
 import {inheritedTreeSelection, leafSelectionIndex, leafTreeSelection, treeSelectionView, updateLeafTreeSelection, updateTreeSelection} from './treeEditorSelection.js';
@@ -9,6 +10,83 @@ import fixture from '../../../testdata/tree-editor/inherited-selection.json';
 import leafFixture from '../../../testdata/tree-editor/leaf-selection.json';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+it('loads only expanded branches, keeps independently selected parents, and discards stale or denied reads', async () => {
+  const requests = [];
+  const rootRows = [{key: {id: 'root-4'}, name: 'Root', branch: true, allowed: true}];
+  const windowForm = signal({scope: 17});
+  let form = {selectedIds: [], excludedIds: [], preserved: 3};
+  const reader = {handlers: {dataSource: {fetchRecords: request => new Promise((resolve, reject) => {
+    requests.push({...request, resolve, reject});
+  })}}};
+  const context = {
+    identity: {dataSourceRef: 'roots'},
+    metadata: {dataSource: {children: {selectors: {data: 'data.nodes'}}}},
+    Context: ref => ref === 'children' ? reader : context,
+    signals: {collection: signal(rootRows), windowForm},
+    handlers: {dataSource: {getFormData: () => form, setEditedFormData: ({values}) => { form = values; }}},
+  };
+  const container = {treeEditor: {
+    dataSourceRef: 'roots',
+    identityField: 'key.id',
+    lazyChildren: {
+      dataSourceRef: 'children', parentParameter: 'Parent', hasChildrenField: 'branch',
+      parameters: [{from: ':windowform', location: 'scope', to: 'children:parameters', name: 'Scope'}],
+    },
+    selectionPolicy: {includeWhen: {source: 'row', field: 'allowed', equals: true}, bindDraft: true},
+  }};
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const button = label => [...host.querySelectorAll('button')].find(item => (item.getAttribute('aria-label') || item.textContent) === label);
+  const checkbox = label => [...host.querySelectorAll('label')].find(item => item.textContent.trim() === label)?.querySelector('input');
+  const click = element => act(async () => element.click());
+  const search = value => act(async () => {
+    const input = host.querySelector('[aria-label="Search tree options"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  try {
+    await act(async () => root.render(<React.StrictMode><TreeEditor container={container} context={context}/></React.StrictMode>));
+    await click(checkbox('Root'));
+    expect(form.selectedIds).toEqual(['root-4']);
+    expect(requests).toHaveLength(0);
+    await click(button('Expand Root'));
+    expect(requests[0].parameters).toEqual({Scope: 17, Parent: 'root-4'});
+    await click(button('Collapse Root'));
+    await click(button('Expand Root'));
+    expect(requests).toHaveLength(1);
+    await act(async () => requests[0].reject(Object.assign(new Error('Access denied'), {status: 403})));
+    expect(host.querySelector('[role="alert"]').textContent).toMatch(/Access denied/);
+    await click(button('Retry'));
+    await act(async () => { windowForm.value = {scope: 23}; });
+    expect(requests[1].signal.aborted).toBe(true);
+    await act(async () => requests[1].resolve({data: {nodes: [{key: {id: 'child-5'}, name: 'Stale child', allowed: true}]}}));
+    expect(checkbox('Stale child')).toBeUndefined();
+    await click(button('Expand Root'));
+    expect(requests[2].parameters).toEqual({Scope: 23, Parent: 'root-4'});
+    await act(async () => requests[2].resolve({data: {nodes: [{key: {id: 'child-6'}, name: 'Child', allowed: true}]}}));
+    await click(checkbox('Child'));
+    expect(form).toEqual({selectedIds: ['root-4', 'child-6'], excludedIds: [], preserved: 3});
+    await click(checkbox('Root'));
+    expect(form.selectedIds).toEqual(['child-6']);
+    await click(button('Collapse Root'));
+    await click(button('Expand Root'));
+    expect(checkbox('Child').checked).toBe(true);
+    expect(requests).toHaveLength(3);
+    await search('Root');
+    await click(button('Expand Root'));
+    expect(requests).toHaveLength(4);
+    await search('Other');
+    expect(requests[3].signal.aborted).toBe(true);
+    await act(async () => requests[3].resolve({data: {nodes: [{key: {id: 'child-7'}, name: 'Other child', allowed: true}]}}));
+    await search('');
+    expect(checkbox('Other child')).toBeUndefined();
+    expect(form.selectedIds).toEqual(['child-6']);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
 
 it('matches the cross-platform inherited selection fixture', () => {
   const spec = {selectionMode: 'includeExclude', selectionPolicy: {

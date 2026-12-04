@@ -232,6 +232,7 @@ type StatusWorkflowTransition struct {
 
 type TreeEditorSpec struct {
 	DataSourceRef        string                     `json:"dataSourceRef,omitempty" yaml:"dataSourceRef,omitempty"`
+	LazyChildren         *TreeEditorLazyChildren    `json:"lazyChildren,omitempty" yaml:"lazyChildren,omitempty"`
 	ChildrenField        string                     `json:"childrenField,omitempty" yaml:"childrenField,omitempty"`
 	IdentityField        string                     `json:"identityField,omitempty" yaml:"identityField,omitempty"`
 	LabelField           string                     `json:"labelField,omitempty" yaml:"labelField,omitempty"`
@@ -245,6 +246,13 @@ type TreeEditorSpec struct {
 	SelectionPolicy      *TreeEditorSelectionPolicy `json:"selectionPolicy,omitempty" yaml:"selectionPolicy,omitempty"`
 	EmptyMessage         string                     `json:"emptyMessage,omitempty" yaml:"emptyMessage,omitempty"`
 	Mutation             *MutationCommand           `json:"mutation,omitempty" yaml:"mutation,omitempty"`
+}
+
+type TreeEditorLazyChildren struct {
+	DataSourceRef    string      `json:"dataSourceRef" yaml:"dataSourceRef"`
+	ParentParameter  string      `json:"parentParameter" yaml:"parentParameter"`
+	HasChildrenField string      `json:"hasChildrenField" yaml:"hasChildrenField"`
+	Parameters       []Parameter `json:"parameters,omitempty" yaml:"parameters,omitempty"`
 }
 
 type TreeEditorSelectionPolicy struct {

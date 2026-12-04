@@ -462,6 +462,13 @@ private final class SelectionReadProtocol: URLProtocol {
         XCTAssertNil(envelope?["inputs"]?.objectValue?["cache"])
         XCTAssertNil(envelope?["inputs"]?.objectValue?["invocationId"])
         let target = request.url!.path
+        if target.contains("/tree/") {
+            let expected: [String: JSONValue] = [
+                "Field": .string("example"), "Namespace": .string("group"), "ParentID": .string("root:7"),
+                "Model": .object(["scope": .string("stable"), "kinds": .array([.string("a")])])
+            ]
+            XCTAssertEqual(envelope?["inputs"]?.objectValue, expected)
+        }
         let code = target.contains("denied") ? 403 : 200
         let rows: [[String: Any]] = [
             ["id": "opaque ", "parent": ["id": 7], "caption": "three", "kind": "known"],
@@ -469,6 +476,7 @@ private final class SelectionReadProtocol: URLProtocol {
             ["id": "9007199254740993", "parent": ["id": 7], "caption": "two"],
         ]
         var body: [String: Any] = ["rows": rows]
+        if target.contains("/tree/") { body = ["data": ["nodes": [["id": ["id": "child:8"]]]]] }
         if target.contains("malformed") { body["rows"] = ["unexpected": true] }
         let response = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: [:])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -479,6 +487,33 @@ private final class SelectionReadProtocol: URLProtocol {
 }
 
 extension PreparedSelectionTests {
+    func testDetachedTreeReadBindsScopedInputsAndHonorsTheNestedSelector() async throws {
+        let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(#"""
+        {"dataSource":{"roots":{"autoFetch":false},"children":{"autoFetch":false,
+        "service":{"uri":"/v1/api/datasources/tree/fetch","method":"POST"},"selectors":{"data":"data.nodes"}}}}
+        """#.utf8))
+        let binding = try JSONDecoder().decode(TreeEditorLazyChildren.self, from: Data(#"""
+        {"dataSourceRef":"children","parentParameter":"ParentID","hasChildrenField":"branch","parameters":[
+          {"from":"roots:input","to":"children:parameters","location":"parameters.Field","name":"Field","required":true},
+          {"from":"roots:input","to":"children:parameters","location":"parameters.Body.treeModelParam","name":"Model","required":true},
+          {"from":"roots:input","to":"children:parameters","location":"parameters.Namespace","name":"Namespace","required":true}
+        ]}
+        """#.utf8))
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [SelectionReadProtocol.self]
+        let runtime = ForgeRuntime(windowMetadataBaseURL: URL(string: "https://lookup.test")!, session: URLSession(configuration: config))
+        let id = await runtime.openWindowInline(key: "tree", title: "Tree", metadata: metadata).id
+        await runtime.setDataSourceInputParameters(windowID: id, dataSourceRef: "roots", parameters: [
+            "Field": .string("example"), "Namespace": .string("group"), "Revision": .number(10),
+            "Body": .object(["treeModelParam": .object(["scope": .string("stable"), "kinds": .array([.string("a")])])])
+        ])
+        let rows = try await runtime.readTreeEditorChildren(windowID: id, rootRef: "roots", binding: binding,
+                                                            parent: .string("root:7"), dialog: nil)
+        XCTAssertEqual(rows, [["id": .object(["id": .string("child:8")])]])
+        let published = await runtime.dataSourceCollection(windowID: id, dataSourceRef: "children")
+        XCTAssertTrue(published.isEmpty)
+    }
+
     func testDetachedHTTPResponseDoesNotPublishAReaderInputCollectionOrSelection() async throws {
         for route in ["reader", "denied", "malformed"] {
             let (runtime, id, model, op) = try await fixture(httpPath: "/v1/api/datasources/" + route + "/fetch")

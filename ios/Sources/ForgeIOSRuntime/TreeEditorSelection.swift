@@ -40,11 +40,13 @@ package struct TreeSelectionHierarchy {
     private var nodes: [Node] = []
     private var offsets: [String: Int] = [:]
     private let leafSelection: Bool
+    private let independent: Bool
 
     package init(_ rows: [[String: JSONValue]], spec: TreeEditorSpec) {
         let policy = spec.selectionPolicy
         let leafPolicy = policy?.leafSelection
         leafSelection = leafPolicy != nil
+        independent = spec.usesIndependentTreeSelection
         func rowPredicate(_ condition: DashboardConditionDef?) -> Bool {
             guard let condition, condition.dataSourceRef == nil else { return false }
             let children = condition.all + condition.any + [condition.not].compactMap { $0 }
@@ -102,13 +104,14 @@ package struct TreeSelectionHierarchy {
         }
         var states: [String: TreeSelectionState] = [:]
         for node in nodes {
-            let inherited = node.parent.flatMap { states[nodes[$0].id]?.effective }
+            let inherited = independent ? nil : node.parent.flatMap { states[nodes[$0].id]?.effective }
             let explicit: TreeSelectionSide? = excluded.contains(node.id) ? .exclude : selected.contains(node.id) ? .include : nil
             let forced: TreeSelectionSide? = inherited == .include && !node.include && node.exclude ? .exclude
                 : inherited == .exclude && node.include && !node.exclude ? .include : nil
             states[node.id] = TreeSelectionState(effective: forced ?? (inherited == .exclude ? .exclude : explicit ?? inherited),
                 canInclude: node.include && inherited == nil, canExclude: node.exclude && forced == nil && inherited != .exclude)
         }
+        if independent { return states }
         for node in nodes.reversed() {
             guard let parent = node.parent, let state = states[node.id] else { continue }
             let key = nodes[parent].id
@@ -135,7 +138,7 @@ package struct TreeSelectionHierarchy {
         }
         guard let state = states(selected: selected, excluded: excluded)[id],
               side == .include ? state.canInclude : state.canExclude else { return }
-        for node in nodes[start..<nodes[start].end] {
+        for node in nodes[start..<(independent ? start + 1 : nodes[start].end)] {
             selected.remove(node.id)
             excluded.remove(node.id)
         }
@@ -181,6 +184,14 @@ package struct TreeSelectionHierarchy {
 }
 
 extension TreeEditorSpec {
+    package var usesIndependentTreeSelection: Bool {
+        lazyChildren != nil && selectionPolicy?.usesHierarchy != true
+    }
+
+    package var usesTreeSelectionPolicy: Bool {
+        selectionPolicy?.usesHierarchy == true || (lazyChildren != nil && selectionPolicy != nil)
+    }
+
     package func treeIDs(in form: [String: JSONValue], side: TreeSelectionSide) -> Set<String> {
         let key = side == .include ? selectedField ?? "selectedIds" : excludedField ?? "excludedIds"
         let value = form[key] ?? JSONValue(any: SelectorUtil.resolve(JSONValue.object(form), selector: key))

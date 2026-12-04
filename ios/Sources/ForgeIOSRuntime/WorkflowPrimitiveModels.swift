@@ -658,6 +658,7 @@ public struct StatusWorkflowTransitionSpec: Codable, Sendable, Identifiable {
 
 public final class TreeEditorSpec: Codable, @unchecked Sendable {
     public let dataSourceRef: String?
+    public let lazyChildren: TreeEditorLazyChildren?
     public let childrenField: String?
     public let identityField: String?
     public let labelField: String?
@@ -672,8 +673,9 @@ public final class TreeEditorSpec: Codable, @unchecked Sendable {
     public let emptyMessage: String?
     public let mutation: MutationCommandDef?
 
-    public init(dataSourceRef: String? = nil, childrenField: String? = nil, identityField: String? = nil, labelField: String? = nil, selectionMode: String? = nil, selectionPolicy: TreeEditorSelectionPolicy? = nil, selectedField: String? = nil, excludedField: String? = nil, searchable: Bool? = nil, collapsible: Bool? = nil, defaultExpandedDepth: Int? = nil, cascade: String? = nil, emptyMessage: String? = nil, mutation: MutationCommandDef? = nil) {
+    public init(dataSourceRef: String? = nil, childrenField: String? = nil, identityField: String? = nil, labelField: String? = nil, selectionMode: String? = nil, selectionPolicy: TreeEditorSelectionPolicy? = nil, selectedField: String? = nil, excludedField: String? = nil, searchable: Bool? = nil, collapsible: Bool? = nil, defaultExpandedDepth: Int? = nil, cascade: String? = nil, emptyMessage: String? = nil, mutation: MutationCommandDef? = nil, lazyChildren: TreeEditorLazyChildren? = nil) {
         self.dataSourceRef = dataSourceRef
+        self.lazyChildren = lazyChildren
         self.childrenField = childrenField
         self.identityField = identityField
         self.labelField = labelField
@@ -688,6 +690,13 @@ public final class TreeEditorSpec: Codable, @unchecked Sendable {
         self.emptyMessage = emptyMessage
         self.mutation = mutation
     }
+}
+
+public struct TreeEditorLazyChildren: Codable, Sendable {
+    public let dataSourceRef: String
+    public let parentParameter: String
+    public let hasChildrenField: String
+    public let parameters: [ParameterDef]?
 }
 
 public final class WizardSpec: Codable, @unchecked Sendable {

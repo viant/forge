@@ -31,6 +31,9 @@ internal data class TreeSelection(
 private fun TreeEditorSpec.selectedSelector() = selectedField ?: "selectedIds"
 private fun TreeEditorSpec.excludedSelector() = excludedField ?: "excludedIds"
 
+internal val TreeEditorSpec.usesTreeSelectionPolicy: Boolean
+    get() = selectionPolicy?.usesHierarchy == true || (lazyChildren != null && selectionPolicy != null)
+
 internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeEditorSpec) {
     private data class Node(
         val id: String,
@@ -46,6 +49,7 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeE
     private val nodes = mutableListOf<Node>()
     private val offsets = mutableMapOf<String, Int>()
     private val leafPolicy = spec.selectionPolicy?.leafSelection
+    private val independent = spec.lazyChildren != null && spec.selectionPolicy?.usesHierarchy != true
 
     init {
         val policy = spec.selectionPolicy
@@ -81,8 +85,9 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeE
         }
         val states = mutableMapOf<String, TreeSelectionState>()
         for (node in nodes) {
-            states[node.id] = state(node, node.parent?.let { states[nodes[it].id]?.effective }, selection)
+            states[node.id] = state(node, if (independent) null else node.parent?.let { states[nodes[it].id]?.effective }, selection)
         }
+        if (independent) return states
         for (node in nodes.asReversed()) {
             val parent = node.parent?.let { states.getValue(nodes[it].id) } ?: continue
             val state = states.getValue(node.id)
@@ -106,7 +111,7 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeE
         }
         fun current(index: Int): TreeSelectionState {
             val node = nodes[index]
-            return state(node, node.parent?.let { current(it).effective }, selection)
+            return state(node, if (independent) null else node.parent?.let { current(it).effective }, selection)
         }
         val state = current(offset)
         if (!(if (side == TreeSelectionSide.Include) state.canInclude else state.canExclude)) return selection
@@ -114,7 +119,7 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeE
         val excluded = selection.excluded.toMutableSet()
         var mixed = false
         // The index covers hidden descendants as well as the visible rows.
-        for (index in offset until nodes[offset].end) {
+        for (index in offset until (if (independent) offset + 1 else nodes[offset].end)) {
             val wasIncluded = selected.remove(nodes[index].id)
             val wasExcluded = excluded.remove(nodes[index].id)
             if (index != offset && (wasIncluded || wasExcluded)) mixed = true

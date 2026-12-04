@@ -6743,6 +6743,32 @@
       },
       "type": "object"
     },
+    "TreeEditorLazyChildren": {
+      "additionalProperties": false,
+      "properties": {
+        "dataSourceRef": {
+          "type": "string"
+        },
+        "hasChildrenField": {
+          "type": "string"
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Parameter"
+          }
+        },
+        "parentParameter": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "dataSourceRef",
+        "hasChildrenField",
+        "parentParameter"
+      ],
+      "type": "object"
+    },
     "TreeEditorLeafSelection": {
       "additionalProperties": true,
       "properties": {
@@ -6810,6 +6836,9 @@
         },
         "labelField": {
           "type": "string"
+        },
+        "lazyChildren": {
+          "$ref": "#/$defs/TreeEditorLazyChildren"
         },
         "mutation": {
           "$ref": "#/$defs/MutationCommand"

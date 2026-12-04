@@ -32,7 +32,7 @@ export function treeSelectionView(nodes, spec, context, query) {
     entry.children = visit(children);
     return entry;
   });
-  return {roots: visit(nodes), byId};
+  return {roots: visit(nodes), byId, independent: Boolean(spec.lazyChildren && !policy.inheritSelection && !policy.leafSelection)};
 }
 
 export function inheritedTreeSelection(view, selected, excluded) {
@@ -74,6 +74,7 @@ export function updateTreeSelection(view, selected, excluded, action, inherited)
     if (inherited && !inherited.states.get(node.id)?.[mode]) return;
     clear(node.id);
     if (checked) (mode === 'include' ? include : exclude).add(node.id);
+    if (view.independent) return;
     const opposite = mode === 'include' ? 'exclude' : 'include';
     const visit = children => {
       for (const child of children) {
@@ -93,7 +94,7 @@ export function updateTreeSelection(view, selected, excluded, action, inherited)
     const visit = nodes => {
       for (const node of nodes) {
         if (node.include || node.exclude) assign(node, node.include ? 'include' : 'exclude', true);
-        else visit(node.children);
+        if (view.independent || (!node.include && !node.exclude)) visit(node.children);
       }
     };
     visit(view.roots);

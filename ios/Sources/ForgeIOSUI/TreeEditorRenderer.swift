@@ -6,7 +6,10 @@ struct TreeEditorRenderer: View {
     let window: WindowContext
     let container: ContainerDef
 
+    @State private var roots: [[String: JSONValue]] = []
     @State private var nodes: [[String: JSONValue]] = []
+    @State private var branches: [String: TreeEditorBranch] = [:]
+    @State private var branchTasks: [String: Task<Void, Never>] = [:]
     @State private var selected: Set<String> = []
     @State private var excluded: Set<String> = []
     @State private var expanded: Set<String> = []
@@ -32,8 +35,8 @@ struct TreeEditorRenderer: View {
                 ForEach(rows) { row in
                     HStack(spacing: 6) {
                         Color.clear.frame(width: CGFloat(row.depth * 16), height: 1)
-                        if row.hasChildren && spec.collapsible != false {
-                            Button { toggleExpanded(row.id) } label: {
+                        if row.parentInput != nil || (row.hasChildren && spec.collapsible != false) {
+                            Button { toggleExpanded(row) } label: {
                                 Image(systemName: expanded.contains(row.id) ? "chevron.down" : "chevron.right")
                             }.buttonStyle(.plain).accessibilityLabel(expanded.contains(row.id) ? "Collapse \(row.label)" : "Expand \(row.label)")
                         } else { Color.clear.frame(width: 12, height: 1) }
@@ -43,7 +46,7 @@ struct TreeEditorRenderer: View {
                             if spec.selectionPolicy?.leafSelection == nil && spec.selectionMode?.lowercased() == "includeexclude" {
                                 inheritedChoice(row, side: .exclude, state: state)
                             }
-                        } else if spec.selectionPolicy?.usesHierarchy == true {
+                        } else if spec.usesTreeSelectionPolicy {
                             Text(row.label).foregroundStyle(.secondary)
                         } else if spec.selectionMode?.lowercased() == "includeexclude" {
                             Picker(row.label, selection: includeExcludeBinding(row.id)) {
@@ -54,6 +57,17 @@ struct TreeEditorRenderer: View {
                             #if os(macOS)
                                 .toggleStyle(.checkbox)
                             #endif
+                        }
+                    }
+                    if expanded.contains(row.id), let branch = branches[row.id] {
+                        switch branch {
+                        case .loading: ProgressView("Loading children…")
+                        case .failed(let message):
+                            HStack {
+                                Text(message)
+                                Button("Retry") { loadChildren(row) }
+                            }
+                        case .loaded: EmptyView()
                         }
                     }
                 }
@@ -74,7 +88,7 @@ struct TreeEditorRenderer: View {
         }
         .task(id: "\(window.windowID)#\(dataSourceRef)") { await observeNodes() }
         .task(id: "\(window.windowID)#\(dataSourceRef)#\(dialogPresentation?.presentation.uuidString ?? "")") {
-            guard spec.selectionPolicy?.usesHierarchy == true, spec.selectionPolicy?.bindDraft == true else { return }
+            guard spec.usesTreeSelectionPolicy, spec.selectionPolicy?.bindDraft == true else { return }
             boundFormReady = false
             let forms = await runtime.dataSourceFormUpdates(windowID: window.windowID, dataSourceRef: dataSourceRef)
             for await form in forms {
@@ -84,6 +98,11 @@ struct TreeEditorRenderer: View {
                 boundFormReady = true
             }
         }
+        .task(id: dialogPresentation?.presentation) { await observeChildScope() }
+        .task(id: "\(window.windowID)#\(dataSourceRef)") { await observeRootScope() }
+        .task(id: window.windowID) { await observeAuthorization() }
+        .onChange(of: search) { _ in clearBranches() }
+        .onDisappear { clearBranches() }
         .accessibilityIdentifier("forge-tree-editor")
     }
 
@@ -134,18 +153,111 @@ struct TreeEditorRenderer: View {
         )
     }
 
-    private func toggleExpanded(_ key: String) { if expanded.contains(key) { expanded.remove(key) } else { expanded.insert(key) } }
+    private func toggleExpanded(_ row: TreeEditorRow) {
+        if expanded.contains(row.id) { expanded.remove(row.id) }
+        else { expanded.insert(row.id); loadChildren(row) }
+    }
+
+    private func loadChildren(_ row: TreeEditorRow) {
+        guard let binding = spec.lazyChildren, let parent = row.parentInput else { return }
+        if case .loaded = branches[row.id] { return }
+        guard branchTasks[row.id] == nil else { return }
+        branches[row.id] = .loading
+        branchTasks[row.id] = Task { @MainActor in
+            do {
+                let result = try await runtime.readTreeEditorChildren(windowID: window.windowID, rootRef: dataSourceRef,
+                                                                      binding: binding, parent: parent, dialog: dialogPresentation)
+                guard !Task.isCancelled else { return }
+                branches[row.id] = .loaded(result)
+                nodes = mergeBranches(roots)
+                if spec.usesTreeSelectionPolicy { hierarchy = TreeSelectionHierarchy(nodes, spec: spec) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                branches[row.id] = error is CancellationError ? nil : .failed(error.localizedDescription)
+            }
+            branchTasks[row.id] = nil
+        }
+    }
+
+    private func clearBranches() {
+        guard spec.lazyChildren != nil else { return }
+        for task in branchTasks.values { task.cancel() }
+        branchTasks.removeAll()
+        branches.removeAll()
+        expanded.removeAll()
+        nodes = roots
+        if spec.usesTreeSelectionPolicy { hierarchy = TreeSelectionHierarchy(roots, spec: spec) }
+    }
+
+    private func mergeBranches(_ rows: [[String: JSONValue]], ancestors: Set<String> = []) -> [[String: JSONValue]] {
+        guard !branches.isEmpty else { return rows }
+        return rows.compactMap { row -> [String: JSONValue]? in
+            guard let id = treeIdentity(row, spec: spec) else { return row }
+            guard !ancestors.contains(id) else { return nil }
+            let children: [[String: JSONValue]]
+            if case .loaded(let loaded) = branches[id] { children = loaded }
+            else {
+                children = treeChildren(row, spec: spec)
+                guard !children.isEmpty else { return row }
+            }
+            let items = mergeBranches(children, ancestors: ancestors.union([id]))
+            return SelectorUtil.setting(.array(items.map(JSONValue.object)), in: .object(row),
+                                        selector: spec.childrenField ?? "children")?.objectValue ?? row
+        }
+    }
+
+    @MainActor
+    private func observeChildScope() async {
+        guard let binding = spec.lazyChildren else { return }
+        clearBranches()
+        var scope = await runtime.treeChildrenParameters(windowID: window.windowID, rootRef: dataSourceRef, binding: binding)
+        let updates = await runtime.windowFormUpdates(windowID: window.windowID)
+        for await _ in updates {
+            let next = await runtime.treeChildrenParameters(windowID: window.windowID, rootRef: dataSourceRef, binding: binding)
+            guard !Task.isCancelled else { return }
+            if next != scope { clearBranches(); scope = next }
+        }
+    }
+
+    @MainActor
+    private func observeRootScope() async {
+        guard spec.lazyChildren != nil else { return }
+        var input = await runtime.dataSourceInputState(windowID: window.windowID, dataSourceRef: dataSourceRef)
+        let inputs = await runtime.dataSourceInputUpdates(windowID: window.windowID, dataSourceRef: dataSourceRef)
+        for await next in inputs {
+            guard !Task.isCancelled else { return }
+            if next.parameters != input.parameters || next.filter != input.filter { clearBranches(); input = next }
+        }
+    }
+
+    @MainActor
+    private func observeAuthorization() async {
+        guard spec.lazyChildren != nil else { return }
+        var authorization = await runtime.windowMetadata(id: window.windowID)?.authorizationSnapshot
+        let revisions = await runtime.windowMetadataUpdates(id: window.windowID)
+        for await metadata in revisions {
+            guard !Task.isCancelled else { return }
+            if metadata?.authorizationSnapshot != authorization {
+                clearBranches()
+                authorization = metadata?.authorizationSnapshot
+            }
+        }
+    }
 
     @MainActor
     private func observeNodes() async {
-        nodes = await runtime.dataSourceCollection(windowID: window.windowID, dataSourceRef: dataSourceRef)
-        if nodes.isEmpty && container.fetchData != false {
+        roots = await runtime.dataSourceCollection(windowID: window.windowID, dataSourceRef: dataSourceRef)
+        if roots.isEmpty && container.fetchData != false {
             await runtime.automaticallyRefreshDataSourceCollection(windowID: window.windowID, dataSourceRef: dataSourceRef)
-            nodes = await runtime.dataSourceCollection(windowID: window.windowID, dataSourceRef: dataSourceRef)
+            roots = await runtime.dataSourceCollection(windowID: window.windowID, dataSourceRef: dataSourceRef)
         }
+        nodes = roots
         hydrateTreeState()
         let stream = await runtime.dataSourceCollectionUpdates(windowID: window.windowID, dataSourceRef: dataSourceRef)
-        for await next in stream { nodes = next; hydrateTreeState() }
+        for await next in stream {
+            if next != roots { roots = next; nodes = next; clearBranches() }
+            hydrateTreeState()
+        }
     }
 
     private func hydrateTreeState() {
@@ -158,12 +270,18 @@ struct TreeEditorRenderer: View {
             if let field = spec.selectedField, row[field]?.boolValue == true { initialSelected.insert(key) }
             if let field = spec.excludedField, row[field]?.boolValue == true { initialExcluded.insert(key) }
         }
-        hierarchy = spec.selectionPolicy?.usesHierarchy == true ? TreeSelectionHierarchy(nodes, spec: spec) : nil
-        if expanded.isEmpty { expanded = initialExpanded }
+        hierarchy = spec.usesTreeSelectionPolicy ? TreeSelectionHierarchy(nodes, spec: spec) : nil
+        if spec.lazyChildren == nil && expanded.isEmpty { expanded = initialExpanded }
         if hierarchy != nil && spec.selectionPolicy?.bindDraft == true { return }
         if selected.isEmpty { selected = initialSelected }
         if excluded.isEmpty { excluded = initialExcluded }
     }
+}
+
+private enum TreeEditorBranch {
+    case loading
+    case loaded([[String: JSONValue]])
+    case failed(String)
 }
 
 private struct TreeEditorRow: Identifiable {
@@ -172,6 +290,7 @@ private struct TreeEditorRow: Identifiable {
     let depth: Int
     let hasChildren: Bool
     let matchesSearch: Bool
+    let parentInput: JSONValue?
 }
 
 private func flattenTree(_ nodes: [[String: JSONValue]], spec: TreeEditorSpec, expanded: Set<String>, search: String) -> [TreeEditorRow] {
@@ -184,9 +303,13 @@ private func flattenTree(_ nodes: [[String: JSONValue]], spec: TreeEditorSpec, e
             let label = treeLabel(row, spec: spec)
             let children = treeChildren(row, spec: spec)
             let matches = query.isEmpty || label.localizedCaseInsensitiveContains(query)
+            let parentInput = spec.lazyChildren.flatMap { binding -> JSONValue? in
+                guard resourceResolveValue(.object(row), path: binding.hasChildrenField)?.boolValue == true else { return nil }
+                return resourceResolveValue(.object(row), path: spec.identityField ?? "id")
+            }
             let position = result.count
             if matches || leafSelection {
-                result.append(TreeEditorRow(id: id, label: label, depth: depth, hasChildren: !children.isEmpty, matchesSearch: matches))
+                result.append(TreeEditorRow(id: id, label: label, depth: depth, hasChildren: !children.isEmpty, matchesSearch: matches, parentInput: parentInput))
             }
             if expanded.contains(id) || !query.isEmpty || (leafSelection && spec.collapsible == false) {
                 visit(children, depth: depth + 1)
@@ -211,7 +334,7 @@ private func treeIdentity(_ row: [String: JSONValue], spec: TreeEditorSpec) -> S
 }
 
 private func treeLabel(_ row: [String: JSONValue], spec: TreeEditorSpec) -> String {
-    if spec.selectionPolicy?.leafSelection != nil {
+    if spec.selectionPolicy?.leafSelection != nil || spec.lazyChildren != nil {
         return SelectorUtil.resolve(JSONValue.object(row), selector: spec.labelField ?? "name") as? String
             ?? treeIdentity(row, spec: spec) ?? "Item"
     }

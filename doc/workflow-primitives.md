@@ -537,7 +537,7 @@ is complete; the consumer must not use that producer for replacement writes.
 | `assignmentPicker` | `availableDataSourceRef`, `assignedDataSourceRef` | `identityFields`, `labelField`, `allowMultiple`, `assign`, `unassign` | identity-safe dual-list selection, duplicate suppression, assign/unassign lifecycle |
 | `mutationCommand` | `dataSourceRef` | `commandId`, `label`, `intent`, `confirm`, `parameters`, typed `payload`, `validateWhen`, `invalidMessage`, `timeoutMs`, `invocationParameter`, lifecycle states, `reconcile`, `refresh` | standalone trigger and writer/sync presentation; optional resource-model payload preparation; composes `MutationCommand` with `CommandExecutor` |
 | `statusWorkflow` | `stateField`, `transitions` | transition `from`, `to`, `availableWhen`, `confirm`, `command` | expose legal transitions only; writer still revalidates state |
-| `treeEditor` | `dataSourceRef` | child/identity/label fields, include/exclude fields, `searchable`, `collapsible`, `defaultExpandedDepth`, `cascade`, `selectionPolicy`, `mutation` | hydrate/reset selections, search/expand hierarchy, descendant cascade, include/exclude accessibility |
+| `treeEditor` | `dataSourceRef` | child/identity/label fields, include/exclude fields, `searchable`, `collapsible`, `defaultExpandedDepth`, `cascade`, `selectionPolicy`, `lazyChildren`, `mutation` | hydrate/reset selections, search/expand hierarchy, descendant cascade, on-demand branch reads, include/exclude accessibility |
 | `wizard` | `steps` | `stateKey`, step `containerId`, `visibleWhen`, `validWhen`, `submit` | reactive step validity, step-ID persistence, focus/announcement, submit lifecycle |
 | `uploadCollection` | `upload` | `accept`, `multiple`, limits, `transport: mcpBlob`, blob/metadata fields | validate files, encode actual bytes plus filename/MIME, lock pending input, submit one writer |
 | `derivedDataSource` | `sources`, `pipeline` | `version`, `maxRows`, projections, group measures, join type/cardinality | bounded declarative client composition; reject malformed/oversized plans and propagate source state |
@@ -559,6 +559,27 @@ Opt in to inclusion-only leaf selection with `treeEditor.selectionPolicy.leafSel
 Set `shownActions: true` to enable Select All Shown and Clear All Shown. Select All Shown requires a search and prefers Include when a node permits both sides. Search ancestors that do not match the query remain available for navigation. Set `bindDraft: true` to publish selected and excluded IDs through the existing datasource draft fields without submitting a mutation.
 
 Set `inheritSelection: true` on an include/exclude selection policy when a selected parent represents its entire subtree. The draft stores explicit IDs. A child inherits Include from its parent and can have an explicit Exclude exception. Clearing the exception restores Include. Excluded parents suppress ordinary child choices. One-way descendants display their permitted side implicitly. Changing the parent's selection clears explicit descendant choices using the loaded hierarchy, including descendants hidden by local search. Clicking a mixed parent clears it before a subsequent click can choose a side.
+Use `lazyChildren` when the datasource returns only roots and a branch should load its immediate children on first expansion. Declare a separate read datasource with `autoFetch: false` and a record-array selector. The reader receives the row's `identityField` value as `parentParameter`, keeping its original type. A boolean `hasChildrenField` marks rows with an expansion control. Scope inputs use the regular datasource parameter bindings. Mark scope bindings required when the reader needs them to perform a scoped read.
+
+```yaml
+treeEditor:
+  dataSourceRef: roots
+  identityField: key.id
+  labelField: caption
+  searchable: false
+  selectionPolicy:
+    bindDraft: true
+    includeWhen: {source: row, field: selectable, equals: true}
+  lazyChildren:
+    dataSourceRef: branch
+    hasChildrenField: expandable
+    parentParameter: ParentID
+    parameters:
+      - {from: "roots:input", to: "branch:parameters", location: parameters.Scope, name: Scope, required: true}
+```
+
+Use distinct identities throughout the tree. Expansion and selection are separate controls. The row-predicate policy in the example treats both parents and children as explicit selections. Provide a complete eager tree for descendant cascade, inherited selection, or leaf-selection policies that operate on an entire subtree. Changing the local search clears branch data. Use a root datasource filter for server-backed search. Forge keeps children for the current tree scope while it is open, reuses a completed read on collapse and reopen, and discards branch state when the root query or scope changes. An unsuccessful read presents a branch-level retry.
+
 - `wizard`: visible/valid step predicates, step container IDs, Back/Next state, and a final command.
 - `uploadCollection`: accepted types, file/byte limits, single/multiple selection, MCP JSON blob encoding (base64 bytes plus filename/MIME metadata), blob field, metadata field, and upload command. Multipart is intentionally not claimed by this primitive; it requires a connector-level upload API with progress and cancellation.
 - `scheduleEditor`: start/end/time-zone fields, overlap and minimum-duration validation, add/remove policy, and save command.
