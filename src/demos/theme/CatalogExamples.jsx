@@ -4,7 +4,7 @@ import {useSignals} from '@preact/signals-react/runtime';
 import {Breadcrumbs, Button as BlueprintButton, ButtonGroup, Callout, Card, Checkbox, Dialog, Drawer, InputGroup, Menu, MenuDivider, MenuItem, OverflowList, Radio, RadioCard, RadioGroup, Slider, Spinner, Tab as BlueprintTab, Tabs as BlueprintTabs, Tag, TagInput, TextArea, Toast, Tooltip, Tree} from '@blueprintjs/core';
 import {DatePicker3,TimePicker,TimezoneSelect} from '@blueprintjs/datetime2';
 import {Select} from '@blueprintjs/select';
-import {DateRangePresetInput} from '../../packs/blueprint/index.jsx';
+import {DateRangePresetInput, TextInput} from '../../packs/blueprint/index.jsx';
 import {resolveDateRangePreset} from '../../packs/blueprint/dateRangePreset.js';
 import {calendarComponents} from '../../packs/blueprint/CalendarDropdown.jsx';
 import {anchoredPopoverProps} from '../../components/anchoredPopoverProps.js';
@@ -21,6 +21,8 @@ import FilterChips from '../../components/content/FilterChips.jsx';
 import Avatar from '../../components/Avatar.jsx';
 import Popover from '../../components/Popover.jsx';
 import DropdownMenu from '../../components/DropdownMenu.jsx';
+import MenuField, {MenuFields} from '../../components/MenuField.jsx';
+import List, {ListItem} from '../../components/content/List.jsx';
 import NavigationFlyout from '../../components/NavigationFlyout.jsx';
 import SwitchControl from '../../components/SwitchControl.jsx';
 import SectionTabRail from '../../components/SectionTabRail.jsx';
@@ -208,11 +210,27 @@ function ToolbarExample({variant,state,thumbnail}) {
         {!thumbnail&&(query||feedback)&&<span className="catalog-muted" role="status">{query?`Search: ${query}`:feedback}</span>}
     </div>;
 }
+const menuFieldChoices={
+    agent:[{value:'auto',label:'Automatic'},{value:'assistant',label:'Example assistant'}],
+    model:[{value:'default',label:'Workspace default'},{value:'example',label:'Example model'}],
+    reasoning:[{value:'standard',label:'Standard'},{value:'extended',label:'Extended'},{value:'unavailable',label:'Unavailable',disabled:true}],
+};
+function MenuFieldsExample({disabled}) {
+    const [values,setValues]=useState({agent:'auto',model:'default',reasoning:'standard'});
+    const choose=name=>value=>setValues(previous=>({...previous,[name]:value}));
+    return <div className="catalog-stack catalog-example-field"><div className="forge-dropdown-menu catalog-full"><MenuFields>
+        {[['agent','Agent'],['model','Model'],['reasoning','Reasoning']].map(([name,label])=><MenuField key={name} label={label} items={menuFieldChoices[name]} value={values[name]} onChange={choose(name)} disabled={disabled}/>)}
+    </MenuFields></div></div>;
+}
+
 function LocalTabs({variant='Default',disabled=false}) {
     const [selected,setSelected]=useState('overview');const base=useId().replace(/:/g,'');
     const [closed,setClosed]=useState([]),[workspaceFeedback,setWorkspaceFeedback]=useState('');
     const items=[{id:'overview',label:'Overview',icon:'lucide:file-text'},{id:'activity',label:'Activity',icon:'lucide:activity'},{id:'settings',label:'Settings',icon:'lucide:settings'}].map(item=>({...item,disabled}));
-    if(variant==='Contained')return <div className="catalog-full"><BlueprintTabs id={`contained-${base}`} className="forge-form-panel-tabs forge-form-panel-tabs--compact" selectedTabId={selected} onChange={setSelected} animate={false} renderActiveTabPanelOnly>{items.map(item=><BlueprintTab key={item.id} id={item.id} title={item.label} disabled={disabled} panelClassName="catalog-tab-panel" panel={<span>{item.id==='overview'?'A clear view of the current document.':item.id==='activity'?'Recent updates appear here.':'Choose how this document behaves.'}</span>}/>)}</BlueprintTabs></div>;
+    if(variant==='Contained'||variant==='With badge'){
+        const counts={overview:3,activity:12,settings:1};
+        return <div className="catalog-full"><BlueprintTabs id={`contained-${base}`} className={`forge-form-panel-tabs forge-form-panel-tabs--contained${variant==='With badge'?' forge-form-panel-tabs--badges':''}`} selectedTabId={selected} onChange={setSelected} animate={false} renderActiveTabPanelOnly>{items.map(item=><BlueprintTab key={item.id} id={item.id} title={variant==='With badge'?<span className="forge-form-panel-tab-title">{item.label}<CountBadge count={counts[item.id]}/></span>:item.label} disabled={disabled} panelClassName="catalog-tab-panel" panel={<span>{item.id==='overview'?'A clear view of the current document.':item.id==='activity'?'Recent updates appear here.':'Choose how this document behaves.'}</span>}/>)}</BlueprintTabs></div>;
+    }
     if(variant==='Workspace'){
         const openItems=items.filter(item=>!closed.includes(item.id));
         const active=openItems.find(item=>item.id===selected)||openItems[0];
@@ -387,6 +405,7 @@ export default function CatalogExample({spec,variant=spec.variants[0],state='Def
     if(id==='button-group')return <div className="catalog-stack"><ButtonGroup vertical={variant.toLowerCase().includes('vertical')} role="group" aria-label="Document actions" style={{gap:'var(--forge-spacing-2)',flexWrap:'wrap'}}>{['Copy','Duplicate','Save'].map(label=><Button key={label} variant={variant.startsWith('Ghost')?'ghost':'secondary'} disabled={disabled} readOnly={state==='Read only'} loading={state==='Loading'} onClick={()=>setCount(count+1)}>{label}</Button>)}</ButtonGroup>{status}</div>;
     if(id==='top-nav-mega-menu')return <MegaMenuExample variant={variant} disabled={disabled} open={state==='Open'} thumbnail={thumbnail}/>;
     if(id==='top-nav-menu')return <DropdownMenu disabled={disabled} content={<Menu aria-label="Resource destinations"><MenuItem text="Foundations" href="#foundations" icon={variant==='With icons'?<Icon name="lucide:palette"/>:undefined}/><MenuItem text="Components" href="#components" icon={variant==='With icons'?<Icon name="lucide:layers"/>:undefined}/><MenuItem text="Usage guidelines" href="#guidelines"/><MenuItem text="Semantic variables" href="#variables"/></Menu>}><Button variant="secondary" disabled={disabled}>Resources<Icon name="lucide:chevron-down"/></Button></DropdownMenu>;
+    if(id==='dropdown-menu-option'&&variant==='With fields')return <MenuFieldsExample disabled={disabled}/>;
     if(id==='dropdown-menu-option') {
         const leading=variant==='Leading icon'||variant==='Leading and trailing icons';
         const trailing=variant==='Trailing icon'||variant==='Leading and trailing icons';
@@ -400,7 +419,7 @@ export default function CatalogExample({spec,variant=spec.variants[0],state='Def
             </Menu></div>{count>0&&<span role="status" className="catalog-muted">{value} selected</span>}
         </div>;
     }
-    if(['dropdown-menu','more-menu'].includes(id))return <div className="catalog-stack"><DropdownMenu disabled={disabled} content={<Menu aria-label={variant==='Selection'?'Document selection':'Document actions'} role={variant==='Selection'?'listbox':'menu'}>{['Open document','Duplicate','Archive'].map((label,index)=><MenuItem key={label} text={label} icon={variant==='With icons'?<Icon name={`lucide:${['file-text','copy','folder'][index]}`}/>:undefined} roleStructure={variant==='Selection'?'listoption':'menuitem'} selected={variant==='Selection'&&value===label} onClick={()=>{setValue(label);setCount(count+1);}}/>)}<MenuItem text="Delete document" disabled roleStructure={variant==='Selection'?'listoption':'menuitem'}/></Menu>}><Button variant={id==='more-menu'?'ghost':'secondary'} disabled={disabled} icon={id==='more-menu'?`lucide:${variant==='Vertical'?'ellipsis-vertical':'ellipsis'}`:undefined} hideLabel={id==='more-menu'} aria-label={id==='more-menu'?'More document actions':undefined}>{id==='more-menu'?'':<><span>Actions</span><Icon name="lucide:chevron-down"/></>}</Button></DropdownMenu>{count>0&&<span role="status" className="catalog-muted">{value} selected</span>}</div>;
+    if(['dropdown-menu','more-menu'].includes(id))return <div className="catalog-stack"><DropdownMenu disabled={disabled} triggerStyle={id==='dropdown-menu'?'dropdown':undefined} content={<Menu aria-label={variant==='Selection'?'Document selection':'Document actions'} role={variant==='Selection'?'listbox':'menu'}>{['Open document','Duplicate','Archive'].map((label,index)=><MenuItem key={label} text={label} icon={variant==='With icons'?<Icon name={`lucide:${['file-text','copy','folder'][index]}`}/>:undefined} roleStructure={variant==='Selection'?'listoption':'menuitem'} selected={variant==='Selection'&&value===label} onClick={()=>{setValue(label);setCount(count+1);}}/>)}<MenuItem text="Delete document" disabled roleStructure={variant==='Selection'?'listoption':'menuitem'}/></Menu>}><Button variant={id==='more-menu'?'ghost':'secondary'} disabled={disabled} icon={id==='more-menu'?`lucide:${variant==='Vertical'?'ellipsis-vertical':'ellipsis'}`:undefined} hideLabel={id==='more-menu'} aria-label={id==='more-menu'?'More document actions':undefined}>{id==='more-menu'?'':<><span>Actions</span><Icon name="lucide:chevron-down"/></>}</Button></DropdownMenu>{count>0&&<span role="status" className="catalog-muted">{value} selected</span>}</div>;
     if(id==='link')return <a className="catalog-link" href={variant==='External'?'https://astryx.atmeta.com/components':'#foundations'} {...(variant==='External'?{target:'_blank',rel:'noreferrer'}:{})}>{variant==='Inline'?'Read the usage guidelines':variant==='External'?'Reference catalog':'Explore foundations'}{variant==='External'&&<Icon name="lucide:external-link"/>}</a>;
     if(id==='filter-chips'&&variant==='Removable Chip')return toast?<RemovableChip category="Workspace" label="3 Selected" disabled={disabled} onRemove={()=>setToast(false)}/>:<Button variant="ghost" onClick={()=>setToast(true)}>Restore chip</Button>;
     if(['segmented-control','toggle-button-group','filter-chips'].includes(id))return <FilterChips aria-label="Example choices" value={selected} options={options.map(item=>({...item,label:id==='segmented-control'&&variant==='With icons'?<span className="catalog-row"><Icon name={choiceIcons[item.value]}/>{item.label}</span>:item.label,disabled,...(variant==='With counts'?{count:item.value==='design'?24:12}:{})}))} onChange={next=>setSelected(variant==='Multi select'?next:next.slice(-1))}/>;
@@ -520,7 +539,21 @@ export default function CatalogExample({spec,variant=spec.variants[0],state='Def
     if(['date-input','date-time-input','field','file-input','multi-selector','number-input','text-area','text-input'].includes(id))return <FieldExample spec={spec} variant={variant} state={state} thumbnail={thumbnail}/>;
     if(id==='date-range-input')return <RangeExample variant={variant} disabled={disabled} readOnly={state==='Read only'}/>;
     if(id==='complex-selector'||id==='selector'||id==='searchable-dropdown')return <SelectorExample variant={variant} disabled={disabled} readOnly={state==='Read only'} invalid={invalid} searchable={id==='searchable-dropdown'}/>;
-    if(id==='power-search')return <div className="catalog-example-field catalog-field-label"><label htmlFor={inputId}>Search documents</label><InputGroup id={inputId} type="search" aria-label="Search documents" leftIcon={<Icon name="lucide:search" className="bp6-icon"/>} placeholder="Search documents…" value={text} onChange={event=>setText(event.target.value)} {...fieldProps}/></div>;
+    if(id==='power-search')return <div className="catalog-example-field catalog-field-label">
+        <label htmlFor={inputId}>Search documents</label>
+        <TextInput
+            id={inputId}
+            data-forge-part="input"
+            {...typographyProps('body')}
+            type="search"
+            aria-label="Search documents"
+            placeholder="Search documents…"
+            leftIcon={<Icon name="lucide:search" className="bp6-icon"/>}
+            value={text}
+            onChange={setText}
+            {...fieldProps}
+        />
+    </div>;
     if(id==='radio-list')return <RadioListExample variant={variant} disabled={disabled}/>;
     if(id==='slider')return <div className="catalog-slider"><label id={`${inputId}-label`}>Volume: {number}%</label><Slider min={0} max={100} stepSize={variant==='With steps'?10:1} labelStepSize={50} value={number} onChange={setNumber} disabled={disabled} handleHtmlProps={{'aria-label':'Volume','aria-valuetext':`${number}%`}}/></div>;
     if(id==='switch')return <div className="catalog-row"><SwitchControl value={state==='Disabled'?false:pressed} onChange={setPressed} disabled={disabled} aria-label="Automatic updates"/><span>Automatic updates</span></div>;
@@ -553,6 +586,7 @@ export default function CatalogExample({spec,variant=spec.variants[0],state='Def
         const trigger=<Button id={inputId} variant="ghost" icon={variant.startsWith('With ')?'lucide:info':'lucide:send'} hideLabel aria-label={variant.startsWith('With ')?'About workspace access':'Send message'} onClick={variant.startsWith('With ')?undefined:()=>setCount(count+1)}/>;
         return variant==='With learn more'?<Popover minimal interactionKind="hover" popupKind="dialog" autoFocus={false} enforceFocus={false} targetProps={{onKeyDown:undefined}} popoverClassName="forge-tooltip-help" onOpened={node=>{const target=node.ownerDocument.getElementById(inputId);if(target===node.ownerDocument.activeElement&&target.matches(':focus-visible'))node.querySelector('a')?.focus();}} content={<div role="dialog" aria-label="About workspace access">{details}</div>}>{trigger}</Popover>:<Tooltip minimal content={variant==='With heading'?details:variant==='Keyboard hint'?'Send message · Enter':'Send message'}>{trigger}</Tooltip>;
     }
+    if(id==='list'&&variant!=='With actions')return <List aria-label="Example records">{records.slice(0,thumbnail?2:3).map(item=><ListItem key={item.id} title={item.name} disabled={disabled} onClick={()=>setCount(count+1)}/>)}</List>;
     if(id==='list')return <ul className="catalog-simple-list">{records.slice(0,thumbnail?2:3).map(item=><li key={item.id}><span>{item.name}</span>{variant==='With actions'&&<Button variant="ghost" icon="lucide:ellipsis" hideLabel aria-label={`More actions for ${item.name}`} onClick={()=>setCount(count+1)}/>}</li>)}</ul>;
     if(id==='metadata-list')return <dl className={`catalog-metadata ${variant==='Two columns'?'two-columns':''}`}><div><dt>Owner</dt><dd>Design team</dd></div><div><dt>Status</dt><dd><StatusChip tone="success">Ready</StatusChip></dd></div><div><dt>Updated</dt><dd>November 12, 2026</dd></div></dl>;
     if(id==='overflow-list')return <ChipList value={['Foundations','Components','Patterns','Accessibility','Content']} readOnly maxVisible={variant==='Expanded'?10:2}/>;

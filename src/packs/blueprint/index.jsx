@@ -29,6 +29,7 @@ import {beginFileSelection, currentFileRead, finishFileRead} from '../../runtime
 import {createPortal, flushSync} from 'react-dom';
 import {
     InputGroup,
+    mergeRefs,
     Checkbox,
     Switch,
     Button,
@@ -108,16 +109,30 @@ const defaultSelectItemPredicate = (query, item, _index, exactMatch = false) => 
         : candidates.some((candidate) => candidate.includes(normalizedQuery));
 };
 
-function TextInput({ value = '', onChange, readOnly, fill, leftIcon, ...rest }) {
+export function TextInput({ value = '', onChange, readOnly, fill, leftIcon, inputRef, rightElement, className, ...rest }) {
     const themed = usesSharedDesignSystem(useForgeTheme());
     const resolvedFill = resolveFieldTrackFill(rest['data-forge-field-track-control'], fill);
     const resolvedLeftIcon = themed && typeof leftIcon === 'string' && leftIcon
         ? <SharedIcon name={leftIcon} className="bp6-icon"/> : leftIcon;
+    const fieldRef = React.useRef(null);
+    const mergedInputRef = React.useMemo(() => mergeRefs(inputRef, fieldRef), [inputRef]);
+    const ownsSearchClear = rest.type === 'search' && rightElement == null &&
+        typeof onChange === 'function' && rest.onValueChange == null;
+    const showSearchClear = ownsSearchClear && !rest.disabled && !readOnly && value != null && String(value) !== '';
+    const clearSearch = () => {
+        fieldRef.current?.focus();
+        onChange('');
+    };
     return (
         <InputGroup
             {...rest}
+            className={mergeClassNames(className, ownsSearchClear && 'forge-text-search')}
+            inputRef={ownsSearchClear ? mergedInputRef : inputRef}
             fill={resolvedFill}
             leftIcon={resolvedLeftIcon}
+            rightElement={showSearchClear
+                ? <ForgeButton variant="ghost" size="compact" icon="lucide:x" hideLabel aria-label="Clear search" onClick={clearSearch}/>
+                : rightElement}
             value={value}
             onChange={(e) => onChange?.(e.target.value)}
             readOnly={readOnly}

@@ -1,10 +1,9 @@
 import SharedIcon from '../Icon.jsx';
 import React, {useEffect, useRef, useState} from 'react';
-import {Button, Dialog, DialogBody, DialogFooter} from '@blueprintjs/core';
+import {Button, MenuItem, Dialog, DialogBody, DialogFooter} from '@blueprintjs/core';
 
 import {cameraErrorMessage, captureCameraPhoto, createCameraSession, createPhotoCaptureAttempt} from './cameraCapture.js';
 import './CameraCapture.css';
-import SharedButton from '../Button.jsx';
 
 export default function CameraCapture({disabled, onCapture, documentAppearance}) {
     const [open, setOpen] = useState(false);
@@ -42,7 +41,7 @@ export default function CameraCapture({disabled, onCapture, documentAppearance})
         finally {if (captureRef.current === attempt) setCapturing(false);}
     };
     return <>
-        {documentAppearance ? <SharedButton variant="ghost" icon="lucide:camera" disabled={disabled} onClick={() => setOpen(true)}>Add camera photo</SharedButton> : <Button type="button" minimal small disabled={disabled} icon={<SharedIcon name="lucide:camera"/>} className="composer-icon-btn composer-icon-btn--camera" aria-label="Add camera photo" title="Add camera photo" onClick={() => setOpen(true)}/>}
+        {documentAppearance ? <MenuItem text="Add a Photo" icon={<SharedIcon name="lucide:camera"/>} disabled={disabled} onClick={() => setOpen(true)} shouldDismissPopover={false}/> : <Button type="button" minimal small disabled={disabled} icon={<SharedIcon name="lucide:camera"/>} className="composer-icon-btn composer-icon-btn--camera" aria-label="Add camera photo" title="Add camera photo" onClick={() => setOpen(true)}/>}
         <Dialog isOpen={open} onClose={close} title="Take a photo" className="forge-camera-capture" aria-describedby="forge-camera-description">
             <DialogBody>
                 <p id="forge-camera-description">Preview your camera, then capture a photo to attach to your message.</p>

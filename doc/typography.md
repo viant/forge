@@ -428,7 +428,7 @@ state color; otherwise the existing neutral recipe remains.
 
 ## Anchored panels stay visible
 
-The Action catalog's **Dropdown Menu Option** page is the shared option specimen.
+The Action catalog's **Dropdown option** page is the shared option specimen.
 It renders the same Blueprint `MenuItem` used by action menus, the calendar's
 month/year lists and Complex Selector. Review its leading/trailing icons,
 descriptions, scrolling, hover, selected and disabled states there. Workspace
@@ -712,9 +712,10 @@ without a separate filled-icon API or dependency.
 `chat.appearance: document` uses the actual shared composer and task browser.
 Message input and queue previews consume body; task titles consume label,
 descriptions consume small and optional outcome captions consume caption.
-Every category control, including Suggested or All tasks, and the Browse/library
-return actions consume small. Other action labels consume label, and queue
-status uses metadata. The host's document messages also consume body, including
+The Contained category tabs use body metrics and the active tab uses the section
+weight. Count badges use caption. Browse and the prepared task's return action
+consume small. Other action labels consume label, and queue status uses metadata.
+The host's document messages also consume body, including
 rich prose inheritance. See [chat composer](chat-composer.md#document-presentation)
 for behavior, activation, compatibility and verification. Workspace fonts and
 palette remain outside Forge. Existing legacy presentation remains available.
@@ -740,10 +741,11 @@ slot after task discovery. Library mode hides the Home question, composer and
 recent slot; prepared-task Back preserves the mounted browser's filters and
 the editable draft. The actual native Chat Home is rendered in Agently's
 ChatSpecimen, so the existing desktop/touch typography runner checks its short
-content allocation as well as the separate composer/task consumers. Five-property
-small-role perturbations cover category controls and task descriptions, and
-body-role perturbations cover real message content. Keep workspace-selected
-sizes, palettes, fonts and task wording outside this shared recipe.
+content allocation as well as the separate composer/task consumers. The browser
+checks cover the category tabs' accessible names and body metrics, all five
+small-role properties on task descriptions, and the message body role. Keep
+workspace-selected sizes, palettes, fonts and task wording outside this shared
+recipe.
 
 The selected starter's return action reuses the library's `Button variant="link"`
 with the `small` role and `forge-task-back` geometry. A content-width frame aligns
@@ -1331,15 +1333,16 @@ presentation, motion, and unchanged legacy dialog behavior.
 ### Stable attachment cards
 
 Document Composer uses one keyed UploadChips list for preparing, uploading,
-finishing and ready attachments. A card retains its width and progress row
-through completion, so changing status does not resize or replace it. Completed
-progress is hidden visually and from assistive technology. Ready files say Ready
-to send and retain the existing remove action. Filenames can wrap at narrow widths.
+finishing and ready attachments. A card retains its width and identity through
+completion. The progress row is removed when the file is ready, so the card can
+become shorter. Ready cards show the file type, announce Ready to send to
+assistive technology, and retain the existing remove action. Long filenames
+truncate with the full name available on the filename and remove control.
 Chat keeps an internal, non-enumerable uploadId on ready files to preserve card
 identity and selection order when uploads finish out of order; the message
 payload fields stay unchanged. Canonical attachment indices still drive removal.
-The real specimen and existing desktop/phone browser checks assert stable card
-identity and dimensions, alongside component coverage for out-of-order completion
+The real specimen and existing desktop and phone browser checks assert stable
+card identity and width, alongside component coverage for out-of-order completion
 and correct removal. No size animation, dependency or service change is added.
 
 ### Draft initialization and defaults

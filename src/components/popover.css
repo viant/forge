@@ -98,6 +98,32 @@
 /* A composer dialog already owns the panel inset around its native action list. */
 .forge-composer-popover .forge-composer-options > .bp6-menu { padding: 0 !important; }
 
+/* Dropdown option / With fields. A panel that holds labelled choices instead of actions.
+ * The values are Forge defaults; the active semantic profile can override any of them. */
+:root {
+    --forge-menu-field-width: 280px;
+    --forge-menu-field-padding: 12px;
+    --forge-menu-field-gap: 12px;
+    --forge-menu-field-label-gap: 8px;
+}
+.forge-menu-fields {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: var(--forge-menu-field-gap);
+    width: min(var(--forge-menu-field-width), 100%);
+    padding: var(--forge-menu-field-padding);
+}
+/* Inline (documentation, embedded) the group draws the same surface a Menu does; in a popover the popover owns it. */
+.forge-dropdown-menu:not(.bp6-popover) > .forge-menu-fields {
+    border: var(--forge-border-width, 1px) solid var(--forge-border-color, var(--forge-border));
+    border-radius: var(--forge-menu-radius, var(--forge-control-radius, 8px));
+    background: var(--forge-surface);
+    color: var(--forge-text);
+}
+.forge-menu-field { display: flex; flex-direction: column; gap: var(--forge-menu-field-label-gap); min-width: 0; }
+.forge-menu-field > span { color: var(--forge-text-secondary); }
+
 /* The popover content owns the perimeter; an embedded calendar is its body. */
 .forge-anchored-popover.bp6-date-input-popover.bp6-popover > .bp6-popover-content .bp6-datepicker {
     border: 0;
