@@ -382,7 +382,7 @@ internal fun startControlMutation(runtime: ForgeRuntime, window: WindowContext, 
     command: MutationCommandDef, extras: Map<String, Any?>, controlScope: CoroutineScope, dialogId: String?,
     closeOnSuccess: Boolean = false, retryVerificationInvocationId: String? = null, draftForm: DraftFormSpec? = null,
     confirm: suspend (String) -> Boolean): kotlinx.coroutines.Deferred<MutationCommandResult> {
-    val composed = command.before.isNotEmpty() || command.group != null || command.reconcile?.verify != null
+    val composed = command.before.isNotEmpty() || command.group != null || command.reconcile?.verify != null || command.prepareRead != null
     if (dialogId == null && !composed && command.clearFormFields.isEmpty() && !closeOnSuccess) return controlScope.async {
         draftForm?.let { validateDraftSubmission(runtime, source, it, extras) } ?:
             runtime.mutationCommands.execute(runtime, window, source, command, extras, confirm)
@@ -466,7 +466,7 @@ internal fun MutationCommandButton(
     val plainFooter = dialogId != null && command.before.isEmpty() && command.clearFormFields.isEmpty() && !closeOnSuccess
     val verified = command.reconcile?.verify != null
     val canRecover = command.recovery != null
-    val observeRuntime = command.before.isNotEmpty() || command.group != null || plainFooter || verified || canRecover
+    val observeRuntime = command.before.isNotEmpty() || command.group != null || plainFooter || verified || canRecover || command.prepareRead != null
     val observed = if (!observeRuntime) standaloneState
         else remember(runtime, window.windowId, command.commandId, command.dataSourceRef) {
             runtime.mutationCommands.stateUpdates(window.windowId, command)

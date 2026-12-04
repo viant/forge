@@ -206,6 +206,28 @@ struct MutationOperation: Sendable {
 
 }
 
+private struct MutationPrepareReadScope: Sendable {
+    let metadataRevision: UUID?
+    let transportRevision: UUID
+    let form: [String: JSONValue]?
+    let readParameters: [String: JSONValue]
+    let writerParameters: [String: JSONValue]
+
+    init(scope: MutationScope, read: MutationPrepareReadDef, writer: MutationCommandDef, transportRevision: UUID) {
+        metadataRevision = scope.metadata.parentReaders?.revision
+        self.transportRevision = transportRevision
+        form = scope.snapshot(scope.source)?.form
+        readParameters = scope.resolvedPrepareReadParameters(read)
+        writerParameters = scope.resolvedParameters(writer.parameters, target: writer.dataSourceRef)
+    }
+
+    func matches(_ scope: MutationScope, read: MutationPrepareReadDef, writer: MutationCommandDef) -> Bool {
+        metadataRevision == scope.metadata.parentReaders?.revision && form == scope.snapshot(scope.source)?.form
+            && readParameters == scope.resolvedPrepareReadParameters(read)
+            && writerParameters == scope.resolvedParameters(writer.parameters, target: writer.dataSourceRef)
+    }
+}
+
 private struct MutationDispatchFailure: Error {
     let status: String
     let message: String
@@ -213,6 +235,7 @@ private struct MutationDispatchFailure: Error {
     var lostScope = false
     var unknown = false
     var recoveryParameters: [String: JSONValue]? = nil
+    var cause: (any Error)? = nil
 }
 
 private struct PreparedMutationWriter: Sendable {
@@ -343,7 +366,7 @@ extension ForgeRuntime {
             guard let metadata = await windowMetadata(id: windowID), await current() else { throw scopeFailure() }
             await publishMutationState(key, .init(phase: .indeterminate, guarded: true, pending: true, retryAllowed: false,
                 message: "Checking the original submission…", invocationId: invocationId, writerStatus: .indeterminate, recoveryAvailable: true))
-            let rows = try await readMutationVerification(operation, metadata: metadata, readerRef: recovery.dataSourceRef,
+            let rows = try await readMutationRows(operation, metadata: metadata, readerRef: recovery.dataSourceRef,
                 parameters: pending.parameters, allowObjectResult: true, current: current).map(JSONValue.object)
             guard await current() else { throw scopeFailure() }
             let transportKey = mutationTransportKey(windowID: windowID, dataSourceRef: operation.root.dataSourceRef)
@@ -466,7 +489,7 @@ extension ForgeRuntime {
             }
         }
         guardedMutationCommands.insert(key)
-        if let error = command.settledFormPatchValidationError ?? command.groupValidationError() {
+        if let error = command.prepareReadValidationError ?? command.settledFormPatchValidationError ?? command.groupValidationError() {
             guardedMutationCommands.remove(key)
             await publishMutationState(key, .init(phase: .failed, error: error, message: error, writerStatus: .notInvoked))
             return .init(accepted: false, status: "invalid_payload", error: error)
@@ -478,6 +501,13 @@ extension ForgeRuntime {
 
         let dialogSignal = if let dialogID { await signals.dialog(dialogID: "\(windowID)Dialog\(dialogID)") } else { nil as Signal<DialogState>? }
         let originalPresentation = await dialogSignal?.peek().presentationID
+        if command.prepareRead != nil, dialogID != nil,
+           originalPresentation == nil || (dialogPresentationID != nil && dialogPresentationID != originalPresentation) {
+            let message = "Command preparation requires the originating live dialog."
+            guardedMutationCommands.remove(key)
+            await publishMutationState(key, .init(phase: .failed, error: message, message: message, writerStatus: .notInvoked))
+            return .init(accepted: false, status: "invalid", error: message)
+        }
         let receiptSettlement = command.settledFormPatchSource == "receipt"
         var receiptLifetime: DialogReceiptLifetime?
         if receiptSettlement {
@@ -499,12 +529,13 @@ extension ForgeRuntime {
             return .init(accepted: false, status: "invalid_payload", error: message)
         }
         let selectionFence: DialogSelectionFence?
-        if receiptSettlement || command.reconcile?.verify != nil || command.reviewedScope != nil, let dialogID, let originalPresentation {
+        if receiptSettlement || command.prepareRead != nil || command.reconcile?.verify != nil || command.reviewedScope != nil, let dialogID, let originalPresentation {
             let presentation = pendingDialogScope("\(windowID)Dialog\(dialogID)")
             selectionFence = presentation.id == originalPresentation ? presentation.selectionFence : nil
         } else {
             selectionFence = nil
         }
+        let transportRevision = dataSourceTransportRevision
         let admittedMetadata = await windowMetadata(id: windowID)
         if let recovery = command.recovery {
             let ref = recovery.dataSourceRef
@@ -570,6 +601,21 @@ extension ForgeRuntime {
         } else {
             groupParameters = [:]
         }
+        let prepareReadScope: MutationPrepareReadScope?
+        if let read = command.prepareRead {
+            guard let scope = await mutationScope(windowID: windowID, source: sourceDataSourceRef),
+                  scope.metadata.parentReaders?.revision == admittedMetadata?.parentReaders?.revision,
+                  scope.metadata.authorizationSnapshot == admitted,
+                  scope.metadata.dataSources[read.dataSourceRef] != nil else {
+                let message = "The command preparation reader is unavailable."
+                guardedMutationCommands.remove(key)
+                await publishMutationState(key, .init(phase: .failed, retryAllowed: true, error: message, message: message, writerStatus: .notInvoked))
+                return .init(accepted: false, status: "failed", error: message)
+            }
+            prepareReadScope = MutationPrepareReadScope(scope: scope, read: read, writer: command, transportRevision: transportRevision)
+        } else {
+            prepareReadScope = nil
+        }
         let resolvedConfirmation = resolveMutationConfirmation(command: command, extras: extras)
         if !resolvedConfirmation.isEmpty {
             let confirmation = resolvedConfirmation
@@ -606,7 +652,7 @@ extension ForgeRuntime {
 
         let invocationId = UUID().uuidString
         var originalPendingFields: [String: JSONValue] = [:]
-        if command.group != nil || command.before?.isEmpty == false, !command.pendingState.isEmpty {
+        if command.group != nil || command.before?.isEmpty == false || prepareReadScope != nil, !command.pendingState.isEmpty {
             let original = await windowFormJSONValue(windowID: windowID)
             for field in command.pendingState.keys { originalPendingFields[field] = original[field] }
         }
@@ -669,7 +715,7 @@ extension ForgeRuntime {
             attemptingFinalWriter = true
             let receipt = try await dispatchMutationWriter(
                 command, invocation: invocationId, operation: operation, extras: extras, receipts: steps.isEmpty ? nil : receipts,
-                begin: !admittedWrites, child: false)
+                begin: !admittedWrites, child: false, prepareReadScope: prepareReadScope)
             defer {
                 mutationTransportOwners.removeValue(forKey: mutationTransportKey(windowID: windowID, dataSourceRef: targetRef))
                 if acknowledgedDialogMutations[key] == nil { guardedMutationCommands.remove(key) }
@@ -829,7 +875,7 @@ extension ForgeRuntime {
                 message: "Verifying saved data…", invocationId: invocationId, writerStatus: .succeeded))
             do {
                 guard let metadata = await windowMetadata(id: operation.windowID), await current() else { throw scopeFailure(invoked: true) }
-                let rows = try await readMutationVerification(operation, metadata: metadata, readerRef: verification.reader,
+                let rows = try await readMutationRows(operation, metadata: metadata, readerRef: verification.reader,
                     parameters: verification.readerParameters, current: current)
                 if await current(), Self.mutationReadbackMatches(rows, verification: verification) {
                     acknowledgedDialogMutations.removeValue(forKey: operation.key)
@@ -882,14 +928,14 @@ extension ForgeRuntime {
         resourceResolveValue(value, components: path.components(separatedBy: "."), strictIndices: true)
     }
 
-    private func readMutationVerification(_ operation: MutationOperation, metadata: WindowMetadata,
+    private func readMutationRows(_ operation: MutationOperation, metadata: WindowMetadata,
                                           readerRef: String, parameters: [String: JSONValue], allowObjectResult: Bool = false,
-                                          current: @escaping @Sendable () async -> Bool) async throws -> [[String: JSONValue]] {
+                                          mutationPreparation: Bool = false, current: @escaping @Sendable () async -> Bool) async throws -> [[String: JSONValue]] {
         let race = MutationRace<Result<[[String: JSONValue]], Error>>()
         let reader = Task {
             do {
                 let rows = try await readPreparedSelection(windowID: operation.windowID, metadata: metadata, ref: readerRef,
-                    parameters: parameters, invocationId: UUID().uuidString, useExactParameters: true, allowObjectResult: allowObjectResult, current: current)
+                    parameters: parameters, invocationId: UUID().uuidString, useExactParameters: !mutationPreparation, allowObjectResult: allowObjectResult, mutationPreparation: mutationPreparation, current: current)
                 await race.resolve(.success(rows))
             } catch {
                 await race.resolve(.failure(error))
@@ -1446,6 +1492,16 @@ extension ForgeRuntime {
         return await dataSourceSelectionState(windowID: operation.windowID, dataSourceRef: operation.source) == operation.selection
     }
 
+    private func prepareReadOwnerIsCurrent(_ operation: MutationOperation, scope: MutationScope, transportRevision: UUID) -> Bool {
+        guard !Task.isCancelled, dataSourceTransportRevision == transportRevision,
+              windows.contains(where: { $0.id == operation.windowID }) else { return false }
+        guard let dialogID = operation.dialogID else { return true }
+        let key = "\(operation.windowID)Dialog\(dialogID)"
+        guard let presentation = operation.presentationID, pendingDialogScope(key).id == presentation else { return false }
+        guard operation.root.reviewedScope != nil else { return true }
+        return admitsDialogReview(key: key, presentationID: presentation, command: operation.root, scope: scope)
+    }
+
     private func scopeFailure(invoked: Bool = false) -> MutationDispatchFailure {
         .init(
             status: invoked ? "superseded" : "invalid_payload", message: "Access or selection changed during the command.", invoked: invoked,
@@ -1456,7 +1512,7 @@ extension ForgeRuntime {
     /// preparation, transport lease and invocation-bound receipt path.
     private func dispatchMutationWriter(
         _ command: MutationCommandDef, invocation: String, operation: MutationOperation, extras: [String: JSONValue],
-        receipts: [String: JSONValue]?, begin: Bool, child: Bool, compensating: Bool = false, memberWhen: DashboardConditionDef? = nil, prepared: PreparedMutationWriter? = nil
+        receipts: [String: JSONValue]?, begin: Bool, child: Bool, compensating: Bool = false, memberWhen: DashboardConditionDef? = nil, prepared: PreparedMutationWriter? = nil, prepareReadScope: MutationPrepareReadScope? = nil
     ) async throws -> MutationWriterReceipt {
         let windowID = operation.windowID, source = operation.source, target = command.dataSourceRef
         guard (!Task.isCancelled || operation.root.group == nil), await operationIsCurrent(operation) else { throw scopeFailure() }
@@ -1465,17 +1521,17 @@ extension ForgeRuntime {
         }
         let grouped = operation.root.group != nil
         let ordered = receipts != nil || grouped
-        func eligibilityScope(_ scope: MutationScope) -> MutationScope {
+        @Sendable func eligibilityScope(_ scope: MutationScope, afterPending: Bool = false) -> MutationScope {
             var live = scope
-            if ordered && !begin {
+            if ordered && !begin || afterPending {
                 for (field, pending) in operation.root.pendingState where live.windowForm[field] == pending {
                     live.windowForm[field] = operation.originalPendingFields[field]
                 }
             }
             return live
         }
-        func eligible(_ scope: MutationScope) -> Bool {
-            let live = eligibilityScope(scope)
+        @Sendable func eligible(_ scope: MutationScope, afterPending: Bool = false) -> Bool {
+            let live = eligibilityScope(scope, afterPending: afterPending)
             guard live.allows(operation.root.validateWhen), live.allows(operation.footer?.visibleWhen) else { return false }
             return !(operation.footer?.disabledWhen.map { live.allows($0) } ?? false)
         }
@@ -1510,8 +1566,50 @@ extension ForgeRuntime {
             await publishMutationState(
                 operation.key, .init(phase: .preparing, guarded: true, retryAllowed: false, message: "Preparing…", writerStatus: .notInvoked))
         }
+        @Sendable func preparationIsCurrent(afterPending: Bool = false, installedInput: InputState? = nil) async -> Bool {
+            guard let read = command.prepareRead, let prepareReadScope,
+                  !Task.isCancelled, await presentationIsCurrent(operation),
+                  var live = await mutationScope(windowID: windowID, source: source),
+                  live.metadata.authorizationSnapshot == operation.authorization,
+                  (live.snapshot(source)?.selection ?? .init()) == operation.selection else { return false }
+            if let fence = operation.selectionFence, await !dataSourceRuntime.dialogSelectionIsCurrent(fence) { return false }
+            if let installedInput {
+                // The writer's own installation is not a change to the submitting context.
+                guard live.snapshot(target)?.input == installedInput, let originalInput = scope.snapshot(target)?.input else { return false }
+                live = live.replacingInput(target, with: originalInput)
+            }
+            guard eligible(live, afterPending: afterPending),
+                  prepareReadScope.matches(eligibilityScope(live, afterPending: afterPending), read: read, writer: command) else { return false }
+            return await prepareReadOwnerIsCurrent(operation, scope: live, transportRevision: prepareReadScope.transportRevision)
+        }
+
+        var preparedRead: JSONValue?
+        if let read = command.prepareRead {
+            guard !child, !compensating, let prepareReadScope else { throw scopeFailure() }
+            do {
+                try Task.checkCancellation()
+                let rows = try await readMutationRows(operation, metadata: scope.metadata, readerRef: read.dataSourceRef,
+                    parameters: prepareReadScope.readParameters, mutationPreparation: true, current: { await preparationIsCurrent() })
+                try Task.checkCancellation()
+                guard await preparationIsCurrent() else { throw ReviewedScopeChanged() }
+                preparedRead = .object(["rows": .array(rows.map(JSONValue.object))])
+            } catch is ReviewedScopeChanged {
+                throw scopeFailure()
+            } catch {
+                let transport = error as NSError
+                let status: String
+                if error is CancellationError || (transport.domain == NSURLErrorDomain && transport.code == NSURLErrorCancelled) {
+                    status = "cancelled"
+                } else if transport.domain == NSURLErrorDomain && transport.code == NSURLErrorTimedOut {
+                    status = "timed_out"
+                } else {
+                    status = "failed"
+                }
+                throw MutationDispatchFailure(status: status, message: error.localizedDescription, cause: error)
+            }
+        }
         let input = try prepared ?? prepareMutationWriter(
-            command, invocation: invocation, scope: scope, extras: extras, receipts: receipts, compensating: compensating)
+            command, invocation: invocation, scope: scope, extras: extras, receipts: receipts, compensating: compensating, preparedRead: preparedRead)
         let recoveryParameters: [String: JSONValue]?
         if !child, let recovery = command.recovery {
             guard let value = input.parameters[recovery.parameter], mutationIdentity(value, path: nil) != nil else {
@@ -1537,7 +1635,7 @@ extension ForgeRuntime {
                     invocationId: operation.id, writerStatus: child ? .notInvoked : .pending))
         }
         let submittedInput: InputState?
-        if operation.root.reviewedScope != nil {
+        if operation.root.reviewedScope != nil || preparedRead != nil {
             let id = WindowIdentity(windowID: windowID).dataSourceID(ref: target)
             let signal = await signals.input(dataSourceID: id)
             let captured = await dataSourceRuntime.installInputParameters(dataSourceID: id, parameters: input.parameters, fetch: false, preservePendingFetch: false)
@@ -1573,6 +1671,8 @@ extension ForgeRuntime {
             // Keep the admitted form and any verification receipt tied to the eventual transport.
             let admittedReceipts = scope.verificationAdmission
             admitTransport = {
+                if prepareReadScope != nil,
+                   await !preparationIsCurrent(afterPending: true, installedInput: submittedInput) { return false }
                 if operation.root.settledFormPatchSource == "receipt",
                    await !self.receiptFormPatchIsCurrent(operation) { return false }
                 guard await self.operationIsCurrent(operation),
@@ -1580,6 +1680,12 @@ extension ForgeRuntime {
                       live.snapshot(source)?.form == submittedForm,
                       live.allowsDraftSubmission(draft) else { return false }
                 return live.verificationAdmission == admittedReceipts
+            }
+        } else if prepareReadScope != nil {
+            admitTransport = {
+                guard await preparationIsCurrent(afterPending: true, installedInput: submittedInput) else { return false }
+                if operation.root.settledFormPatchSource == "receipt" { return await self.receiptFormPatchIsCurrent(operation) }
+                return true
             }
         } else if !compensating && operation.root.settledFormPatchSource == "receipt" {
             admitTransport = { await self.receiptFormPatchIsCurrent(operation) }
@@ -1640,9 +1746,9 @@ extension ForgeRuntime {
 
     private func prepareMutationWriter(
         _ command: MutationCommandDef, invocation: String, scope: MutationScope, extras: [String: JSONValue],
-        receipts: [String: JSONValue]?, compensating: Bool
+        receipts: [String: JSONValue]?, compensating: Bool, preparedRead: JSONValue? = nil
     ) throws -> PreparedMutationWriter {
-        var parameters = try scope.parameters(command: command, extras: extras, stepReceipts: receipts)
+        var parameters = try scope.parameters(command: command, extras: extras, stepReceipts: receipts, preparedRead: preparedRead)
         if let field = command.invocationParameter?.trimmingCharacters(in: .whitespacesAndNewlines), !field.isEmpty {
             parameters[field] = .string(invocation)
         }
@@ -1893,6 +1999,11 @@ extension ForgeRuntime {
 }
 
 private extension RegisteredDataSourceSnapshot {
+    func replacingInput(_ input: InputState) -> RegisteredDataSourceSnapshot {
+        .init(input: input, control: control, form: form, selection: selection, collection: collection, metrics: metrics,
+              dataInfo: dataInfo, stale: stale, parentRead: parentRead)
+    }
+
     var projectedControl: JSONValue {
         .object(["loaded": .bool(collection != nil), "loading": .bool(control.loading),
                  "stale": .bool(stale), "inactive": .bool(control.inactive), "error": control.error.map(JSONValue.string) ?? .null])
@@ -2004,13 +2115,35 @@ struct MutationScope: Sendable {
         return Self.targetParameters(resolved[target]?.objectValue ?? resolved)
     }
 
+    func resolvedPrepareReadParameters(_ read: MutationPrepareReadDef) -> [String: JSONValue] {
+        let context = parameterContext(source: source)
+        // Resolve each destination with the existing operation binder, then flatten its transport envelope.
+        let groups = Dictionary(grouping: read.parameters) { $0.to ?? $0.kind ?? "" }
+        return ["", read.dataSourceRef, read.dataSourceRef + ":parameters"].reduce(into: [:]) { result, target in
+            guard let bindings = groups[target] else { return }
+            let resolved = ParameterResolver.resolve(parameters: bindings, context: context, operationBindings: true)
+            let parameters = target.isEmpty ? resolved : Self.targetParameters(resolved[read.dataSourceRef]?.objectValue ?? [:])
+            result = deepMergeMutationValues(result, parameters)
+        }
+    }
+
     static func targetParameters(_ envelope: [String:JSONValue]) -> [String:JSONValue] {
         envelope["input"]?.objectValue?["parameters"]?.objectValue ?? envelope["parameters"]?.objectValue ?? envelope
     }
 
-    func parameters(command: MutationCommandDef, extras: [String: JSONValue], stepReceipts: [String: JSONValue]? = nil) throws -> [String: JSONValue] {
+    func replacingInput(_ ref: String, with input: InputState) -> MutationScope {
+        let id = identity.dataSourceID(ref: ref)
+        return MutationScope(windowKey: windowKey, identity: identity, source: source, metadata: metadata,
+            windowForm: windowForm, read: { key in
+                guard key == id, let state = read(key) else { return read(key) }
+                return state.replacingInput(input)
+            }, verificationEntries: verificationEntries)
+    }
+
+    func parameters(command: MutationCommandDef, extras: [String: JSONValue], stepReceipts: [String: JSONValue]? = nil, preparedRead: JSONValue? = nil) throws -> [String: JSONValue] {
         var parametersExtras = extras
         if stepReceipts != nil { parametersExtras.removeValue(forKey: "steps") }
+        if preparedRead != nil { parametersExtras.removeValue(forKey: "prepareRead") }
         var invocationExtras = parametersExtras
         if let stepReceipts { invocationExtras["steps"] = .object(stepReceipts) }
         let base = resolvedParameters(command.parameters, target:command.dataSourceRef)
@@ -2039,6 +2172,7 @@ struct MutationScope: Sendable {
         }
         let merged = deepMergeMutationValues(base, prepared)
         guard let name = command.prepare, !name.isEmpty else { return merged }
+        if let preparedRead { invocationExtras["prepareRead"] = preparedRead }
         guard let result = try invoke(name, props: ["parameters": .object(merged), "extras": .object(invocationExtras)])?.objectValue else {
             throw MutationRuntimeError.message("Command preparation must return a parameter map.")
         }

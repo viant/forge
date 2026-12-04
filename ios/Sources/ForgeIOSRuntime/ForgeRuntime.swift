@@ -627,11 +627,16 @@ public actor ForgeRuntime {
         }
     }
 
-    func readPreparedSelection(windowID: String, metadata: WindowMetadata, ref: String, parameters: [String: JSONValue], invocationId: String?, useExactParameters: Bool = false, allowObjectResult: Bool = false, current: (@Sendable () async -> Bool)? = nil) async throws -> [[String: JSONValue]] {
+    func readPreparedSelection(windowID: String, metadata: WindowMetadata, ref: String, parameters: [String: JSONValue], invocationId: String?, useExactParameters: Bool = false, allowObjectResult: Bool = false, mutationPreparation: Bool = false, current: (@Sendable () async -> Bool)? = nil) async throws -> [[String: JSONValue]] {
         guard let source = metadata.dataSources[ref] else { throw SelectionPreparationError("Selection reader is unavailable.") }
+        let method = source.service?.method ?? source.method ?? "GET"
+        let verb = method.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if mutationPreparation, !["GET", "POST"].contains(verb.isEmpty ? "GET" : verb) {
+            throw SelectionPreparationError("The command preparation datasource must be a reader.")
+        }
         let input = InputState(parameters: parameters)
         let inputs: [String: JSONValue]
-        if useExactParameters {
+        if useExactParameters || mutationPreparation {
             inputs = parameters
         } else {
             let resolution = await buildParameterResolutionContext(windowID: windowID, metadata: metadata, identityDataSourceRef: ref, preferredInput: input)
@@ -639,28 +644,41 @@ public actor ForgeRuntime {
             inputs = bound.isEmpty ? parameters : bound
         }
         let fence = try await validatedReportFetchFence(windowID:windowID,dataSourceRef:ref,parameters:parameters)
-        guard await reportFetchFenceIsCurrent(fence,windowID:windowID), await current?() != false else { throw SelectionPreparationError("The selection read is no longer authorized.") }
+        guard await reportFetchFenceIsCurrent(fence,windowID:windowID) else {
+            if mutationPreparation { throw ReviewedScopeChanged() }
+            throw SelectionPreparationError("The selection read is no longer authorized.")
+        }
+        if !mutationPreparation, await current?() == false {
+            throw SelectionPreparationError("The selection read is no longer authorized.")
+        }
         if let dataSourceLoader {
+            if mutationPreparation, await current?() == false { throw ReviewedScopeChanged() }
             let request = DataSourceFetchRequest(windowID:windowID, dataSourceRef:ref, dataSource:source, input:input,
                                                  resolvedInputs:inputs, conversationID:windows.first { $0.id == windowID }?.conversationID, bypassCache:true, invocationId:invocationId)
             guard let result = try await dataSourceLoader(request) else {
                 throw SelectionPreparationError("Selection reader did not return records.")
             }
-            guard await reportFetchFenceIsCurrent(fence,windowID:windowID), await current?() != false else { throw SelectionPreparationError("The selection read is no longer authorized.") }
+            guard await reportFetchFenceIsCurrent(fence,windowID:windowID) else {
+                if mutationPreparation { throw ReviewedScopeChanged() }
+                throw SelectionPreparationError("The selection read is no longer authorized.")
+            }
+            if !mutationPreparation, await current?() == false {
+                throw SelectionPreparationError("The selection read is no longer authorized.")
+            }
             return result.rows
         }
         guard !fence.required else { throw SelectionPreparationError("A prepared report requires its native datasource loader.") }
         guard let baseURL = defaultDataSourceBaseURL, let path = source.service?.uri ?? source.uri else { throw URLError(.resourceUnavailable) }
-        let method = source.service?.method ?? source.method ?? "GET"
-        if useExactParameters {
-            let verb = method.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if useExactParameters, !mutationPreparation {
             guard verb == "POST" else {
                 throw SelectionPreparationError("The scoped HTTP reader requires POST to send its exact parameters.")
             }
         }
         let response = try await dataSourceRuntime.requestCollection(input: input, baseURL: baseURL.absoluteString, path: path,
-            method: method, staticParameters: useExactParameters ? [:] : source.params, inputParameters: inputs, paging: useExactParameters ? nil : source.paging,
-            additionalHeaders: [:], session: session, bypassCache: true, invocationId: invocationId, admitTransport: allowObjectResult ? current : nil)
+            method: method, staticParameters: useExactParameters ? [:] : source.params,
+            inputParameters: inputs, paging: useExactParameters || mutationPreparation ? nil : source.paging,
+            additionalHeaders: [:], session: session, bypassCache: true, invocationId: invocationId, admitTransport: allowObjectResult || mutationPreparation ? current : nil)
+        if mutationPreparation, await !reportFetchFenceIsCurrent(fence, windowID: windowID) { throw ReviewedScopeChanged() }
         if useExactParameters {
             guard await reportFetchFenceIsCurrent(fence, windowID: windowID), await current?() != false else {
                 throw SelectionPreparationError("The scoped read is no longer authorized.")

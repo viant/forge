@@ -1,9 +1,15 @@
 package com.viant.forgeandroid.runtime
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.resume
 
 class EndpointRegistry(private val endpoints: Map<String, EndpointConfig>) {
     fun resolve(name: String?): EndpointConfig? {
@@ -41,7 +47,28 @@ class RestClient(
     fun <T> delete(endpoint: String?, uri: String, parser: (String) -> T): T = request(endpoint, "DELETE", uri, null, parser)
 
     internal fun <T> request(endpoint: String?, method: String, uri: String, payload: String?, parser: (String) -> T,
-        singleAttempt: Boolean = false, bypassCache: Boolean = false): T {
+        singleAttempt: Boolean = false, bypassCache: Boolean = false, admitTransport: (() -> Unit)? = null): T {
+        val call = newCall(endpoint, method, uri, payload, singleAttempt, bypassCache, admitTransport)
+        return call.parseResponse(parser)
+    }
+
+    internal suspend fun <T> requestCancellable(endpoint: String?, method: String, uri: String, payload: String?,
+        parser: (String) -> T, admitTransport: () -> Unit): T = withContext(Dispatchers.IO) {
+        val call = newCall(endpoint, method, uri, payload, singleAttempt = true, bypassCache = true, admitTransport = admitTransport)
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            if (continuation.isActive) {
+                try {
+                    continuation.resume(call.parseResponse(parser))
+                } catch (error: Exception) {
+                    continuation.resumeWithException(error)
+                }
+            }
+        }
+    }
+
+    private fun newCall(endpoint: String?, method: String, uri: String, payload: String?, singleAttempt: Boolean,
+        bypassCache: Boolean, admitTransport: (() -> Unit)?): Call {
         val config = endpoints.resolve(endpoint) ?: error("Endpoint not found: $endpoint")
         val url = config.baseUrl.trimEnd('/') + "/" + uri.trimStart('/')
         val builder = Request.Builder().url(url).applyEndpoint(config)
@@ -51,18 +78,21 @@ class RestClient(
             "DELETE" -> builder.delete()
             else -> builder.get()
         }
-        val client = if (singleAttempt) {
-            request.tag(PhysicalAttempt::class.java, PhysicalAttempt())
+        val client = if (singleAttempt || admitTransport != null) {
+            request.tag(PhysicalAttempt::class.java, PhysicalAttempt(admitTransport))
             config.singleAttemptClient ?: singleAttemptFallback
         } else config.httpClient ?: fallbackClient
-        client.newCall(request.build()).execute().use { response ->
-            if (!response.isSuccessful) throw HttpResponseException(response.code, method, url)
-            return parser(response.body?.string().orEmpty())
-        }
+        return client.newCall(request.build())
+    }
+
+    private fun <T> Call.parseResponse(parser: (String) -> T): T = execute().use { response ->
+        val request = request()
+        if (!response.isSuccessful) throw HttpResponseException(response.code, request.method, request.url.toString())
+        parser(response.body?.string().orEmpty())
     }
 }
 
-private class PhysicalAttempt {
+private class PhysicalAttempt(val admitTransport: (() -> Unit)?) {
     val started = java.util.concurrent.atomic.AtomicBoolean(false)
 }
 
@@ -72,6 +102,7 @@ private fun OkHttpClient.forSingleAttempt(): OkHttpClient =
             val request = chain.request()
             val attempt = checkNotNull(request.tag(PhysicalAttempt::class.java))
             if (!attempt.started.compareAndSet(false, true)) throw java.io.IOException("An ordered command cannot repeat its HTTP request.")
+            attempt.admitTransport?.invoke()
             val response = chain.proceed(request)
             // Surface the first response before OkHttp can follow a 408, 503 Retry-After, or authentication challenge.
             if (!response.isSuccessful) response.use { throw HttpResponseException(it.code, request.method, request.url.toString()) }

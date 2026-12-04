@@ -1665,6 +1665,7 @@ data class InputState(
     internal val requireCommandRecords: Boolean = false,
     internal val rawCommandReceipt: Boolean = false,
     internal val reviewedWriter: ReviewedWriterDispatch? = null,
+    @kotlinx.serialization.Transient internal val installReviewedInputAtDispatch: Boolean = false,
     internal val refreshOwner: (() -> Boolean)? = null,
     internal val refreshBypassCache: Boolean = false,
     internal val checkRefreshDependencies: Boolean = false

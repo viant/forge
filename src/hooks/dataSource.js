@@ -1090,6 +1090,7 @@ const setWindowFormData = ({values = {}, parameters = {}, replace = false, bumpP
             filter = {},
             parameters = {},
             page = null,
+            pageSize = getPageSize(),
             signal = null,
             cache,
             invocationId,
@@ -1098,7 +1099,7 @@ const setWindowFormData = ({values = {}, parameters = {}, replace = false, bumpP
         const datasetEpoch = protectedDataSourceEpoch(identity?.dataSourceId);
         const current = () => protectedWindowEpoch(identity?.windowId) === windowEpoch && protectedDataSourceEpoch(identity?.dataSourceId) === datasetEpoch;
         try {
-            const result = await connector.get({filter,page,pageSize:getPageSize() || undefined,inputParameters:parameters,
+            const result = await connector.get({filter,page,pageSize:pageSize || undefined,inputParameters:parameters,
                 ...(cache ? {cache} : {}), ...(invocationId ? {invocationId} : {}), ...(signal ? {signal} : {})});
             if(!current()) throw Object.assign(new Error('Datasource request superseded.'),{code:'request_superseded'});
             return result;

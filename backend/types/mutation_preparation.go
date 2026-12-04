@@ -10,6 +10,40 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 	if root == nil {
 		return nil
 	}
+	if read := root.PrepareRead; read != nil {
+		ref := read.DataSourceRef
+		if strings.TrimSpace(root.Prepare) == "" || root.Group != nil || len(root.Before) != 0 || root.Recovery != nil ||
+			strings.TrimSpace(root.DataSourceRef) == "" || strings.TrimSpace(ref) == "" || ref != strings.TrimSpace(ref) || ref == root.DataSourceRef {
+			return fmt.Errorf("%s.prepareRead requires a named prepare hook, one writer and a distinct reader", owner)
+		}
+		names := make(map[string]bool, len(read.Parameters))
+		for _, param := range read.Parameters {
+			if param == nil || !validResourceSelector(param.Name) || names[param.Name] || (param.Direction != "" && param.Direction != "in") {
+				return fmt.Errorf("%s.prepareRead requires distinct input parameter names bound to its reader", owner)
+			}
+			target := param.To
+			if target == "" {
+				target = param.Kind
+			}
+			if target != "" && target != ref && target != ref+":parameters" {
+				return fmt.Errorf("%s.prepareRead requires distinct input parameter names bound to its reader", owner)
+			}
+			names[param.Name] = true
+		}
+		if checkSources {
+			reader, ok := window.DataSource[ref]
+			if !ok {
+				return fmt.Errorf("%s.prepareRead references unknown reader %s", owner, ref)
+			}
+			if reader.Service != nil {
+				switch strings.ToUpper(strings.TrimSpace(reader.Service.Method)) {
+				case "", "GET", "POST":
+				default:
+					return fmt.Errorf("%s.prepareRead requires a reader transport for %s", owner, ref)
+				}
+			}
+		}
+	}
 	if err := validateWriterReceipt(root, owner); err != nil {
 		return err
 	}
@@ -139,7 +173,7 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 		if command.ReviewedScope != nil {
 			return fmt.Errorf("%s: reviewedScope belongs on the root dialog footer", owner)
 		}
-		if command.SettledFormPatch != "" || command.SettledFormPatchSource != "" || len(command.SettledFormPatchFields) > 0 ||
+		if command.PrepareRead != nil || command.SettledFormPatch != "" || command.SettledFormPatchSource != "" || len(command.SettledFormPatchFields) > 0 ||
 			command.Recovery != nil || command.Group != nil || len(command.Before) > 0 || len(command.ClearFormFields) > 0 || command.Confirm != "" || command.ConfirmSelection != nil || command.SerializationGroup != "" ||
 			len(command.PendingState)+len(command.SuccessState)+len(command.SuccessFormState)+len(command.ResultState)+len(command.ErrorState)+len(command.IndeterminateState)+len(command.CleanupState) > 0 ||
 			len(command.Refresh) > 0 || command.Reconcile != nil {

@@ -11,7 +11,7 @@ import {applyPrimitiveState, editableCollectionRows, mutationCommandTargetParame
 import {prepareResourcePayload, snapshotResourceValue as parameterSnapshot} from './resourceModel.js';
 import {formatDataSourceError} from '../../utils/dataSourceError.js';
 import {retainMutationAcknowledgement, settleDataSourceRequest} from '../dataSourceRequestLifecycle.js';
-import {findDialogSignal, protectedWindowEpoch} from '../../core/store/signals.js';
+import {findDialogSignal, findMetadataSignal, protectedWindowEpoch} from '../../core/store/signals.js';
 
 const commandStates = new WeakMap();
 const transportStates = new WeakMap();
@@ -108,14 +108,80 @@ export function resetCommandState(context, command = {}) {
 
 const invocationID = () => globalThis.crypto?.randomUUID?.() || `cmd-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
-async function prepareCommandParameters(context, command, parameters, extras) {
+// Keep the read evidence local to this submission. The writer never inherits
+// the reader's parameters or a cached/previously displayed collection.
+function capturePrepareRead(context, command, writerRef) {
+  const spec = command.prepareRead;
+  const ref = spec?.dataSourceRef;
+  const schema = context.metadata?.dataSource?.[ref];
+  const reader = context.Context?.(ref)?.handlers?.dataSource;
+  if (typeof command.prepare !== 'string' || !command.prepare.trim() || !writerRef || command.group != null || command.before?.length || command.recovery ||
+      !ref || ref === writerRef || !schema || typeof reader?.fetchRecords !== 'function') {
+    throw new Error('prepareRead requires a distinct reader and a named prepare hook on a single writer.');
+  }
+  const method = String(schema.service?.method || schema.method || 'GET').trim().toUpperCase();
+  if (!['GET', 'POST'].includes(method)) throw new Error('Command preparation requires a read transport.');
+  const bindings = spec.parameters || [];
+  if (!Array.isArray(bindings)) throw new Error('Expected an array of preparation reader parameters.');
+  const names = new Set(), groups = new Map();
+  for (const binding of bindings) {
+    const name = binding?.name;
+    const target = binding?.to || binding?.kind || '';
+    if (typeof name !== 'string' || !name.split('.').every(validFormField) || names.has(name) ||
+        (binding.direction && binding.direction !== 'in') || binding.output ||
+        !['', ref, ref + ':parameters'].includes(target)) {
+      throw new Error('Invalid command preparation reader parameter.');
+    }
+    names.add(name);
+    if (!groups.has(target)) groups.set(target, []);
+    groups.get(target).push(binding);
+  }
+  const resolve = () => {
+    let parameters = {};
+    for (const [target, group] of groups) {
+      const result = resolveParameters(group, context);
+      parameters = mergeCommandParameters(parameters, mutationCommandTargetParameters(result, target ? ref : ''));
+    }
+    return parameters;
+  };
+  const form = () => context.signals?.form?.peek?.() ?? context.handlers?.dataSource?.peekFormData?.() ?? context.handlers?.dataSource?.getFormData?.() ?? {};
+  const submitted = snapshotFormValue(form());
+  const parameters = parameterSnapshot(resolve());
+  const metadata = findMetadataSignal(context.identity?.windowId);
+  const revision = metadata?.peek() ?? context.metadata;
+  return {
+    current: () => (metadata?.peek() ?? context.metadata) === revision && equal(submitted, form()) && equal(parameters, resolve()),
+    bindings, metadata,
+    async rows(signal) {
+      const payload = await reader.fetchRecords({parameters: parameterSnapshot(parameters), invocationId: invocationID(),
+        cache: {bypassCache: true}, pageSize: null, signal});
+      if (signal.aborted) throw signal.reason;
+      if (isDeferredCacheHitEnvelope(payload)) throw new Error('Command preparation returned a deferred response.');
+      const {records} = extractData(schema.selectors, undefined, payload, true);
+      if (!Array.isArray(records) || records.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
+        throw new Error('Command preparation reader did not return records.');
+      }
+      return records;
+    },
+  };
+}
+
+async function prepareCommandParameters(context, command, parameters, extras, read, current) {
   const prepare = context?.lookupHandler?.(command.prepare);
   if (typeof prepare !== 'function') throw new Error(`Command preparation handler is unavailable: ${command.prepare}`);
   const controller = new AbortController();
   let timer;
   try {
     const prepared = await Promise.race([
-      Promise.resolve().then(() => prepare({context, parameters: parameterSnapshot(parameters), extras, signal: controller.signal})),
+      Promise.resolve().then(() => {
+        const invoke = preparedExtras => prepare({context, parameters: parameterSnapshot(parameters),
+          extras: preparedExtras, signal: controller.signal});
+        if (!read) return invoke(extras);
+        return read.rows(controller.signal).then(rows => {
+          if (!current()) throw stepError('superseded', '', new Error('The selected form changed during the preparation read.'));
+          return invoke({...extras, prepareRead: {rows}});
+        });
+      }),
       new Promise((_, reject) => { timer = setTimeout(() => {
         controller.abort();
         reject(new Error('Command preparation timed out. The writer was not invoked.'));
@@ -721,7 +787,7 @@ function childDefinitionError(part, ids) {
     return 'Preparation and cleanup commands require distinct command IDs and writer references.';
   }
   ids.add(part.commandId);
-  if (part.clearFormFields?.length || part.settledFormPatch != null || part.settledFormPatchSource != null || part.settledFormPatchFields != null || part.recovery != null ||
+  if (part.prepareRead != null || part.clearFormFields?.length || part.settledFormPatch != null || part.settledFormPatchSource != null || part.settledFormPatchFields != null || part.recovery != null ||
       part.group != null || part.before?.length || part.confirm || part.confirmSelection ||
       part.serializationGroup || part.reconcile || part.refresh?.length ||
       ['pendingState', 'cleanupState', 'successState', 'successFormState', 'errorState', 'indeterminateState', 'resultState']
@@ -1277,6 +1343,8 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   let disposeReadbackWatch;
   let disposeReceiptWatch;
   let recoveryReader;
+  let prepareRead, releasePrepareRead;
+  let prepareReadStale = false;
   let receiptScopeInvalidated = false;
   let scopeInvalidated = false;
   let scopeCaptured = false;
@@ -1285,7 +1353,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   const authorityOf = candidate => peek(candidate?.signals?.authorization) ?? candidate?.authorization ?? null;
   const authority = () => JSON.stringify(receiptPatch && origin ? [authorityOf(context), authorityOf(origin)] : authorityOf(context));
   const selection = () => {
-    if (!needsExactReceipt) return null;
+    if (!needsExactReceipt && !command.prepareRead) return null;
     const local = context?.signals?.selection;
     const current = peek(local) ?? null;
     if (!origin?.signals?.selection) return JSON.stringify(current);
@@ -1298,13 +1366,15 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   };
   const scopeSnapshot = () => ({authority: authority(), selection: selection()});
   const authorizationIsCurrent = () => (!protectedWindow || protectedWindowEpoch(windowId) === authorizationEpoch)
-    && (!originalScope || (authority() === originalScope.authority && selection() === originalScope.selection));
+    && (!originalScope || (authority() === originalScope.authority &&
+      ((!needsExactReceipt && command.prepareRead && writerInvoked) || selection() === originalScope.selection)));
   const presentationCurrent = () => !dialogSignal || (dialogSignal.peek()?.open === true && dialogSignal.peek().props === dialogProps);
   const reviewCurrent = () => !reviewed || (presentationCurrent() && reviewedScopeCurrent(context, command.reviewedScope, dialogProps));
   const uiIsCurrent = () => reviewCurrent() && authorizationIsCurrent() && presentationCurrent();
   const receiptPresentationCurrent = () => !receiptScopeInvalidated && uiIsCurrent() && lifecycle.isPresent?.() !== false;
   const receiptDraftCurrent = () => receiptPresentationCurrent() && submittedFormFieldsMatch(context, receiptFields);
-  const admissionCurrent = receiptPatch ? receiptDraftCurrent : uiIsCurrent;
+  const originalCurrent = receiptPatch ? receiptDraftCurrent : uiIsCurrent;
+  const admissionCurrent = () => originalCurrent() && (!prepareRead || (!prepareReadStale && prepareRead.current()));
   const readbackScopeCurrent = () => {
     if (scopeInvalidated || !uiIsCurrent() || lifecycle.isPresent?.() === false) return false;
     try { return equal(readback.scope, readbackScope(readback.spec, context)); }
@@ -1360,7 +1430,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     if (lifecycle.dialogId) {
       dialogSignal = findDialogSignal(`${windowId}Dialog${lifecycle.dialogId}`);
       dialogProps = dialogSignal?.peek()?.props;
-      if ((command.reconcile?.verify || receiptPatch) && dialogProps?.context?.identity?.windowId === windowId) {
+      if ((command.reconcile?.verify || receiptPatch || command.prepareRead) && dialogProps?.context?.identity?.windowId === windowId) {
         origin = dialogProps?.context;
       }
     }
@@ -1368,7 +1438,19 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     if (deferredRefreshes.length && (!command.reconcile?.verify || !reviewed || !dialogSignal || !presentationCurrent())) {
       throw new Error('Deferred refresh requires a live reviewed dialog with verified readback.');
     }
-    if (needsExactReceipt || lifecycle.dialogId) originalScope = scopeSnapshot();
+    if (needsExactReceipt || lifecycle.dialogId || command.prepareRead) originalScope = scopeSnapshot();
+    if (command.prepareRead) {
+      if (lifecycle.dialogId && (!dialogSignal || !presentationCurrent())) return superseded(false);
+      if (Object.hasOwn(extras, 'prepareRead')) {
+        extras = {...extras};
+        delete extras.prepareRead;
+      }
+      prepareRead = capturePrepareRead(context, command, targetRef);
+      releasePrepareRead = watchCommandScope(context, dialogSignal, origin?.signals,
+        prepareRead.bindings.map(parameter => ({parameter})),
+        () => { if (!admissionCurrent()) prepareReadStale = true; },
+        [context.signals?.form, prepareRead.metadata, ...(reviewed ? reviewedScopeSignals(context, command.reviewedScope) : [])]);
+    }
     if (command.recovery != null) {
       const {dataSourceRef: ref, parameter} = command.recovery;
       const schema = context.metadata?.dataSource?.[ref];
@@ -1494,19 +1576,19 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       preparedSnapshot = preparedInputs(context,command,preparationExtras,sequence.base,baseParameters);
     }
     if (command.prepare) {
-      if (!admissionCurrent()) {
-        if (needsExactReceipt) throw stepError('superseded', '', new Error('Command scope changed before final preparation.'));
+      if (!admissionCurrent() || (prepareRead && !rootEligible())) {
+        if (needsExactReceipt || prepareRead) throw stepError('superseded', '', new Error('Command scope changed before final preparation.'));
         return superseded(false);
       }
       publish(context, key, {phase: 'preparing', guarded: true, pending: false, retryAllowed: false, message: 'Preparing…', writerStatus: 'not_invoked'});
-      preparedSnapshot = await prepareCommandParameters(context, command, preparedSnapshot, preparationExtras);
+      preparedSnapshot = await prepareCommandParameters(context, command, preparedSnapshot, preparationExtras, prepareRead, admissionCurrent);
     }
     if (!admissionCurrent()) {
       if (needsExactReceipt) throw stepError('superseded', '', new Error('Command scope changed before the final write.'));
       return superseded(false);
     }
     if (readback && !readbackScopeCurrent()) throw stepError('superseded', '', new Error('The verification scope changed before submission.'));
-    if ((needsExactReceipt || reviewed) && !rootEligible()) throw stepError('invalid', '', new Error(command.invalidMessage || 'Command eligibility changed before the final write.'));
+    if ((needsExactReceipt || reviewed || prepareRead) && !rootEligible()) throw stepError('invalid', '', new Error(command.invalidMessage || 'Command eligibility changed before the final write.'));
     if (!submittedFileChoicesMatch(context, formPatch, submittedFields)) {
       throw stepError('invalid', '', new Error('The selected file changed before submission.'));
     }
@@ -1520,7 +1602,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     transportAcquired = true;
     if (!ordered) id = invocationID();
     if (!sequence) {
-      if (reviewed) validationContext = pendingValidationContext(context, command.pendingState, peek(context.signals?.windowForm) || {});
+      if (reviewed || prepareRead) validationContext = pendingValidationContext(context, command.pendingState, peek(context.signals?.windowForm) || {});
       beginPending();
     }
     publish(context, key, {phase: 'pending', guarded: true, pending: true, retryAllowed: false, error: null, message: 'Saving…', invocationId: id, writerStatus: 'pending', syncStatus: 'not_started'});
@@ -1535,14 +1617,19 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       if (!readbackScopeCurrent()) throw stepError('superseded', '', new Error('The verification scope changed before submission.'));
       readback.submitted = submittedReadbackRows(command, input);
     }
-    const response = await dispatchCommandWriter(target,command,input,id,needsExactReceipt || mapsResult,()=>{writerInvoked=true;}, needsExactReceipt, dialogSignal ? presentationCurrent : undefined, reviewed ? () => admissionCurrent() && rootEligible() : undefined);
+    const response = await dispatchCommandWriter(target,command,input,id,needsExactReceipt || mapsResult,() => {
+      writerInvoked = true;
+      releasePrepareRead?.();
+      releasePrepareRead = undefined;
+    }, needsExactReceipt, dialogSignal ? presentationCurrent : undefined, reviewed || prepareRead ? () => admissionCurrent() && rootEligible() : undefined);
     let writer = classifyWriterReceipt(response, command, expected);
-    if (reviewed && writer.status === 'failed' && writer.error?.code === 'reviewed_scope_changed' && !writerInvoked) {
+    if ((reviewed || prepareRead) && writer.status === 'failed' && writer.error?.code === 'reviewed_scope_changed' && !writerInvoked) {
       if (sequence) throw stepError('superseded', '', writer.error);
       releaseTransport(target, key);
       transportAcquired = false;
       return superseded(false, id);
     }
+    if (prepareRead && !writerInvoked) throw writer.error || new Error('The writer was not invoked.');
     if (reviewed && writer.status === 'succeeded' && !uiIsCurrent()) {
       releaseTransport(target, key);
       transportAcquired = false;
@@ -1863,6 +1950,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     if (uiIsCurrent()) notifyLifecycle(lifecycle, 'onSettled', {status: 'failed', error, invocationId: id});
     return {accepted: writerInvoked, status: 'failed', error, invocationId: id};
   } finally {
+    releasePrepareRead?.();
     if (!entry.recovery) disposeReceiptWatch?.();
     const current = getCommandState(context, command);
     if (priorPending) {
