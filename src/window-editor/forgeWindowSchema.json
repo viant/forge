@@ -6743,6 +6743,18 @@
       },
       "type": "object"
     },
+    "TreeEditorLeafSelection": {
+      "additionalProperties": true,
+      "properties": {
+        "exclusiveBranchField": {
+          "type": "string"
+        },
+        "exclusiveGroupField": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "TreeEditorSelectionPolicy": {
       "additionalProperties": true,
       "properties": {
@@ -6759,6 +6771,9 @@
         },
         "inheritSelection": {
           "type": "boolean"
+        },
+        "leafSelection": {
+          "$ref": "#/$defs/TreeEditorLeafSelection"
         },
         "shownActions": {
           "type": "boolean"
@@ -8026,7 +8041,7 @@
   "$ref": "#/$defs/Window",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "x-forge-provenance": {
-    "baseCommit": "4b649cc6b063d829708d137aa65b85dc5343a71d",
+    "baseCommit": "e9858329b7243a24e1c70d1cdc875a11b34403f2",
     "generator": "scripts/window-schema/main.go",
     "sha256": {
       "choice_browser.go": "935cbeddb231dd329374114c5f38454dc7c44c2ab70a45ea3c0f37ce7f3aee26",
@@ -8095,7 +8110,7 @@
       "window_reference_manifest.go": "e8245d783f99d3a59143fd1e37e364c040389fa409b457207da567d9112ddb5b",
       "window_resource.go": "a991b091b9b4b45a999cca138fa8f6c0fa90b9ed0dc63bfce2ace576700ca872",
       "window_target_proof.go": "53605c132aae2b8c8d6e377daaae416f347e0ff8c48a39fb2a0f15f95ad5faeb",
-      "workflow_primitives.go": "413aa2e72eae49f2b6da3ded30457965b03c56eb6f586446ea243f5621b06725",
+      "workflow_primitives.go": "2d3dd338af16dadb2ae41b0e0b14eda79ade3b131099d017a269347118db0bb2",
       "workspace_summary.go": "d9cf3867d3d3bfa3f65c9fdeccad91d21bd9d2602e066823bb36cbff079c86c1"
     },
     "sourceNote": "Generated from committed canonical Forge authored model and Forge-owned public contracts; SHA-256 identifies every parsed source file."
