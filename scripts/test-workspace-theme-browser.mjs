@@ -54,7 +54,7 @@ try {
         for(const value of ['true','','false']) {
             await switchSetting.selectOption(value);
             assert.equal(await analyticalDocument.locator('[data-forge-report-appearance="document"]').count(),1);
-            assert.equal(await analyticalDocument.getByRole('heading',{name:'Example analytical report',exact:true}).getAttribute('data-forge-type'),'title');
+            assert.equal(await analyticalDocument.getByRole('heading',{name:'Example analytical report',exact:true}).getAttribute('data-forge-type'),'display');
         }
 
         assert.equal(await analyticalDocument.getByRole('heading',{level:1,name:'Example analytical report'}).count(),1);
