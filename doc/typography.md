@@ -64,6 +64,9 @@ Forge. Shared components consume semantic variables such as `--forge-text`,
 New tables that reuse the native shared implementations inherit the same recipe.
 Custom or legacy renderers require explicit adoption; a package cannot change
 components that do not consume its roles.
+The virtual Markdown grid in chat uses the shared table frame, header, row
+colors and typography. Its native grid retains column resizing, formatted
+Markdown cells and the original pagination and export behavior.
 
 Design System 2.0 is an opt-in profile. Its visual overrides require the
 existing `design-system-2` theme boundary, including owned portals. Other

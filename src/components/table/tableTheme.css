@@ -1,6 +1,6 @@
 /* Shared web table recipe. Workspace-owned roles supply the visual identity.
  * Basic lists, editable collections (which use Basic), and report tables
- * consume this file. No page-specific selectors or data transformations. */
+ * consume this file. The virtual grid shares those roles and its own native layout. */
 .agently-workspace :is(.basic-table-wrapper, .forge-dashboard-table-wrap, .forge-editable-collection__table-wrap) {
     color: var(--forge-text);
     font-family: var(--forge-type-body-family, inherit);
@@ -9,10 +9,11 @@
     border-color: var(--forge-table-border);
     border-radius: var(--forge-table-radius);
 }
-.agently-workspace :is(.forge-dashboard-table-wrap, .forge-editable-collection__table-wrap) {
+.agently-workspace :is(.forge-dashboard-table-wrap, .forge-editable-collection__table-wrap),
+.forge-virtual-table-frame {
     border: var(--forge-border-width, 1px) solid var(--forge-table-border);
-    border-radius: var(--forge-table-radius);
-    background: var(--forge-table-surface);
+    border-radius: var(--forge-table-radius, var(--forge-control-radius, 8px));
+    background: var(--forge-table-surface, var(--forge-surface));
 }
 .agently-workspace :is(.basic-table-wrapper, .forge-dashboard-table-wrap, .forge-editable-collection__table-wrap) table thead th {
     height: var(--forge-table-header-height, 32px);
@@ -68,4 +69,47 @@
 
 .agently-workspace :is(.basic-table-wrapper, .forge-dashboard-table-wrap, .forge-editable-collection__table-wrap) table tbody :is(tr.selected-row, tr[aria-selected="true"]):hover td {
     background: var(--forge-table-selected-hover-surface, var(--forge-selected-background));
+}
+
+/* Virtual grids have separate header, row and scroll layers. Keep their native
+ * geometry while sharing the same appearance roles as document/report tables. */
+.forge-virtual-table-frame :is(.bp6-table-container, .bp6-table-column-headers, .bp6-table-header, .bp6-table-cell) {
+    border-color: var(--forge-table-divider, var(--forge-table-border));
+    box-shadow: none;
+}
+.forge-virtual-table-frame :is(.bp6-table-container, .bp6-table-cell-client) {
+    background: var(--forge-table-surface, var(--forge-surface));
+}
+.forge-virtual-table-frame :is(.bp6-table-column-headers, .bp6-table-header) {
+    background: var(--forge-table-header-surface, var(--forge-surface-subtle));
+    color: var(--forge-table-header-text, var(--forge-text));
+}
+.forge-virtual-table-frame .bp6-table-header-content {
+    color: inherit;
+    font-family: var(--forge-type-label-family, inherit);
+    font-size: var(--forge-table-header-size, 13px);
+    font-weight: var(--forge-table-header-weight, 600);
+    line-height: var(--forge-table-header-line-height, 18px);
+    letter-spacing: var(--forge-type-label-letter-spacing, normal);
+    text-transform: none;
+}
+.forge-virtual-table-frame .bp6-table-cell {
+    background: var(--forge-table-surface, var(--forge-surface));
+    color: var(--forge-text);
+    padding-inline: var(--forge-table-cell-padding-inline, 8px);
+    font-family: var(--forge-type-body-family, inherit);
+    font-size: var(--forge-type-body-size, 14px);
+    font-weight: var(--forge-type-body-weight, 400);
+    line-height: var(--forge-type-body-line-height, 20px);
+    align-content: center;
+}
+.forge-virtual-table-frame .bp6-table-cell-ledger-odd {
+    background: var(--forge-table-muted-surface, var(--forge-table-surface));
+}
+.forge-virtual-table-frame .bp6-table-cell:hover {
+    background: var(--forge-table-hover-surface);
+    color: var(--forge-table-hover-text, var(--forge-text));
+}
+.forge-virtual-table-frame :is(.bp6-table-horizontal-cell-divider, .bp6-table-vertical-cell-divider) {
+    background: var(--forge-table-divider, var(--forge-table-border));
 }
