@@ -79,6 +79,7 @@ it('uses native form validation for the full screen section outline after Create
  await act(async()=>form.querySelector('button[type=submit]').click());
  expect(form.querySelectorAll('[aria-invalid=true]')).toHaveLength(4);
  expect(form.querySelectorAll('.forge-fullscreen-destination[data-invalid=true]')).toHaveLength(2);
+ expect(form.querySelectorAll('.forge-field-label__required[aria-hidden=true]')).toHaveLength(5);
  expect(form.querySelectorAll('.forge-fullscreen-section-title[data-invalid=true]')).toHaveLength(2);
  expect(form.querySelector('[role=alert]').textContent).toBe('Organization is required.');
  expect(form.querySelector('.forge-fullscreen-footer').textContent).toBe('CancelCreate Workspace');

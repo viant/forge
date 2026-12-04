@@ -52,7 +52,7 @@ function FullScreenForm({variant, state, onClose, onComplete, titleId}) {
         const fieldId = `${id}-${name}`, helperId = `${fieldId}-feedback`, error = errors[name];
         const props = {id: fieldId, name, value: values[name], onChange: update(name), required, disabled,
             'aria-invalid': error ? true : undefined, 'aria-describedby': error || helper ? helperId : undefined, 'data-forge-type': 'body'};
-        return <ForgeFormGroup key={name} label={label} labelFor={fieldId} labelInfo={required ? <span className="forge-fullscreen-required" aria-hidden="true">*</span> : undefined}
+        return <ForgeFormGroup key={name} label={label} labelFor={fieldId} required={required}
             helperId={helperId} helperText={error || helper ? <span className="forge-fullscreen-field-feedback"><Icon name={error ? 'lucide:triangle-alert' : 'lucide:info'}/><span>{error || helper}</span></span> : undefined} intent={error ? 'danger' : undefined} feedbackRole="small">
             {options ? <SelectControl {...props} onKeyDown={event => {
                 // Let the native open picker consume Escape before Dialog does.
