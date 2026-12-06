@@ -77,7 +77,7 @@
 .forge-runtime-error-page__description {
   margin: 0;
   max-width: 36ch;
-  color: var(--forge-text-muted, var(--forge-text-secondary));
+  color: var(--forge-text-secondary, var(--forge-text));
 }
 
 .forge-runtime-error-page__actions {

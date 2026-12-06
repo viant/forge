@@ -8,7 +8,7 @@ import {useTableViews} from './useTableViews.js';
 import {tablePrimaryToolbarItems} from './tableToolbarLayout.js';
 import { getViewSignal } from '../../core/store/signals.js';
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { HTMLTable, Spinner, Tag } from "@blueprintjs/core";
+import { Spinner, Tag } from "@blueprintjs/core";
 import RemovableChip from '../RemovableChip.jsx';
 import {formatTableNumber} from './basic/tableNumericFormat.js';
 import { useColumnsHandlers, tableHandlers } from "../../hooks/event.js";
@@ -19,7 +19,7 @@ import TableSummary from "./basic/TableSummary.jsx";
 import FilterDialog from "./FilterDialog.jsx";
 import SettingsDialog from "./SettingsDialog.jsx";
 import "./Basic.css";
-import "./tableTheme.css";
+import Table from "./Table.jsx";
 import Toolbar from "./basic/Toolbar.jsx";
 import TableEmptyState from "./basic/TableEmptyState.jsx";
 import FullContentDialog from "./FullContentDialog.jsx";
@@ -27,7 +27,7 @@ import {matchingRules, mergeClassNames, mergeStyles, normalizeRuleList} from "./
 import {resolveTableCellText, resolveTableLink} from "../../utils/tableLink.js";
 import {resolveKey} from "../../utils/selector.js";
 import {filterEmptyStateToolbarItems, resolveTableEmptyState, shouldRenderTableEmptyState} from "./tableEmptyState.js";
-import {tableAvailableHeight, tableTrailingSpace, tableSurfaceWidth, tableRowSlots, preserveDeclaredColumnWidths, scrollableTableWidth, tableBackfillCount, withStickyColumnOffsets} from './tableSizing.js';
+import {tableAvailableHeight, tableTrailingSpace, tableSurfaceWidth, tableRowSlots, preserveDeclaredColumnWidths, scrollableTableWidth, tableBackfillCount, withStickyColumnOffsets, tableContentWidth} from './tableSizing.js';
 import {evaluatePlainVisibleWhen, trackVisibleWhen} from '../visibleWhen.js';
 import {resolveClientPagination, usesClientPaginationInfo} from './clientPagination.js';
 import {requestServerTableSort} from './serverSort.js';
@@ -340,10 +340,23 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         [availableColumns]
     );
 
-    const [columnsToUse, setColumnsToUse] = useState(visibleColumns);
-    // Fit wide tables when space allows; narrow panes retain readable declared widths.
+    const sizedVisibleColumns = useMemo(() => visibleColumns.map(column => {
+        if (column.width || column.minWidth) return column;
+        const label = column.displayName || column.name;
+        if (!label && ['button','icon','checkbox','switch'].includes(column.type)) {
+            return {...column, width:48};
+        }
+        const width = tableContentWidth(label, collection || [], row => {
+            const value = resolveKey(row, column.id);
+            if (column.numericFormat && value != null && value !== '') return formatTableNumber(value, column.numericFormat);
+            return resolveTableCellText({row, column, value});
+        });
+        return {...column, width};
+    }), [visibleColumns, collection]);
+    const [columnsToUse, setColumnsToUse] = useState(sizedVisibleColumns);
+    // Fit the data tested against the current pane, preserving the producer's declared tracks.
     const enforceColumnSize = container?.table?.fillRemainingWidth !== true && (container?.table?.enforceColumnSize === true
-        || (container?.table?.enforceColumnSize !== false && tableWidth >= scrollableTableWidth(visibleColumns)));
+        || (container?.table?.enforceColumnSize !== false && tableWidth >= scrollableTableWidth(sizedVisibleColumns)));
 
     useEffect(() => {
         const data = handlers.dataSource.getCollection();
@@ -426,8 +439,8 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
 
     useEffect(() => {
         const sizedColumns = enforceColumnSize && tableWidth > 0
-            ? convertWidthsToPct(visibleColumns, tableWidth)
-            : preserveDeclaredColumnWidths(visibleColumns);
+            ? convertWidthsToPct(sizedVisibleColumns, tableWidth)
+            : preserveDeclaredColumnWidths(sizedVisibleColumns);
         const hasColumnOverflow = tableWidth > 0 && scrollableTableWidth(sizedColumns) > tableWidth + 1;
         // The shared table honors the producer's identity group at every width.
         // Responsive column metadata owns the available narrow-layout columns.
@@ -446,7 +459,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                 ? previousColumns
                 : nextColumns
         ));
-    }, [enforceColumnSize, tableWidth, visibleColumns, sharedDesignSystem]);
+    }, [enforceColumnSize, tableWidth, sizedVisibleColumns, sharedDesignSystem]);
     const trailingSpace = container.table?.fillRemainingWidth === true ? tableTrailingSpace(columnsToUse,tableWidth) : null;
     const fillerWidth = trailingSpace?.fillerWidth || 0;
     const resolvedTableWidth = enforceColumnSize ? '100%' : `${scrollableTableWidth(columnsToUse, tableWidth)}px`;
@@ -608,7 +621,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
     };
     handlers["dataSource"]["openFilter"] = handleOpenFilter;
 
-    const tableDisplayWidth = tableSurfaceWidth(container.table, visibleColumns, availableWidth);
+    const tableDisplayWidth = tableSurfaceWidth(container.table, sizedVisibleColumns, availableWidth);
     const toolbarConfig = container?.table?.toolbar || {};
     const emptyState = container?.table?.emptyState;
     const resolvedEmptyState = resolveTableEmptyState(emptyState, currentFilter);
@@ -762,21 +775,18 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                         columnHandlers: columnsHandlers,
                         onRowClick: events.onRowSelect.execute,
                     }) : (
-                    <HTMLTable style={{width: catalogPresentation ? '100%' : resolvedTableWidth, minWidth: catalogPresentation ? '100%' : resolvedTableWidth, tableLayout: catalogPresentation ? 'auto' : 'fixed'}}>
-                    {trailingSpace ? <colgroup>{trailingSpace.widths.map((width,index)=><col key={columnsToUse[index].id || index} style={{width}}/>)}{fillerWidth>0 ? <col style={{width:fillerWidth}}/> : null}</colgroup> : null}
-                    {/* Table Header */}
-                    <TableHeader
+                    <Table className="bp6-html-table" style={{width: catalogPresentation ? '100%' : resolvedTableWidth, minWidth: catalogPresentation ? '100%' : resolvedTableWidth, tableLayout: catalogPresentation ? 'auto' : 'fixed'}}
+                    caption={tableTitle}
+                    columnTracks={trailingSpace ? <colgroup>{trailingSpace.widths.map((width,index)=><col key={columnsToUse[index].id || index} style={{width}}/>)}{fillerWidth>0 ? <col style={{width:fillerWidth}}/> : null}</colgroup> : null}
+                    heading={<TableHeader
                         fillerWidth={fillerWidth}
                         context={context}
                         onColumnReorder={listPage && !queryDisabled ? handleColumnReorder : undefined}
                         columnReorderRegions={Object.fromEntries(configuredColumns.map(column => [column.id, String(column.sticky || '').toLowerCase()]))}
                         columns={columnsToUse}
-                        tableTitle={tableTitle}
                         sortConfig={{ onSort: handleSort, sortColumnId, sortDirection, disabled: queryDisabled }}
-                    />
-
-                    {/* Table Body */}
-                    <TableBody
+                    />}
+                    body={<TableBody
                         fillerWidth={fillerWidth}
                         fixedRowHeight={rowSlots.rowHeight}
                         context={context}
@@ -792,10 +802,9 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                         appending={appending}
                         enforceColumnSize={enforceColumnSize}
                         onShowFullContent={handleShowFullContent}
+                    />}
+                    summary={columnSummary && <TableSummary columns={columnsToUse} rows={sortedCollection} info={info} label={summaryLabel} renderCell={renderSummaryCell} ready={!loading && !error} fillerWidth={fillerWidth}/>}
                     />
-
-                    {columnSummary && <TableSummary columns={columnsToUse} rows={sortedCollection} info={info} label={summaryLabel} renderCell={renderSummaryCell} ready={!loading && !error} fillerWidth={fillerWidth}/>}
-                    </HTMLTable>
                     )}
                 </TableScrollArea>
             )}

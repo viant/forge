@@ -15,10 +15,16 @@
     border-radius: var(--forge-table-radius, var(--forge-control-radius, 8px));
     background: var(--forge-table-surface, var(--forge-surface));
 }
-.agently-workspace :is(.basic-table-wrapper, .forge-dashboard-table-wrap, .forge-editable-collection__table-wrap) table thead th {
+/* Shared tables use the same surface corner as the List Page frame. */
+.agently-workspace[data-forge-component-system="shared"] :is(.forge-list-page__table, .basic-table-wrapper, .forge-dashboard-table-wrap, .forge-editable-collection__table-wrap, .forge-document-table-prose, .forge-chart-table-scroll) {
+    border-radius: var(--forge-radius-surface, var(--forge-table-radius, 8px));
+}
+.agently-workspace :is(.basic-table-wrapper, .forge-dashboard-table-wrap, .forge-editable-collection__table-wrap) table:not(.forge-document-table) thead th {
     height: var(--forge-table-header-height, 32px);
     padding: var(--forge-table-header-padding-block, 6px) var(--forge-table-cell-padding-inline, 8px);
-    background: var(--forge-table-header-surface);
+}
+.agently-workspace :is(.basic-table-wrapper, .forge-dashboard-table-wrap, .forge-editable-collection__table-wrap, .forge-document-table-prose, .forge-chart-table-scroll) table thead th {
+    background: var(--forge-table-header-surface, var(--forge-surface-subtle));
     color: var(--forge-table-header-text, var(--forge-text));
     border-bottom-color: var(--forge-table-divider, var(--forge-table-border));
     font-family: var(--forge-type-label-family, inherit);
@@ -30,7 +36,7 @@
 }
 .agently-workspace :is(.basic-table-wrapper, .forge-dashboard-table-wrap, .forge-editable-collection__table-wrap) table tbody td {
     height: var(--forge-table-cell-min-height, var(--forge-table-row-height, auto)) !important;
-    padding: var(--forge-table-cell-padding-block, 10px) var(--forge-table-cell-padding-inline, 14px) !important;
+    padding-inline: var(--forge-table-cell-padding-inline, 14px) !important;
     vertical-align: var(--forge-table-cell-vertical-align, top);
     background: var(--forge-table-surface);
     color: var(--forge-text);
@@ -39,6 +45,9 @@
     font-size: var(--forge-type-body-size, 14px);
     font-weight: var(--forge-type-body-weight, 400);
     line-height: var(--forge-type-body-line-height, 20px);
+}
+.agently-workspace :is(.basic-table-wrapper, .forge-dashboard-table-wrap, .forge-editable-collection__table-wrap) table tbody td:not(.forge-document-table [data-forge-cell-kind="selection"]) {
+    padding-block: var(--forge-table-cell-padding-block, 10px) !important;
 }
 .agently-workspace :is(.basic-table-wrapper, .forge-dashboard-table-wrap, .forge-editable-collection__table-wrap) table tbody tr:nth-child(even) td {
     background: var(--forge-table-muted-surface, var(--forge-table-surface));
@@ -51,6 +60,42 @@
     background: var(--forge-selected-background);
     color: var(--forge-table-selected-text, var(--forge-text));
     font-weight: var(--forge-type-body-weight, 400);
+}
+:is(.forge-table-empty-result, .forge-document-table-empty) {
+    display: grid;
+    align-items: center;
+    min-block-size: var(--forge-chart-small-plot-height, 164px);
+    padding: var(--forge-spacing-4, 16px);
+}
+
+.forge-table-hierarchy-label { display:flex; align-items:center; gap:var(--forge-spacing-1,4px); }
+.forge-table-hierarchy-spacer { display:inline-block; width:32px; flex-shrink:0; }
+
+.forge-table-status-chip { max-width: 100%; gap: var(--forge-spacing-1, 4px); }
+
+/* Keep links on the shared action role and inside the cell's reading edge. */
+.forge-table-link {
+    display: inline-block;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: middle;
+    color: var(--forge-interaction-color, var(--forge-focus-color, #1757bc));
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.forge-table-link:hover {
+    color: var(--forge-interaction-color, var(--forge-focus-color, #0f4aa3));
+    text-decoration: underline;
+}
+
+.forge-dashboard-table-wrap .forge-table-link {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 .agently-workspace :is(.basic-table-wrapper, .forge-dashboard-table-wrap, .forge-editable-collection__table-wrap) :is(.forge-table-link, .forge-dashboard-table-link) {
     color: var(--forge-interaction-color);

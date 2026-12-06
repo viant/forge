@@ -17,6 +17,7 @@ it('expands nested rows inline, retains stable keys/state, filters ancestors and
  const button=name=>host.querySelector(`button[aria-label="${name}"]`);
  try{
   await act(async()=>root.render(<DashboardTableContent container={container} context={context(fixture.inventoryRows)} onPresentationStateChange={state}/>));
+  expect(host.querySelector('table[data-forge-component="table"]')).not.toBeNull();
   expect(ids()).toEqual(['atlas','atlas-101','atlas-102']);
   expect(host.querySelector('th[scope="colgroup"][colspan="2"]').textContent).toBe('Units (producer totals)');
   const expand=button('Expand Room 101');expand.focus();expect(document.activeElement).toBe(expand);
@@ -47,7 +48,7 @@ it('uses grouped pivot headers while keeping zero and null distinct',async()=>{
  const pivot=materializeAnalyticalTable(fixture.pivot,fixture.inspectionRows);
  try{
   await act(async()=>root.render(<DashboardTableContent container={{id:'pivot',tablePresentation:{variant:'document'},columns:pivot.columns,columnGroups:pivot.columnGroups}} context={context(pivot.rows)}/>));
-  expect([...host.querySelectorAll('th[scope="colgroup"]')].map(cell=>cell.textContent)).toEqual(['Rows','Electrical','Mechanical','Safety']);
+  expect([...host.querySelectorAll('table[data-forge-component="table"] th[scope="colgroup"]')].map(cell=>cell.textContent)).toEqual(['Rows','Electrical','Mechanical','Safety']);
   expect(host.querySelector('button[aria-label="Sort by Mechanical / Inspections"]')).toBeTruthy();
   expect(host.querySelectorAll('tbody tr')[0].cells[3].textContent).toContain('0');expect(host.querySelectorAll('tbody tr')[0].cells[4].textContent).not.toBe('0');
  }finally{await act(async()=>root.unmount());host.remove();}

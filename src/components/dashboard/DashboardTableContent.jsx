@@ -1,5 +1,9 @@
 import {buildTableHierarchy,hierarchyRows,tableHeaderGroups,qualifiedTableColumnLabel,interactiveTableColumns} from '../../reporting/reportTableAnalytics.js';
 import Button from '../Button.jsx';
+import EmptyState from '../EmptyState.jsx';
+import SoftSkeleton from '../SoftSkeleton.jsx';
+import TableBackfill from '../table/basic/TableBackfill.jsx';
+import {downloadTableExport} from '../table/basic/tableExport.js';
 import React, { useEffect, useMemo, useState } from "react";
 import { useSignalEffect } from "@preact/signals-react";
 import { Icon } from "@blueprintjs/core";
@@ -23,10 +27,12 @@ import { withFrozenIdentifierColumn } from "./tableFrozenIdentifier.js";
 import { renderDashboardTableCell as renderLegacyDashboardTableCell, titleizeDashboardKey } from "./dashboardVisualUtils.jsx";
 import { clampPresentationText, normalizePresentationClampConfig, normalizePresentationText } from "../../utils/presentationText.js";
 import "./documentTable.css";
-import "../table/tableTheme.css";
+import Table, {TableHead, TableRow, TableRowLabel} from "../table/Table.jsx";
 import {documentTableLayout} from "./documentTable.js";
 import { buildDashboardTableLayout, resolveDashboardTableColumnMinWidth } from "./dashboardTableLayout.js";
 import Typography from '../Typography.jsx';
+import {isTableNumericColumn} from "../table/basic/tableNumericFormat.js";
+import {isTableStatusColumn} from '../table/basic/tableCellBadge.js';
 import ForgeIcon from '../Icon.jsx';
 import { compareDashboardTableValues } from "./dashboardTableSort.js";
 
@@ -36,6 +42,11 @@ const DEFAULT_SUBTITLE_STYLE = {
     color: 'var(--forge-dashboard-table-muted-text, #5f6b7c)',
     margin: 0,
 };
+
+const documentCellValueType = (column, value) => (
+    !['date', 'dateTime', 'wallClockDate', 'wallClockHour'].includes(column.format)
+    && (column.kind === 'measure' || isTableNumericColumn(column, value)) ? 'number' : undefined
+);
 
 const categoricalRowClassField = (key = "") => /(?:status|type|category|scope)$/i.test(String(key).trim());
 const rowClassToken = (value = "") => String(value)
@@ -69,6 +80,7 @@ export default function DashboardTableContent({
     context,
     locale = 'en-US',
     formatValue = null,
+    renderCellContent = null,
     subtitleStyle = DEFAULT_SUBTITLE_STYLE,
     onPresentationStateChange = null,
     initialPresentationState = null,
@@ -124,10 +136,11 @@ export default function DashboardTableContent({
     const declaredColumns=container.dashboard?.table?.columns || container.columns || [];
     const rawColumns=useMemo(()=>interactiveTableColumns(declaredColumns,hierarchy),[declaredColumns,hierarchy]);
     const normalizedColumns = useMemo(() => rawColumns.map((col) => {
-        if (typeof col === 'string') {
-            return {key: col, label: titleizeDashboardKey(col)};
-        }
+        if (typeof col === 'string') col = {key: col};
         const key = String(col?.key || col?.field || col?.id || '').trim();
+        const label = col?.label || titleizeDashboardKey(key);
+        const statusPresentation = col?.statusPresentation ??
+            (documentTable && !isTableStatusColumn({...col, label}) ? 'text' : undefined);
         return {
             key,
             sourceKey: String(col?.sourceKey || key).trim() || key,
@@ -138,7 +151,7 @@ export default function DashboardTableContent({
             displayIconMap: col?.displayIconMap && typeof col.displayIconMap === 'object' && !Array.isArray(col.displayIconMap)
                 ? col.displayIconMap
                 : undefined,
-            label: col?.label || titleizeDashboardKey(key),
+            label,
             format: col?.format,
             align: col?.align,
             type: col?.type,
@@ -149,7 +162,8 @@ export default function DashboardTableContent({
             width: col?.width,
             minWidth: col?.minWidth,
             flex: col?.flex,
-            statusPresentation: documentTable ? 'text' : col?.statusPresentation,
+            exportable: col?.exportable,
+            statusPresentation,
             labelClamp: normalizePresentationClampConfig(col?.labelClamp || container.dashboard?.table?.labelClamp || container.labelClamp),
         };
     }).filter((col) => !!col.key), [rawColumns, documentTable]);
@@ -186,12 +200,14 @@ export default function DashboardTableContent({
     const mobileCardColumns = mobileCards
         ? mobileFieldKeys.map((key) => displayColumns.find((column) => column.key === key)).filter(Boolean)
         : [];
-    const tableLayout = useMemo(() => (documentTable ? documentTableLayout : buildDashboardTableLayout)(displayColumns, {
-        multiSelect,
-        hasRowActions: rowActions.length > 0,
-    }), [displayColumns, multiSelect, rowActions.length, documentTable]);
+    const tableLayout = useMemo(() => {
+        const options = {multiSelect, hasRowActions: rowActions.length > 0, rows: filteredCollection};
+        const contentLayout = documentTableLayout(displayColumns, options);
+        return documentTable || contentLayout.intrinsic ? contentLayout : buildDashboardTableLayout(displayColumns, options);
+    }, [displayColumns, multiSelect, rowActions.length, documentTable, filteredCollection]);
 
     const [sortError, setSortError] = useState('');
+    const [exportError, setExportError] = useState('');
     const [sortKey, setSortKey] = useState(() => initialPresentationState?.sort?.key || null);
     const [sortDir, setSortDir] = useState(() => initialPresentationState?.sort?.direction === 'desc' ? 'desc' : 'asc');
     const [page, setPage] = useState(1);
@@ -270,6 +286,73 @@ export default function DashboardTableContent({
         }
     };
 
+    const hasActions = rowActions.length > 0;
+    const columnTracks = (
+        <colgroup>
+            {multiSelect ? <col style={{width: `${tableLayout.selectionWidth}px`}} /> : null}
+            {tableLayout.columnWidths.map((width, index) => (
+                <col key={displayColumns[index]?.key || index} style={width ? {width} : undefined} />
+            ))}
+            {hasActions ? <col style={{width: `${tableLayout.actionsWidth}px`}} /> : null}
+        </colgroup>
+    );
+    if (documentTable && error) {
+        return <div className="forge-document-table-empty" role="alert">
+            <EmptyState tone="danger" icon="lucide:circle-alert"
+                title="Unable to load table" description={formatDataSourceError(error)} />
+        </div>;
+    }
+    if (documentTable && loading) {
+        const skeletonColumns = [
+            ...(multiSelect ? [{multiSelect: true}] : []),
+            ...displayColumns.map(column => ({name: column.label})),
+            ...(hasActions ? [{}] : []),
+        ];
+        if (skeletonColumns.length === 0) skeletonColumns.push({name: 'Column'});
+        return <>
+            <span className="bp6-visually-hidden" role="status">Loading table…</span>
+            <div className="forge-dashboard-table-wrap forge-document-table-wrap" aria-hidden="true" aria-busy="true">
+                <Table className="forge-dashboard-table forge-document-table" style={{minWidth: `${tableLayout.minWidth}px`}}
+                    columnTracks={columnTracks}
+                    heading={<TableHead className="table-skeleton-row" columns={skeletonColumns} renderCell={column => (
+                        <th><SoftSkeleton lines={1} height={10} style={{width: column.name ? '55%' : 18, maxWidth: '100%'}} /></th>
+                    )}/>}
+                    body={<tbody><TableBackfill context={context} rowCount={4} skeletonColumns={skeletonColumns} /></tbody>}
+                />
+            </div>
+        </>;
+    }
+
+    const showEmpty = !loading && !error && sortedRows.length === 0;
+    const showDocumentEmpty = documentTable && showEmpty && !summaryRow;
+    const exportColumns = displayColumns.filter(column => column.exportable !== false);
+    const showDownload = documentTable && !multiSelect && !remoteSort && exportColumns.length > 0
+        && (allSortedRows.length > 0 || Boolean(summaryRow));
+    const downloadCsv = () => {
+        try {
+            const rows = summaryRow ? [...allSortedRows, summaryRow] : allSortedRows;
+            downloadTableExport({
+                filename: container.title || container.id || 'table',
+                columns: exportColumns.map((column, index) => ({
+                    id: String(index), exportLabel: qualifiedTableColumnLabel(column, columnGroups),
+                })),
+                rows: rows.map(row => Object.fromEntries(exportColumns.map((column, index) => {
+                    const value = resolveDashboardTableColumnValue(row, column, {preferDisplay:true});
+                    const link = resolveTableLink({row, column, value});
+                    return [String(index), link?.text ?? value];
+                }))),
+            });
+            setExportError('');
+        } catch (cause) {
+            setExportError(cause?.message || 'CSV could not be downloaded. Try again.');
+        }
+    };
+    const toggleRow = key => setExpandedKeys(current => {
+        const next = new Set(current);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+    });
     if(hierarchyResult.error)return <Typography as="p" typeRole="body" role="alert">{hierarchyResult.error}</Typography>;
     return (
         <>
@@ -277,19 +360,27 @@ export default function DashboardTableContent({
             {sortError ? <div role="alert">{sortError}</div> : null}
             {loading ? <div role="status" style={subtitleStyle}>Loading…</div> : null}
             {error ? <div role="alert" style={{...subtitleStyle, color: 'var(--forge-status-danger-foreground, #a82a2a)'}}>{formatDataSourceError(error)}</div> : null}
-            {!loading && !error && sortedRows.length === 0 ? <div role="status" style={subtitleStyle}>{summaryRow ? 'No detail rows.' : 'No data.'}</div> : null}
-            {quickFilterEnabled ? (
-                <div className="forge-dashboard-table-tools">
-                    <input
+            {showEmpty && !showDocumentEmpty ? <div role="status" style={subtitleStyle}>{summaryRow ? 'No detail rows.' : 'No data.'}</div> : null}
+            {quickFilterEnabled || showDownload ? (
+                <div className="forge-dashboard-table-tools" data-document-download={showDownload || undefined}>
+                    {quickFilterEnabled ? <input
                         type="search"
                         className="forge-dashboard-search"
                         value={quickFilter}
                         placeholder="Quick filter rows..."
                         aria-label="Filter table rows"
                         onChange={(event) => setQuickFilter(event.target.value)}
-                    />
+                    /> : null}
+                    {showDownload ? <Button variant="secondary" size="compact" onClick={downloadCsv}>
+                        Download CSV
+                    </Button> : null}
                 </div>
             ) : null}
+            {showDocumentEmpty ? <div className="forge-document-table-empty" role="status">
+                <EmptyState icon="lucide:table"
+                    title={quickFilter.trim() ? 'No matching rows' : 'No rows to display'}
+                    description={quickFilter.trim() ? 'Try a different search.' : 'No rows are available for the current selection.'}/>
+            </div> : null}
             {sortedRows.length > 0 || summaryRow ? (
                 <>
                 {recordTitleColumn ? <div className="forge-document-record-list">
@@ -308,21 +399,19 @@ export default function DashboardTableContent({
                     tabIndex={tableLayout.horizontallyScrollable ? 0 : undefined}
                     data-horizontal-scroll={tableLayout.horizontallyScrollable ? "true" : "false"}
                 >
-                    <table className={[
+                    <Table className={[
                         "forge-dashboard-table",
                         documentTable ? "forge-document-table" : "forge-dashboard-table--frozen-identifier",
+                        tableLayout.intrinsic ? "forge-document-table--intrinsic" : "",
                         density === "compact" ? "forge-dashboard-table--compact" : "",
                         rowActions.length > 0 ? "forge-dashboard-table--has-actions" : "",
-                    ].filter(Boolean).join(" ")} style={{minWidth: `${tableLayout.minWidth}px`}}>
-                        <colgroup>
-                            {multiSelect ? <col style={{width: `${tableLayout.selectionWidth}px`}} /> : null}
-                            {tableLayout.columnWidths.map((columnWidth, index) => <col key={`column-width-${displayColumns[index]?.key || index}`} style={columnWidth ? {width: `${columnWidth}px`} : undefined} />)}
-                            {rowActions.length > 0 ? <col style={{width: `${tableLayout.actionsWidth}px`}} /> : null}
-                        </colgroup>
-                        <thead>
-                        {columnGroups.length>0?<tr>{multiSelect?<th/>:null}{tableHeaderGroups(displayColumns,columnGroups).map((group,index)=><th key={index} scope="colgroup" colSpan={group.span}>{group.label}</th>)}{rowActions.length?<th/>:null}</tr>:null}
-                        <tr>
-                            {multiSelect ? (
+                    ].filter(Boolean).join(" ")} style={{minWidth: `${tableLayout.minWidth}px`}} columnTracks={columnTracks}
+                        heading={<TableHead
+                            columns={displayColumns}
+                            groups={columnGroups.length ? tableHeaderGroups(displayColumns, columnGroups) : undefined}
+                            groupLeading={multiSelect ? <th data-forge-cell-kind="selection"/> : null}
+                            groupTrailing={hasActions ? <th className="forge-dashboard-table__actions-head"/> : null}
+                            leading={multiSelect ? (
                                 <th data-forge-cell-kind="selection" style={{width: 42, textAlign: 'center'}}>
                                     <label className="forge-table-selection-target"><input
                                         type="checkbox"
@@ -337,7 +426,7 @@ export default function DashboardTableContent({
                                     /></label>
                                 </th>
                             ) : null}
-                            {displayColumns.map((col) => {
+                            renderCell={(col, index) => {
                                 const fullLabel=qualifiedTableColumnLabel(col,columnGroups);
                                 const active = sortKey === col.key;
                                 const arrow = active ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '';
@@ -346,13 +435,18 @@ export default function DashboardTableContent({
                                         key={col.key}
                                         className={col.frozen ? 'forge-table-frozen-identifier' : undefined}
                                         aria-sort={active ? sortDir === 'asc' ? 'ascending' : 'descending' : 'none'}
-                                        style={{textAlign: col.align || 'left', color: active ? 'var(--forge-dashboard-table-link, #2367d1)' : undefined, ...(col.frozen ? {'--forge-frozen-column-width': `${col.resolvedCompactWidth}px`, '--forge-frozen-left': multiSelect ? '42px' : '0px'} : {})}}
+                                        data-column-align={documentTable ? col.align : undefined}
+                                        style={{textAlign: col.align || 'left', minInlineSize: tableLayout.intrinsic && col.frozen
+                                            ? `min(${tableLayout.intrinsicMinimums[index]}px, 40cqw)`
+                                            : tableLayout.intrinsicMinimums?.[index], color: active ? 'var(--forge-dashboard-table-link, #2367d1)' : undefined, ...(col.frozen ? {'--forge-frozen-column-width': `${col.resolvedCompactWidth}px`, '--forge-frozen-left': multiSelect ? '42px' : '0px'} : {})}}
                                     >
-                                        <button type="button" className="forge-dashboard-table__sort-button" title={fullLabel} aria-label={`Sort by ${fullLabel}`} disabled={loading || !!error || (remoteSort && !onSortChange) || canSortColumn?.(col) === false} onClick={() => handleSort(col.key)}><span className="forge-dashboard-table__header-label">{col.label || col.key}</span><span aria-hidden="true">{arrow}</span></button>
+                                        <button type="button" className="forge-dashboard-table__sort-button" title={fullLabel} aria-label={`Sort by ${fullLabel}`} disabled={loading || !!error || (remoteSort && !onSortChange) || canSortColumn?.(col) === false} onClick={() => handleSort(col.key)}><span className="forge-dashboard-table__header-label">{col.label || col.key}</span>{documentTable
+                                            ? active && <ForgeIcon className="forge-document-table-sort-icon" name={sortDir === 'asc' ? 'lucide:arrow-up' : 'lucide:arrow-down'} />
+                                            : <span aria-hidden="true">{arrow}</span>}</button>
                                     </th>
                                 );
-                            })}
-                            {rowActions.length > 0 ? (
+                            }}
+                            trailing={hasActions ? (
                                 <th className="forge-dashboard-table__actions-head" style={{textAlign: 'right'}}>
                                     <span className="forge-dashboard-table__actions-head-inner">
                                         <span className="forge-dashboard-table__actions-head-icon" aria-hidden="true">
@@ -362,9 +456,8 @@ export default function DashboardTableContent({
                                     </span>
                                 </th>
                             ) : null}
-                        </tr>
-                        </thead>
-                        <tbody>
+                        />}
+                        body={<tbody>
                         {sortedRows.map((row, index) => {
                             const rowRules = matchingRules(row, formattingRules, "row");
                             const rowStyle = mergeStyles(rowRules);
@@ -373,8 +466,12 @@ export default function DashboardTableContent({
                                 ...categoricalRowClassNames(row, displayColumns),
                             ].filter(Boolean).join(" ");
                             return (
-                                <tr key={hierarchy?row[hierarchy.keyField]:index} data-hierarchy-key={hierarchy?row[hierarchy.keyField]:undefined} data-hierarchy-level={hierarchyModel?.nodes.get(row[hierarchy?.keyField])?.depth} className={rowClassName} style={rowStyle}>
-                                    {multiSelect ? (
+                                <TableRow key={hierarchy ? row[hierarchy.keyField] : index}
+                                    data-hierarchy-key={hierarchy ? row[hierarchy.keyField] : undefined}
+                                    data-hierarchy-level={hierarchyModel?.nodes.get(row[hierarchy?.keyField])?.depth}
+                                    className={rowClassName} style={rowStyle}
+                                    columns={displayColumns}
+                                    leading={multiSelect ? (
                                         <td data-forge-cell-kind="selection" style={{textAlign: 'center'}}>
                                             <label className="forge-table-selection-target"><input
                                                 type="checkbox"
@@ -385,7 +482,7 @@ export default function DashboardTableContent({
                                             /></label>
                                         </td>
                                     ) : null}
-                                    {displayColumns.map((col, ci) => {
+                                    renderCell={(col, ci) => {
                                         const cellRules = matchingRules(row, formattingRules, "cell", col.key);
                                         const authoredWidth = col.width == null ? 0 : resolveDashboardTableColumnMinWidth(col, ci);
                                         // Authored narrow columns share the existing 48px floor; reserve
@@ -399,19 +496,21 @@ export default function DashboardTableContent({
                                         const clampedText = typeof presentationValue === 'string' && col.labelClamp
                                             ? clampPresentationText(presentationValue, col.labelClamp)
                                             : null;
-                                        const renderedCell = renderDashboardTableCell(
-                                            clampedText?.truncated ? clampedText.lines.join(' ') : presentationValue,
-                                            row,
-                                            col,
-                                            locale,
-                                            context,
-                                        );
+                                        const customContent = renderCellContent?.({value, row, column: col});
+                                        const renderedCell = customContent === undefined
+                                            ? renderDashboardTableCell(clampedText?.truncated ? clampedText.lines.join(' ') : presentationValue,
+                                                row, col, locale, context)
+                                            : customContent;
                                         return (
-                                            <td key={`${index}-${ci}`} className={[cellClassName, col.frozen ? 'forge-table-frozen-identifier' : ''].filter(Boolean).join(' ')} style={{...cellStyle, ...(col.frozen ? {'--forge-frozen-column-width': `${col.resolvedCompactWidth}px`, '--forge-frozen-left': multiSelect ? '42px' : '0px'} : {})}}>
-                                                {hierarchy && col.key===hierarchy.labelField ? <span className="forge-table-hierarchy-label" style={{paddingInlineStart:(hierarchyModel?.nodes.get(row[hierarchy.keyField])?.depth || 0)*20}}>
-                                                    {hierarchyModel?.nodes.get(row[hierarchy.keyField])?.children.length ? <Button variant="ghost" size="compact" icon={expandedKeys.has(row[hierarchy.keyField])||matchedKeys?'lucide:chevron-down':'lucide:chevron-right'} hideLabel aria-label={`${expandedKeys.has(row[hierarchy.keyField])||matchedKeys?'Collapse':'Expand'} ${String(row[hierarchy.labelField]??row[hierarchy.keyField])}`} aria-expanded={!!matchedKeys||expandedKeys.has(row[hierarchy.keyField])} disabled={!!matchedKeys} onClick={()=>setExpandedKeys(current=>{const next=new Set(current),id=row[hierarchy.keyField];if(next.has(id))next.delete(id);else next.add(id);return next;})}/> : <span className="forge-table-hierarchy-spacer"/>}
+                                            <td key={`${index}-${ci}`} data-forge-value-type={documentTable ? documentCellValueType(col, value) : undefined} className={[cellClassName, col.frozen ? 'forge-table-frozen-identifier' : ''].filter(Boolean).join(' ')} style={{...cellStyle, ...(col.frozen ? {'--forge-frozen-column-width': `${col.resolvedCompactWidth}px`, '--forge-frozen-left': multiSelect ? '42px' : '0px'} : {})}}>
+                                                {hierarchy && col.key === hierarchy.labelField ? <TableRowLabel
+                                                    label={String(row[hierarchy.labelField] ?? row[hierarchy.keyField])}
+                                                    depth={hierarchyModel?.nodes.get(row[hierarchy.keyField])?.depth || 0}
+                                                    expandable={!!hierarchyModel?.nodes.get(row[hierarchy.keyField])?.children.length}
+                                                    expanded={!!matchedKeys || expandedKeys.has(row[hierarchy.keyField])}
+                                                    disabled={!!matchedKeys} onToggle={() => toggleRow(row[hierarchy.keyField])}>
                                                     {renderedCell}
-                                                </span> : clampedText ? (
+                                                </TableRowLabel> : clampedText ? (
                                                     <span
                                                         className="forge-dashboard-table-cell-label-clamp"
                                                         title={clampedText.fullText}
@@ -427,8 +526,8 @@ export default function DashboardTableContent({
                                                 ) : renderedCell}
                                             </td>
                                         );
-                                    })}
-                                    {rowActions.length > 0 ? (
+                                    }}
+                                    trailing={hasActions ? (
                                         <td className="forge-dashboard-table__actions-cell" style={{textAlign: 'right'}}>
                                             <div
                                                 className={[
@@ -482,20 +581,24 @@ export default function DashboardTableContent({
                                             </div>
                                         </td>
                                     ) : null}
-                                </tr>
+                                />
                             );
                         })}
-                        </tbody>
-                        {summaryRow ? <tfoot className="forge-dashboard-table-summary"><tr>
-                            {multiSelect ? <td/> : null}
-                            {displayColumns.map((column,index) => <td key={column.key} style={{textAlign:column.align || 'left'}}>
-                                {summaryLabel !== undefined && column.key === runtimeColumns[0]?.key
-                                  ? <span style={{whiteSpace:'pre-wrap'}}>{summaryLabel}</span>
-                                  : renderDashboardTableCell(resolveDashboardTableColumnValue(summaryRow,column,{preferDisplay:true}),summaryRow,column,locale,context)}
-                            </td>)}
-                            {rowActions.length > 0 ? <td/> : null}
-                        </tr></tfoot> : null}
-                    </table>
+                        </tbody>}
+                        summary={summaryRow ? <tfoot className="forge-dashboard-table-summary"><TableRow>
+                            {multiSelect ? <td data-forge-cell-kind="selection"/> : null}
+                            {displayColumns.map(column => {
+                                const isSummaryLabel = summaryLabel !== undefined && column.key === runtimeColumns[0]?.key;
+                                const value = resolveDashboardTableColumnValue(summaryRow,column,{preferDisplay:true});
+                                return <td key={column.key} style={{textAlign:column.align || 'left'}}
+                                    data-forge-value-type={documentTable && !isSummaryLabel ? documentCellValueType(column, value) : undefined}>
+                                    {isSummaryLabel ? <span style={{whiteSpace:'pre-wrap'}}>{summaryLabel}</span>
+                                        : renderDashboardTableCell(value,summaryRow,column,locale,context)}
+                                </td>;
+                            })}
+                            {rowActions.length > 0 ? <td className="forge-dashboard-table__actions-cell"/> : null}
+                        </TableRow></tfoot> : null}
+                    />
                 </div>
                 {mobileCards ? (
                     <div className="forge-dashboard-table-cards">
@@ -561,6 +664,7 @@ export default function DashboardTableContent({
                 </dl> : null}
                 </>
             ) : null}
+            {showDownload && exportError ? <Typography as="p" typeRole="body" role="alert">{exportError}</Typography> : null}
             {pagingEnabled && pageCount > 1 ? (
                 <div className="forge-dashboard-table-pager">
                     <button type="button" disabled={currentPage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</button>

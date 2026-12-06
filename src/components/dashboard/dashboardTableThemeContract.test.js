@@ -59,8 +59,22 @@ assert.throws(() => documentTableColumns(columns, {variant: 'document', rowDetai
 assert.throws(() => documentTableColumns(columns, {variant: 'invented'}), /Unsupported table/);
 assert.equal(documentTableColumns(columns), columns, 'Legacy metadata remains unchanged');
 const generatedColumns = [{key:'recordId',kind:'dimension'}, {key:'recordName',kind:'dimension'}, {key:'count',kind:'measure'}];
-assert.deepEqual(documentTableLayout(generatedColumns).columnWidths, [112,null,112], 'Generated names grow instead of identifier columns');
+const generatedLayout = documentTableLayout(generatedColumns);
+assert.equal(generatedLayout.intrinsic, true, 'Unconfigured display columns size to rendered content');
+assert.deepEqual(generatedLayout.columnWidths, [null, null, null]);
+assert.equal(generatedLayout.minWidth, 216);
+const prose = 'A longer note needs room for a readable line on a phone or in a narrow panel.';
+const contentLayout = documentTableLayout(generatedColumns, {rows:[{recordId:'A'.repeat(1000),recordName:prose,count:12}]});
+assert.deepEqual(contentLayout.intrinsicMinimums, [72,160,72], 'Prose receives room while an unbroken identifier keeps its normal column minimum');
+const selectable = documentTableLayout(generatedColumns, {multiSelect:true, hasRowActions:true});
+assert.equal(selectable.intrinsic, true);
+assert.equal(selectable.minWidth, 216 + 42 + 56);
+assert.equal(documentTableLayout([{key:'name',minWidth:144},{key:'status'}]).intrinsic, undefined);
+assert.deepEqual(documentTableLayout([{width:90}, {}, {width:96}]).columnWidths, [90,null,96], 'Authored widths remain fixed when an automatic track fills the rest');
 assert.deepEqual(documentTableLayout(generatedColumns.map((column,index)=>({...column,flex:index===0}))).columnWidths, [null,112,112], 'Authored flexible columns keep priority');
+const flexible = documentTableLayout([112, 84, 84].map(minWidth => ({flex: true, minWidth})));
+assert.equal(flexible.minWidth, 280);
+assert.deepEqual(flexible.columnWidths, ['40%', '30%', '30%']);
 const documentStyles = fs.readFileSync(new URL('./documentTable.css', import.meta.url), 'utf8');
 for (const role of ['body', 'label', 'metadata']) for (const property of ['family', 'size', 'weight', 'line-height', 'letter-spacing']) {
     assert.ok(documentStyles.includes(`--forge-type-${role}-${property}`), `Document table must consume all ${role} properties`);

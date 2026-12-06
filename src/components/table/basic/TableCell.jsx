@@ -1,7 +1,7 @@
 import UnifiedIcon from '../../Icon.jsx';
 import StatusChip, {statusChipTones} from '../../StatusChip.jsx';
 import NativeControlTarget from '../../../runtime/NativeControlTarget.jsx';
-import {renderTableLink} from './renderTableLink.jsx';
+import {renderTableBooleanCell, renderTableCellContent} from '../tableCellContent.jsx';
 import MediaPreviewPopover from "../../MediaPreviewPopover.jsx";
 import {normalizeMediaPreview} from "../../mediaPreview.js";
 import {useSignals} from '@preact/signals-react/runtime';
@@ -209,15 +209,7 @@ const TableCell = ({
                     />
                 );
             } else {
-                cellContent = (
-                    <input
-                        type="checkbox"
-                        checked={value === true || value === 1 || String(value).toLowerCase() === 'true'}
-                        disabled
-                        readOnly
-                        aria-label={col.label || col.name || col.id || 'Boolean value'}
-                    />
-                );
+                cellContent = renderTableBooleanCell(col, value === '' ? false : value ?? false);
             }
             break;
         case "link": {
@@ -237,7 +229,7 @@ const TableCell = ({
                 cellContent = displayedText;
                 break;
             }
-            cellContent = renderTableLink({link, context, text: col?.format === 'relationCount' ? displayedText : link.text});
+            cellContent = renderTableCellContent({column: col, link, context, text: col?.format === 'relationCount' ? displayedText : link.text});
             break;
         }
         case "stacked": {
@@ -264,7 +256,13 @@ const TableCell = ({
             );
             break;
         }
-        default:
+        default: {
+            const column = col.badge || col.badges?.length ? undefined : col;
+            const content = renderTableCellContent({column, value, text: displayedText});
+            if (content !== displayedText) {
+                cellContent = content;
+                break;
+            }
             if (enforceCellSize) {
                 cellContent = (
                     <div
@@ -278,7 +276,7 @@ const TableCell = ({
                         }}
                     >
                         <span ref={textRef} className="cell-content" style={{ width: "100%"}}>
-                            {displayedText}
+                            {content}
                         </span>
                         {shouldShowFullContentButton(col, showMoreButton) && (
                             <button
@@ -308,9 +306,10 @@ const TableCell = ({
                     </div>
                 );
             } else {
-                cellContent = displayedText;
+                cellContent = content;
             }
             break;
+        }
     }
 
     const resolvedBadges = [col.badge, ...(Array.isArray(col.badges) ? col.badges : [])]

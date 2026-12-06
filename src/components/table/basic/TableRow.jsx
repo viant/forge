@@ -1,4 +1,5 @@
 import React from "react";
+import {TableRow as GridRow} from '../Table.jsx';
 import TableCell from "./TableCell.jsx";
 import {isRowSelectionDisabled} from '../rowSelection.js';
 
@@ -36,12 +37,10 @@ const TableRow = ({
 
     const selected = !!isSelected({ ...rowSelection });
 
-    const cells = [];
-    for (let colIndex = 0; colIndex < columns.length; colIndex++) {
-        const col = columns[colIndex];
+    const renderCell = (col, colIndex) => {
         const cell = rowData[colIndex];
         const cellSelection = { ...rowSelection, colIndex, col };
-        cells.push(
+        return (
             <TableCell
                 fixedRowHeight={fixedRowHeight}
                 context={context}
@@ -58,18 +57,18 @@ const TableRow = ({
                 rowSelectionDisabled={rowSelectionDisabled}
             />
         );
-    }
+    };
 
     return (
-        <tr
+        <GridRow
+            columns={columns}
+            renderCell={renderCell}
             onClick={handleRowClick}
             className={[selected ? "selected-row" : "row", rowClassName].filter(Boolean).join(" ")}
             style={rowStyle}
             data-selection-disabled={rowSelectionDisabled || undefined}
-        >
-            {cells}
-            {fillerWidth > 0 ? <td className="forge-table-trailing-space" aria-hidden="true" onClick={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()} onMouseDown={event=>event.stopPropagation()}/> : null}
-        </tr>
+            trailing={fillerWidth > 0 ? <td className="forge-table-trailing-space" aria-hidden="true" onClick={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()} onMouseDown={event=>event.stopPropagation()}/> : null}
+        />
     );
 };
 
