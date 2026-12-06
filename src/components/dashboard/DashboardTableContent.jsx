@@ -1,9 +1,7 @@
 import {buildTableHierarchy,hierarchyRows,tableHeaderGroups,qualifiedTableColumnLabel,interactiveTableColumns} from '../../reporting/reportTableAnalytics.js';
-import Button from '../Button.jsx';
 import EmptyState from '../EmptyState.jsx';
 import SoftSkeleton from '../SoftSkeleton.jsx';
 import TableBackfill from '../table/basic/TableBackfill.jsx';
-import {downloadTableExport} from '../table/basic/tableExport.js';
 import React, { useEffect, useMemo, useState } from "react";
 import { useSignalEffect } from "@preact/signals-react";
 import { Icon } from "@blueprintjs/core";
@@ -207,7 +205,6 @@ export default function DashboardTableContent({
     }, [displayColumns, multiSelect, rowActions.length, documentTable, filteredCollection]);
 
     const [sortError, setSortError] = useState('');
-    const [exportError, setExportError] = useState('');
     const [sortKey, setSortKey] = useState(() => initialPresentationState?.sort?.key || null);
     const [sortDir, setSortDir] = useState(() => initialPresentationState?.sort?.direction === 'desc' ? 'desc' : 'asc');
     const [page, setPage] = useState(1);
@@ -325,28 +322,6 @@ export default function DashboardTableContent({
 
     const showEmpty = !loading && !error && sortedRows.length === 0;
     const showDocumentEmpty = documentTable && showEmpty && !summaryRow;
-    const exportColumns = displayColumns.filter(column => column.exportable !== false);
-    const showDownload = documentTable && !multiSelect && !remoteSort && exportColumns.length > 0
-        && (allSortedRows.length > 0 || Boolean(summaryRow));
-    const downloadCsv = () => {
-        try {
-            const rows = summaryRow ? [...allSortedRows, summaryRow] : allSortedRows;
-            downloadTableExport({
-                filename: container.title || container.id || 'table',
-                columns: exportColumns.map((column, index) => ({
-                    id: String(index), exportLabel: qualifiedTableColumnLabel(column, columnGroups),
-                })),
-                rows: rows.map(row => Object.fromEntries(exportColumns.map((column, index) => {
-                    const value = resolveDashboardTableColumnValue(row, column, {preferDisplay:true});
-                    const link = resolveTableLink({row, column, value});
-                    return [String(index), link?.text ?? value];
-                }))),
-            });
-            setExportError('');
-        } catch (cause) {
-            setExportError(cause?.message || 'CSV could not be downloaded. Try again.');
-        }
-    };
     const toggleRow = key => setExpandedKeys(current => {
         const next = new Set(current);
         if (next.has(key)) next.delete(key);
@@ -361,19 +336,16 @@ export default function DashboardTableContent({
             {loading ? <div role="status" style={subtitleStyle}>Loading…</div> : null}
             {error ? <div role="alert" style={{...subtitleStyle, color: 'var(--forge-status-danger-foreground, #a82a2a)'}}>{formatDataSourceError(error)}</div> : null}
             {showEmpty && !showDocumentEmpty ? <div role="status" style={subtitleStyle}>{summaryRow ? 'No detail rows.' : 'No data.'}</div> : null}
-            {quickFilterEnabled || showDownload ? (
-                <div className="forge-dashboard-table-tools" data-document-download={showDownload || undefined}>
-                    {quickFilterEnabled ? <input
+            {quickFilterEnabled ? (
+                <div className="forge-dashboard-table-tools">
+                    <input
                         type="search"
                         className="forge-dashboard-search"
                         value={quickFilter}
                         placeholder="Quick filter rows..."
                         aria-label="Filter table rows"
                         onChange={(event) => setQuickFilter(event.target.value)}
-                    /> : null}
-                    {showDownload ? <Button variant="secondary" size="compact" onClick={downloadCsv}>
-                        Download CSV
-                    </Button> : null}
+                    />
                 </div>
             ) : null}
             {showDocumentEmpty ? <div className="forge-document-table-empty" role="status">
@@ -664,7 +636,6 @@ export default function DashboardTableContent({
                 </dl> : null}
                 </>
             ) : null}
-            {showDownload && exportError ? <Typography as="p" typeRole="body" role="alert">{exportError}</Typography> : null}
             {pagingEnabled && pageCount > 1 ? (
                 <div className="forge-dashboard-table-pager">
                     <button type="button" disabled={currentPage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</button>

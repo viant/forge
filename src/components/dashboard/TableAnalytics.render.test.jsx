@@ -18,6 +18,7 @@ it('expands nested rows inline, retains stable keys/state, filters ancestors and
  try{
   await act(async()=>root.render(<DashboardTableContent container={container} context={context(fixture.inventoryRows)} onPresentationStateChange={state}/>));
   expect(host.querySelector('table[data-forge-component="table"]')).not.toBeNull();
+  expect([...host.querySelectorAll('button')].some(control=>control.textContent.trim()==='Download CSV')).toBe(false);
   expect(ids()).toEqual(['atlas','atlas-101','atlas-102']);
   expect(host.querySelector('th[scope="colgroup"][colspan="2"]').textContent).toBe('Units (producer totals)');
   const expand=button('Expand Room 101');expand.focus();expect(document.activeElement).toBe(expand);

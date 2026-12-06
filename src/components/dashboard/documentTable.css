@@ -34,18 +34,6 @@
         position: static;
     }
 }
-.forge-dashboard-table-tools[data-document-download] {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--forge-spacing-2, 8px);
-    margin-block-end: var(--forge-spacing-2, 8px);
-}
-.forge-dashboard-table-tools[data-document-download] input { margin-inline-end: auto; }
-.forge-document-table-tools:has(+ .forge-document-table-empty) {
-    margin-block-end: var(--forge-spacing-4, 16px);
-}
 .forge-document-table .table-skeleton-row { pointer-events: none; }
 .forge-document-table .table-skeleton-row .soft-skeleton-line {
     background-color: color-mix(in srgb, var(--forge-text-muted, #64748b) 24%, transparent);
