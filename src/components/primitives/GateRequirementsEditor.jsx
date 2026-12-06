@@ -1,8 +1,10 @@
+import SharedDialogButton from '../Button.jsx';
+import Dialog from '../Dialog.jsx';
 import {gateContractAPI} from './gateContractAPI.js';
 import {useSignals} from '@preact/signals-react/runtime';
 import {resolveSelector} from '../../utils/selector.js';
 import React, {useEffect, useRef, useState} from 'react';
-import {Button, Callout, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, Spinner, Tag} from '@blueprintjs/core';
+import {Button, Callout, DialogBody, DialogFooter, FormGroup, HTMLSelect, Spinner, Tag} from '@blueprintjs/core';
 import './ResourcePolicyEditor.css';
 
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -121,7 +123,7 @@ export function GateRequirementsEditor({api, resource, action, previewSelection 
     {document && typeof api.checkCurrentGate === 'function' && <p>This check uses the saved revision and your current verified identity{dirty ? ', not your unsaved draft' : ''}.</p>}
     {previewDecision && <Callout role="status" intent={previewDecision.effect === 'allow' ? 'success' : 'warning'} title={previewDecision.effect === 'allow' ? 'Allowed at last check' : 'Denied at last check'}>{previewDecision.effect === 'allow' ? 'Your account passed the saved policy and requirements.' : `The saved policy and requirements denied this check${previewDecision.reasonCode ? ` (${previewDecision.reasonCode})` : ''}.`} Checked at {previewCheckedAt}.</Callout>}
     {previewError && <Callout role="alert" intent="danger">Current access could not be checked. Reload and try again.</Callout>}
-    <Dialog isOpen={review && dirty} title="Review requirement changes" onClose={() => !saving && setReview(false)}><DialogBody><p>Saving asks the server to compare and replace gate revision {document?.revision}. This review does not compute effective access.</p><dl><dt>Current</dt><dd><pre>{JSON.stringify(document?.requirements, null, 2)}</pre></dd><dt>Proposed</dt><dd><pre>{JSON.stringify(draft, null, 2)}</pre></dd></dl></DialogBody><DialogFooter actions={<><Button disabled={saving} onClick={() => setReview(false)}>Back to editor</Button><Button intent="primary" loading={saving} disabled={disabled} onClick={save}>Save requirements</Button></>}/></Dialog>
+    <Dialog isOpen={review && dirty} title="Review requirement changes" onClose={() => !saving && setReview(false)}><DialogBody><p>Saving asks the server to compare and replace gate revision {document?.revision}. This review does not compute effective access.</p><dl><dt>Current</dt><dd><pre>{JSON.stringify(document?.requirements, null, 2)}</pre></dd><dt>Proposed</dt><dd><pre>{JSON.stringify(draft, null, 2)}</pre></dd></dl></DialogBody><DialogFooter actions={<><SharedDialogButton variant="ghost" disabled={saving} onClick={() => setReview(false)}>Back to editor</SharedDialogButton><SharedDialogButton variant="primary" loading={saving} disabled={disabled} onClick={save}>Save requirements</SharedDialogButton></>}/></Dialog>
   </section>;
 }
 

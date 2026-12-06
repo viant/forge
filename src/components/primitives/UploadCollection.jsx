@@ -1,5 +1,6 @@
+import {Alert} from '../Dialog.jsx';
 import React from 'react';
-import {Alert, Callout, FileInput, Tag} from '@blueprintjs/core';
+import {Callout, FileInput, Tag} from '@blueprintjs/core';
 import {validateUploadCollection} from './workflowModels.js';
 import MutationCommand, {useMutationCommandState} from './MutationCommand.jsx';
 import {encodeUploadFiles} from './uploadCollectionModel.js';

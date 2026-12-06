@@ -80,3 +80,108 @@ it('reads the mounted interactive table and its materialized rows', async () => 
         dispose();
     }
 });
+
+it('applies a reset only to the state reviewed in the shared confirmation', async () => {
+    const {container, context} = createSectionFilterBuilderFixture();
+    const initial = context.signals.windowForm.peek().sectionFilters;
+    const save = vi.fn();
+    container.reportBuilder.request = {autoFetch: false};
+    window.localStorage.setItem('reportBuilder.workspaceMode.desktop.sectionFilters', JSON.stringify('design'));
+    await act(async () => root.render(<ReportBuilder container={container} context={context}/>));
+    const openReset = async () => {
+        const actions = host.querySelector('button[aria-label="Report actions"]');
+        expect(actions).not.toBeNull();
+        await act(async () => actions.click());
+        const reset = [...document.querySelectorAll('.forge-report-builder__chart-menu [role="menuitem"]')]
+            .find(item => item.textContent.trim() === 'Reset to blank...');
+        expect(reset).toBeDefined();
+        await act(async () => reset.click());
+    };
+    const choose = async label => {
+        const button = [...document.querySelectorAll('[role="alertdialog"] button')]
+            .find(item => item.textContent.trim() === label && !item.disabled);
+        expect(button).toBeDefined();
+        await act(async () => button.click());
+    };
+
+    const dispose = context.signals.windowForm.subscribe(save);
+    try {
+        save.mockClear();
+        await openReset();
+        await choose('Cancel');
+        expect(save).not.toHaveBeenCalled();
+
+        await openReset();
+        const newBlock = {id: 'new-note', kind: 'markdownBlock', markdown: 'A newer authored note'};
+        await act(async () => {
+            const current = context.signals.windowForm.peek();
+            context.signals.windowForm.value = {
+                ...current,
+                sectionFilters: {...current.sectionFilters, reportDocumentBlocks: [...initial.reportDocumentBlocks, newBlock]},
+            };
+        });
+        save.mockClear();
+        await choose('Reset report');
+        expect(save).not.toHaveBeenCalled();
+        expect(context.signals.windowForm.peek().sectionFilters.reportDocumentBlocks).toContainEqual(newBlock);
+
+        await openReset();
+        save.mockClear();
+        await choose('Reset report');
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(context.signals.windowForm.peek().sectionFilters.reportDocumentBlocks ?? []).toEqual([]);
+    } finally {
+        dispose();
+    }
+});
+
+it('removes only the confirmed data source and preserves the other sources', async () => {
+    const {container, context} = createSectionFilterBuilderFixture();
+    const makeSource = (id, label) => ({
+        id,
+        label,
+        dataSourceRef: `static_csv_${id}`,
+        rows: [{amount: 5}],
+        columns: [{key: 'amount', label: 'Amount', kind: 'measure'}],
+    });
+    const sources = [makeSource('first_source', 'First source'), makeSource('second_source', 'Second source')];
+    context.signals.windowForm.value = {
+        sectionFilters: {...context.signals.windowForm.peek().sectionFilters, reportStaticDatasets: sources},
+    };
+    window.localStorage.setItem('reportBuilder.workspaceMode.desktop.sectionFilters', JSON.stringify('design'));
+    container.reportBuilder.request = {autoFetch: false};
+    await act(async () => root.render(<ReportBuilder container={container} context={context}/>));
+    const panel = host.querySelector('[aria-label="Report data sources"]');
+    expect(panel).not.toBeNull();
+    const openCatalog = [...panel.querySelectorAll('button')].find(button => button.textContent.trim() === 'Add data source');
+    if (openCatalog) await act(async () => openCatalog.click());
+    const preview = panel.querySelector('button[aria-label="Preview First source"]');
+    expect(preview, panel.textContent).not.toBeNull();
+    await act(async () => preview.click());
+    const remove = [...host.querySelectorAll('#forge-report-builder-source-inspector button')]
+        .find(button => button.textContent.trim() === 'Remove');
+    expect(remove).toBeDefined();
+    const choose = async label => {
+        const button = [...document.querySelectorAll('[role="alertdialog"] button')]
+            .find(item => item.textContent.trim() === label && !item.disabled);
+        expect(button).toBeDefined();
+        await act(async () => button.click());
+    };
+    const savedIds = () => context.signals.windowForm.peek().sectionFilters.reportStaticDatasets.map(source => source.id);
+    const save = vi.fn();
+    const dispose = context.signals.windowForm.subscribe(save);
+    try {
+        save.mockClear();
+        await act(async () => remove.click());
+        await choose('Cancel');
+        expect(save).not.toHaveBeenCalled();
+        expect(savedIds()).toEqual(['first_source', 'second_source']);
+
+        await act(async () => remove.click());
+        await choose('Remove');
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(savedIds()).toEqual(['second_source']);
+    } finally {
+        dispose();
+    }
+});

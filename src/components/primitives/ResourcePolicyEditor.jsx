@@ -1,7 +1,9 @@
+import SharedDialogButton from '../Button.jsx';
+import Dialog from '../Dialog.jsx';
 import {useSignals} from '@preact/signals-react/runtime';
 import {resolveSelector} from '../../utils/selector.js';
 import React, { useEffect, useRef, useState } from 'react';
-import { Button, Callout, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup, Spinner, Tag } from '@blueprintjs/core';
+import {Button, Callout, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup, Spinner, Tag} from '@blueprintjs/core';
 import { changedPolicies, describePolicy } from './resourcePolicyReview.js';
 import './ResourcePolicyEditor.css';
 import {NamedPolicyManager} from './NamedPolicyManager.jsx';
@@ -179,7 +181,7 @@ export function ResourceAccessEditor({ api, resource, actions = [], choices = {}
         <Callout intent="primary">This is a policy-configuration review, not an effective-access decision. The server rechecks your identity and current revision when saving.</Callout>
         <details className="forge-resource-review-raw"><summary>Exact proposed policy JSON</summary><pre>{JSON.stringify(draft?.policies || {}, null, 2)}</pre></details>
       </DialogBody>
-      <DialogFooter actions={<><Button disabled={saving} onClick={() => setReviewOpen(false)}>Back to editor</Button><Button intent="primary" icon="floppy-disk" loading={saving} disabled={saving || conflict || cannotManage || incompleteRules} onClick={save}>Save permissions</Button></>}/>
+      <DialogFooter actions={<><SharedDialogButton variant="ghost" disabled={saving} onClick={() => setReviewOpen(false)}>Back to editor</SharedDialogButton><SharedDialogButton variant="primary" icon="floppy-disk" loading={saving} disabled={saving || conflict || cannotManage || incompleteRules} onClick={save}>Save permissions</SharedDialogButton></>}/>
     </Dialog>
   </section>;
 }

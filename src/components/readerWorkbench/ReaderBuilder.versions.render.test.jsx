@@ -52,7 +52,7 @@ it('shows failed initial discovery instead of an empty component, and refreshes 
  const listVersions=vi.fn().mockRejectedValueOnce(new Error('Initial discovery unavailable')).mockResolvedValue({items:[inspection(2).version]});
  await mount({listVersions},{report:{id:'versions',title:'Records'}});
  expect(document.querySelector('[role="alert"]').textContent).toContain('Initial discovery unavailable');expect(document.querySelector('textarea[aria-label="New reader SQL source"]')).toBeNull();expect(listVersions).toHaveBeenCalledOnce();
- await click(button('Retry'));expect(selector().value).toBe('2');expect(selector().options).toHaveLength(1);expect(document.body.textContent).not.toContain('Initial discovery unavailable');expect(listVersions).toHaveBeenCalledTimes(2);
+ await click(button('Try again'));expect(selector().value).toBe('2');expect(selector().options).toHaveLength(1);expect(document.body.textContent).not.toContain('Initial discovery unavailable');expect(listVersions).toHaveBeenCalledTimes(2);
 });
 it.each(['resolve','reject'])('ignores a delayed previous-component first page that will %s',async outcome=>{
  let finish,fail;const listVersions=vi.fn().mockImplementationOnce(()=>new Promise((resolve,reject)=>{finish=resolve;fail=reject;})).mockResolvedValue({items:[{...inspection(2).version,reportId:'current'}]});

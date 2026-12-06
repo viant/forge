@@ -33,7 +33,7 @@ export default function UploadChips({uploads = [], attachments = [], onRemove, o
                         role="progressbar" aria-label={`Upload ${upload.name}`} aria-valuetext={status} aria-valuemin={0} aria-valuemax={100}
                         aria-valuenow={progress > 0 ? Math.round(progress * 100) : undefined}/>}
                 </div>
-                {failed && <Button variant="link" size="compact" disabled={disabled || typeof onRetry !== 'function'} onClick={() => onRetry?.(upload)} aria-label={`Retry upload of ${upload.name}`}>Retry</Button>}
+                {failed && <Button variant="ghost" size="compact" disabled={disabled || typeof onRetry !== 'function'} onClick={() => onRetry?.(upload)} aria-label={`Retry upload of ${upload.name}`}>Retry</Button>}
                 <Button variant="ghost" size="compact" icon="lucide:x" hideLabel disabled={upload.ready && disabled} onClick={() => upload.ready ? onRemove?.(upload.index) : onCancel?.(upload.id)}
                     aria-label={upload.ready ? `Remove ${upload.name}` : failed ? `Remove failed upload ${upload.name}` : `Cancel upload of ${upload.name}`}/>
             </li>;

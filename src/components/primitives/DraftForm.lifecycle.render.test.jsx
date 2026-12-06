@@ -46,7 +46,7 @@ it('isolates two windows, preserves edits, ignores old openings, resets latest d
   await settle(()=>a.requests[1].resolve([{name:'Stale'}]));expect(a.form().name).toBe('');
   await settle(()=>{a.edit({name:'Retry edit'});a.requests[2].reject(new Error('Unavailable'));});
   expect(host.textContent).toContain('Unavailable');
-  await settle(()=>button(0,'Retry').click());
+  await settle(()=>button(0,'Try again').click());
   await settle(()=>a.requests[3].resolve([{name:'Fresh',enabled:false,count:0,nullable:null,currency:''}]));
   expect(a.form()).toMatchObject({name:'Retry edit',enabled:false,count:0,nullable:null,currency:''});
   expect(b.form().name).toBe('Default B');

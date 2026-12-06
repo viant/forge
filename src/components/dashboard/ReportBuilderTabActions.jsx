@@ -1,5 +1,6 @@
+import Dialog from '../Dialog.jsx';
 import React, { useState } from "react";
-import { Button, Dialog, InputGroup } from "@blueprintjs/core";
+import {Button, InputGroup} from "@blueprintjs/core";
 
 export default function ReportBuilderTabActions({ tab, tabCount, hasGroup, removalCount, onAdd, onRemove, onEdit, onUndo, canUndo, onEditingChange, actionsDisabled = false }) {
     const [action, setAction] = useState("");

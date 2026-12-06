@@ -1,6 +1,11 @@
+import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
+import {typographyProps} from '../Typography.jsx';
+import {TextInput} from '../../packs/blueprint/index.jsx';
+import SelectControl from '../SelectControl.jsx';
+import SharedDialogButton from '../Button.jsx';
 import {WorkbenchDialog as Dialog} from './WorkbenchMutationContext.jsx';
 import React, { useEffect, useState } from 'react';
-import { Button, Callout, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup } from '@blueprintjs/core';
+import {Callout, DialogBody, DialogFooter} from '@blueprintjs/core';
 import {resolveTemplateText} from '../../utils/linkTarget.js';
 
 export function hasRowScopeBinding(structure, binding) {
@@ -30,7 +35,7 @@ export function ReaderEntityScopeDialog({ isOpen, report, root, structure, bindi
     setDraft({ entity: binding.defaultEntity || '', view: root?.namespace || root?.name || '', qualifier: String(root?.source?.table || '').split('.').at(-1) || '', column: binding.defaultColumn || '', idType: 0 });
     setError(''); setSaving(false);
   }, [isOpen, report?.id, binding]);
-  const change = key => event => setDraft(value => ({ ...value, [key]: event.target.value }));
+  const change = (key, value) => setDraft(current => ({ ...current, [key]: value }));
   const submit = async event => {
     event.preventDefault();
     const identifier = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -58,14 +63,14 @@ export function ReaderEntityScopeDialog({ isOpen, report, root, structure, bindi
     <form onSubmit={submit}><DialogBody>
       <p>Filter this view to entity IDs supplied by the verified access policy. Callers cannot supply or replace these IDs.</p>
       {error && <Callout intent="danger" role="alert">{error}</Callout>}
-      <FormGroup label="Entity type" labelFor="scope-entity"><InputGroup id="scope-entity" value={draft.entity} onChange={change('entity')} disabled={saving}/></FormGroup>
-      <FormGroup label="Scoped view" labelFor="scope-view"><HTMLSelect id="scope-view" fill value={draft.view} onChange={change('view')} disabled={saving}>{views.map(view => <option key={view.namespace || view.name} value={view.namespace || view.name}>{view.namespace || view.name}</option>)}</HTMLSelect></FormGroup>
+      <FormGroup label="Entity type" labelFor="scope-entity"><TextInput {...typographyProps('body')} data-forge-part="input" id="scope-entity" value={draft.entity} onChange={value => change('entity', value)} disabled={saving}/></FormGroup>
+      <FormGroup label="Scoped view" labelFor="scope-view"><SelectControl {...typographyProps('body')} data-forge-part="input" id="scope-view"  value={draft.view} onChange={event => change('view', event.target.value)} disabled={saving}>{views.map(view => <option key={view.namespace || view.name} value={view.namespace || view.name}>{view.namespace || view.name}</option>)}</SelectControl></FormGroup>
       <div className="studio-form-grid">
-        <FormGroup label="Entity ID column" labelFor="scope-column"><InputGroup id="scope-column" value={draft.column} onChange={change('column')} disabled={saving}/></FormGroup>
-        <FormGroup label="SQL qualifier" labelFor="scope-qualifier" helperText="The table name or alias inside this view's query; leave empty for an unqualified column."><InputGroup id="scope-qualifier" value={draft.qualifier} onChange={change('qualifier')} disabled={saving}/></FormGroup>
+        <FormGroup label="Entity ID column" labelFor="scope-column"><TextInput {...typographyProps('body')} data-forge-part="input" id="scope-column" value={draft.column} onChange={value => change('column', value)} disabled={saving}/></FormGroup>
+        <FormGroup label="SQL qualifier" labelFor="scope-qualifier" helperText="The table name or alias inside this view's query; leave empty for an unqualified column."><TextInput {...typographyProps('body')} data-forge-part="input" id="scope-qualifier" value={draft.qualifier} onChange={value => change('qualifier', value)} disabled={saving}/></FormGroup>
       </div>
-      <FormGroup label="Entity ID type" labelFor="scope-type"><HTMLSelect id="scope-type" fill value={draft.idType} onChange={change('idType')} disabled={saving}>{binding.idTypes.map((option, index) => <option key={option.label} value={index}>{option.label}</option>)}</HTMLSelect></FormGroup>
+      <FormGroup label="Entity ID type" labelFor="scope-type"><SelectControl {...typographyProps('body')} data-forge-part="input" id="scope-type"  value={draft.idType} onChange={event => change('idType', event.target.value)} disabled={saving}>{binding.idTypes.map((option, index) => <option key={option.label} value={index}>{option.label}</option>)}</SelectControl></FormGroup>
       {binding.helpText && <Callout compact>{binding.helpText}</Callout>}
-    </DialogBody><DialogFooter actions={<><Button disabled={saving} onClick={onClose}>Cancel</Button><Button type="submit" intent="primary" loading={saving}>Bind entity scope</Button></>}/></form>
+    </DialogBody><DialogFooter actions={<><SharedDialogButton variant="ghost" disabled={saving} onClick={onClose}>Cancel</SharedDialogButton><SharedDialogButton variant="primary" type="submit" loading={saving}>Bind entity scope</SharedDialogButton></>}/></form>
   </Dialog>;
 }
