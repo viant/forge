@@ -3,6 +3,8 @@ import React, { useMemo, useId } from 'react';
 import './GridLayoutRenderer.css';
 import {useSignals} from '@preact/signals-react/runtime';
 import ControlRenderer from './ControlRenderer.jsx';
+import FieldLabel from './FieldLabel.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from './ThemeBoundary.jsx';
 import {resolveGridAlignment} from './gridLayoutAlignment.js';
 import {gridLayoutAttributes, gridLayoutItemAttributes} from './gridLayoutAppearance.js';
 import {evaluatePlainVisibleWhen, trackVisibleWhen} from './visibleWhen.js';
@@ -201,6 +203,7 @@ export default function GridLayoutRenderer({
     style: styleOverride = {},
 }) {
     useSignals();
+    const sharedSystem = usesSharedDesignSystem(useForgeTheme());
     const gridInstanceId=useId();
     const layout = container?.layout || {};
     const isFieldTracks = String(layout?.appearance || '').trim().toLowerCase() === 'field-tracks';
@@ -270,31 +273,32 @@ export default function GridLayoutRenderer({
                     );
                 }
 
-                // Label cell (if applicable)
-                const labelNode = hasLabel ? (
-                    <label className="forge-grid-label" data-forge-part="label"
-                        key={`${item.id || item.name}-label`}
-                        id={accessibility.labelId}
-                        htmlFor={accessibility.controlId}
-                        title={item.tooltip || undefined}
-                        data-forge-field-id={isFieldTracks ? (item.id || item.name || undefined) : undefined}
-                        style={{ display: 'flex', alignItems: cellAlignment, ...labelStyle, ...css.label }}
-                    >
+                const required = !!(item.required || item.properties?.required);
+                const labelProps = {
+                    className: 'forge-grid-label',
+                    id: accessibility.labelId,
+                    htmlFor: accessibility.controlId,
+                    'data-forge-part': 'label',
+                    'data-forge-field-id': isFieldTracks ? (item.id || item.name || undefined) : undefined,
+                    style: {display: 'flex', alignItems: cellAlignment, ...labelStyle, ...css.label},
+                };
+                const labelNode = hasLabel && (sharedSystem || isFieldTracks
+                    ? <FieldLabel {...labelProps} required={required} help={item.tooltip}>{item.label}</FieldLabel>
+                    : <label {...labelProps} title={item.tooltip || undefined}>
                         <span>{item.label}</span>
-                        {(item.required || item?.properties?.required) ? <span aria-hidden="true">&nbsp;*</span> : null}
-                    </label>
-                ) : null;
+                        {required && <span aria-hidden="true">&nbsp;*</span>}
+                    </label>);
 
                 // Control cell
                 const controlItem = hasLabel || isFieldTracks ? { ...item, wrapper: controlWrapperMode } : item;
-                const required = !!(item?.required || item?.properties?.required);
                 const requiredEditable = required && !item?.readOnly && !item?.disabled;
+                const ownsRequiredFrame = ['none', 'control-only'].includes(controlItem.wrapper) || controlItem.isStandalone === true;
                 const ev = handlers[item.id]?.events || {};
                 const st = handlers[item.id]?.stateEvents || {};
                 const ctrlNode = (
                     <div
                         key={`${item.id || item.name}-control`}
-                        className={['forge-grid-control-cell', requiredEditable ? 'forge-required-input' : ''].filter(Boolean).join(' ')}
+                        className={['forge-grid-control-cell', requiredEditable && ownsRequiredFrame ? 'forge-required-input' : ''].filter(Boolean).join(' ')}
                         data-forge-part={isFieldTracks ? 'control' : undefined}
                         data-forge-field-id={isFieldTracks ? (item.id || item.name || undefined) : undefined}
                         data-forge-control-id={item.id || undefined}

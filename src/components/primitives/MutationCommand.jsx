@@ -41,7 +41,7 @@ export function useMutationCommandState(context, command) {
   return useBoundMutationCommandState(context, command).state;
 }
 
-export default function MutationCommand({command, context, extras = {}, disabled = false, children, onSettled, renderTrigger, dialogId, closeOnSuccess}) {
+export default function MutationCommand({command, context, extras = {}, disabled = false, children, onSettled, renderTrigger, dialogId, closeOnSuccess, onValidate}) {
   usePredicateSignals(context, [command?.validateWhen]);
   const {state, binding} = useBoundMutationCommandState(context, command);
   const operationRoot = React.useRef(null);
@@ -79,6 +79,7 @@ export default function MutationCommand({command, context, extras = {}, disabled
     if (triggerDisabled) return;
     if (recover) return recoverIndeterminateCommand(context, command, binding);
     if (retry) return retryCommandVerification(context, command, binding);
+    if (onValidate?.() === false) return false;
     activatedPresentation.current = {props: presentation, binding};
     commandPromise.current = executeCommand(context, command, extras, {onSettled, dialogId, closeOnSuccess, presentationToken: binding, isPresent: () => liveBinding.current === binding, confirm: (message) => new Promise((resolve) => {
       confirmResolver.current = resolve;

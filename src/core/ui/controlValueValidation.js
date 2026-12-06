@@ -1,4 +1,5 @@
 import {defaultDateInputMinDate,defaultDateInputMaxDate} from '../../packs/blueprint/dateInputBounds.js';
+import {serializeDateInputValue} from '../../packs/blueprint/civilDate.js';
 export const stringKinds=new Set(['text','email','textarea','radio','math']);
 // HTML's email-input syntax, including local domains. No delivery/domain lookup.
 // https://html.spec.whatwg.org/dev/input.html#email-state-(type=email)
@@ -21,7 +22,12 @@ export function validateWidgetControlValue(value,{item={},props={}}={}) {
     if(props.valueMode==='civil' && !validDay(value))return 'civil date must use YYYY-MM-DD';
     if(kind==='datetime' && !/T\d{2}:\d{2}/.test(value))return 'date-time with time required';
     const date=new Date(value),min=props.minDate?new Date(props.minDate):defaultDateInputMinDate(),max=props.maxDate?new Date(props.maxDate):defaultDateInputMaxDate();
-    if(date<min||date>max)return 'date is outside allowed bounds';
+    if (props.valueMode === 'civil') {
+      const day = serializeDateInputValue(value, 'civil');
+      const first = serializeDateInputValue(props.minDate || min, 'civil');
+      const last = serializeDateInputValue(props.maxDate || max, 'civil');
+      if ((first && day < first) || (last && day > last)) return 'date is outside allowed bounds';
+    } else if (date < min || date > max) return 'date is outside allowed bounds';
   }
   if(kind==='dateRange') {
     if(!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).some(key=>!['start','end'].includes(key)))return 'date range requires start/end fields';

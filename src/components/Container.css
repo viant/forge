@@ -570,7 +570,7 @@
     margin-bottom: 4px;
 }
 
-.forge-compact-section :is(label, .bp6-label, .bp5-label, .bp4-label) {
+.forge-compact-section :is(label, .bp6-label, .bp5-label, .bp4-label):not(.forge-field-label__text) {
     font-size: 12px;
 }
 

@@ -24,6 +24,15 @@ export const menuTriggerMinWidthModifier = {
 };
 
 
+// Share Dropdown's panel with native Select and MultiSelect listboxes.
+export function dropdownMenuPopoverProps({popoverClassName, ...props} = {}) {
+    return anchoredPopoverProps({
+        minimal: true,
+        ...props,
+        popoverClassName: ['forge-dropdown-menu', popoverClassName].filter(Boolean).join(' '),
+    });
+}
+
 export function anchoredPopoverProps({placement = 'bottom-start', popoverClassName = '', modifiers = {}, modifiersCustom = [], ...props} = {}) {
     const alignment = placement.split('-')[1];
     const sides = [placement.split('-')[0], 'bottom', 'top', 'right', 'left'];

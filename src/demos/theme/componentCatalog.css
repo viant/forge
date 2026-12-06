@@ -65,120 +65,18 @@
 .catalog-playground-controls>label:has([aria-label="Preview variant"]){min-width:min(100%,calc(var(--forge-control-height)*6))}
 .catalog-runtime-error-frame{width:100%;min-height:520px;height:min(78vh,720px);border:var(--forge-border-width,1px) solid var(--forge-border-color);border-radius:var(--forge-radius-surface,12px);overflow:hidden;background:var(--forge-canvas);display:flex}.catalog-runtime-error-frame .forge-runtime-error-page{flex:1 1 auto;width:100%;min-height:100%;height:100%;padding:var(--forge-spacing-6,24px)}.catalog-preview--thumbnail .catalog-runtime-error-frame{min-height:180px;height:180px}.catalog-preview--thumbnail .forge-runtime-error-page__code{font-size:clamp(2.5rem,18vw,4rem)!important}.catalog-preview--thumbnail .forge-runtime-error-page__title,.catalog-preview--thumbnail .forge-runtime-error-page__description,.catalog-preview--thumbnail .forge-runtime-error-page__actions{display:none}
 
-/* Let the native InputGroup slots take their own width inside one field. */
-.catalog-adorned-input .bp6-input-group:has(> .bp6-input) {
-    display: flex;
-    align-items: stretch;
-    min-inline-size: 0;
-    min-block-size: var(--forge-control-height);
-    border: var(--forge-border-width, 1px) solid var(--forge-control-border);
-    border-radius: var(--forge-control-radius);
-    background: var(--forge-control-bg);
-}
-.catalog-example-field.catalog-adorned-input .bp6-control-group.bp6-numeric-input {
-    inline-size: 100%;
-    block-size: auto;
-}
-:is(.agently-workspace, .agently-application) .catalog-example-field.catalog-adorned-input
-    .bp6-input-group:has(> .bp6-input) > input.bp6-input[data-forge-part="input"] {
-    flex: 1 1 0;
-    min-inline-size: 0;
-    inline-size: 0;
-    block-size: auto !important;
-    min-block-size: 0 !important;
-    padding-inline: var(--forge-control-padding-inline) !important;
-    border: 0 !important;
-    background: transparent !important;
-    box-shadow: none !important;
-}
-.catalog-example-field.catalog-adorned-input .bp6-input-group > :is(.bp6-input-left-container,.bp6-input-action,.bp6-icon) {
-    position: static !important;
-    display: flex;
-    align-items: center;
-    flex: none;
-    margin: 0;
-    transform: none !important;
-}
-:is(.agently-workspace, .agently-application) .catalog-example-field.catalog-adorned-input
-    .bp6-input-group > :is(.bp6-icon, .bp6-input-left-container:has(> .forge-icon, .catalog-inline-input-selector)) + input.bp6-input[data-forge-part="input"] {
-    padding-inline-start: var(--forge-spacing-2, 8px) !important;
-}
-:is(.agently-workspace, .agently-application) .catalog-example-field.catalog-adorned-input
-    .bp6-input-group > :is(.bp6-input-left-container:has(> .forge-icon), .bp6-icon) {
-    align-self: center;
-    margin-inline-start: var(--forge-control-padding-inline);
-    color: var(--forge-text-secondary);
-}
-.catalog-adorned-input {
-    --catalog-inline-input-text: var(--forge-text);
-    --catalog-inline-input-hover: var(--forge-surface-subtle);
-    --catalog-inline-affix-inset: max(0px, calc(var(--forge-control-padding-inline, 16px) - var(--forge-spacing-2, 8px) - var(--forge-border-width, 1px)));
-}
-.catalog-adorned-input .bp6-input-group > .bp6-input-action {
-    padding-inline-end: var(--catalog-inline-affix-inset);
-}
-.catalog-adorned-input .bp6-input-left-container:has(.catalog-inline-input-selector) {
-    padding-inline-start: var(--catalog-inline-affix-inset);
-}
-.catalog-adorned-input .bp6-popover-target:has(> .catalog-inline-input-selector) {
-    display: flex;
-    align-items: center;
-    align-self: stretch;
-    margin-block: calc(-1 * var(--forge-border-width, 1px));
-}
-.catalog-adorned-input .catalog-inline-input-selector.forge-button[data-forge-variant] {
-    white-space: nowrap;
-    padding-inline: var(--forge-spacing-2, 8px);
-}
-.catalog-adorned-input .catalog-inline-input-selector.forge-button[data-forge-variant]:hover:not(:disabled) {
-    background: var(--catalog-inline-input-hover) !important;
-}
-.catalog-inline-input-menu {
-    --forge-menu-hover-background: var(--forge-surface-subtle);
-}
-.catalog-adorned-input .catalog-inline-input-selector.forge-button[data-forge-variant]:not(:disabled) > .catalog-inline-input-code {
-    color: var(--catalog-inline-input-text);
-}
 .catalog-adorned-input .catalog-password-visibility.forge-button.forge-button--icon-only[data-forge-variant] {
     justify-content: flex-end;
     padding-inline-end: var(--forge-spacing-2, 8px);
 }
-.catalog-adorned-input :is(.catalog-inline-input-selector, .catalog-password-visibility).forge-button:not(:disabled) > .forge-icon {
+.catalog-adorned-input .catalog-password-visibility.forge-button:not(:disabled) > .forge-icon {
     color: var(--forge-text-secondary);
 }
-.catalog-input-protocol {
-    display: flex;
-    align-items: center;
-    block-size: 100%;
-    padding-inline: var(--forge-control-padding-inline);
-    border-inline-end: var(--forge-border-width, 1px) solid var(--forge-control-border);
-}
-.catalog-adorned-input .bp6-input-group:has(> input:disabled) {
-    background: var(--forge-disabled-bg);
-}
-.catalog-adorned-input .bp6-input-group:has(> input[readonly]:not(:disabled)) {
-    background: var(--steward-semantic-component-input-read-only-background, var(--forge-surface-subtle));
-    border-color: var(--steward-semantic-component-input-read-only-border, var(--forge-control-border));
-}
-.catalog-adorned-input .bp6-input-group:has(> input[readonly]:not(:disabled)) .catalog-inline-input-selector.forge-button:disabled {
-    background: transparent !important;
-    border-color: transparent !important;
-}
-.catalog-adorned-input .bp6-input-group:has(> input:not(:disabled, [readonly], [aria-invalid="true"])):is(:hover, [data-catalog-text-input-state="hover"] *) {
+.catalog-adorned-input[data-catalog-text-input-state="hover"] :is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group):has(> input:not(:disabled, [readonly], [aria-invalid="true"])) {
     border-color: color-mix(in srgb, var(--forge-control-border) 72%, var(--forge-control-text));
 }
-.catalog-adorned-input .bp6-input-group:has(> input:not(:disabled, [readonly], [aria-invalid="true"])):is(:focus-within, [data-catalog-text-input-state="typing"] *) {
+.catalog-adorned-input[data-catalog-text-input-state="typing"] :is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group):has(> input:not(:disabled, [readonly], [aria-invalid="true"])) {
     border-color: var(--forge-focus-color);
-}
-.catalog-adorned-input .bp6-input-group:has(> input[aria-invalid="true"]) {
-    border-color: var(--forge-invalid-border, var(--forge-status-danger-border));
-}
-.catalog-adorned-input .bp6-input-group:has(> input:focus-visible) {
-    outline: var(--forge-focus-width, 2px) solid var(--forge-focus-color);
-    outline-offset: calc(-1 * var(--forge-focus-width, 2px));
-}
-.catalog-adorned-input .bp6-input-group > input:focus-visible {
-    outline: none !important;
 }
 
 .catalog-tags-input {

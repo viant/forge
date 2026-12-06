@@ -1,0 +1,45 @@
+/* Shared frame. Older global Blueprint section rules remain for unconverted
+   dialogs; scoped structural declarations prevent their divider bars here. */
+.bp6-dialog.forge-dialog {
+ position:relative;
+ width:min(520px,calc(100vw - 32px));
+ max-width:calc(100vw - 32px);
+ max-height:calc(100dvh - 32px);
+ margin:16px 0;
+ padding:0;
+ display:flex;
+ flex-direction:column;
+ overflow:hidden;
+ border:1px solid var(--forge-border-color,var(--app-border));
+ border-radius:var(--forge-radius-surface,16px) !important;
+ background:var(--forge-surface,var(--app-surface));
+ color:var(--forge-text,var(--app-text));
+ box-shadow:var(--forge-modal-shadow,none);
+}
+/* Padding is the sole title inset; legacy minimum heights must not recenter it. */
+.forge-dialog .bp6-dialog-header {
+ flex:0 0 auto;
+ min-height:0 !important;
+ height:auto;
+ margin:0;
+ border:0 !important;
+ border-radius:0 !important;
+ padding:var(--forge-spacing-5,24px) var(--forge-spacing-5,24px) 0 !important;
+ padding-inline-end:calc(var(--forge-control-height,40px) + var(--forge-spacing-3,12px) * 2) !important;
+ background:var(--forge-surface,var(--app-surface));
+ color:inherit;
+ box-shadow:none;
+}
+.forge-dialog__title {display:block;min-width:0;overflow-wrap:anywhere;}
+.forge-dialog .forge-dialog__close {position:absolute;inset-inline-end:var(--forge-spacing-3,12px);inset-block-start:var(--forge-spacing-3,12px);z-index:1;}
+.forge-dialog > [data-forge-presentation="document"] {display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;background:var(--forge-surface,var(--app-surface)) !important;}
+.forge-dialog__content {display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;overflow:auto;color:var(--forge-text-secondary,var(--app-text-secondary));}
+.forge-dialog__content > form {display:flex;flex-direction:column;min-width:0;min-height:0;}
+.forge-dialog__content .forge-markdown {color:inherit !important;}
+.forge-dialog .bp6-dialog-body {flex:1 1 auto;margin:0;padding:var(--forge-spacing-3,12px) var(--forge-spacing-5,24px) 0 !important;color:var(--forge-text-secondary,var(--app-text-secondary));overflow-wrap:anywhere;}
+.forge-dialog .bp6-dialog-body > p {margin:0;}
+.forge-dialog .bp6-dialog-footer {flex:0 0 auto;margin:0;border:0 !important;padding:var(--forge-spacing-5,24px) !important;}
+.forge-dialog .bp6-dialog-footer-actions {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--forge-spacing-2,8px);margin:0;}
+
+/* Read-only bodies without a footer keep the same final edge inset. */
+.forge-dialog__content > .bp6-dialog-body:last-child {padding-block-end:var(--forge-spacing-5,24px) !important;}

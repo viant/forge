@@ -123,6 +123,9 @@ the live chat failure notice and its Retry action.
 a decorative Lucide icon, and authored multi-select fields with
 `appearance: pills` use the same control and selection behavior.
 **Field** includes Hover and Typing presets alongside its editable example.
+The Input examples use the same country picker, currency picker, and HTTPS
+prefix as authored fields. Phone and Money choices come from the caller.
+An amount with a fixed currency uses the same Money layout.
 
 **Full Screen** uses `FullScreenPattern` from `forge/patterns`. Pass the
 title, the existing close handler, the section content and the footer
@@ -131,6 +134,9 @@ form's validation owner. The pattern manages section navigation and
 exposes `focusSection(id, field)` for the first-invalid-field flow.
 Blueprint Dialog owns modality and focus return, while the consumer
 owns validation, drafts and submission.
+Authored window dialogs opt into this layout with `forge-fullscreen-dialog`.
+Keep the dialog's existing data sources, actions, and close conditions. The
+dialog renderer places its authored sections inside the shared pattern.
 
 Routes use `#components/<component-id>`, `#category/<category-id>`, `#variables`,
 and `#guidelines`. Foundations use `#foundations` within the same library shell.

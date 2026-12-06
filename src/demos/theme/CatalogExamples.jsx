@@ -1,3 +1,4 @@
+import {phoneExampleCountries} from './phoneExampleCountries.js';
 import FieldLabel from '../../components/FieldLabel.jsx';
 import React, {useEffect, useId, useMemo, useRef, useState} from 'react';
 import {signal} from '@preact/signals-react';
@@ -243,40 +244,17 @@ const currencyChoices=[
     {code:'USD',name:'US dollar'}, {code:'EUR',name:'Euro'},
     {code:'GBP',name:'British pound'}, {code:'CAD',name:'Canadian dollar'},
 ];
-const countryChoices=[
-    {code:'US',name:'United States',placeholder:'+1 (555) 000-0000'},
-    {code:'CA',name:'Canada',placeholder:'+1 (416) 555-0100'},
-    {code:'GB',name:'United Kingdom',placeholder:'+44 7700 900000'},
-    {code:'AU',name:'Australia',placeholder:'+61 4 0000 0000'},
-];
 const adornedInputLabels={Money:'Amount','Phone number':'Phone number',Website:'Website address',Password:'Password'};
-
-function InlineInputSelector({items,selected,onSelect,disabled,label,placement}) {
-    return <Select items={items} itemsEqual="code" initialActiveItem={selected} filterable={false} disabled={disabled}
-        onItemSelect={onSelect} menuProps={{'aria-label':label}}
-        popoverProps={anchoredPopoverProps({placement,minimal:true,popoverClassName:'forge-dropdown-menu catalog-inline-input-menu'})}
-        itemRenderer={(item,{handleClick,handleFocus,id,modifiers,ref})=><MenuItem key={item.code}
-            id={id} ref={ref} roleStructure="listoption" selected={item===selected} active={modifiers.active}
-            onClick={handleClick} onFocus={handleFocus} text={`${item.code} ${item.name}`}/> }>
-        <Button variant="ghost" size="compact" className="catalog-inline-input-selector"
-            disabled={disabled} aria-label={`${label}: ${selected.code}`}>
-            <span className="catalog-inline-input-code">{selected.code}</span><Icon name="lucide:chevron-down"/>
-        </Button>
-    </Select>;
-}
 
 function AdornedInputExample({variant,state}) {
     const money=variant==='Money', phone=variant==='Phone number', password=variant==='Password';
     const typing=state==='Typing';
     const statePair=useState({value:money?'1,000.00':password?'example-only':typing?(phone?'5550100':'example.com'):''});
-    const [choice,setChoice]=useState(money?currencyChoices[0]:countryChoices[0]);
+    const [currency,setCurrency]=useState(currencyChoices[0].code);
     const [revealed,setRevealed]=useState(false);
     const id=useId();
     const disabled=state==='Disabled', readOnly=state==='Read only', invalid=state==='Invalid';
     const label=adornedInputLabels[variant];
-    const selector=money||phone?<InlineInputSelector label={money?'Currency':'Country'} items={money?currencyChoices:countryChoices}
-        selected={choice} onSelect={setChoice} disabled={disabled||readOnly}
-        placement={money?'bottom-end':'bottom-start'}/>:null;
     const visibility=password?<Button variant="ghost" size="compact" className="catalog-password-visibility" disabled={disabled||readOnly}
         icon={revealed?'lucide:eye-off':'lucide:eye'} hideLabel aria-label={revealed?'Hide password':'Show password'}
         onClick={()=>setRevealed(current=>!current)}/>:null;
@@ -284,19 +262,18 @@ function AdornedInputExample({variant,state}) {
     const properties={typographyRole:'body',
         'aria-invalid':invalid||undefined,
         ...(invalid?{intent:'danger'}:{}),
-        ...(money?{buttonPosition:'none',locale:'en-US',stepSize:0.01,asyncControl:true,'data-forge-part':'input',
-            rightElement:selector}:{}),
-        ...(phone?{type:'tel',autoComplete:'tel',placeholder:choice.placeholder,leftElement:selector}:{}),
-        ...(website?{inputMode:'url',placeholder:'www.example.com',
-            leftElement:<span className="catalog-input-protocol">https://</span>}:{}),
+        ...(money?{appearance:'money',locale:'en-US',stepSize:0.01,asyncControl:true,
+            currencyOptions:currencyChoices,onCurrencyChange:setCurrency}:{}),
+        ...(phone?{phoneCountries:phoneExampleCountries}:{}),
+        ...(website?{urlProtocol:'https://',placeholder:'www.example.com'}:{}),
         ...(password?{type:revealed?'text':'password',autoComplete:'new-password',
             leftElement:<Icon name="lucide:lock"/>,rightElement:visibility}:{}),
     };
-    return <div className="catalog-example-field catalog-adorned-input"
+    return <div className={`catalog-example-field catalog-adorned-input${password?' forge-adorned-input':''}`}
         data-catalog-text-input-state={typing?'typing':state==='Hover'?'hover':undefined}>
         <WidgetRenderer state={statePair} item={{id:`adorned-${id}`,name:'value',dataField:'value',scope:'local',
             widget:money?'currency':'text',label,isStandalone:true,disabled,readOnly,properties,
-            ...(money?{currency:choice.code}:{})}}/>
+            ...(money?{currency}:{})}}/>
     </div>;
 }
 

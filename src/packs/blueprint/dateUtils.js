@@ -31,6 +31,15 @@ export function buildDateProps(item, { readOnly, properties = {} } = {}) {
             break;
     }
 
+    const inputKeyDown = merged.inputProps.onKeyDown;
+    merged.inputProps.onKeyDown = event => {
+        if (event.key === 'Escape' && event.currentTarget.getAttribute('aria-expanded') === 'true') {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+        inputKeyDown?.(event);
+    };
+
     const fmt = item.dateFnsFormat;
     const civil = item.valueMode === 'civil';
 
