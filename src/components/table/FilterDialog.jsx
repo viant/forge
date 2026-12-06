@@ -1,3 +1,6 @@
+import {TextInput} from '../../packs/blueprint/index.jsx';
+import FieldLabel from '../FieldLabel.jsx';
+import Dialog from '../Dialog.jsx';
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {useSignals} from '@preact/signals-react/runtime';
@@ -9,7 +12,7 @@ import {typographyProps} from '../Typography.jsx';
 import Icon from '../Icon.jsx';
 import SoftSkeleton, {SoftBlock} from '../SoftSkeleton.jsx';
 import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
-import { Checkbox, Dialog, Drawer, DialogBody, DialogFooter, InputGroup, Menu, MenuItem, ResizeSensor, Tooltip } from "@blueprintjs/core";
+import {Checkbox, Drawer, DialogBody, DialogFooter, Menu, MenuItem, ResizeSensor, Tooltip} from "@blueprintjs/core";
 import {normalizeSubmittedFilterValue} from './filterValue.js';
 
 // Reuse the table's overflow measurement and Blueprint's resize/tooltip owners.
@@ -164,9 +167,9 @@ const FilterDialog = ({
                 const all=options.length>0&&options.every(option=>selected.includes(option.value));
                 return <div className="forge-drawer-choice-list"><div className="forge-drawer-option"><Choice label="Select all" checked={all} indeterminate={!all&&options.some(option=>selected.includes(option.value))} onChange={()=>handleInputChange(field.id,all?selected.filter(value=>!options.some(option=>option.value===value)):[...new Set([...selected,...options.map(option=>option.value)])])}/></div>{options.map(option=><div className="forge-drawer-option" key={String(option.value)}><Choice label={option.label??String(option.value)} checked={selected.includes(option.value)} onChange={()=>handleInputChange(field.id,selected.includes(option.value)?selected.filter(value=>value!==option.value):[...selected,option.value])}/></div>)}</div>;
             }
-            return <SelectControl id={controlId} {...typographyProps('body')} value={filterValues[field.id]??''} onChange={event=>handleInputChange(field.id,event.target.value)}><option value="">All</option>{field.options.map(option=><option key={String(option.value)} value={option.value}>{option.label??option.value}</option>)}</SelectControl>;
+            return <SelectControl data-forge-part="input" id={controlId} {...typographyProps('body')} value={filterValues[field.id]??''} onChange={event=>handleInputChange(field.id,event.target.value)}><option value="">All</option>{field.options.map(option=><option key={String(option.value)} value={option.value}>{option.label??option.value}</option>)}</SelectControl>;
         }
-        return <InputGroup id={controlId} data-forge-part="input" {...typographyProps('body')} placeholder={field.operator} value={filterValues[field.id]??''} onChange={event=>handleInputChange(field.id,event.target.value)}/>;
+        return <TextInput id={controlId} data-forge-part="input" {...typographyProps('body')} placeholder={field.operator} value={filterValues[field.id]??''} onChange={value=>handleInputChange(field.id,value)}/>;
     };
     return (
         <Frame
@@ -201,24 +204,24 @@ const FilterDialog = ({
                 )}
 
                 {drawer ? <>
-                    {(!activeField||Array.isArray(activeField.options))&&<InputGroup inputRef={optionSearch} className="forge-drawer-search" type="search" data-forge-part="input" placeholder="Search" aria-label={activeField?'Search filter options':'Search filters'} leftElement={<Icon name="lucide:search" className="bp6-icon"/>} value={query} onChange={event=>setQuery(event.target.value)}/>}
-                    <div className="forge-drawer-scroll">{activeField?<div className="forge-filter-dialog__fields" aria-busy={optionSource?optionsPending:undefined}><label className="forge-filter-dialog__label" {...typographyProps('label')} htmlFor={`forge-filter-${activeField.id}`}>{Array.isArray(activeField.options)?'Options':'Value'}</label>{renderFieldControl(activeField)}</div>:<Menu className="forge-drawer-options" aria-label="Available filters">{visibleTemplate.filter(field=>String(field.label||field.id).toLowerCase().includes(query.toLowerCase())).map(field=><MenuItem tagName="button" key={field.id} text={field.label} labelElement={<Icon name="lucide:chevron-right"/>} onClick={()=>{setFieldId(field.id);setQuery('');}}/>)}{!visibleTemplate.length&&<MenuItem disabled text="No filters are available."/>}</Menu>}</div>
+                    {(!activeField||Array.isArray(activeField.options))&&<TextInput {...typographyProps('body')} inputRef={optionSearch} className="forge-drawer-search" type="search" data-forge-part="input" placeholder="Search" aria-label={activeField?'Search filter options':'Search filters'} leftIcon={<Icon name="lucide:search" className="bp6-icon"/>} value={query} onChange={setQuery}/>}
+                    <div className="forge-drawer-scroll">{activeField?<div className="forge-filter-dialog__fields" aria-busy={optionSource?optionsPending:undefined}><FieldLabel className="forge-filter-dialog__label" {...typographyProps('label')} htmlFor={`forge-filter-${activeField.id}`}>{Array.isArray(activeField.options)?'Options':'Value'}</FieldLabel>{renderFieldControl(activeField)}</div>:<Menu className="forge-drawer-options" aria-label="Available filters">{visibleTemplate.filter(field=>String(field.label||field.id).toLowerCase().includes(query.toLowerCase())).map(field=><MenuItem tagName="button" key={field.id} text={field.label} labelElement={<Icon name="lucide:chevron-right"/>} onClick={()=>{setFieldId(field.id);setQuery('');}}/>)}{!visibleTemplate.length&&<MenuItem disabled text="No filters are available."/>}</Menu>}</div>
                 </> : <div className="forge-filter-dialog__fields">
                     {visibleTemplate.map((tpl) => (
                         <React.Fragment key={tpl.id}>
-                            <label {...typographyProps('label')} htmlFor={`forge-filter-${tpl.id}`} className="forge-filter-dialog__label">
+                            <FieldLabel {...typographyProps('label')} htmlFor={`forge-filter-${tpl.id}`} className="forge-filter-dialog__label">
                                 {tpl.label}
-                            </label>
+                            </FieldLabel>
                             {renderFieldControl(tpl)}
                         </React.Fragment>
                     ))}
                 </div>}
+                {(!drawer || !sharedDesignSystem) && (!drawer || hasAppliedFilters)?<Button variant="ghost" onClick={handleClearFilters}>Clear filters</Button>:null}
             </DialogBody>
             {(!drawer||activeField||changed||hasAppliedFilters)&&<DialogFooter
                 className={drawer ? 'forge-drawer-actions' : undefined}
                 actions={[
-                    <Button key="cancel" variant={drawer?'ghost':'secondary'} onClick={onClose}>Cancel</Button>,
-                    (!drawer || !sharedDesignSystem) && (!drawer || hasAppliedFilters)?<Button key="clear" variant="ghost" onClick={handleClearFilters}>Clear filters</Button>:null,
+                    <Button key="cancel" variant="ghost" onClick={onClose}>Cancel</Button>,
                     <Button key="ok" variant="primary" disabled={drawer&&(!changed||optionsUnavailable)} onClick={handleApplyFilters}>{drawer?'Apply':'OK'}</Button>,
                 ]}
             />}

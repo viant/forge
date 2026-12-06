@@ -30,3 +30,19 @@
     gap: var(--forge-table-settings-field-gap, 10px);
     margin-bottom: var(--forge-table-settings-field-gap, 10px);
 }
+
+/* The shared modal keeps its frame on phones; the native Drawer is unchanged. */
+@media(max-width:600px){
+ .bp6-dialog.forge-dialog.forge-table-settings {width:calc(100vw - 32px) !important;max-width:calc(100vw - 32px) !important;max-height:calc(100dvh - 32px) !important;height:auto !important;margin:16px 0 !important;}
+}
+
+/* The drawer already owns the scrolling body. Keep advanced settings in that
+   same flow, and let every native select fill its existing field track. */
+.forge-table-settings .forge-select-control {width:100%;max-width:100%;}
+.forge-table-settings.forge-drawer .forge-table-settings__columns {max-height:none;overflow:visible;}
+
+/* Put the scroll thumb in the existing side gutter, outside the field border. */
+.forge-table-settings.forge-drawer .forge-drawer-scroll {
+    margin-inline-end:calc(-1 * var(--forge-spacing-3,12px));
+    padding-inline-end:var(--forge-spacing-3,12px);
+}

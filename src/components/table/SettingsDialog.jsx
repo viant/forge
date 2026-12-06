@@ -1,26 +1,15 @@
+import SelectControl from '../SelectControl.jsx';
+import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
+import {TextInput} from '../../packs/blueprint/index.jsx';
+import SharedDialogButton from '../Button.jsx';
+import Dialog from '../Dialog.jsx';
 import UnifiedIcon from '../Icon.jsx';
 import React, { useState, useEffect } from "react";
 import './SettingsDialog.css';
 import TableViewPresets from './TableViewPresets.jsx';
-import Typography from '../Typography.jsx';
+import Typography, {typographyProps} from '../Typography.jsx';
 import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
-import {
-    Button,
-    Checkbox,
-    Classes,
-    Dialog,
-    Drawer,
-    DialogBody,
-    DialogFooter,
-    Menu,
-    MenuItem,
-    Tabs,
-    Tab,
-    NumericInput,
-    HTMLSelect,
-    InputGroup,
-    FormGroup,
-} from "@blueprintjs/core";
+import {Button, Checkbox, Classes, Drawer, DialogBody, DialogFooter, Menu, MenuItem, Tabs, Tab, NumericInput} from "@blueprintjs/core";
 
 const SettingsDialog = ({
                             isOpen,
@@ -137,7 +126,7 @@ const SettingsDialog = ({
                         </div>
                         <div className="forge-table-settings__fields">
                             <FormGroup label="Width" labelFor={`width-${col.id}`}>
-                                <NumericInput
+                                <NumericInput data-forge-part="input" {...typographyProps('body')}
                                     id={`width-${col.id}`}
                                     min={24}
                                     max={4096}
@@ -147,16 +136,11 @@ const SettingsDialog = ({
                                 />
                             </FormGroup>
                             <FormGroup label="Alignment" labelFor={`align-${col.id}`}>
-                                <HTMLSelect
+                                <SelectControl data-forge-part="input" {...typographyProps('body')}
                                     id={`align-${col.id}`}
-                                    options={[
-                                        { label: 'Left', value: 'left' },
-                                        { label: 'Center', value: 'center' },
-                                        { label: 'Right', value: 'right' },
-                                    ]}
                                     value={col.align || 'left'}
                                     onChange={(e) => handleAlignChange(col.id, e.currentTarget.value)}
-                                />
+                                ><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></SelectControl>
                             </FormGroup>
                             <Checkbox label="Freeze column" checked={col.sticky === 'left'} onChange={event=>setLocalColumns(previous=>previous.map(entry=>entry.id===col.id?{...entry,sticky:event.target.checked?'left':false}:entry))}/>
                             <FormGroup
@@ -164,10 +148,10 @@ const SettingsDialog = ({
                                 labelFor={`tooltip-${col.id}`}
                                 className="forge-table-settings__full-width"
                             >
-                                <InputGroup
+                                <TextInput {...typographyProps('body')} data-forge-part="input"
                                     id={`tooltip-${col.id}`}
                                     value={col.tooltip || ''}
-                                    onChange={(e) => handleTooltipChange(col.id, e.target.value)}
+                                    onChange={value => handleTooltipChange(col.id, value)}
                                     placeholder="Tooltip text (optional)"
                                 />
                             </FormGroup>
@@ -191,10 +175,10 @@ const SettingsDialog = ({
             {...(drawer ? {position:'right',size:360,transitionDuration:200,shouldReturnFocusOnClose:true} : {})}
         >
             <DialogBody className={drawer?'forge-drawer-body':undefined}>
-                {drawer && <InputGroup type="search" className="forge-drawer-search" data-forge-part="input" aria-label="Search columns" placeholder="Search" leftElement={<UnifiedIcon name="lucide:search" className="bp6-icon"/>} value={columnQuery} onChange={event=>setColumnQuery(event.target.value)}/>}
+                {drawer && <TextInput {...typographyProps('body')} type="search" className="forge-drawer-search" data-forge-part="input" aria-label="Search columns" placeholder="Search" leftIcon={<UnifiedIcon name="lucide:search" className="bp6-icon"/>} value={columnQuery} onChange={setColumnQuery}/>}
                 {!drawer && savedViews && <TableViewPresets model={savedViews} columns={localColumns} baseColumns={baseColumns} density={localDensity}
                     onApply={(nextColumns, preferences) => {setLocalColumns(nextColumns); setLocalDensity(preferences.density || density);}}/>}
-                {!drawer && <FormGroup label="Density" labelFor="table-preference-density"><HTMLSelect id="table-preference-density" value={localDensity} onChange={event=>setLocalDensity(event.target.value)} options={[{label:'Compact',value:'compact'},{label:'Normal',value:'normal'}]}/></FormGroup>}
+                {!drawer && <FormGroup label="Density" labelFor="table-preference-density"><SelectControl data-forge-part="input" {...typographyProps('body')} id="table-preference-density" value={localDensity} onChange={event=>setLocalDensity(event.target.value)}><option value="compact">Compact</option><option value="normal">Normal</option></SelectControl></FormGroup>}
                 {drawer ? <div className="forge-drawer-scroll">
                     <section className="forge-drawer-section"><Typography as="h3" typeRole="label" className="forge-drawer-section-label">Views</Typography><Menu className="forge-drawer-options" role="listbox" aria-label="Column views"><MenuItem text="Default" roleStructure="listoption" selected={defaultView} onClick={()=>setLocalColumns(baseColumns.map(column=>({...column})))}/><MenuItem text="All Columns" roleStructure="listoption" selected={allColumnsView} onClick={()=>setLocalColumns(current=>current.map(column=>({...column,visible:true})))}/></Menu>
                     {savedViews && <TableViewPresets model={savedViews} columns={localColumns} baseColumns={baseColumns} density={localDensity} onApply={(next,preferences)=>{setLocalColumns(next);setLocalDensity(preferences.density||density);}}/>}</section>
@@ -205,30 +189,19 @@ const SettingsDialog = ({
                     <Tab id="visibility" title="Visibility" panel={renderVisibilityPanel()} />
                     <Tab id="columns" title="Columns" panel={renderColumnsPanel()} />
                 </Tabs>}
+                {!(drawer && sharedDesignSystem) && <SharedDialogButton variant="ghost" onClick={() => {
+                            onResetColumns();
+                            onClose();
+                        }}>Reset columns</SharedDialogButton>}
             </DialogBody>
             <DialogFooter
                 className={drawer?'forge-drawer-actions':undefined}
                 actions={[
-                    !(drawer && sharedDesignSystem) && <Button
-                        key="reset"
-                        text="Reset"
-                        minimal={drawer}
-                        onClick={() => {
-                            onResetColumns();
-                            onClose();
-                        }}
-                    />,
-                    <Button key="cancel" text="Cancel" minimal={drawer} onClick={onClose} />,
-                    <Button
-                        key="save"
-                        intent="primary"
-                        disabled={drawer&&!changed}
-                        text={drawer?'Apply':'Save'}
-                        onClick={() => {
+                    <SharedDialogButton variant="ghost" key="cancel" onClick={onClose}>Cancel</SharedDialogButton>,
+                    <SharedDialogButton variant="primary" key="save" disabled={drawer&&!changed} onClick={() => {
                             onSaveColumnSettings(localColumns,{density:localDensity,frozenColumnIds:localColumns.filter(column=>column.sticky==='left').map(column=>column.id)});
                             onClose();
-                        }}
-                    />,
+                        }}>{drawer?'Apply':'Save'}</SharedDialogButton>,
                 ]}
             />
         </Frame>

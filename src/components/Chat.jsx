@@ -1063,8 +1063,8 @@ export default function Chat({
         moveQueuedTurn({ chatService, context, conversationID, turn, direction });
     };
 
-    const handleQueueEdit = (turn) => {
-        editQueuedTurn({ chatService, context, conversationID, turn });
+    const handleQueueEdit = (turn, content) => {
+        editQueuedTurn({ chatService, context, conversationID, turn, promptFn: () => content });
     };
 
     const handleQueueSteer = (turn) => {
