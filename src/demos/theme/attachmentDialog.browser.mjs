@@ -127,6 +127,12 @@ export async function verifyAttachmentDialog(page) {
         return changed;
     });
     assert.equal(colors,'rgb(12, 34, 56)');
+    assert.equal(await dialog.evaluate(node => {
+        const header = node.querySelector('.bp6-dialog-header');
+        const documentBody = node.querySelector('[data-forge-presentation="document"]');
+        const surface = getComputedStyle(node).backgroundColor;
+        return getComputedStyle(header).backgroundColor === surface && getComputedStyle(documentBody).backgroundColor === surface;
+    }), true, 'The frame, title and document body share one surface');
     assert.equal(await dialog.evaluate(node=>{
         const fileControl = node.querySelector('.bp6-file-upload-input');
         const scope = fileControl.closest('[data-forge-presentation="document"]');

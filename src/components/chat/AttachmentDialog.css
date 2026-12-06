@@ -1,3 +1,10 @@
+.bp6-dialog.forge-dialog.forge-attachment-dialog {
+    background-color: var(--forge-surface, var(--app-surface));
+}
+.bp6-dialog.forge-dialog.forge-attachment-dialog > .bp6-dialog-header {
+    background-color: inherit;
+    box-shadow: none;
+}
 .forge-attachment-dialog__intro {margin:0 0 var(--forge-spacing-4,16px);color:var(--forge-text-secondary);}
 .forge-attachment-dialog.bp6-dialog .bp6-file-input { display: block; height: auto; width: 100%; }
 .bp6-dialog.forge-dialog.forge-attachment-dialog .bp6-file-input .bp6-file-upload-input {
