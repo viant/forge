@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {expect,it} from 'vitest';
 import WindowContent from './WindowContent.jsx';
 import {requestLookupSelection} from '../utils/lookup.js';
+import {invokeRegisteredControlAction} from '../core/ui/controlActions.js';
 import {SettingProvider} from '../core/context/Setting.jsx';
 import {getWindowContext} from '../core/context/registry.js';
 import {removeSignalsForKey} from '../core/store/signals.js';
@@ -413,5 +414,206 @@ it('preserves an in-progress quick search when the initial dialog read settles',
         await act(async () => root.unmount());
         host.remove();
         removeSignalsForKey(windowId);
+    }
+});
+
+it('uses the shared full screen sections without replacing draft, action or close ownership', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    HTMLElement.prototype.scrollIntoView ||= function () {};
+    const windowId = 'shared-full-screen-dialog', host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const metadata = {
+        namespace: 'fixture', dataSource: {draft: {id: 'draft', cardinality: 'object', backend: {kind: 'inline', rows: []}}},
+        actions: {code: '({save:()=>{context.Context("draft").handlers.dataSource.setFormField({item:{dataField:"saved"},value:true});return true;},closed:()=>{context.Context("draft").handlers.dataSource.setFormField({item:{dataField:"closed"},value:true});return true;}})'},
+        actionAliases: ['actions'],
+        view: {content: {id: 'root', dataSourceRef: 'draft', fetchData: false}},
+        dialogs: [{id: 'create', title: 'Create Record', className: 'forge-fullscreen-dialog', dataSourceRef: 'draft', fetchOnOpen: false, properties: {searchable: false},
+            closeDisabledWhen: {selector: 'saving', equals: true}, on: [{event: 'onClose', handler: 'actions.closed'}],
+            content: {id: 'form', visibleWhen: {field: 'contextReady', equals: true}, containers: [
+                {id: 'identity', title: 'Identity', items: [{id: 'name', label: 'Name', dataField: 'name', scope: 'form', type: 'text', properties: {required: true, maxLength: 80}}]},
+                {id: 'contact', title: 'Contact', items: [{id: 'email', label: 'Email', dataField: 'email', scope: 'form', type: 'text', properties: {type: 'email', maxLength: 256}}]},
+                {id: 'conditional', title: 'Extra Details', visibleWhen: {field: 'showExtra', equals: true}, items: [{id: 'extra', label: 'Extra', dataField: 'extra', type: 'text'}]},
+            ]}, actions: [{id: 'cancel', label: 'Cancel', close: true}, {id: 'save', label: 'Create Record', intent: 'primary', on: [{event: 'onClick', handler: 'actions.save'}]}]}],
+    };
+    const flush = async callback => act(async () => {callback?.(); for (let i = 0; i < 25; i++) await Promise.resolve();});
+    try {
+        await flush(() => root.render(<SettingProvider endpoints={{}} services={{dataConnectorTransport: async () => ({data: []})}} connectorConfig={{window: {service: {uri: '/fixture'}}}}>
+            <WindowContent window={{windowId, windowKey: 'fixture'}} selectedMetadata={metadata}/>
+        </SettingProvider>));
+        const context = getWindowContext(windowId), draft = context.Context('draft').handlers.dataSource;
+        await flush(() => {draft.setFormData({values: {name: 'Original', email: 'review@example.com', saving: true}}); context.handlers.window.openDialog({execution: {args: ['create']}});});
+        const dialog = document.querySelector('.forge-fullscreen-dialog');
+        expect(dialog.querySelectorAll('[data-fullscreen-section]')).toHaveLength(0);
+        await flush(() => draft.setFormField({item: {dataField: 'contextReady'}, value: true}));
+        expect(dialog.querySelectorAll('[data-fullscreen-section]')).toHaveLength(2);
+        expect(dialog.querySelectorAll('input')).toHaveLength(2);
+        expect(dialog.querySelector('.bp6-dialog-header')).toBeNull();
+        expect(dialog.getAttribute('aria-labelledby')).toBe(dialog.querySelector('[data-fullscreen-title]').id);
+        expect(dialog.querySelector('input[type=email]').maxLength).toBe(256);
+        expect(dialog.querySelector('input[maxlength="80"]').required).toBe(true);
+        expect(dialog.querySelector('[aria-label="3. Extra Details"]')).toBeNull();
+        await flush(() => draft.setFormField({item: {dataField: 'showExtra'}, value: true}));
+        expect(dialog.querySelectorAll('[data-fullscreen-section]')).toHaveLength(3);
+        expect(dialog.querySelector('[aria-label="3. Extra Details"]')).not.toBeNull();
+        await flush(() => draft.setFormField({item: {dataField: 'showExtra'}, value: false}));
+        expect(dialog.querySelectorAll('[data-fullscreen-section]')).toHaveLength(2);
+        const close = dialog.querySelector('[aria-label="Close Create Record"]');
+        expect(close.disabled).toBe(true);
+        await flush(() => close.click());
+        expect(document.querySelector('.forge-fullscreen-dialog')).toBe(dialog);
+        await flush(() => [...dialog.querySelectorAll('.forge-fullscreen-actions button')].find(button => button.textContent === 'Create Record').click());
+        expect(draft.getFormData().saved).toBe(true);
+        await flush(() => draft.setFormField({item: {dataField: 'saving'}, value: false}));
+        await flush(() => close.click());
+        expect(draft.getFormData().closed).toBe(true);
+        expect(document.querySelector('.forge-fullscreen-dialog')).toBeNull();
+    } finally {
+        await flush(() => root.unmount());host.remove();removeSignalsForKey(windowId);
+    }
+});
+
+
+it('keeps full screen Create enabled and uses native field errors before its unchanged action', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    HTMLElement.prototype.scrollIntoView ||= function () {};
+    const windowId = 'full-screen-click-validation', host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const metadata = {
+        namespace: 'fixture', dataSource: {draft: {id: 'draft', cardinality: 'object', backend: {kind: 'inline', rows: []}}},
+        actions: {code: '({save:()=>{context.Context("draft").handlers.dataSource.setFormField({item:{dataField:"saved"},value:true});return true;}})'}, actionAliases: ['actions'],
+        view: {content: {id: 'root', dataSourceRef: 'draft', fetchData: false}},
+        dialogs: [{id: 'create', title: 'Create Record', className: 'forge-fullscreen-dialog', dataSourceRef: 'draft', fetchOnOpen: false, properties: {searchable: false},
+            content: {id: 'form', containers: [
+                {id: 'identity', title: 'Identity', layout: {kind: 'vbox'}, items: [{id: 'name', label: 'Name', dataField: 'name', scope: 'form', type: 'text', properties: {required: true, maxLength: 80}}]},
+                {id: 'contact', title: 'Contact', layout: {kind: 'vbox'}, items: [{id: 'email', label: 'Email', dataField: 'email', scope: 'form', type: 'text', properties: {type: 'email', maxLength: 256}},
+                    {id: 'readonly', label: 'Read only', dataField: 'readonly', type: 'text', readOnly: true, properties: {required: true}},
+                    {id: 'hidden', label: 'Hidden', dataField: 'hidden', type: 'text', visibleWhen: {source: 'form', field: 'showHidden', equals: true}, properties: {required: true}}]},
+            ]}, actions: [{id: 'cancel', label: 'Cancel', close: true}, {id: 'save', label: 'Create Record', intent: 'primary', disabledWhen: {source: 'form', field: 'saving', equals: true}, on: [{event: 'onClick', handler: 'actions.save'}]}]}],
+    };
+    const flush = async callback => act(async () => {callback?.(); for (let i = 0; i < 25; i++) await Promise.resolve();});
+    try {
+        await flush(() => root.render(<SettingProvider endpoints={{}} services={{dataConnectorTransport: async () => ({data: []})}} connectorConfig={{window: {service: {uri: '/fixture'}}}}>
+            <WindowContent window={{windowId, windowKey: 'fixture'}} selectedMetadata={metadata}/>
+        </SettingProvider>));
+        const context = getWindowContext(windowId), draft = context.Context('draft').handlers.dataSource;
+        await flush(() => {draft.setFormData({values: {name: '', email: '', saving: false}}); context.handlers.window.openDialog({execution: {args: ['create']}});});
+        const dialog = document.querySelector('.forge-fullscreen-dialog');
+        dialog.querySelector('.forge-fullscreen-body').scrollTo = () => {};
+        const create = [...dialog.querySelectorAll('.forge-fullscreen-actions button')].find(button => button.textContent === 'Create Record');
+        expect(create.disabled).toBe(false);
+        expect(dialog.querySelector('.forge-fullscreen-form').dataset.validationAttempted).toBe('false');
+        expect(dialog.querySelectorAll('[data-forge-part="validation-message"]')).toHaveLength(0);
+        await flush(() => create.click());
+        expect(draft.getFormData().saved).not.toBe(true);
+        expect(dialog.querySelectorAll('.forge-fullscreen-destination[data-invalid=true]')).toHaveLength(1);
+        expect(dialog.querySelector('[data-forge-part="validation-message"]').textContent).toContain('required');
+        expect(document.activeElement.getAttribute('data-forge-control-id')).toBe('name');
+        const type = async (field, value) => flush(() => draft.setFormField({item: {dataField: field}, value}));
+        await type('name', 'Updated name');
+        expect(dialog.querySelectorAll('[data-forge-part="validation-message"]')).toHaveLength(0);
+        await type('email', 'invalid-address');
+        expect(dialog.querySelector('[data-forge-part="validation-message"]').textContent).toBe('Enter a valid email address.');
+        await flush(() => create.click());
+        expect(draft.getFormData().saved).not.toBe(true);
+        expect(document.activeElement.type).toBe('email');
+        await type('email', 'review@example.com');
+        expect(dialog.querySelectorAll('[data-forge-part="validation-message"]')).toHaveLength(0);
+        await flush(() => create.click());
+        expect(draft.getFormData().saved).toBe(true);
+        await type('saving', true);
+        expect(create.disabled).toBe(true);
+    } finally {
+        await flush(() => root.unmount());host.remove();removeSignalsForKey(windowId);
+    }
+});
+
+
+it('keeps native civil date limits inclusive and blocks an inverted full screen range before its action', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    HTMLElement.prototype.scrollIntoView ||= function () {};
+    const windowId = 'full-screen-date-bounds', host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const metadata = {
+        namespace: 'fixture', dataSource: {draft: {id: 'draft', cardinality: 'object', backend: {kind: 'inline', rows: []}}},
+        actions: {code: `({
+            bounds: ({context,execution}) => {
+                const [peer, bound] = execution.args;
+                const value = context.signals.form.value[peer];
+                return value ? {[bound]: new Date(value+'T12:00:00')} : {};
+            },
+            save: ({context}) => context.handlers.dataSource.setFormField({item:{dataField:'saved'},value:true})
+        })`}, actionAliases: ['actions'],
+        view: {content: {id: 'root', dataSourceRef: 'draft', fetchData: false}},
+        dialogs: [{id: 'create', title: 'Create Schedule', className: 'forge-fullscreen-dialog', dataSourceRef: 'draft', fetchOnOpen: false, properties: {searchable: false},
+            content: {id: 'schedule', items: [
+                {id: 'start', label: 'Start Date', dataField: 'start', scope: 'form', type: 'date', properties: {valueMode: 'civil', required: true}, on: [{event: 'onProperties', handler: 'actions.bounds', args: ['end', 'maxDate']}]},
+                {id: 'end', label: 'End Date', dataField: 'end', scope: 'form', type: 'date', properties: {valueMode: 'civil', required: true}, on: [{event: 'onProperties', handler: 'actions.bounds', args: ['start', 'minDate']}]},
+            ]}, actions: [{id: 'save', label: 'Create Schedule', intent: 'primary', on: [{event: 'onClick', handler: 'actions.save'}]}]}],
+    };
+    const flush = async callback => act(async () => {callback?.(); for (let i = 0; i < 25; i++) await Promise.resolve();});
+    try {
+        await flush(() => root.render(<SettingProvider endpoints={{}} services={{dataConnectorTransport: async () => ({data: []})}} connectorConfig={{window: {service: {uri: '/fixture'}}}}>
+            <WindowContent window={{windowId, windowKey: 'fixture'}} selectedMetadata={metadata}/>
+        </SettingProvider>));
+        const context = getWindowContext(windowId), draft = context.Context('draft').handlers.dataSource;
+        await flush(() => {draft.setFormData({values: {start: '2026-12-10', end: '2026-12-09', saved: false}}); context.handlers.window.openDialog({execution: {args: ['create']}});});
+        const dialog = document.querySelector('.forge-fullscreen-dialog');
+        dialog.querySelector('.forge-fullscreen-body').scrollTo = () => {};
+        const create = [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Create Schedule');
+        await flush(() => create.click());
+        expect(draft.getFormData().saved).toBe(false);
+        expect(dialog.querySelectorAll('input[aria-invalid=true]')).toHaveLength(2);
+        await flush(() => draft.setFormField({item: {dataField: 'end'}, value: '2026-12-10'}));
+        await flush(() => create.click());
+        expect(dialog.querySelectorAll('input[aria-invalid=true]')).toHaveLength(0);
+        expect(draft.getFormData().saved).toBe(true);
+        await flush(() => {draft.setFormField({item: {dataField: 'saved'}, value: false}); draft.setFormField({item: {dataField: 'start'}, value: '2026-12-11'});});
+        await flush(() => create.click());
+        expect(draft.getFormData().saved).toBe(false);
+        expect(dialog.querySelectorAll('input[aria-invalid=true]')).toHaveLength(2);
+    } finally {
+        await flush(() => root.unmount()); host.remove(); removeSignalsForKey(windowId);
+    }
+});
+
+it('preserves the existing disabled state for a full screen command without permission', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    HTMLElement.prototype.scrollIntoView ||= function () {};
+    const windowId = 'full-screen-command-validation', host = document.createElement('div');
+    document.body.append(host); const root = createRoot(host); let writes = 0;
+    const metadata = {
+        namespace: 'fixture', dataSource: {draft: {id: 'draft', cardinality: 'object', backend: {kind: 'inline', rows: []}},
+            writer: {id: 'writer', autoFetch: false, backend: {kind: 'mcp_tool', method: 'fixture.create'}}},
+        view: {content: {id: 'root', dataSourceRef: 'draft', fetchData: false}},
+        dialogs: [{id: 'create', title: 'Create Record', className: 'forge-fullscreen-dialog', dataSourceRef: 'draft', fetchOnOpen: false,
+            properties: {searchable: false}, content: {id: 'details', title: 'Details', layout: {kind: 'vbox'},
+                items: [{id: 'name', label: 'Name', dataField: 'name', scope: 'form', type: 'text', properties: {required: true}}]},
+            actions: [{id: 'create-record', label: 'Create Record', intent: 'primary', mutationCommand: {commandId: 'fixture-create', dataSourceRef: 'writer',
+                validateWhen: {all: [{source: 'form', field: 'name', matches: '\\S'}, {source: 'authorization', field: 'principal.roles', contains: 'ROLE_RECORD_WRITE'}]}, invalidMessage: 'Creation is not allowed.'}}]}],
+    };
+    const flush = async callback => act(async () => {await callback?.(); for (let i = 0; i < 30; i++) await Promise.resolve();});
+    try {
+        await flush(() => root.render(<SettingProvider endpoints={{}} services={{dataConnectorTransport: async request => {if (request.dataSourceRef === 'writer') writes++; return {data: []};}}} connectorConfig={{window: {service: {uri: '/fixture'}}}}>
+            <WindowContent window={{windowId, windowKey: 'fixture'}} selectedMetadata={metadata}/>
+        </SettingProvider>));
+        const context = getWindowContext(windowId), draft = context.Context('draft').handlers.dataSource;
+        await flush(() => {draft.setFormData({values: {name: ''}}); context.handlers.window.openDialog({execution: {args: ['create']}});});
+        const dialog = document.querySelector('.forge-fullscreen-dialog');
+        dialog.querySelector('.forge-fullscreen-body').scrollTo = () => {};
+        const create = [...dialog.querySelectorAll('.forge-fullscreen-actions button')].find(button => button.textContent === 'Create Record');
+        expect(create.disabled).toBe(true);
+        await flush(() => expect(invokeRegisteredControlAction({windowId, dataSourceRef: 'draft', controlId: 'fixture-create'}, 'click')).rejects.toThrow(/disabled/i));
+        expect(dialog.querySelector('[data-forge-part="validation-message"]')).toBeNull();
+        expect(writes).toBe(0);
+        await flush(() => draft.setFormField({item: {dataField: 'name'}, value: 'Existing rule preserved'}));
+        await flush(() => create.click());
+        expect(create.disabled).toBe(true);
+        expect(dialog.querySelector('.forge-mutation-command__status').textContent).toBe('');
+        expect(writes).toBe(0);
+    } finally {
+        await flush(() => root.unmount());host.remove();removeSignalsForKey(windowId);
     }
 });

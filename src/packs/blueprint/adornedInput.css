@@ -1,0 +1,119 @@
+/* Shared input chrome for a native input group with inline adornments. */
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group):has(> .bp6-input) {
+    display: flex;
+    align-items: stretch;
+    box-sizing: border-box;
+    min-inline-size: 0;
+    block-size: var(--forge-control-height, 40px);
+    min-block-size: var(--forge-control-height, 40px);
+    border: var(--forge-border-width, 1px) solid var(--forge-control-border);
+    border-radius: var(--forge-control-radius);
+    background: var(--forge-control-bg);
+}
+.forge-adorned-input.bp6-numeric-input {
+    inline-size: 100%;
+    block-size: auto;
+}
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group):has(> .bp6-input) > input.bp6-input[data-forge-part="input"] {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    inline-size: 0;
+    block-size: auto !important;
+    min-block-size: 0 !important;
+    padding-inline: var(--forge-control-padding-inline) !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group) > :is(.bp6-input-left-container,.bp6-input-action,.bp6-icon) {
+    position: static !important;
+    display: flex;
+    align-items: center;
+    flex: none;
+    margin: 0;
+    transform: none !important;
+}
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group) > :is(.bp6-icon, .bp6-input-left-container:has(> .forge-icon, .forge-inline-input-selector)) + input.bp6-input[data-forge-part="input"] {
+    padding-inline-start: var(--forge-spacing-2, 8px) !important;
+}
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group) > :is(.bp6-input-left-container:has(> .forge-icon), .bp6-icon) {
+    align-self: center;
+    margin-inline-start: var(--forge-control-padding-inline);
+    color: var(--forge-text-secondary);
+}
+.forge-adorned-input {
+    --forge-inline-input-text: var(--forge-text);
+    --forge-inline-input-hover: var(--forge-surface-subtle);
+    --forge-inline-affix-inset: max(0px, calc(var(--forge-control-padding-inline, 16px) - var(--forge-spacing-2, 8px) - var(--forge-border-width, 1px)));
+}
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group) > .bp6-input-action {
+    padding-inline-end: var(--forge-inline-affix-inset);
+}
+.forge-adorned-input .bp6-input-left-container:has(.forge-inline-input-selector) {
+    padding-inline-start: var(--forge-inline-affix-inset);
+}
+.forge-adorned-input .bp6-popover-target:has(> .forge-inline-input-selector) {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+}
+.forge-adorned-input .forge-inline-input-selector.forge-button[data-forge-variant] {
+    white-space: nowrap;
+    block-size: 100% !important;
+    min-block-size: 0 !important;
+    padding-inline: var(--forge-spacing-2, 8px);
+}
+.forge-adorned-input .forge-inline-input-selector.forge-button[data-forge-variant]:hover:not(:disabled) {
+    background: var(--forge-inline-input-hover) !important;
+}
+.forge-inline-input-menu {
+    --forge-menu-hover-background: var(--forge-surface-subtle);
+}
+.forge-adorned-input .forge-inline-input-selector.forge-button[data-forge-variant]:not(:disabled) > .forge-inline-input-code {
+    color: var(--forge-inline-input-text);
+}
+.forge-adorned-input .forge-inline-input-selector.forge-button:not(:disabled) > .forge-icon {
+    color: var(--forge-text-secondary);
+}
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group):has(> input:disabled) {
+    background: var(--forge-disabled-bg);
+}
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group):has(> input[readonly]:not(:disabled)) {
+    background: var(--steward-semantic-component-input-read-only-background, var(--forge-surface-subtle));
+    border-color: var(--steward-semantic-component-input-read-only-border, var(--forge-control-border));
+}
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group):has(> input[readonly]:not(:disabled)) .forge-inline-input-selector.forge-button:disabled {
+    background: transparent !important;
+    border-color: transparent !important;
+}
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group):has(> input:not(:disabled, [readonly], [aria-invalid="true"])):hover {
+    border-color: color-mix(in srgb, var(--forge-control-border) 72%, var(--forge-control-text));
+}
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group):has(> input:not(:disabled, [readonly], [aria-invalid="true"])):focus-within {
+    border-color: var(--forge-focus-color);
+}
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group):has(> input[aria-invalid="true"]) {
+    border-color: var(--forge-invalid-border, var(--forge-status-danger-border));
+}
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group):has(> input:focus-visible) {
+    outline: var(--forge-focus-width, 2px) solid var(--forge-focus-color);
+    outline-offset: calc(-1 * var(--forge-focus-width, 2px));
+}
+:is(.forge-adorned-input.bp6-input-group, .forge-adorned-input .bp6-input-group) > input:focus-visible {
+    outline: none !important;
+}
+
+.forge-inline-input-fixed-code {
+    align-self: center;
+    padding-inline: var(--forge-spacing-2, 8px);
+    color: var(--forge-text-secondary);
+    white-space: nowrap;
+}
+
+.forge-input-protocol {
+    display: flex;
+    align-items: center;
+    block-size: 100%;
+    padding-inline: var(--forge-control-padding-inline);
+    border-inline-end: var(--forge-border-width, 1px) solid var(--forge-control-border);
+}

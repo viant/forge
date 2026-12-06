@@ -4,6 +4,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {Section} from '@blueprintjs/core';
 
 import GridLayoutRenderer from './GridLayoutRenderer.jsx';
+import {ForgeThemeProvider} from './ThemeBoundary.jsx';
 import AccessibleSection from './AccessibleSection.jsx';
 import Container from './Container.jsx';
 import '../packs/blueprint/index.jsx';
@@ -53,6 +54,25 @@ assert.match(html, /data-alignment-fixture="multiline-value"/);
 assert.match(html, /First strategy line<\/span><br\/><span>Second strategy line/);
 assert.ok(html.indexOf('Strategy') < html.indexOf('First strategy line'), html);
 
+for (const [themeId, mode] of [['design-system-2', 'light'], ['example-brand', 'dark']]) {
+    const themedGrid = renderToStaticMarkup(
+        <ForgeThemeProvider themeId={themeId} mode={mode} componentSystem="shared">
+            <GridLayoutRenderer
+                context={{}}
+                container={{layout: {kind: 'grid', columns: 1, labels: {mode: 'top'}}}}
+                items={[{id: 'example', label: 'Example', required: true, tooltip: 'An optional hint.'}]}
+                renderControl={({accessibility}) => <input id={accessibility.controlId} />}
+            />
+        </ForgeThemeProvider>,
+    );
+    assert.match(themedGrid, /class="forge-field-label forge-grid-label"/);
+    assert.match(themedGrid, /class="forge-field-label__required"/);
+    assert.match(themedGrid, /aria-label="Help for Example"/);
+    const controlId = themedGrid.match(/<label[^>]*for="([^"]+)"[^>]*class="forge-field-label__text"/)?.[1];
+    assert.ok(controlId);
+    assert.ok(themedGrid.includes(`<input id="${controlId}"`));
+}
+
 const fieldTracksHtml = renderToStaticMarkup(
     <GridLayoutRenderer
         context={{}}
@@ -66,7 +86,7 @@ const fieldTracksHtml = renderToStaticMarkup(
             },
         }}
         items={[
-            {id: 'firstName', label: 'First name'},
+            {id: 'firstName', label: 'First name', required: true, tooltip: 'Use your given name.'},
             {id: 'lastName', label: 'Last name'},
         ]}
         controlWrapperMode="control-only"
@@ -79,11 +99,14 @@ assert.match(fieldTracksHtml, /class="forge-grid-collapse-phone"/);
 assert.equal((fieldTracksHtml.match(/data-forge-part="label"/g) || []).length, 2);
 assert.equal((fieldTracksHtml.match(/data-forge-part="control"/g) || []).length, 2);
 assert.equal((fieldTracksHtml.match(/data-forge-field-id="firstName"/g) || []).length, 2);
-const firstNameDOMId=fieldTracksHtml.match(/<label[^>]*for="([^"]+)"[^>]*data-forge-field-id="firstName"/)[1];
+assert.match(fieldTracksHtml, /data-forge-part="label"[^>]*data-forge-field-id="firstName"[^>]*class="forge-field-label forge-grid-label"/);
+assert.match(fieldTracksHtml, /class="forge-field-label__required" aria-hidden="true"/);
+assert.match(fieldTracksHtml, /aria-label="Help for First name"/);
+const firstNameDOMId=fieldTracksHtml.match(/<label[^>]*for="([^"]+)"[^>]*class="forge-field-label__text">First name/)[1];
 assert.match(fieldTracksHtml, new RegExp(`<input id="${firstNameDOMId}"`));
 assert.doesNotMatch(fieldTracksHtml, /data-forge-layout-appearance="field-tracks"/);
 
-function requiredTextMarkup(value) {
+function requiredTextMarkup(value, mode = 'top') {
     const formData = {name: value};
     const context = {
         signals: {form: {value: formData, peek: () => formData}},
@@ -92,7 +115,7 @@ function requiredTextMarkup(value) {
     return renderToStaticMarkup(
         <GridLayoutRenderer
             context={context}
-            container={{layout: {kind: 'grid', columns: 1, labels: {mode: 'top'}}}}
+            container={{layout: {kind: 'grid', columns: 1, labels: {mode}}}}
             items={[{
                 id: 'siteListName',
                 label: 'Site List Name',
@@ -107,12 +130,15 @@ function requiredTextMarkup(value) {
 
 const emptyRequiredTextHtml = requiredTextMarkup('');
 const filledRequiredTextHtml = requiredTextMarkup('Example item');
+const wrappedRequiredTextHtml = requiredTextMarkup('', 'none');
+assert.doesNotMatch(wrappedRequiredTextHtml, /class="forge-grid-control-cell forge-required-input"/);
+assert.match(wrappedRequiredTextHtml, /class="bp6-form-group forge-required-input/);
 const emptyRequiredTextInput = emptyRequiredTextHtml.match(/<input\b[^>]*id="forge-control-[^"]+"[^>]*>/)?.[0];
 const filledRequiredTextInput = filledRequiredTextHtml.match(/<input\b[^>]*id="forge-control-[^"]+"[^>]*>/)?.[0];
 assert.ok(emptyRequiredTextInput, emptyRequiredTextHtml);
 assert.ok(filledRequiredTextInput, filledRequiredTextHtml);
 assert.match(emptyRequiredTextHtml, /forge-required-input/);
-assert.match(emptyRequiredTextInput, /aria-invalid="true"/);
+assert.match(emptyRequiredTextInput, /aria-invalid="false"/);
 assert.match(filledRequiredTextInput, /aria-invalid="false"/);
 assert.match(filledRequiredTextInput, /value="Example item"/);
 assert.match(filledRequiredTextHtml, /Site List Name[\s\S]*?<span aria-hidden="true">\s*\*<\/span>/);

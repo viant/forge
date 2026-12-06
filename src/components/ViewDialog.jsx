@@ -1,5 +1,5 @@
 import NativeControlTarget from '../runtime/NativeControlTarget.jsx';
-import React, {useEffect, useRef, useMemo, useState} from 'react';
+import React, {useEffect, useId, useLayoutEffect, useRef, useMemo, useState} from 'react';
 import {Dialog, DialogBody, DialogFooter, Button, Classes, InputGroup} from '@blueprintjs/core';
 import LayoutRenderer from './LayoutRenderer';
 import DataSource from './DataSource.jsx';
@@ -11,12 +11,16 @@ import {dialogHandlers} from "../hooks/index.js";
 import {resolveTemplate} from "../utils/index.js";
 import { getLogger } from '../utils/logger.js';
 import { buildQuickFilterSeed, mergeQuickFilterValue, withoutQuickFilterParameters } from './viewDialogQuickFilters.js';
-import {evaluatePlainVisibleWhen, trackVisibleWhen} from './visibleWhen.js';
+import {evaluatePlainVisibleWhen, isContainerVisible, trackContainerVisibility, trackVisibleWhen} from './visibleWhen.js';
 import {dialogCloseDisabledWhen, isDialogCloseDisabled} from './dialogClose.js';
 import {consumeDialogFocusRevision, dialogFocusRevision, dialogFreshFormSeed, shouldFetchDialogOnOpen, shouldInitializeDialogRevision} from './viewDialogFreshState.js';
 import MutationCommand, {MutationCommandDialogContext} from './primitives/MutationCommand.jsx';
 import {takeReviewedRefreshes} from './primitives/reviewedScope.js';
 import DisabledActionShell from './DisabledActionShell.jsx';
+import ForgeButton from './Button.jsx';
+import Icon from './Icon.jsx';
+import FullScreenPattern from './patterns/FullScreenPattern.jsx';
+import {fullScreenFormErrors, fullScreenSectionErrorCount, withFullScreenErrors} from './fullScreenFormValidation.js';
 
 export function resolveViewDialogDataSourceContext(context, reference, selectionMode = '') {
     if (!reference || !context?.metadata?.dataSource?.[reference]) return null;
@@ -27,11 +31,12 @@ export function resolveViewDialogDataSourceContext(context, reference, selection
     return reuse ? context : context.Context(reference, {selectionMode});
 }
 
-export function ViewDialogFooterAction({action, context, disabled = false, onClose, onInvoke, onOperateInvoke, dialogId, invokeBeforeClose = false}) {
+export function ViewDialogFooterAction({action, context, disabled = false, onClose, onInvoke, onOperateInvoke, dialogId, invokeBeforeClose = false, variant, onValidate}) {
     const [invoking, setInvoking] = useState(false);
     const invocationPending = useRef(false);
     const activate = (event,strict=false) => {
         if (disabled || invocationPending.current) return false;
+        if (onValidate?.() === false) return false;
         const invoke=strict?(onOperateInvoke || onInvoke):onInvoke;
         if (action?.close !== true) return invoke?.(event);
         if (!invokeBeforeClose) return onClose?.();
@@ -62,15 +67,20 @@ export function ViewDialogFooterAction({action, context, disabled = false, onClo
             command={{...action.mutationCommand, commandId: action.mutationCommand.commandId || action.id, label: action.label || action.id, icon: action.icon || action.mutationCommand.icon, hideLabel: action.hideLabel === true, intent: action.intent || action.mutationCommand.intent, tooltip: action.tooltip || action.mutationCommand.tooltip}}
             context={context}
             disabled={disabled}
+            onValidate={onValidate}
+            renderTrigger={variant ? ({invoke, disabled: blocked, pending}) => <ForgeButton variant={variant}
+                disabled={blocked} loading={pending} onClick={invoke}>{action.label || action.id}</ForgeButton> : undefined}
         />;
     }
-    const button = <NativeControlTarget context={context} controlId={dialogId?`${dialogId}:${action.id}`:action.id} item={{...action,type:'button'}} disabled={disabled||invoking} actions={{click:({event})=>activate(event,true)}}><Button
+    const ActionButton = variant ? ForgeButton : Button;
+    const button = <NativeControlTarget context={context} controlId={dialogId?`${dialogId}:${action.id}`:action.id} item={{...action,type:'button'}} disabled={disabled||invoking} actions={{click:({event})=>activate(event,true)}}><ActionButton
+        {...(variant ? {variant} : {})}
         intent={action?.intent}
         disabled={disabled || invoking}
         loading={invoking}
         title={action?.tooltip || action?.label || action?.id}
         onClick={activate}
-    >{action?.label}</Button></NativeControlTarget>;
+    >{action?.label}</ActionButton></NativeControlTarget>;
     return disabled && action?.tooltip ? (
         <DisabledActionShell reason={action.tooltip} label={action?.label || action?.id || 'Action'}>
             {button}
@@ -254,6 +264,22 @@ export function resolveDialogSelectionMode(dialog = {}, callerProps = {}) {
 
 const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs}) => {
     useSignals();
+    const titleId = useId();
+    const fullScreenRoot = useRef(null);
+    const fullScreenPattern = useRef(null);
+    const invalidFocusRequest = useRef(null);
+    const [submitAttempts, setSubmitAttempts] = useState(0);
+    const submitAttempted = submitAttempts > 0;
+    useLayoutEffect(() => {
+        const id = invalidFocusRequest.current;
+        if (!id) return;
+        invalidFocusRequest.current = null;
+        const node = Array.from(fullScreenRoot.current?.querySelectorAll('[data-forge-control-id]') || [])
+            .find(element => element.getAttribute('data-forge-control-id') === id);
+        const field = node?.matches('input,textarea,select,button') ? node : node?.querySelector('input,textarea,select,button');
+        const section = field?.closest('[data-fullscreen-section]');
+        if (section) fullScreenPattern.current?.focusSection(section.dataset.fullscreenSection, field);
+    });
     const log = getLogger('dialog');
     const {handlers} = context
     const resolvedDataSourceRef = dialog?.dataSourceRef || context?.identity?.dataSourceRef || '';
@@ -590,77 +616,91 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs}) 
             || (!!action?.disabledWhen && evaluatePlainVisibleWhen(action.disabledWhen, dsCtx));
     };
 
-    return (
+    const fullScreen = dialogClassName.split(/\s+/).includes('forge-fullscreen-dialog');
+    const formErrors = fullScreen && submitAttempted ? fullScreenFormErrors(dialog.content, dsCtx) : {};
+    const validateFullScreen = () => {
+        const errors = fullScreenFormErrors(dialog.content, dsCtx);
+        invalidFocusRequest.current = Object.keys(errors)[0] || null;
+        setSubmitAttempts(value => value + 1);
+        return !invalidFocusRequest.current;
+    };
+    const sourceMounts = dsCtx && <>
+        <DataSource context={dsCtx} hasScheduledFetch={hasScheduledOpenRead}/>
+        <MessageBus context={dsCtx}/>
+        {dependencyRefs.map(ref => <DataSourceContainer key={ref} windowContext={dsCtx} dsKey={ref} suppressAutomaticFetch/>)}
+    </>;
+    const quickSearch = <DialogQuickSearch dsCtx={dsCtx} dialog={dialog} quickFilterSpecs={quickFilterSpecs}/>;
+    const footer = dialog.actions?.length ? visibleDialogActions.map(action => (
+        <ViewDialogFooterAction key={action.id} action={action} dialogId={dialog.id} context={dsCtx}
+            variant={fullScreen ? (action.intent === 'primary' ? 'primary' : 'ghost') : undefined}
+            onValidate={fullScreen && action.intent === 'primary' && !action.close ? validateFullScreen : undefined}
+            onOperateInvoke={event => events.actions?.[action.id]?.onClick?.executeStrict?.({event, action: action.id, context: dsCtx})}
+            disabled={dialogActionDisabled(action)}
+            onClose={canClose => handleClose(canClose, action.id)}
+            invokeBeforeClose={events.actions?.[action.id]?.onClick?.isDefined?.() === true}
+            onInvoke={event => events.actions[action.id]?.onClick?.execute({event, action: action.id, context: dsCtx})}/>
+    )) : renderFooterActions();
+    const content = {
+        dataSourceRef: resolvedDataSourceRef,
+        ...dialog.content,
+        // The open effect binds the caller arguments before reading this
+        // source. Distinct child sources retain their own fetch behavior.
+        ...(fetchOnOpen && (!dialog.content?.dataSourceRef || dialog.content.dataSourceRef === resolvedDataSourceRef)
+            ? {fetchData: false} : {}),
+    };
+    const renderContent = container => <div className={contentClassName} style={contentStyle}>
+        <MutationCommandDialogContext.Provider value={dialog.id}>
+            <LayoutRenderer context={dsCtx} container={container} sizingMode="content"/>
+        </MutationCommandDialogContext.Provider>
+    </div>;
+    const grouped = !dialog.content?.items?.length && dialog.content?.containers?.length > 0;
+    if (fullScreen && grouped) trackContainerVisibility(content, dsCtx);
+    const renderSections = fullScreen && (!grouped || isContainerVisible(content, dsCtx));
+    const sections = renderSections ? (grouped ? dialog.content.containers : [content]).filter(section => {
+        trackContainerVisibility(section, dsCtx);
+        return isContainerVisible(section, dsCtx);
+    }).map(section => ({
+        id: section.id,
+        title: section.title || title,
+        errorCount: fullScreenSectionErrorCount(section, formErrors),
+        content: renderContent({
+            dataSourceRef: content.dataSourceRef,
+            ...withFullScreenErrors(section, formErrors, message => <span className="forge-fullscreen-field-feedback">
+                <Icon name="lucide:triangle-alert"/><span>{message}</span>
+            </span>),
+            title: undefined,
+            section: undefined,
+            ...(grouped ? {fetchData: false} : {}),
+        }),
+    })) : [];
 
-        <div             onMouseDown={(e) => e.stopPropagation()} >
-
-        <Dialog
-            isOpen={dialogOpen}
-            onClose={handleClose}
-            title={title}
-            isCloseButtonShown={!closeDisabled}
+    return <div onMouseDown={event => event.stopPropagation()}>
+        <Dialog isOpen={dialogOpen} onClose={handleClose}
+            title={fullScreen ? undefined : title}
+            aria-labelledby={fullScreen ? titleId : undefined}
+            isCloseButtonShown={fullScreen ? undefined : !closeDisabled}
             canEscapeKeyClose={!closeDisabled}
             canOutsideClickClose={!closeDisabled}
             className={dialogClassName || undefined}
+            transitionDuration={fullScreen ? 0 : undefined}
             portalClassName={dialog?.properties?.portalClassName || undefined}
-            style={dialogStyle}
-        >
-            <DialogBody className={bodyClassName} style={bodyStyle}>
-                {/* Mount DataSource + MessageBus for dialog DS to enable fetching */}
-                {dsCtx ? (<>
-                    <DataSource context={dsCtx} hasScheduledFetch={hasScheduledOpenRead} />
-                    <MessageBus context={dsCtx} />
-                    {dependencyRefs.map(ref => (
-                        <DataSourceContainer key={ref} windowContext={dsCtx} dsKey={ref} suppressAutomaticFetch />
-                    ))}
-                </>) : null}
-                {/* Inline quick-search input above the content for a friendlier UX */}
-                <DialogQuickSearch dsCtx={dsCtx} dialog={dialog} quickFilterSpecs={quickFilterSpecs} />
-                <div className={contentClassName} style={contentStyle}>
-                    <MutationCommandDialogContext.Provider value={dialog.id}>
-                        <LayoutRenderer
-                            context={dsCtx}
-                            container={{
-                                dataSourceRef: resolvedDataSourceRef,
-                                ...dialog.content,
-                                // The open effect owns this read after binding caller
-                                // arguments. Keep distinct child sources independent.
-                                ...(fetchOnOpen && (!dialog.content?.dataSourceRef || dialog.content.dataSourceRef === resolvedDataSourceRef)
-                                    ? {fetchData: false} : {}),
-                            }}
-                            sizingMode="content"
-                        />
-                    </MutationCommandDialogContext.Provider>
-                </div>
-            </DialogBody>
-            <DialogFooter actions={
-                (dialog.actions && dialog.actions.length > 0)
-                    ? visibleDialogActions.map((action) => (
-                        <ViewDialogFooterAction
-                            key={action.id}
-                            action={action}
-                            dialogId={dialog.id}
-                            onOperateInvoke={(event)=>events.actions?.[action.id]?.onClick?.executeStrict?.({event,action:action.id,context:dsCtx})}
-                            context={dsCtx}
-                            disabled={dialogActionDisabled(action)}
-                            onClose={canClose => handleClose(canClose, action.id)}
-                            invokeBeforeClose={events.actions?.[action.id]?.onClick?.isDefined?.() === true}
-                            onInvoke={(e) => {
-                                const handler = events.actions[action.id]
-                                if (handler?.onClick) {
-                                    // Execute action handlers in the dialog's DS context so
-                                    // service functions do not need to call hooks (Context.Context)
-                                    return handler.onClick.execute({event: e, action: action.id, context: dsCtx})
-                                }
-                            }}
-                        />
-                    ))
-                    : renderFooterActions()
-            }/>
+            style={dialogStyle}>
+            {fullScreen ? <>
+                {sourceMounts}
+                <FullScreenPattern ref={fullScreenPattern} rootRef={fullScreenRoot}
+                    data-validation-attempted={String(submitAttempted)} title={title} titleId={titleId}
+                    onClose={handleClose} closeDisabled={closeDisabled} beforeSections={quickSearch}
+                    sections={sections} footer={footer}/>
+            </> : <>
+                <DialogBody className={bodyClassName} style={bodyStyle}>
+                    {sourceMounts}
+                    {quickSearch}
+                    {renderContent(content)}
+                </DialogBody>
+                <DialogFooter actions={footer}/>
+            </>}
         </Dialog>
-        </div>
-
-    );
+    </div>;
 };
 
 export default ViewDialog;

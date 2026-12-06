@@ -1,3 +1,4 @@
+import {TextInput} from '../../packs/blueprint/index.jsx';
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {afterEach,expect,it,vi} from 'vitest';
@@ -1009,4 +1010,39 @@ it('uses the shared edit review component for its independently reviewable state
   await mount(spec,{state:'Changes Applied Successfully'});
   expect(host.querySelector('[data-edit-phase="succeeded"] .lucide-check')).not.toBeNull();
  } finally {vi.useRealTimers();}
+});
+
+it.each(['Money','Phone number','Website'])('omits auxiliary help from the %s input',async variant=>{
+ await mount(findComponent('text-input'),{variant});
+ expect(host.querySelector('input')).not.toBeNull();
+ expect(host.querySelector('.lucide-circle-help')).toBeNull();
+});
+
+it('keeps a complete URL in the input binding and displays the protocol once',async()=>{
+ host=document.createElement('div');document.body.append(host);root=createRoot(host);
+ const changes=[];
+ function Website({native=false}){
+  const [value,setValue]=React.useState('');
+  return <TextInput aria-label="Website" data-forge-part="input" urlProtocol="https://" type={native?'url':'text'}
+      value={value} onChange={next=>{changes.push(next);setValue(next);}}/>;
+ }
+ const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+ const type=async text=>act(async()=>{
+  const node=host.querySelector('input');setter.call(node,text);node.dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ await act(async()=>root.render(<Website/>));
+ await type('example.invalid');
+ expect(changes.at(-1)).toBe('https://example.invalid');
+ expect(host.querySelector('input').value).toBe('example.invalid');
+ expect(host.querySelector('.forge-input-protocol').textContent).toBe('https://');
+ await type('http://example.invalid');
+ expect(changes.at(-1)).toBe('http://example.invalid');
+ expect(host.querySelector('.forge-input-protocol')).toBeNull();
+ await type('');
+ expect(changes.at(-1)).toBe('');
+ await act(async()=>root.render(<Website key="native" native/>));
+ await type('https://example.invalid');
+ expect(host.querySelector('input').type).toBe('url');
+ expect(host.querySelector('input').value).toBe('https://example.invalid');
+ expect(host.querySelector('input').validity.valid).toBe(true);
 });

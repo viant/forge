@@ -29,7 +29,7 @@ function inspectWidget(Widget,props) {
 function scopedControlID(html,id) {
     const suffix=/-(group|end)$/.exec(id);
     const field=suffix?id.slice(0,-suffix[0].length):id;
-    const label=html.match(new RegExp(`<label[^>]*for="([^"]+)"[^>]*data-forge-field-id="${field}"`));
+    const label=html.match(new RegExp(`data-forge-field-id="${field}"[^>]*><label[^>]*for="([^"]+)"`));
     return label?label[1]+(suffix?suffix[0]:''):id;
 }
 function elementTag(html, tagName, id) {
@@ -134,7 +134,7 @@ assert.match(fieldTracksHtml, /grid-template-columns:repeat\(2, 1fr\)/);
 assert.equal((fieldTracksHtml.match(/data-forge-part="label"/g) || []).length, 6);
 assert.equal((fieldTracksHtml.match(/data-forge-part="control"/g) || []).length, 6);
 assert.equal((fieldTracksHtml.match(/data-forge-field-id="advertiserId"/g) || []).length, 2);
-assert.match(fieldTracksHtml, new RegExp(`<label[^>]*id="${scopedControlID(fieldTracksHtml,'advertiserId')}-label"[^>]*for="${scopedControlID(fieldTracksHtml,'advertiserId')}"[^>]*data-forge-field-id="advertiserId"`));
+assert.match(fieldTracksHtml, new RegExp(`data-forge-field-id="advertiserId"[^>]*><label[^>]*id="${scopedControlID(fieldTracksHtml,'advertiserId')}-label"[^>]*for="${scopedControlID(fieldTracksHtml,'advertiserId')}"`));
 const advertiserTag = elementTag(fieldTracksHtml, 'button', 'advertiserId');
 assert.match(advertiserTag, /class="[^"]*forge-lookup-selection-input__trigger/);
 assertAttribute(advertiserTag, 'aria-label', 'Advertiser');
@@ -389,7 +389,7 @@ for (const [name, renderWidget] of [
     assert.equal(legacyElement.props.fill, undefined, `${name} should preserve its legacy fill default`);
     if (name !== 'text') {
         assert.match(fieldTrackElement.props.className, /forge-field-track-number/);
-        assert.equal(legacyElement.props.className, undefined);
+        assert.doesNotMatch(legacyElement.props.className || '', /forge-field-track-number/);
     }
 }
 assert.match(

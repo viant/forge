@@ -362,18 +362,13 @@ function WidgetRendererContent({
         validationError: validationMsg || item?.validationError,
         widgetKey,
     });
-    // Plain text fields use the required marker while empty. The native
-    // required constraint and the owner's explicit validation still apply.
-    const plainRequiredText = ['text', 'textarea'].includes(widgetKey) && !item?.lookup && !item?.optionsDataSourceRef;
-    const renderRequiredState = requiredState && !(plainRequiredText && requiredState === 'missing') && (
+    const renderRequiredState = requiredState && (
         requiredState !== 'resolved' || usesResolvedRequiredPastel({widgetKey, item})
     );
     if (renderRequiredState) {
         widgetProps.className = [widgetProps.className, `forge-required-${requiredState}`].filter(Boolean).join(' ');
-        widgetProps['aria-invalid'] = requiredState === 'invalid' || requiredState === 'missing';
-    } else if (requiredState) {
-        widgetProps['aria-invalid'] = false;
     }
+    if (requiredState) widgetProps['aria-invalid'] ??= requiredState === 'invalid';
     if (validationMsg || item?.validationError) widgetProps['aria-invalid'] = true;
     const itemWithError = validationMsg || item?.validationError || requiredState
         ? { ...item, validationError: validationMsg || item?.validationError || undefined, requiredState }

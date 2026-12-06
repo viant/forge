@@ -101,3 +101,4 @@ export {default as GuidedResult} from './GuidedResult.jsx';
 export {resolveComponentSystem, usesSharedDesignSystem} from '../utils/componentSystem.js';
 
 export {default as FieldLabel} from './FieldLabel.jsx';
+export {default as Dialog,Alert} from './Dialog.jsx';

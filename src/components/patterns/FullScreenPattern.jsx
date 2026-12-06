@@ -34,7 +34,7 @@ function FullScreenDestination({section, index, count, current, controls, onClic
 /** Native Dialog owns modality; the producer retains validation, drafts and actions. */
 const FullScreenPattern = forwardRef(function FullScreenPattern({
     as: Root = 'div', rootRef, title, titleId, closeLabel, onClose, closeDisabled = false,
-    sections = [], footer, beforeSections, className = '', onChangeCapture, ...props
+    sections = [], footer, beforeSections, brand, className = '', onChangeCapture, ...props
 }, ref) {
     const id = useId();
     const bodyRef = useRef(null), outlineRef = useRef(null), sectionRefs = useRef({});
@@ -56,7 +56,7 @@ const FullScreenPattern = forwardRef(function FullScreenPattern({
         const node = sectionRefs.current[section];
         const viewport = bodyRef.current;
         setActive(section);
-        (field || node?.querySelector('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)'))?.focus({preventScroll: true});
+        (field || node?.querySelector('input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), button:not(:disabled), [tabindex="0"]'))?.focus({preventScroll: true});
         if (node && viewport) {
             const inset = parseFloat(getComputedStyle(viewport).scrollPaddingTop) || 0;
             const margin = parseFloat(getComputedStyle(node).scrollMarginTop) || 0;
@@ -113,7 +113,7 @@ const FullScreenPattern = forwardRef(function FullScreenPattern({
             onChangeCapture?.(event);
         }}>
         <header className="forge-fullscreen-header">
-            <span className="forge-fullscreen-brand" aria-hidden="true"><Icon name="lucide:layers"/></span>
+            {brand === undefined ? <span className="forge-fullscreen-brand" aria-hidden="true"><Icon name="lucide:layers"/></span> : brand ? <span className="forge-fullscreen-brand-slot" aria-hidden="true">{brand}</span> : null}
             <Typography as="h2" typeRole="heading" id={titleId} tabIndex={-1} data-fullscreen-title>{title}</Typography>
             <Button variant="ghost" icon="lucide:x" hideLabel aria-label={closeLabel || `Close ${title}`}
                 disabled={closeDisabled} onClick={onClose}/>

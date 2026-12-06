@@ -404,6 +404,10 @@
 
 .forge-fullscreen-form[data-validation-attempted="true"] .bp6-form-group.bp6-intent-danger [data-forge-widget="select"] {border-color:var(--forge-invalid-border) !important;}
 
+/* The host supplies configured brand artwork; the pattern owns its geometry. */
+.forge-fullscreen-brand-slot {display:inline-flex; align-items:center; flex:none; max-inline-size:96px; block-size:40px;}
+.forge-fullscreen-brand-slot > img {display:block; max-inline-size:96px; max-block-size:40px; object-fit:contain;}
+
 /* Full screen required markers are independent of reported field errors. */
 .forge-fullscreen-fields .bp6-form-group:has([aria-required="true"], [required])
     > [data-forge-part="label"] .bp6-text-muted > span[aria-hidden="true"],

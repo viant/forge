@@ -1,4 +1,4 @@
-import {anchoredPopoverProps} from '../../components/anchoredPopoverProps.js';
+import {anchoredPopoverProps, dropdownMenuPopoverProps} from '../../components/anchoredPopoverProps.js';
 import '../../components/popover.css';
 import SharedIcon from '../../components/Icon.jsx';
 import {useRegisteredControlActions} from '../../runtime/useRegisteredControlActions.js';
@@ -12,6 +12,8 @@ import {preserveSelectExternalFocus} from './selectCloseFocus.js';
 import {inheritFieldTrackSelectTokens} from './selectPortalTokens.js';
 import SwitchControl from '../../components/SwitchControl.jsx';
 import ForgeFormGroup from './ForgeFormGroup.jsx';
+import InlineInputSelector from './InlineInputSelector.jsx';
+import './adornedInput.css';
 import '@blueprintjs/datetime2/lib/css/blueprint-datetime2.css';
 import './theme.css';
 /* -------------------------------------------------------------------------
@@ -108,9 +110,27 @@ const defaultSelectItemPredicate = (query, item, _index, exactMatch = false) => 
         : candidates.some((candidate) => candidate.includes(normalizedQuery));
 };
 
-export function TextInput({ value = '', onChange, readOnly, fill, leftIcon, inputRef, rightElement, className, ...rest }) {
+const URL_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+export function TextInput({ value = '', onChange, readOnly, fill, leftIcon, inputRef, rightElement, className,
+    context, phoneCountries, urlProtocol, ...rest }) {
     const themed = usesSharedDesignSystem(useForgeTheme());
     const resolvedFill = resolveFieldTrackFill(rest['data-forge-field-track-control'], fill);
+    const countries = permittedOptions(phoneCountries, context).filter(item => item?.code);
+    const [countryCode, setCountryCode] = React.useState('');
+    const country = countries.find(item => item.code === countryCode) || countries[0];
+    const protocol = urlProtocol === 'https://' ? urlProtocol : '';
+    const text = String(value ?? '');
+    const nativeUrl = rest.type === 'url';
+    const hasProtocol = URL_SCHEME.test(text);
+    const splitProtocol = protocol && !nativeUrl && text.toLowerCase().startsWith(protocol);
+    const showProtocol = protocol && (!text || (!nativeUrl && (!hasProtocol || splitProtocol)));
+    const displayValue = splitProtocol ? text.slice(protocol.length) : value;
+    const maxLength = showProtocol && !nativeUrl && Number.isInteger(rest.maxLength)
+        ? Math.max(0, rest.maxLength - protocol.length) : rest.maxLength;
+    const changeValue = next => {
+        onChange?.(protocol && next.trim() && !URL_SCHEME.test(next.trim()) ? protocol + next.trimStart() : next);
+    };
     const resolvedLeftIcon = themed && typeof leftIcon === 'string' && leftIcon
         ? <SharedIcon name={leftIcon} className="bp6-icon"/> : leftIcon;
     const fieldRef = React.useRef(null);
@@ -125,15 +145,26 @@ export function TextInput({ value = '', onChange, readOnly, fill, leftIcon, inpu
     return (
         <InputGroup
             {...rest}
-            className={mergeClassNames(className, ownsSearchClear && 'forge-text-search')}
+            className={mergeClassNames(className, ownsSearchClear && 'forge-text-search', (country || showProtocol) && 'forge-adorned-input')}
             inputRef={ownsSearchClear ? mergedInputRef : inputRef}
             fill={resolvedFill}
             leftIcon={resolvedLeftIcon}
+            {...(country ? {
+                type: 'tel', autoComplete: rest.autoComplete ?? 'tel', placeholder: country.placeholder || rest.placeholder,
+                leftElement: <InlineInputSelector items={countries} code={country.code} label="Country"
+                    placement="bottom-start" disabled={rest.disabled || readOnly} onSelect={item => setCountryCode(item.code)}/>,
+            } : {})}
+            {...(protocol ? {
+                inputMode: 'url',
+                maxLength,
+                placeholder: rest.placeholder === protocol ? undefined : rest.placeholder,
+                leftElement: showProtocol ? <span className="forge-input-protocol" aria-hidden="true">{protocol}</span> : rest.leftElement,
+            } : {})}
             rightElement={showSearchClear
                 ? <ForgeButton variant="ghost" size="compact" icon="lucide:x" hideLabel aria-label="Clear search" onClick={clearSearch}/>
                 : rightElement}
-            value={value}
-            onChange={(e) => onChange?.(e.target.value)}
+            value={displayValue}
+            onChange={event => changeValue(event.target.value)}
             readOnly={readOnly}
         />
     );
@@ -788,6 +819,7 @@ export function registerPack() {
             const visibleOptions = permittedOptions(options, context);
             const selected = visibleOptions.find((o) => String(o.value) === String(value));
             const isFieldTrack = isFieldTrackControl(fieldTrackControl);
+            const sharedDropdown = themed && !isFieldTrack;
             const resolvedFill = resolveFieldTrackFill(isFieldTrack, fill);
             const resolvedFilterable = filterable === undefined
                 ? (isFieldTrack && visibleOptions.length >= 10)
@@ -823,7 +855,14 @@ export function registerPack() {
                     'forge-field-track-select-portal',
                     popoverProps?.portalClassName,
                 ),
-            } : (popoverProps === undefined ? defaultPopoverProps : popoverProps);
+            } : (sharedDropdown ? {
+                ...defaultPopoverProps,
+                ...popoverProps,
+                popoverClassName: mergeClassNames(
+                    resolvedFilterable && 'forge-searchable-dropdown',
+                    popoverProps?.popoverClassName,
+                ),
+            } : (popoverProps === undefined ? defaultPopoverProps : popoverProps));
             const lazyPopoverProps = isFieldTrack || onOptionsRequest ? {...resolvedPopoverProps, onOpening: opening} : resolvedPopoverProps;
             const focusSafePopoverProps = {...lazyPopoverProps, onClosing: node => {
                 preserveSelectExternalFocus(node, triggerRef.current);
@@ -846,6 +885,7 @@ export function registerPack() {
             const resolvedInputProps = resolvedFilterable ? {
                 type: 'search',
                 role: 'searchbox',
+                ...(themed && !isFieldTrack ? {leftIcon:<SharedIcon name="lucide:search" className="bp6-icon"/>} : {}),
                 ...inputProps,
                 className: mergeClassNames(
                     isFieldTrack && 'forge-field-track-select-search',
@@ -870,12 +910,13 @@ export function registerPack() {
                 <MenuItem
                     className={isFieldTrack ? "forge-field-track-select-option forge-field-track-select-empty" : undefined}
                     disabled
-                    roleStructure={isFieldTrack ? "listoption" : undefined}
+                    roleStructure={isFieldTrack || themed ? "listoption" : undefined}
                     text="No matching options"
                 />
             ) : noResults;
             return (
                 <Select
+                    {...(themed && !isFieldTrack && resolvedFilterable ? {itemsEqual:'value', initialActiveItem:selected, resetOnClose:true} : {})}
                     {...selectRest}
                     items={visibleOptions}
                     fill={resolvedFill}
@@ -890,19 +931,20 @@ export function registerPack() {
                     inputProps={resolvedInputProps}
                     menuProps={resolvedMenuProps}
                     popoverContentProps={popoverContentProps}
-                    popoverProps={anchoredPopoverProps(focusSafePopoverProps)}
+                    popoverProps={sharedDropdown ? dropdownMenuPopoverProps(focusSafePopoverProps) : anchoredPopoverProps(focusSafePopoverProps)}
                     popoverTargetProps={resolvedPopoverTargetProps}
                     placeholder={placeholder}
                     onItemSelect={(item) => commitSelectOption(item, onChange)}
                 >
                     <Button
                         ref={triggerRef}
+                        className={sharedDropdown ? "forge-dropdown-trigger" : undefined}
                         id={id}
                         aria-label={ariaLabel}
-                        aria-labelledby={fieldTrackControl ? ariaLabelledBy : undefined}
-                        aria-describedby={fieldTrackControl ? ariaDescribedBy : undefined}
-                        aria-required={fieldTrackControl ? ariaRequired : undefined}
-                        aria-invalid={fieldTrackControl ? ariaInvalid : undefined}
+                        aria-labelledby={ariaLabelledBy}
+                        aria-describedby={ariaDescribedBy}
+                        aria-required={ariaRequired}
+                        aria-invalid={ariaInvalid}
                         data-forge-widget={forgeWidget}
                         data-forge-control-id={forgeControlId}
                         data-forge-part={forgePart}
@@ -1214,27 +1256,36 @@ export function registerPack() {
     /* -------------------- Currency ---------------------------------- */
     registerWidget(
         'currency',
-        ({ value = '', onValueChange, readOnly, currency = 'USD', nullable = false, min, stepSize, minorStepSize, majorStepSize, fill, buttonPosition, className, ...rest }) => {
+        ({ value = '', onValueChange, readOnly, currency = 'USD', nullable = false, min, stepSize, minorStepSize, majorStepSize,
+            fill, buttonPosition, className, appearance, currencyOptions, onCurrencyChange, context, ...rest }) => {
             const empty = nullable && (value === '' || value === null || value === undefined);
             const resolvedMinorStepSize = resolveNumericInputMinorStepSize(stepSize, minorStepSize);
             const fieldTrackControl = isFieldTrackControl(rest['data-forge-field-track-control']);
+            const money = appearance === 'money';
+            const code = String(currency).toUpperCase();
+            const prefix = currencyInputIcon(currency);
+            const options = money && typeof onCurrencyChange === 'function'
+                ? permittedOptions(currencyOptions, context).filter(item => item?.code) : [];
+            const affix = options.length
+                ? <InlineInputSelector items={options} code={code} label="Currency" placement="bottom-end"
+                    disabled={rest.disabled || readOnly} onSelect={item => onCurrencyChange(item.code)}/>
+                : <span aria-hidden="true" className="forge-inline-input-fixed-code">{code}</span>;
             return (
                 <NumericInput
                     {...rest}
-                    className={fieldTrackControl
-                        ? mergeClassNames('forge-field-track-number', className)
-                        : className}
+                    className={mergeClassNames(className, fieldTrackControl && 'forge-field-track-number', money && 'forge-adorned-input')}
                     fill={resolveFieldTrackFill(fieldTrackControl, fill)}
-                    buttonPosition={fieldTrackControl && buttonPosition === undefined ? 'none' : buttonPosition}
+                    buttonPosition={buttonPosition === undefined && (fieldTrackControl || money) ? 'none' : buttonPosition}
+                    {...(money ? {'data-forge-part': 'input', rightElement: affix} : {})}
                     value={empty ? '' : (value ?? '')}
                     min={nullable ? undefined : min}
                     onValueChange={(valueAsNumber, valueAsString) => {
                         onValueChange?.(numericInputValue(valueAsNumber, valueAsString, nullable));
                     }}
                     readOnly={readOnly}
-                    leftIcon={currencyInputIcon(currency)}
-                    title={rest.title || String(currency).toUpperCase()}
-                    aria-label={`${rest['aria-label'] || 'Amount'} (${String(currency).toUpperCase()})`}
+                    leftIcon={money && prefix ? <SharedIcon name={prefix} className="bp6-icon"/> : prefix}
+                    title={rest.title || code}
+                    aria-label={`${rest['aria-label'] || 'Amount'} (${code})`}
                     stepSize={stepSize}
                     minorStepSize={resolvedMinorStepSize}
                     majorStepSize={majorStepSize}
