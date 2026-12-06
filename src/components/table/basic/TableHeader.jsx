@@ -1,3 +1,4 @@
+import {TableHead} from '../Table.jsx';
 import UnifiedIcon from '../../Icon.jsx';
 import {iconColumnAlignment} from './buttonIcon.js';
 import React from "react";
@@ -5,7 +6,7 @@ import {Tooltip, Position} from '@blueprintjs/core';
 import {useForgeTheme, usesSharedDesignSystem} from '../../ThemeBoundary.jsx';
 
 const TableHeader = ({ context,
-                       fillerWidth = 0, columns, tableTitle, sortConfig, onColumnReorder, columnReorderRegions = {} }) => {
+                       fillerWidth = 0, columns, sortConfig, onColumnReorder, columnReorderRegions = {} }) => {
     const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
     const dragging = React.useRef(null);
     const [dropTarget, setDropTarget] = React.useState(null);
@@ -104,10 +105,9 @@ const TableHeader = ({ context,
     };
 
     return (
-        <thead>
-        {tableTitle && <caption>{tableTitle}</caption>}
-        <tr>
-            {columns.map((col) => {
+        <TableHead columns={columns}
+            trailing={fillerWidth > 0 ? <th className="forge-table-trailing-space" aria-hidden="true" style={{width:fillerWidth}}/> : null}
+            renderCell={col => {
                 const { id, sortable, minWidth, align } = col;
 //                console.log('col =>',col)
                 const style = {
@@ -130,10 +130,8 @@ const TableHeader = ({ context,
                         {control}
                     </th>
                 );
-            })}
-            {fillerWidth > 0 ? <th className="forge-table-trailing-space" aria-hidden="true" style={{width:fillerWidth}}/> : null}
-        </tr>
-        </thead>
+            }}
+        />
     );
 };
 

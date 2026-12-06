@@ -1,5 +1,25 @@
 const DEFAULT_WIDTH = 120;
 
+// Keep recognizable prose readable in a narrow region without letting a single
+// unbroken identifier impose its full width on the rest of the table.
+export function tableContentMinimum(text) {
+    return typeof text === 'string' && (
+        (text.length >= 56 && /(?:^|\s)(?:\S+\s+){5}\S+/.test(text))
+        || /\p{Ideographic}{24}/u.test(text)
+    ) ? 160 : 72;
+}
+
+// Fixed and frozen grids still need a pixel track for sticky offsets. Derive
+// that track from labels and display values with the same content bounds.
+export function tableContentWidth(label, rows, readText) {
+    const titleWidth = 36 + Math.min(40, String(label ?? '').length) * 8;
+    return rows.reduce((width, row) => {
+        const text = String(readText(row) ?? '');
+        const cellWidth = 24 + Math.min(40, text.length) * 7;
+        return Math.max(width, tableContentMinimum(text), cellWidth);
+    }, Math.max(72, titleWidth));
+}
+
 export function preserveDeclaredColumnWidths(columns = []) {
     return (Array.isArray(columns) ? columns : []).map((column) => {
         const width = Number.parseFloat(column?.minWidth || column?.width) || DEFAULT_WIDTH;

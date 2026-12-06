@@ -2,6 +2,7 @@
 import React, {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect,it} from 'vitest';
+import {signal} from '@preact/signals-react';
 import DashboardTableContent from './DashboardTableContent.jsx';
 
 it('keeps compound identity columns in source order through sorting with one frozen leading column',async()=>{
@@ -108,4 +109,40 @@ it.each([
   await act(async()=>sort.click());
   expect(visible()).toEqual(descending);
  }finally{await act(async()=>root.unmount());host.remove();}
+});
+
+it('shows document table loading, error and empty states without cached rows or selection controls', async () => {
+ const host=document.createElement('div');
+ document.body.append(host);
+ const root=createRoot(host);
+ globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+ const collection=signal([{name:'Cached row',count:3}]);
+ const control=signal({loading:true});
+ const container={id:'table-states',tablePresentation:{variant:'document'},
+  columns:[{key:'name',label:'Name'},{key:'count',label:'Count'}],quickFilter:true};
+ const context={dataSource:{selectionMode:'multi'},signals:{collection,control,selection:signal({selection:[]})}};
+ try {
+  await act(async()=>root.render(<DashboardTableContent container={container} context={context}/>));
+  expect(host.querySelector('[role=status]').textContent).toBe('Loading table…');
+  expect(host.querySelectorAll('tbody .table-skeleton-row')).toHaveLength(4);
+  expect(host.querySelectorAll('thead th')).toHaveLength(3);
+  expect(host.querySelector('button,input')).toBeNull();
+  expect(host.textContent).not.toContain('Cached row');
+
+  await act(async()=>{control.value={loading:true,error:new Error('Connection unavailable')};});
+  expect(host.querySelector('[role=alert]').textContent).toContain('Unable to load table');
+  expect(host.querySelector('[role=alert]').textContent).toContain('Connection unavailable');
+  expect(host.querySelector('table,input')).toBeNull();
+
+  await act(async()=>{control.value={};collection.value=[];});
+  expect(host.textContent).toContain('No rows to display');
+  expect(host.querySelector('[role=alert],.table-skeleton-row')).toBeNull();
+
+  await act(async()=>{collection.value=[{name:'Fresh row',count:5}];});
+  expect(host.querySelector('tbody').textContent).toContain('Fresh row');
+  expect(host.querySelector('tbody input[type=checkbox]')).not.toBeNull();
+ } finally {
+  await act(async()=>root.unmount());
+  host.remove();
+ }
 });

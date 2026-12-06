@@ -14,6 +14,7 @@ export { default as FormRenderer } from './FormRenderer.jsx';
 export { default as SchemaBasedForm} from './../widgets/SchemaBasedForm.jsx';
 export { default as SchemaExplorer} from './../widgets/SchemaExplorer.jsx';
 export { default as BasicTable} from './table/Basic';
+export { default as Table, TableHead, TableRow, TableRowLabel } from './table/Table.jsx';
 export { default as AvatarIcon } from './AvatarIcon.jsx';
 export { default as Terminal } from './Terminal.jsx';
 export { default as CompactFeedList } from './feed/CompactFeedList.jsx';

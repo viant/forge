@@ -1,6 +1,29 @@
 import {resolveSelector} from '../../../utils/selector.js';
 import {evaluatePlainVisibleWhen} from '../../visibleWhen.js';
 
+const statusTones = new Map([
+    ['ahead', 'success'], ['on track', 'success'], ['healthy', 'success'], ['active', 'success'],
+    ['behind', 'danger'], ['underpacing', 'danger'], ['critical', 'danger'], ['inactive', 'danger'],
+    ['overpacing', 'warning'], ['warning', 'warning'], ['watch', 'warning'],
+]);
+
+export function tableStatusTone(value) {
+    return statusTones.get(String(value ?? '').trim().toLowerCase().replace(/_/g, ' '));
+}
+
+export function isTableStatusColumn(column) {
+    if (column?.statusPresentation === 'text') return false;
+    return column?.statusPresentation === 'chip' ||
+        column?.type === 'status' || column?.kind === 'status' ||
+        [column?.label, column?.name, column?.key, column?.id].some(value =>
+            String(value ?? '').trim().toLowerCase() === 'status');
+}
+
+export function tableStatusChipText(value) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    return /^(?:[-–—])?$/.test(text) ? '' : text.replace(/_/g, ' ');
+}
+
 export function resolveTableCellBadge(row = {}, badge = null, context = null) {
     if (!badge || typeof badge !== 'object') return null;
     if (badge.visibleWhen && !evaluatePlainVisibleWhen(badge.visibleWhen, context)) return null;

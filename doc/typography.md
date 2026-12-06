@@ -638,6 +638,8 @@ filtering, paging and remove handlers retain the existing implementation.
 `tablePresentation.removeIcon` accepts the shared Icon names. Include the action
 name through the existing removeRowLabel contract.
 
+Forge Table supplies the shared HTML grid for Basic lists, chat and reports. Document tables use content-based column sizing unless metadata declares a width. Exports and row interactions retain each caller’s existing permissions.
+
 The document table consumes full body, metadata and label typography roles.
 Optional component recipes are --forge-table-border, -header-surface,
 -header-size, -header-weight, -header-line-height, -cell-padding-block,
@@ -2102,3 +2104,7 @@ option remains available. The native DayPicker slots own month
 navigation, bounds, disabled dates, labeling and keyboard handling. Caller-provided
 slot overrides remain supported. Inline and input-popover calendars consume the
 same slot map and CSS; no second calendar implementation is introduced.
+
+## Empty and recovery guidance
+
+EmptyState descriptions use the Body role. EmptyState and RuntimeErrorPage use text-secondary for descriptions in both color modes. The native action slots remain unchanged.

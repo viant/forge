@@ -3,15 +3,53 @@
 .forge-document-table-wrap {
     container-type: inline-size;
     overflow-x: auto;
+    scrollbar-gutter: auto;
     border: var(--forge-border-width, 1px) solid var(--forge-table-border, var(--forge-border-color, #d8dce2));
-    border-radius: var(--forge-control-radius, 8px);
+    border-radius: var(--forge-table-radius, var(--forge-control-radius, 8px));
     background: var(--forge-surface, #fff);
+}
+.forge-dashboard-table-wrap.forge-document-table-wrap {
+    max-block-size: min(65dvh, calc(12 * var(--forge-table-row-height, 44px)));
+    overflow: auto;
+    scroll-padding-block-start: var(--forge-table-header-height, 44px);
+}
+.forge-dashboard-table-wrap.forge-document-table-wrap > .forge-document-table {
+    border-collapse: separate;
+    border-spacing: 0;
+}
+.forge-dashboard-table-wrap.forge-document-table-wrap > .forge-document-table > thead {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+}
+.forge-dashboard-table-wrap.forge-document-table-wrap > .forge-document-table > thead th {
+    position: static;
+}
+@media print {
+    .forge-dashboard-table-wrap.forge-document-table-wrap {
+        max-block-size: none;
+        overflow: visible;
+    }
+    .forge-dashboard-table-wrap.forge-document-table-wrap > .forge-document-table > thead {
+        position: static;
+    }
+}
+.forge-document-table .table-skeleton-row { pointer-events: none; }
+.forge-document-table .table-skeleton-row .soft-skeleton-line {
+    background-color: color-mix(in srgb, var(--forge-text-muted, #64748b) 24%, transparent);
+}
+.forge-document-table .table-skeleton-row .soft-skeleton-line::after {
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--forge-text-muted, #64748b) 24%, transparent), transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+    .forge-document-table .table-skeleton-row .soft-skeleton-line::after { animation: none; }
 }
 .forge-document-table-wrap:focus-visible {
     outline: var(--forge-focus-width, 2px) solid var(--forge-focus-color, #5f6b7c);
     outline-offset: var(--forge-focus-offset, 2px);
 }
-.forge-document-table-wrap .forge-document-table {
+.forge-document-table-wrap .forge-document-table,
+.forge-document-table-prose table {
     width: 100%;
     table-layout: fixed;
     border-collapse: collapse;
@@ -24,7 +62,8 @@
     letter-spacing: var(--forge-type-body-letter-spacing, normal);
     font-variant-numeric: tabular-nums;
 }
-.forge-document-table-wrap .forge-document-table :is(th, td) {
+.forge-document-table-wrap .forge-document-table :is(th, td),
+.forge-document-table-prose table :is(th, td) {
     min-width: 0;
     max-width: none;
     padding: var(--forge-table-cell-padding-block, 10px) var(--forge-spacing-3, 12px);
@@ -34,24 +73,107 @@
     overflow-wrap: break-word;
     text-align: left;
 }
-.forge-document-table-wrap .forge-document-table th {
+.forge-document-table-wrap .forge-document-table th,
+.forge-document-table-prose table thead th {
     background: var(--forge-table-header-surface, var(--forge-surface-subtle, #f7f8fa));
-    color: var(--forge-text-muted, #5f6b7c);
+    color: var(--forge-text-secondary, var(--forge-text-muted));
     font-family: var(--forge-type-metadata-family, inherit);
-    font-size: var(--forge-table-header-size, var(--forge-type-metadata-size, 12px));
-    font-weight: var(--forge-table-header-weight, var(--forge-type-metadata-weight, 500));
-    line-height: var(--forge-table-header-line-height, var(--forge-type-metadata-line-height, 18px));
+    font-size: var(--forge-type-metadata-size, 12px);
+    font-weight: var(--forge-type-section-weight, var(--forge-type-metadata-weight, 600));
+    line-height: var(--forge-type-metadata-line-height, 18px);
     letter-spacing: var(--forge-type-metadata-letter-spacing, normal);
     text-transform: none;
     white-space: normal;
+    height: var(--forge-table-header-height, 40px);
+    padding-block: var(--forge-spacing-2, 8px);
 }
-.forge-document-table-wrap .forge-document-table td { background: var(--forge-surface, #fff); }
-.forge-document-table-wrap .forge-document-table tr:last-child td { border-bottom: 0; }
+/* Markdown and read-only evidence keep native cells and use their intrinsic column widths. */
+.forge-document-table-prose:has(> table) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+}
+.forge-document-table-prose table {
+    display: table;
+    min-inline-size: 100%;
+    max-inline-size: none;
+    table-layout: auto;
+    border-collapse: separate;
+    border-spacing: 0;
+    border: var(--forge-border-width, 1px) solid var(--forge-table-border, var(--forge-border-color));
+    border-radius: var(--forge-table-radius, var(--forge-control-radius, 8px));
+    overflow: hidden;
+    box-shadow: none;
+}
+.forge-document-table-prose table :is(th, td) {
+    min-inline-size: calc(2 * var(--forge-spacing-6, 24px));
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+.forge-document-table-prose table [align="right"] { text-align: right; }
+.forge-document-table-prose table [align="center"] { text-align: center; }
+.forge-document-table-prose table caption {
+    padding-block: var(--forge-spacing-2, 8px);
+    text-align: start;
+}
+
+.forge-document-table .forge-dashboard-table__sort-button {
+    min-block-size: var(--forge-type-body-line-height, 20px);
+    gap: var(--forge-spacing-1, 4px);
+}
+.forge-document-table .forge-dashboard-table__sort-button:focus-visible {
+    outline: var(--forge-focus-width, 2px) solid var(--forge-focus-color, currentColor);
+    outline-offset: var(--forge-focus-offset, 2px);
+}
+.forge-document-table-sort-icon {
+    flex: none;
+    inline-size: var(--forge-spacing-3, 12px);
+    block-size: var(--forge-spacing-3, 12px);
+}
+.forge-document-table-sort-icon > svg { inline-size: 100%; block-size: 100%; }
+.forge-document-table [data-column-align="right"] .forge-document-table-sort-icon { order: -1; }
+
+.forge-document-table-wrap .forge-document-table td,
+.forge-document-table-prose table tbody :is(td, th) { background: var(--forge-surface, #fff); }
+:is([data-forge-component-system="shared"], [data-agently-component-system="shared"]) .forge-document-table td[data-forge-value-type="number"] {
+    font-family: var(--forge-font-family-monospace, ui-monospace, monospace);
+}
+.forge-document-table-wrap .forge-document-table tr:last-child td,
+.forge-document-table-prose table tbody tr:last-child :is(td, th) { border-bottom: 0; }
 .forge-document-table-wrap .forge-document-table .forge-dashboard-table-cell-text {
     display: block;
     overflow: visible;
     -webkit-line-clamp: unset;
     white-space: normal;
+}
+.forge-document-table--intrinsic.forge-dashboard-table,
+.forge-document-table--intrinsic.forge-chart-table,
+.forge-document-table--intrinsic.forge-editable-collection__table {
+    table-layout: auto;
+}
+.forge-dashboard-table-wrap .forge-document-table--intrinsic :is(th, td):not([data-forge-cell-kind="selection"], .forge-dashboard-table__actions-head, .forge-dashboard-table__actions-cell),
+.forge-chart-table.forge-document-table--intrinsic :is(th, td),
+.forge-editable-collection__table.forge-document-table--intrinsic :is(th, td):not(.forge-dashboard-table__actions-head, .forge-editable-collection__actions),
+.forge-document-table-prose table :is(th, td) {
+    min-inline-size: 72px;
+    overflow-wrap: anywhere;
+}
+.forge-document-table--intrinsic :is(th, td) > *,
+.forge-document-table-prose table :is(th, td) > * {
+    max-inline-size: 40ch;
+}
+.forge-document-table--intrinsic td[data-forge-value-type="number"] > *,
+.forge-document-table-prose table tbody td[align="right"] {
+    max-inline-size: none;
+    white-space: nowrap;
+}
+.forge-dashboard-table--frozen-identifier.forge-document-table--intrinsic .forge-table-frozen-identifier {
+    width: auto;
+    min-inline-size: min(72px, 40cqw);
+}
+.forge-dashboard-table--frozen-identifier.forge-document-table--intrinsic .forge-table-frozen-identifier > * {
+    max-inline-size: min(40ch, calc(40cqw - 24px));
 }
 .forge-document-table-wrap .forge-document-table :is(input, select, textarea):where(:not([type="checkbox"]):not([type="radio"])) {
     box-sizing: border-box;
@@ -186,13 +308,15 @@
 .forge-document-record-list dd { margin: 0; overflow-wrap: anywhere; }
 @container (max-width: 600px) { .forge-document-record-list dl > div { grid-template-columns: minmax(0, 1fr); gap: var(--forge-spacing-1, 4px); } }
 
-.forge-document-table .forge-table-selection-target { display: inline-flex; align-items: center; justify-content: center; width: var(--forge-selection-target-size, 32px); height: var(--forge-selection-target-size, 32px); cursor: pointer; }
+.forge-document-table-wrap .forge-document-table [data-forge-cell-kind="selection"] {
+    padding-block: 0;
+    vertical-align: middle;
+}
+.forge-document-table .forge-table-selection-target { display: flex; align-items: center; justify-content: center; width: var(--forge-selection-target-size, 32px); height: var(--forge-selection-target-size, 32px); margin-inline: auto; cursor: pointer; }
 .forge-document-table .forge-table-selection-target input[type="checkbox"] { box-sizing: border-box; width: var(--forge-selection-indicator-size, 16px); height: var(--forge-selection-indicator-size, 16px); min-width: var(--forge-selection-indicator-size, 16px); min-height: var(--forge-selection-indicator-size, 16px); margin: 0; padding: 0; accent-color: var(--forge-action); cursor: pointer; }
 .forge-document-table .forge-table-selection-target input:focus:not(:focus-visible) { outline: none; box-shadow: none; }
 .forge-document-table .forge-table-selection-target input:focus-visible { outline: var(--forge-focus-width, 2px) solid var(--forge-focus-color, var(--forge-action)); outline-offset: var(--forge-focus-offset, 2px); }
 
-.forge-table-hierarchy-label { display:flex; align-items:center; gap:var(--forge-spacing-1,4px); }
-.forge-table-hierarchy-spacer { display:inline-block; width:32px; flex-shrink:0; }
 
 .forge-dashboard-table-summary { font-weight: var(--forge-type-label-weight, 600); }
 .forge-dashboard-table .forge-dashboard-table-summary td { background: var(--forge-table-header-surface, var(--forge-surface-subtle, #f7f8fa)); border-top: 1px solid var(--forge-table-border, var(--forge-border-color, #d8dce2)); white-space: pre-wrap; }

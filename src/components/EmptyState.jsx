@@ -54,7 +54,7 @@ export default function EmptyState({
         {title}
       </Typography>
       {description ? (
-        <Typography as="p" typeRole="small" className="forge-empty-state__description">
+        <Typography as="p" typeRole="body" className="forge-empty-state__description">
           {description}
         </Typography>
       ) : null}

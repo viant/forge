@@ -48,15 +48,15 @@ export default function ReviewTable({id = 'review', title, description, rows = [
         <DashboardTableContent container={{...container, id, readOnly: disabled, selectionLabelFields, tablePresentation: {variant:'document'},
             dashboard: {...container.dashboard, table: {...container.dashboard?.table, columns}}}}
             context={context} locale={locale} formatValue={formatValue} remoteSort={remoteSort} onSortChange={onSortChange} canSortColumn={canSortColumn} initialPresentationState={initialPresentationState} onPresentationStateChange={onPresentationStateChange}/>
-        <div className="forge-review-table__footer">
+        {!loading && !error ? <div className="forge-review-table__footer">
             <Typography typeRole="metadata" role="status" aria-live="polite">
                 {selected.length} of {currentRows.length} selected{changed === null ? '' : ` · ${changed ? `${changed} row${changed === 1 ? '' : 's'} changed` : 'No changes yet'}`}
             </Typography>
             <div className="forge-review-table__actions">
-                {showDownload ? <Button variant="secondary" size="compact" icon="lucide:file-down" onClick={download} data-forge-download={id}>Download CSV</Button> : null}
+                {showDownload ? <Button variant="secondary" size="compact" onClick={download} data-forge-download={id}>Download CSV</Button> : null}
                 {actions}
             </div>
-        </div>
-        {exportError ? <Typography as="p" typeRole="body" role="alert">{exportError}</Typography> : null}
+        </div> : null}
+        {!loading && !error && exportError ? <Typography as="p" typeRole="body" role="alert">{exportError}</Typography> : null}
     </div>;
 }
