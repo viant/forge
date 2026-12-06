@@ -72,6 +72,7 @@ export async function verifyAttachmentDialog(page) {
     await page.waitForFunction(() => document.activeElement?.type === 'file');
     assert.equal(await dialog.getByRole('button',{name:'Upload',exact:true}).isDisabled(), true);
     assert.equal(await input.getAttribute('multiple'), '');
+    assert.ok(await input.evaluate(node=>node.nextElementSibling.getBoundingClientRect().height >= 160), 'The shared attachment drop area stays tall enough to use');
     assert.equal(await input.evaluate(node=>getComputedStyle(node.nextElementSibling).fontSize === getComputedStyle(node.parentElement).fontSize),true);
     assert.equal(await input.evaluate(node=>{
         const action=getComputedStyle(node.nextElementSibling,'::after');
@@ -119,24 +120,31 @@ export async function verifyAttachmentDialog(page) {
     assert.equal(await dialog.getByRole('listitem').count(),1);
     const colors=await dialog.evaluate(node=>{
         const scope=node.closest('[data-forge-theme]');
-        const prior=scope.style.getPropertyValue('--forge-surface-raised');
-        scope.style.setProperty('--forge-surface-raised','rgb(12, 34, 56)');
+        const prior=scope.style.getPropertyValue('--forge-surface');
+        scope.style.setProperty('--forge-surface','rgb(12, 34, 56)');
         const changed=getComputedStyle(node).backgroundColor;
-        if(prior)scope.style.setProperty('--forge-surface-raised',prior);else scope.style.removeProperty('--forge-surface-raised');
+        if(prior)scope.style.setProperty('--forge-surface',prior);else scope.style.removeProperty('--forge-surface');
         return changed;
     });
     assert.equal(colors,'rgb(12, 34, 56)');
+    assert.equal(await dialog.evaluate(node => {
+        const header = node.querySelector('.bp6-dialog-header');
+        const documentBody = node.querySelector('[data-forge-presentation="document"]');
+        const surface = getComputedStyle(node).backgroundColor;
+        return getComputedStyle(header).backgroundColor === surface && getComputedStyle(documentBody).backgroundColor === surface;
+    }), true, 'The frame, title and document body share one surface');
     assert.equal(await dialog.evaluate(node=>{
-        const scope=node.closest('[data-forge-theme]');
-        const prior=scope.style.getPropertyValue('--forge-type-body-size');
+        const fileControl = node.querySelector('.bp6-file-upload-input');
+        const scope = fileControl.closest('[data-forge-presentation="document"]');
+        const prior = scope.style.getPropertyValue('--forge-type-body-size');
         scope.style.setProperty('--forge-type-body-size','19px');
-        const size=getComputedStyle(node.querySelector('.bp6-file-upload-input')).fontSize;
+        const size = getComputedStyle(fileControl).fontSize;
         if(prior)scope.style.setProperty('--forge-type-body-size',prior);else scope.style.removeProperty('--forge-type-body-size');
         return size;
     }),'19px');
     await input.focus();
     await page.keyboard.press('Shift+Tab');
-    assert.equal(await dialog.locator('.bp6-dialog-close-button').evaluate(node=>node === document.activeElement),true);
+    assert.equal(await dialog.getByRole('button',{name:'Close dialog',exact:true}).evaluate(node=>node === document.activeElement),true);
     await page.keyboard.press('Tab');
     assert.deepEqual(await input.evaluate(node=>({focused:node === document.activeElement,outline:getComputedStyle(node.nextElementSibling).outlineStyle,shadow:getComputedStyle(node.nextElementSibling).boxShadow})),{focused:true,outline:'solid',shadow:'none'},'Keyboard focus has one themed ring without the legacy shadow');
     await page.keyboard.press('Escape');

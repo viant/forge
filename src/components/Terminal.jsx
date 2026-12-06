@@ -1,7 +1,8 @@
+import Dialog from './Dialog.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useDataSourceState } from "../hooks/useDataSourceState.js";
 import './Terminal.css';
-import { Dialog, DialogBody, Icon, Button } from '@blueprintjs/core';
+import {DialogBody, Icon, Button} from '@blueprintjs/core';
 
 /**
  * Terminal – scrollable render of shell command entries.

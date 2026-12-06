@@ -1,6 +1,8 @@
+import SharedDialogButton from '../Button.jsx';
+import Dialog from '../Dialog.jsx';
 import SharedIcon from '../Icon.jsx';
 import React, {useEffect, useRef, useState} from 'react';
-import {Button, MenuItem, Dialog, DialogBody, DialogFooter} from '@blueprintjs/core';
+import {Button, MenuItem, DialogBody, DialogFooter} from '@blueprintjs/core';
 
 import {cameraErrorMessage, captureCameraPhoto, createCameraSession, createPhotoCaptureAttempt} from './cameraCapture.js';
 import './CameraCapture.css';
@@ -49,9 +51,9 @@ export default function CameraCapture({disabled, onCapture, documentAppearance})
                 {error ? <p role="alert">{error}</p> : !ready && <p role="status">Waiting for camera access…</p>}
             </DialogBody>
             <DialogFooter actions={<>
-                <Button type="button" onClick={close}>Cancel</Button>
-                {error && <Button type="button" disabled={capturing} onClick={() => setAttempt(value => value + 1)}>Try again</Button>}
-                <Button type="button" intent="primary" disabled={!ready || capturing} loading={capturing} onClick={capture}>Capture photo</Button>
+                <SharedDialogButton variant="ghost" type="button" onClick={close}>Cancel</SharedDialogButton>
+                {error && <SharedDialogButton variant="ghost" type="button" disabled={capturing} onClick={() => setAttempt(value => value + 1)}>Try again</SharedDialogButton>}
+                <SharedDialogButton variant="primary" type="button" disabled={!ready || capturing} loading={capturing} onClick={capture}>Capture photo</SharedDialogButton>
             </>}/>
         </Dialog>
     </>;
