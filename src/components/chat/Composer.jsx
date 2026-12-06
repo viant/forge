@@ -9,6 +9,7 @@ import DocumentComposer from './DocumentComposer.jsx';
 import {typographyProps} from '../Typography.jsx';
 import Icon from '../Icon.jsx';
 import BundlesDialog from "./BundlesDialog.jsx";
+import QueuedRequestDialog from "./QueuedRequestDialog.jsx";
 import CameraCapture from "./CameraCapture.jsx";
 
 function composerMaxHeightPx(maxRows, paddingTopPx) {
@@ -195,6 +196,16 @@ export default function Composer({
 	const [modelOpen, setModelOpen] = useState(false);
 	const [reasoningOpen, setReasoningOpen] = useState(false);
 	const [queueOpen, setQueueOpen] = useState(false);
+    const [queueEdit, setQueueEdit] = useState(null);
+    const openQueueEdit = turn => setQueueEdit({turn, content: String(turn?.content || turn?.preview || '')});
+    const queueEditor = <QueuedRequestDialog request={queueEdit}
+        onChange={content => setQueueEdit(current => current ? {...current, content} : null)}
+        onCancel={() => setQueueEdit(null)}
+        onSave={() => {
+            const editing = queueEdit;
+            setQueueEdit(null);
+            if (editing) onQueueEdit?.(editing.turn, editing.content);
+        }}/>;
 	const [bundlesOpen, setBundlesOpen] = useState(false);
 	const [bundlesMenuOpen, setBundlesMenuOpen] = useState(false);
 	const [inputInvalid, setInputInvalid] = useState(false);
@@ -1187,11 +1198,7 @@ export default function Composer({
                                         <MenuItem
                                             text="Edit"
                                             icon="edit"
-                                            onClick={() => {
-                                                const next = window.prompt('Edit queued request', preview);
-                                                if (next == null) return;
-                                                onQueueEdit?.(t, String(next || ''));
-                                            }}
+                                            onClick={() => openQueueEdit(t)}
                                         />
                                     </Menu>
                                 )}
@@ -1276,7 +1283,7 @@ export default function Composer({
                                         small
                                         disabled={disabled}
                                         data-testid={`chat-queue-edit-${id}`}
-                                        onClick={(e) => { e.preventDefault(); onQueueEdit?.(t); }}
+                                        onClick={(e) => { e.preventDefault(); openQueueEdit(t); }}
                                     />
                                     <Button
                                         icon="chevron-up"
@@ -1462,12 +1469,13 @@ export default function Composer({
             reasoningOptions={reasoningOptions} reasoningValue={reasoningValue} onReasoningChange={onReasoningChange}
             autoSelectTools={autoSelectTools} onAutoSelectToolsChange={onAutoSelectToolsChange} hasToolsPicker={hasToolsPicker}
             openBundles={() => setBundlesOpen(true)} showSettings={showSettings} onOpenSettings={onOpenSettings}
-            bundlesDialog={<BundlesDialog isOpen={bundlesOpen} onClose={() => setBundlesOpen(false)} bundles={bundleCatalog.bundles}
-                selectedBundleIDs={selectedBundleIDs} onChange={updateSelectedBundles} disabled={disabled || !!autoSelectTools}/>}/>;
+            bundlesDialog={<>{queueEditor}<BundlesDialog isOpen={bundlesOpen} onClose={() => setBundlesOpen(false)} bundles={bundleCatalog.bundles}
+                selectedBundleIDs={selectedBundleIDs} onChange={updateSelectedBundles} disabled={disabled || !!autoSelectTools}/></>}/>;
 
 	    if (commandCenter) {
 	        return (
 	            <form className={`chat-composer flex flex-col gap-2${composerCollapsed ? " is-collapsed" : ""}`} onSubmit={handleSubmit} data-testid="chat-composer">
+                    {queueEditor}
                     {queueTray}
 	                <div className="composer-shell" data-testid="chat-composer-shell">
 	                <div className="composer-bar" data-testid="chat-composer-bar">
@@ -1733,6 +1741,7 @@ export default function Composer({
 
     return (
         <form className="chat-composer flex flex-col gap-1" onSubmit={handleSubmit} data-testid="chat-composer">
+            {queueEditor}
             <div className="flex w-full items-start">
                 <div className="composer-wrapper composer-input-wrap" style={{ flex: 1, minWidth: 0 }}>
                     {showUpload && (

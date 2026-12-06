@@ -1,5 +1,11 @@
+import Icon from '../Icon.jsx';
+import SharedDialogButton from '../Button.jsx';
+import Dialog from '../Dialog.jsx';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Button, Dialog, DialogBody, DialogFooter, InputGroup } from '@blueprintjs/core';
+import {DialogBody, DialogFooter} from '@blueprintjs/core';
+import Typography, {typographyProps} from '../Typography.jsx';
+import {TextInput} from '../../packs/blueprint/index.jsx';
+import './BundlesDialog.css';
 
 const normalizeString = (value) => String(value || '').trim();
 
@@ -39,18 +45,25 @@ export default function BundlesDialog({
   };
 
   return (
-    <Dialog isOpen={!!isOpen} onClose={onClose} title="Toolsets" style={{ width: 980, maxWidth: '95vw' }}>
+    <Dialog isOpen={!!isOpen} onClose={onClose} title="Toolsets" className="forge-toolsets-dialog" style={{width:'min(720px,calc(100vw - 32px))'}}>
       <DialogBody>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 14 }}>
-          <InputGroup
-            leftIcon="search"
+        <Typography as="p" typeRole="body" className="forge-toolsets-dialog__intro">Choose the toolsets available to this conversation.</Typography>
+        <div className="forge-toolsets-dialog__search">
+          <TextInput
+            type="search"
+            leftIcon={<Icon name="lucide:search" className="bp6-icon"/>}
+            data-forge-part="input"
+            {...typographyProps('body')}
+            aria-label="Search toolsets"
+            fill
             placeholder="Search toolsets…"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={setQuery}
             disabled={disabled}
           />
         </div>
 
+        {!filtered.length && <Typography as="p" typeRole="body" className="forge-toolsets-dialog__empty">{query ? 'No toolsets match your search. Try a different name.' : 'No toolsets are available.'}</Typography>}
         <div className="bundle-dialog-grid" data-testid="bundle-dialog-grid">
           {filtered.map((b) => {
             const id = normalizeString(b?.id);
@@ -68,16 +81,17 @@ export default function BundlesDialog({
                 <div className="bundle-tile-left">
                   <div className="bundle-tile-icon" aria-hidden="true">{iconText}</div>
                   <div className="bundle-tile-text">
-                    <div className="bundle-tile-title">{label}</div>
-                    <div className="bundle-tile-sub">{toolCount} tool{toolCount === 1 ? '' : 's'}</div>
+                    <Typography typeRole="label" className="bundle-tile-title">{label}</Typography>
+                    <Typography typeRole="metadata" className="bundle-tile-sub">{toolCount} tool{toolCount === 1 ? '' : 's'}</Typography>
                   </div>
                 </div>
-                <Button
-                  minimal
-                  small
+                <SharedDialogButton
+                  variant="ghost"
+                  size="compact"
+                  hideLabel
+                  aria-pressed={isSelected}
                   disabled={disabled}
-                  icon={isSelected ? 'tick' : 'plus'}
-                  intent={isSelected ? 'success' : undefined}
+                  icon={isSelected ? 'lucide:check' : 'lucide:plus'}
                   aria-label={isSelected ? `Remove ${label}` : `Add ${label}`}
                   onClick={() => toggle(id)}
                 />
@@ -89,7 +103,7 @@ export default function BundlesDialog({
       <DialogFooter
         actions={
           <>
-            <Button onClick={onClose} minimal>Close</Button>
+            <SharedDialogButton variant="ghost" onClick={onClose}>Close</SharedDialogButton>
           </>
         }
       />

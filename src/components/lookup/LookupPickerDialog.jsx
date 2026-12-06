@@ -1,13 +1,10 @@
+import Icon from '../Icon.jsx';
+import {TextInput} from '../../packs/blueprint/index.jsx';
+import {typographyProps} from '../Typography.jsx';
+import SharedDialogButton from '../Button.jsx';
+import Dialog from '../Dialog.jsx';
 import React, {useEffect, useId, useRef, useState} from 'react';
-import {
-    Button,
-    Callout,
-    Dialog,
-    DialogBody,
-    DialogFooter,
-    InputGroup,
-    Spinner,
-} from '@blueprintjs/core';
+import {Callout, DialogBody, DialogFooter, Spinner} from '@blueprintjs/core';
 import EmptyState from '../EmptyState.jsx';
 import './LookupPickerDialog.css';
 
@@ -156,24 +153,17 @@ export default function LookupPickerDialog({
             canOutsideClickClose
         >
             <DialogBody>
-                <InputGroup
+                <TextInput
                     inputRef={searchInputRef}
                     type="search"
-                    leftIcon="search"
+                    leftIcon={<Icon name="lucide:search" className="bp6-icon"/>}
+                    data-forge-part="input"
+                    {...typographyProps('body')}
                     value={query}
                     placeholder={searchPlaceholder}
                     aria-label={searchPlaceholder}
                     disabled={disabled}
-                    onChange={(event) => setQuery(event.target.value)}
-                    rightElement={query ? (
-                        <Button
-                            icon="cross"
-                            minimal
-                            aria-label="Clear search"
-                            disabled={disabled}
-                            onClick={() => setQuery('')}
-                        />
-                    ) : undefined}
+                    onChange={setQuery}
                 />
 
                 <div className="forge-lookup-picker__results" aria-live="polite" aria-busy={loading || undefined}>
@@ -191,7 +181,7 @@ export default function LookupPickerDialog({
                     ) : error ? (
                         <Callout intent="danger" icon="error" title="Options could not be loaded" role="alert">
                             <p>{error.message || 'Try the search again.'}</p>
-                            <Button icon="refresh" text="Try again" onClick={() => setRetryVersion((value) => value + 1)} />
+                            <SharedDialogButton variant="ghost" icon="lucide:refresh-cw" onClick={() => setRetryVersion((value) => value + 1)}>Try again</SharedDialogButton>
                         </Callout>
                     ) : visibleRows.length === 0 ? (
                         <EmptyState
@@ -261,8 +251,8 @@ export default function LookupPickerDialog({
             </DialogBody>
             <DialogFooter actions={<>
                 {multiple ? <span role="status">{selectionKeys.length} selected</span> : null}
-                {multiple && typeof onClearSelection === 'function' ? <Button text="Clear selection" disabled={disabled || selectionKeys.length === 0} onClick={onClearSelection} /> : null}
-                <Button text={multiple ? 'Done' : 'Cancel'} onClick={cancel} />
+                {multiple && typeof onClearSelection === 'function' ? <SharedDialogButton variant="ghost" disabled={disabled || selectionKeys.length === 0} onClick={onClearSelection}>Clear selection</SharedDialogButton> : null}
+                <SharedDialogButton variant={multiple?"primary":"ghost"} onClick={cancel}>{multiple ? 'Done' : 'Cancel'}</SharedDialogButton>
             </>} />
         </Dialog>
     );

@@ -1,5 +1,10 @@
+import SelectControl from '../SelectControl.jsx';
+import {typographyProps} from '../Typography.jsx';
+import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
+import {TextInput} from '../../packs/blueprint/index.jsx';
+import SharedRetryButton from '../Button.jsx';
 import React, {useEffect, useId, useState} from 'react';
-import {Button, FormGroup, HTMLSelect, InputGroup} from '@blueprintjs/core';
+import {Button, HTMLSelect} from '@blueprintjs/core';
 import {applyTableColumnPreferences, sanitizeTablePreferences} from '../../core/preferences/tablePreferences.js';
 
 export default function TableViewPresets({model, columns, baseColumns, density, onApply}) {
@@ -21,10 +26,10 @@ export default function TableViewPresets({model, columns, baseColumns, density, 
     };
     return <section className="forge-table-settings__presets" aria-label="Saved views">
         <FormGroup label="Custom views" labelFor={`${fieldId}-view`}>
-            <HTMLSelect id={`${fieldId}-view`} value={selected} onChange={choose} disabled={model.loading}>
+            <SelectControl data-forge-part="input" {...typographyProps('body')} id={`${fieldId}-view`} value={selected} onChange={choose} disabled={model.loading}>
                 <option value="">Current columns</option>
                 {model.views.map(entry => <option key={entry.id} value={String(entry.id)}>{entry.name}</option>)}
-            </HTMLSelect>
+            </SelectControl>
         </FormGroup>
         <div className="forge-table-settings__preset-actions">
             <Button text="Default columns" disabled={model.loading} onClick={() => {
@@ -35,7 +40,7 @@ export default function TableViewPresets({model, columns, baseColumns, density, 
             }}/>
         </div>
         <FormGroup label="View name" labelFor={`${fieldId}-name`}>
-            <InputGroup id={`${fieldId}-name`} value={name} disabled={model.loading} onChange={event => setName(event.target.value)}/>
+            <TextInput {...typographyProps('body')} data-forge-part="input" id={`${fieldId}-name`} value={name} disabled={model.loading} onChange={value => setName(value)}/>
         </FormGroup>
         <div className="forge-table-settings__preset-actions">
             <Button text="Add selection as preset" disabled={model.loading || !model.canSave || name === ''}
@@ -48,7 +53,7 @@ export default function TableViewPresets({model, columns, baseColumns, density, 
         {model.loading && <p role="status">Loading saved views…</p>}
         {model.error && <div role="alert">
             <p>{model.error.message || 'Unable to load saved views.'}</p>
-            <Button text="Retry saved views" onClick={() => model.reload()}/>
+            <SharedRetryButton variant="ghost" onClick={() => model.reload()}>Retry saved views</SharedRetryButton>
         </div>}
     </section>;
 }

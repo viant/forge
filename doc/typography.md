@@ -317,6 +317,15 @@ The host typography browser check covers this cascade with the real stylesheet.
 | DashboardTableContent/Chart | Existing data-driven components. Populated/empty/loading/error table states and chart typography are demonstrated. The opt-in document table supplies quiet headers, flexible columns and editable row details. Remaining table/chart migration and accessibility review stay separate. |
 | Agently shell | Navigation, history, composer docking/transitions and viewer patterns are Agently-owned. Forge owns the shared Chat/Composer recipe described below. |
 
+Use the shared Forge Dialog for table Customize and Filter dialogs, searchable
+lookups, and Toolsets. Side drawers keep their native container and actions while
+using the same field labels, search inputs and buttons. The host and producers
+retain selection, resize, body scroll, filters, saved views and permission
+behavior. Toolsets should expose selection state through the existing named
+toggle and present a clear empty result when the search finds no matches. Queued
+requests open the shared Dialog from the composer. Edit, save and cancel keep
+using the host’s existing queued-turn callback.
+
 An authored `validationError` marks its field `aria-invalid="true"` and links the
 visible error through `aria-errormessage`, including optional fields. The
 semantic error color and message recipe apply in both Light and Dark modes.

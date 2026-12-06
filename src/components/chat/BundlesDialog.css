@@ -1,0 +1,13 @@
+.bp6-dialog.forge-dialog.forge-toolsets-dialog {width:min(720px,calc(100vw - 32px));}
+.forge-toolsets-dialog__intro {margin:0 0 var(--forge-spacing-4,16px);color:var(--forge-text-secondary);}
+.forge-toolsets-dialog__search {margin-bottom:var(--forge-spacing-4,16px);}
+.forge-toolsets-dialog .bundle-dialog-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--forge-spacing-3,12px);}
+.forge-toolsets-dialog .bundle-tile {display:flex;align-items:center;justify-content:space-between;min-width:0;gap:var(--forge-spacing-3,12px);padding:var(--forge-spacing-4,16px);border:1px solid var(--forge-border-color);border-radius:var(--forge-control-radius,8px);background:var(--forge-surface);}
+.forge-toolsets-dialog .bundle-tile.selected {border-color:var(--forge-interaction-color);background:var(--forge-selected-background);}
+.forge-toolsets-dialog .bundle-tile-left {display:flex;align-items:center;min-width:0;gap:var(--forge-spacing-3,12px);}
+.forge-toolsets-dialog .bundle-tile-icon {display:flex;align-items:center;justify-content:center;flex:none;width:var(--forge-control-height,40px);height:var(--forge-control-height,40px);border-radius:var(--forge-control-radius,8px);color:var(--forge-text-secondary);background:var(--forge-surface-subtle);font:inherit;}
+.forge-toolsets-dialog .bundle-tile-text {display:grid;gap:var(--forge-spacing-1,4px);min-width:0;}
+.forge-toolsets-dialog .bundle-tile-title {white-space:normal;overflow-wrap:anywhere;}
+.forge-toolsets-dialog .bundle-tile-sub {color:var(--forge-text-secondary);opacity:1;}
+.forge-toolsets-dialog__empty {padding-block:var(--forge-spacing-5,20px);margin:0;color:var(--forge-text-secondary);}
+@media(max-width:600px) {.forge-toolsets-dialog .bundle-dialog-grid {grid-template-columns:1fr;}}

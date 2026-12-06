@@ -604,6 +604,42 @@ describe('document composer and task discovery', () => {
         expect(host.querySelector('textarea').value).toBe('Next question');
     });
 
+    it('saves the full queued edit through the Chat host and never opens a browser prompt', async () => {
+        const editQueuedTurn = vi.fn();
+        const prompt = vi.fn();
+        vi.stubGlobal('prompt', prompt);
+        const queued = {id: 'next', preview: 'Short preview', content: 'Full queued request'};
+        const conversation = {signals: {form: signal({id: 'test-chat', queuedTurns: [queued]})}};
+        const context = {
+            identity: {windowId: 'test-queue'},
+            signals: {collection: signal([]), control: signal({}), selection: signal(null), message: signal('')},
+            handlers: {chat: {editQueuedTurn}},
+            Context: name => name === 'conversations' ? conversation : null,
+            lookupHandler: name => name === 'chat.renderFeed' ? () => null : undefined,
+        };
+        await render(<ForgeThemeProvider themeId="design-system-2" componentSystem="shared"><ForgeThemeBoundary>
+            <Chat context={context} container={{chat: {appearance: 'document'}}}/>
+        </ForgeThemeBoundary></ForgeThemeProvider>);
+        const openEditor = async () => {
+            await click(host.querySelector('[aria-label="Queued request actions"]'));
+            const edit = [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.trim() === 'Edit');
+            await click(edit);
+            const dialog = document.querySelector('[role="dialog"]');
+            expect(dialog.querySelector('textarea').value).toBe(queued.content);
+            return dialog;
+        };
+        const action = (dialog, label) => [...dialog.querySelectorAll('button')].find(item => item.textContent.trim() === label);
+        let dialog = await openEditor();
+        await change(dialog.querySelector('textarea'), 'Discarded draft');
+        await click(action(dialog, 'Cancel'));
+        expect(editQueuedTurn).not.toHaveBeenCalled();
+        dialog = await openEditor();
+        await change(dialog.querySelector('textarea'), ' Edited queued request ');
+        await click(action(dialog, 'Save changes'));
+        expect(editQueuedTurn).toHaveBeenCalledExactlyOnceWith({context, conversationID: 'test-chat', turnID: 'next', content: 'Edited queued request'});
+        expect(prompt).not.toHaveBeenCalled();
+    });
+
     it('shows every authored task, counts/search/recovery and fills without sending', async () => {
         const tasks = Array.from({length: 16}, (_, i) => ({id: `task-${i}`, categoryId: `group-${i % 5}`, title: `Task ${i}`, description: `Description ${i}`, prompt: `Prompt ${i}`}));
         const categories = Array.from({length: 5}, (_, i) => ({id: `group-${i}`, title: `Group ${i}`}));
