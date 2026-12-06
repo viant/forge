@@ -1,0 +1,107 @@
+/* Reader dialogs share the existing modal and form primitives. The unconverted
+   inline workbench retains ReaderWorkbench.css; these rules own modal interiors. */
+.forge-reader-workbench-dialog .bp6-dialog.forge-dialog.studio-connector-dialog {width:min(680px,calc(100vw - 32px));max-height:calc(100dvh - 32px);}
+.forge-reader-workbench-dialog .bp6-dialog.forge-dialog.studio-column-dialog,
+.forge-reader-workbench-dialog .bp6-dialog.forge-dialog.studio-exposure-dialog,
+.forge-reader-workbench-dialog .bp6-dialog.forge-dialog.studio-acl-dialog {width:min(840px,calc(100vw - 32px));}
+.forge-reader-workbench-dialog .bp6-dialog.forge-dialog.studio-cache-dialog {width:min(1120px,calc(100vw - 32px));height:min(800px,calc(100dvh - 32px));}
+.forge-reader-workbench-dialog .bp6-dialog.forge-dialog.studio-resources-dialog,
+.forge-reader-workbench-dialog .bp6-dialog.forge-dialog.studio-compose-dialog {width:min(960px,calc(100vw - 32px));}
+.forge-reader-workbench-dialog .bp6-dialog.forge-dialog.studio-conflict-dialog {width:min(560px,calc(100vw - 32px));}
+.forge-reader-workbench-dialog .forge-dialog.studio-connector-dialog .forge-dialog__content {overflow:hidden;}
+.forge-reader-workbench-dialog .forge-dialog.studio-connector-dialog .forge-dialog__content > form {flex:1;min-height:0;}
+.forge-reader-workbench-dialog .forge-dialog.studio-connector-dialog .bp6-dialog-body {min-height:0;max-height:none;overflow:auto;}
+.forge-reader-workbench-dialog .forge-dialog.studio-connector-dialog .bp6-dialog-footer-actions > button {max-width:100%;white-space:normal;}
+.forge-reader-workbench-dialog .forge-dialog .bp6-dialog-body :is(p,.studio-muted,.studio-dialog-lead) {font-size:inherit;line-height:inherit;color:var(--forge-text-secondary);}
+.forge-reader-workbench-dialog .forge-dialog .bp6-dialog-body p {margin:0 0 var(--forge-spacing-4,16px);max-width:72ch;}
+.forge-reader-workbench-dialog .forge-dialog .bp6-dialog-body :is(h3,h4) {margin:0 0 var(--forge-spacing-2,8px);color:var(--forge-text);font-family:var(--forge-type-section-family,var(--forge-font-family));font-size:var(--forge-type-section-size,var(--forge-default-type-section-size));font-weight:var(--forge-type-section-weight,var(--forge-default-type-section-weight));line-height:var(--forge-type-section-line-height,var(--forge-default-type-section-line-height));letter-spacing:var(--forge-type-section-letter-spacing,var(--forge-default-type-section-letter-spacing));}
+.forge-reader-workbench-dialog .forge-dialog .bp6-form-group {min-width:0;margin:0 0 var(--forge-spacing-4,16px);}
+.forge-reader-workbench-dialog .forge-dialog .bp6-label {color:var(--forge-text);margin-bottom:var(--forge-spacing-2,8px);}
+.forge-reader-workbench-dialog .forge-dialog .bp6-form-helper-text {margin-top:var(--forge-spacing-2,8px);color:var(--forge-text-secondary);}
+.forge-reader-workbench-dialog .forge-dialog .forge-select-control {display:flex;width:100%;min-width:0;}
+.forge-reader-workbench-dialog .forge-dialog .forge-select-control select {width:100%;min-width:0;text-align:start;}
+.forge-reader-workbench-dialog .forge-dialog .bp6-input-group {min-width:0;}
+.forge-reader-workbench-dialog .forge-dialog .bp6-input {max-width:100%;}
+.forge-reader-workbench-dialog .forge-dialog .studio-form-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 var(--forge-spacing-5,20px);}
+.forge-reader-workbench-dialog .forge-dialog :is(.studio-inspector-actions,.studio-function-form,.studio-warmup-actions,.studio-confirm-actions,.studio-acl-presets .bp6-button-group) {display:flex;flex-wrap:wrap;gap:var(--forge-spacing-2,8px);min-width:0;}
+.forge-reader-workbench-dialog .forge-dialog .studio-inspector-actions {padding:0;margin-bottom:var(--forge-spacing-4,16px);border:0;}
+.forge-reader-workbench-dialog .forge-dialog .studio-function-form > .bp6-input-group {flex:1 1 180px;}
+.forge-reader-workbench-dialog .forge-dialog .studio-code-input {font-family:var(--forge-type-code-family,var(--forge-font-family-monospace));font-size:var(--forge-type-code-size,var(--forge-default-type-code-size));line-height:var(--forge-type-code-line-height,var(--forge-default-type-code-line-height));}
+.forge-reader-workbench-dialog .forge-dialog :is(.studio-column-contract,.studio-column-authoring-section,.studio-resource-section,.studio-skill-editor-panel,.studio-component-settings-section,.studio-exposure-form,.studio-compose-playground,.studio-acl-list,.studio-acl-form) {padding:0;border:0;border-radius:0;box-shadow:none;background:transparent;margin:var(--forge-spacing-6,24px) 0 0;}
+.forge-reader-workbench-dialog .forge-dialog .studio-column-contract {margin-top:0;}
+.forge-reader-workbench-dialog .forge-dialog .studio-column-contract-heading {display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--forge-spacing-3,12px);margin-bottom:var(--forge-spacing-5,20px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-column-contract-heading > div:last-child {display:flex;align-items:center;flex-wrap:wrap;gap:var(--forge-spacing-2,8px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-column-contract-heading p {margin:0;}
+.forge-reader-workbench-dialog .forge-dialog .studio-column-authoring-section {margin-bottom:var(--forge-spacing-5,20px);}
+.forge-reader-workbench-dialog .forge-dialog :is(.studio-current-tags,.studio-dialog-review-actions) {display:flex;flex-wrap:wrap;gap:var(--forge-spacing-2,8px);margin-block:var(--forge-spacing-3,12px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-validation-revision {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--forge-spacing-3,12px);padding:var(--forge-spacing-3,12px) var(--forge-spacing-4,16px);margin-bottom:var(--forge-spacing-4,16px);border:0;border-radius:var(--forge-control-radius,8px);background:var(--forge-surface-subtle);font-weight:inherit;}
+.forge-reader-workbench-dialog .forge-dialog .studio-conflict-impact {padding:0;margin-top:var(--forge-spacing-5,20px);border:0;border-radius:0;background:transparent;color:var(--forge-text-secondary);}
+.forge-reader-workbench-dialog .forge-dialog .studio-impact-panel {color:var(--forge-text-secondary);background:var(--forge-surface-subtle);border-color:var(--forge-border-color);}
+.forge-reader-workbench-dialog .forge-dialog .studio-impact-panel code {color:var(--forge-text);}
+.forge-reader-workbench-dialog .forge-dialog .studio-cache-layout {display:grid;grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr);gap:var(--forge-spacing-6,24px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-cache-configuration {display:grid;gap:var(--forge-spacing-6,24px);min-width:0;}
+.forge-reader-workbench-dialog .forge-dialog .studio-cache-section {margin:0;padding:0;border:0;min-width:0;}
+.forge-reader-workbench-dialog .forge-dialog .studio-cache-section + .studio-cache-section {padding-top:0;}
+.forge-reader-workbench-dialog .forge-dialog .studio-warmup-evidence-panel {align-self:start;min-width:0;padding:var(--forge-spacing-4,16px);border:0;border-radius:var(--forge-radius-surface,12px);background:var(--forge-surface-subtle);}
+.forge-reader-workbench-dialog .forge-dialog .studio-column-table-wrap {border-radius:var(--forge-control-radius,8px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-data-table {font:inherit;}
+.forge-reader-workbench-dialog .forge-dialog .studio-acl-capability-groups {grid-template-columns:1fr;gap:var(--forge-spacing-4,16px);margin-block:var(--forge-spacing-5,20px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-acl-capability-groups fieldset {padding:0;border:0;gap:var(--forge-spacing-3,12px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-acl-capability-groups legend {padding:0;margin-bottom:var(--forge-spacing-3,12px);color:var(--forge-text);font-size:var(--forge-type-label-size,var(--forge-default-type-label-size));font-weight:var(--forge-type-section-weight,var(--forge-default-type-section-weight));}
+.forge-reader-workbench-dialog .forge-dialog .studio-acl-capability-groups .bp6-control {margin:0;min-height:var(--forge-control-height,40px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-acl-effective {font:inherit;color:var(--forge-text-secondary);}
+.forge-reader-workbench-dialog .forge-dialog .studio-acl-entry {padding:var(--forge-spacing-3,12px);border-radius:var(--forge-control-radius,8px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-component-settings-section {display:grid;gap:var(--forge-spacing-3,12px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-component-settings-section .bp6-control {margin:0;}
+.forge-reader-workbench-dialog .forge-dialog .studio-component-settings-section > div:first-child p {margin:0;}
+.forge-reader-workbench-dialog .forge-dialog .studio-exposure-contract {margin-block:var(--forge-spacing-5,20px);background:var(--forge-surface-subtle);border:0;border-radius:var(--forge-control-radius,8px);padding:var(--forge-spacing-4,16px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-resource-tabs > .bp6-tab-list {margin-top:var(--forge-spacing-5,20px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-resource-tabs > .forge-form-panel-tabs__panel > .studio-resource-section {margin-top:0;}
+.forge-reader-workbench-dialog .forge-dialog .studio-resource-section-heading {gap:var(--forge-spacing-3,12px);align-items:center;flex-wrap:wrap;margin-bottom:var(--forge-spacing-4,16px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-resource-list > div {padding:var(--forge-spacing-3,12px);border-radius:var(--forge-control-radius,8px);background:var(--forge-surface);}
+.forge-reader-workbench-dialog .forge-dialog .studio-resource-list .studio-dialog-choice code {white-space:normal;overflow-wrap:anywhere;}
+.forge-reader-workbench-dialog .forge-dialog .studio-resource-list small {font-size:var(--forge-type-metadata-size,var(--forge-default-type-metadata-size));line-height:var(--forge-type-metadata-line-height,var(--forge-default-type-metadata-line-height));}
+.forge-reader-workbench-dialog .forge-dialog .studio-compose-frames {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:var(--forge-spacing-4,16px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-compose-frame {min-width:0;padding:var(--forge-spacing-4,16px);border-color:var(--forge-border-color);border-radius:var(--forge-control-radius,8px);background:var(--forge-surface);}
+.forge-reader-workbench-dialog .forge-dialog .studio-code-editor {overflow:hidden;border:1px solid var(--forge-border-color);border-radius:var(--forge-control-radius,8px);}
+.forge-reader-workbench-dialog .forge-dialog .bp6-dialog-body :is(.bp6-callout,.studio-empty-compact) {margin-bottom:var(--forge-spacing-4,16px);}
+.forge-reader-workbench-dialog .forge-dialog .studio-panel-heading {gap:var(--forge-spacing-3,12px);flex-wrap:wrap;}
+@media(min-width:760px) {
+ .forge-reader-workbench-dialog .forge-dialog.studio-acl-dialog .bp6-dialog-body {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);column-gap:var(--forge-spacing-6,24px);align-items:start;}
+ .forge-reader-workbench-dialog .forge-dialog.studio-acl-dialog .bp6-dialog-body > :is(p,.bp6-callout) {grid-column:1/-1;}
+ .forge-reader-workbench-dialog .forge-dialog .studio-acl-list,.forge-reader-workbench-dialog .forge-dialog .studio-acl-form {margin-top:0;}
+}
+@media(max-width:960px) {
+ .forge-reader-workbench-dialog .forge-dialog .studio-cache-layout {grid-template-columns:1fr;}
+}
+@media(max-width:600px) {
+ .forge-reader-workbench-dialog .forge-dialog .studio-form-grid {grid-template-columns:1fr;gap:0;}
+ .forge-reader-workbench-dialog .forge-dialog .studio-column-contract-heading > div:last-child {width:100%;}
+ .forge-reader-workbench-dialog .forge-dialog .studio-function-form > :is(.bp6-input-group,.forge-button) {flex-basis:100%;}
+ .forge-reader-workbench-dialog .forge-dialog .studio-exposure-contract {grid-template-columns:1fr;}
+ .forge-reader-workbench-dialog .forge-dialog .studio-exposure-contract > div {grid-column:auto;}
+ .forge-reader-workbench-dialog .forge-dialog .studio-exposure-contract code {white-space:normal;overflow-wrap:anywhere;}
+ .forge-reader-workbench-dialog .forge-dialog .studio-resource-list > div {flex-direction:column;align-items:stretch;}
+ .forge-reader-workbench-dialog .forge-dialog .studio-resource-list > div > .bp6-button-group {align-self:flex-end;}
+}
+
+.forge-reader-workbench-dialog .forge-dialog .studio-destructive-action.forge-button {color:var(--forge-status-danger-foreground);}
+.forge-reader-workbench-dialog .forge-dialog .studio-resource-list code {padding:0;border:0;background:transparent;box-shadow:none;font-size:var(--forge-type-code-size,var(--forge-default-type-code-size));line-height:var(--forge-type-code-line-height,var(--forge-default-type-code-line-height));}
+.forge-reader-workbench-dialog .forge-dialog .studio-warmup-evidence-panel .studio-warmup-run {padding:0;border:0;background:transparent;box-shadow:none;}
+
+.forge-reader-workbench-dialog .forge-dialog .studio-function-form {align-items:flex-end;}
+.forge-reader-workbench-dialog .forge-dialog .studio-function-form > .bp6-form-group {flex:1 1 180px;margin-bottom:0;}
+@media(max-width:600px) {.forge-reader-workbench-dialog .forge-dialog .studio-function-form > .bp6-form-group {flex-basis:100%;}}
+
+/* Multiline row actions reuse Ghost Button. Only the content layout differs. */
+.forge-reader-workbench-dialog .forge-dialog .studio-dialog-choice.forge-button {
+ display:grid;min-width:0;height:auto !important;white-space:normal;text-align:start;
+ gap:var(--forge-spacing-1,4px);justify-content:start;
+}
+.forge-reader-workbench-dialog .forge-dialog .studio-warmup-history > .studio-dialog-choice {grid-template-columns:auto minmax(0,1fr);width:100%;}
+.forge-reader-workbench-dialog .forge-dialog .studio-resource-list > div > .studio-dialog-choice {flex:1;}
+.forge-reader-workbench-dialog .forge-dialog .studio-dialog-choice small {font-size:var(--forge-type-metadata-size,var(--forge-default-type-metadata-size));line-height:var(--forge-type-metadata-line-height,var(--forge-default-type-metadata-line-height));color:var(--forge-text-secondary);}
+.forge-reader-workbench-dialog .forge-dialog .studio-cell-button.studio-dialog-choice {width:100%;}
+.forge-reader-workbench-dialog .forge-dialog .studio-warmup-history > .studio-dialog-choice[aria-pressed="true"] {background:var(--forge-selected-background);}
+.forge-reader-workbench-dialog .forge-dialog .studio-switch-field {display:flex;align-items:center;gap:var(--forge-spacing-3,12px);min-height:var(--forge-control-height,40px);margin:0;color:var(--forge-text);cursor:pointer;}
+.forge-reader-workbench-dialog .forge-dialog .studio-switch-field > span {min-width:0;overflow-wrap:anywhere;}

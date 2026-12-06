@@ -242,16 +242,16 @@ it('shows producer resolution diagnostics and retries inspection without resetti
  expect(effectiveSection().textContent).not.toContain('No effective warmup plans');
  await click(inlineDetails().querySelector('summary'));
  const input=document.querySelector('#warmup-cases');await act(async()=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'Region=unsaved');input.dispatchEvent(new Event('input',{bubbles:true}));});
- await click([...effectiveSection().querySelectorAll('button')].find(button=>button.textContent==='Retry'));
+ await click([...effectiveSection().querySelectorAll('button')].find(button=>button.textContent==='Try again'));
  expect(inspect).toHaveBeenCalledTimes(2);expect(inspect).toHaveBeenLastCalledWith('reader',2,{discoverColumns:false,includePreviewInput:false,includeEffectiveWarmup:true});
  expect(effectiveSection().querySelectorAll('tbody tr')).toHaveLength(2);expect(input.value).toBe('Region=unsaved');
  expect(onApply).not.toHaveBeenCalled();expect(onWarmup).not.toHaveBeenCalled();
 });
 
-it('retains transport failures as unavailable inspection with Retry',async()=>{
+it('retains transport failures as unavailable inspection with a retry action',async()=>{
  await mountMetadata({inspect:vi.fn().mockRejectedValue(new Error('Inspection connection failed'))});
  expect(document.body.textContent).toContain('Inspection connection failed');expect(effectiveSection().textContent).toContain('unavailable');
- expect([...effectiveSection().querySelectorAll('button')].some(button=>button.textContent==='Retry')).toBe(true);
+ expect([...effectiveSection().querySelectorAll('button')].some(button=>button.textContent==='Try again')).toBe(true);
  expect(runButton().disabled).toBe(false);
 });
 
@@ -412,7 +412,7 @@ it.each([{functions:undefined},{functions:[...referencedRoot.functions, {...refe
 it('keeps a missing warmup projection with native diagnostics distinct from an empty resolved list',async()=>{
  const inspect=vi.fn().mockResolvedValueOnce({version,diagnostics:[{code:'warmup_inspection_unavailable',message:'Native warmup resolution was denied.'}]}).mockResolvedValue({version,effectiveWarmup:effective({targets:[]})});
  const {onWarmup,onApply}=await mountMetadata({inspect});expect(effectiveSection().textContent).toContain('Native warmup resolution was denied.');expect(effectiveSection().textContent).toContain('unavailable');expect(effectiveSection().textContent).not.toContain('No effective warmup plans');
- await click(byText('Retry'));expect(effectiveSection().textContent).toContain('No effective warmup plans');expect(onWarmup).not.toHaveBeenCalled();expect(onApply).not.toHaveBeenCalled();
+ await click(byText('Try again'));expect(effectiveSection().textContent).toContain('No effective warmup plans');expect(onWarmup).not.toHaveBeenCalled();expect(onApply).not.toHaveBeenCalled();
 });
 
 // Independently authored persisted evidence. Shared names intentionally repeat;

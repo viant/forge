@@ -1,18 +1,10 @@
+import SharedDialogButton from '../Button.jsx';
+import Dialog from '../Dialog.jsx';
 import Popover from '../Popover.jsx';
 import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
 import {getWidget} from '../../runtime/widgetRegistry.js';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {
-    Button,
-    Dialog,
-    DialogBody,
-    DialogFooter,
-    Icon,
-    Menu,
-    MenuItem,
-    Spinner,
-    Tag,
-} from "@blueprintjs/core";
+import {Button, DialogBody, DialogFooter, Icon, Menu, MenuItem, Spinner, Tag} from "@blueprintjs/core";
 import {
     buildReportBuilderExportArtifactDownload,
     isReportBuilderExportJobTerminal,
@@ -625,8 +617,8 @@ export default function ReportCatalog({container, context}) {
                 <DialogFooter
                     actions={(
                         <>
-                            <Button onClick={() => setRenameTarget(null)}>Cancel</Button>
-                            <Button intent="primary" onClick={renameReport} disabled={!normalizeString(renameValue)}>Rename</Button>
+                            <SharedDialogButton variant="ghost" onClick={() => setRenameTarget(null)}>Cancel</SharedDialogButton>
+                            <SharedDialogButton variant="primary" onClick={renameReport} disabled={!normalizeString(renameValue)}>Rename</SharedDialogButton>
                         </>
                     )}
                 />
@@ -643,8 +635,8 @@ export default function ReportCatalog({container, context}) {
                 <DialogFooter
                     actions={(
                         <>
-                            <Button onClick={() => setRangeTarget(null)}>Cancel</Button>
-                            <Button intent="primary" icon="play" onClick={runRange} disabled={!rangeFrom || !rangeTo || rangeFrom > rangeTo}>Run report</Button>
+                            <SharedDialogButton variant="ghost" onClick={() => setRangeTarget(null)}>Cancel</SharedDialogButton>
+                            <SharedDialogButton variant="primary" icon="play" onClick={runRange} disabled={!rangeFrom || !rangeTo || rangeFrom > rangeTo}>Run report</SharedDialogButton>
                         </>
                     )}
                 />
@@ -663,8 +655,8 @@ export default function ReportCatalog({container, context}) {
                 <DialogFooter
                     actions={(
                         <>
-                            <Button onClick={() => setDeleteTarget(null)}>Cancel</Button>
-                            <Button intent="danger" icon="trash" onClick={deleteReport}>Archive report</Button>
+                            <SharedDialogButton variant="ghost" onClick={() => setDeleteTarget(null)}>Cancel</SharedDialogButton>
+                            <SharedDialogButton variant="danger" icon="trash" onClick={deleteReport}>Archive report</SharedDialogButton>
                         </>
                     )}
                 />

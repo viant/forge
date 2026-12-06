@@ -1,21 +1,13 @@
+import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
+import {typographyProps} from '../Typography.jsx';
+import {TextInput} from '../../packs/blueprint/index.jsx';
+import SwitchControl from '../SwitchControl.jsx';
+import Icon from '../Icon.jsx';
+import SelectControl from '../SelectControl.jsx';
+import SharedDialogButton from '../Button.jsx';
 import {WorkbenchDialog as Dialog} from './WorkbenchMutationContext.jsx';
 import React, { useEffect, useState } from 'react';
-import {
-  Button,
-  Callout,
-  Code,
-  Dialog as BlueprintDialog,
-  DialogBody,
-  DialogFooter,
-  FormGroup,
-  HTMLSelect,
-  Icon,
-  InputGroup,
-  Spinner,
-  Switch,
-  Tag,
-  TextArea,
-} from '@blueprintjs/core';
+import {Callout, Code, DialogBody, DialogFooter, Spinner, Tag, TextArea} from '@blueprintjs/core';
 import {
   baseRoute,
   componentSettingsOperation,
@@ -138,21 +130,21 @@ export function ReaderExposureDialog({ isOpen, readOnly = false, onCache, api, s
       <form onSubmit={submit}>
         <DialogBody className="studio-connector-dialog-body">
           {readOnly && <Callout compact>Create an editable draft to change these settings.</Callout>}
-          {onCache && <Button icon="database" onClick={onCache}>Cache &amp; warmup</Button>}
+          {onCache && <SharedDialogButton variant="secondary" icon="database" onClick={onCache}>Cache &amp; warmup</SharedDialogButton>}
           <fieldset disabled={readOnly || saving} style={{border:0,padding:0,margin:0,minWidth:0}}>
-          <p className="studio-dialog-lead">Manage the component identity, connector, analytics behavior, and MCP exposure in one place. View SQL and column contracts remain scoped to their selected view.</p>
+          <p className="studio-dialog-lead">Manage the component identity, connector, analytics and MCP exposure. Edit SQL and column contracts in the relevant view.</p>
           {error && <Callout intent="danger" role="alert" className="studio-dialog-callout">{error}</Callout>}
 
           <section className="studio-component-settings-section" aria-labelledby="component-identity-title">
             <div><h3 id="component-identity-title">Component</h3><p>Catalog identity and the active connector used by this versioned reader.</p></div>
-            <FormGroup label="Component name" labelFor="component-title" required><InputGroup id="component-title" value={title} onChange={(event)=>setTitle(event.target.value)} disabled={saving}/></FormGroup>
-            <FormGroup label="Connector" labelFor="component-connector" helperText="Changing the connector updates the versioned Datly connector setting and the component catalog together." required>{loadingConnectors?<Spinner size={20}/>:<HTMLSelect id="component-connector" value={connector} onChange={(event)=>setConnector(event.target.value)} fill disabled={saving}><option value="">Select an active connector</option>{connectors.map((item)=><option key={item.name} value={item.name}>{item.name} · {item.driver}</option>)}</HTMLSelect>}</FormGroup>
-            <FormGroup label="Description" labelFor="component-description"><TextArea id="component-description" value={componentDescription} onChange={(event)=>setComponentDescription(event.target.value)} fill rows={2} disabled={saving}/></FormGroup>
+            <FormGroup label="Component name" labelFor="component-title" required><TextInput {...typographyProps('body')} data-forge-part="input" id="component-title" value={title} onChange={(value) =>setTitle(value)} disabled={saving}/></FormGroup>
+            <FormGroup label="Connector" labelFor="component-connector" helperText="Changing the connector updates the versioned Datly connector setting and the component catalog together." required>{loadingConnectors?<Spinner size={20}/>:<SelectControl {...typographyProps('body')} data-forge-part="input" id="component-connector" value={connector} onChange={(event)=>setConnector(event.target.value)}  disabled={saving}><option value="">Select an active connector</option>{connectors.map((item)=><option key={item.name} value={item.name}>{item.name} · {item.driver}</option>)}</SelectControl>}</FormGroup>
+            <FormGroup label="Description" labelFor="component-description"><TextArea className="forge-textarea forge-textarea--resizable" {...typographyProps('body')} data-forge-part="input" id="component-description" value={componentDescription} onChange={(event)=>setComponentDescription(event.target.value)} fill rows={2} disabled={saving}/></FormGroup>
           </section>
 
           <section className="studio-exposure-contract" aria-label="Compiled route contract">
             <div>
-              <Icon icon="link" />
+              <Icon name="lucide:link" />
               <span>HTTP route</span>
             </div>
             <Code>{route ? `${route.method} ${route.path}` : 'No compiled route'}</Code>
@@ -163,58 +155,53 @@ export function ReaderExposureDialog({ isOpen, readOnly = false, onCache, api, s
 
           <section className="studio-component-settings-section" aria-labelledby="analytics-settings-title">
             <div><h3 id="analytics-settings-title">Analytics</h3><p>Cube validation and bounded composition apply to the complete reader component.</p></div>
-            <Switch checked={cubeEnabled} label="Enable cube" onChange={(event) => { const checked = event.target.checked; setCubeEnabled(checked); if (!checked) setComposeEnabled(false); }} disabled={saving}/>
-            <Switch checked={fieldSelection} label="Allow field selection" onChange={(event)=>{setFieldSelection(event.target.checked);setFieldSelectionChanged(true);}} disabled={saving}/>
-            <Switch checked={allowLimit} label="Allow result limit" onChange={event=>{setAllowLimit(event.target.checked);setLimitChanged(true);}} disabled={saving}/>
-            <Switch checked={allowOffset} label="Allow result offset" onChange={event=>{setAllowOffset(event.target.checked);setOffsetChanged(true);}} disabled={saving}/>
+            <label className="studio-switch-field"><SwitchControl value={cubeEnabled} aria-label="Enable cube" onChange={(value) => { const checked = value; setCubeEnabled(checked); if (!checked) setComposeEnabled(false); }} disabled={saving}/><span>Enable cube</span></label>
+            <label className="studio-switch-field"><SwitchControl value={fieldSelection} aria-label="Allow field selection" onChange={(value)=>{setFieldSelection(value);setFieldSelectionChanged(true);}} disabled={saving}/><span>Allow field selection</span></label>
+            <label className="studio-switch-field"><SwitchControl value={allowLimit} aria-label="Allow result limit" onChange={value=>{setAllowLimit(value);setLimitChanged(true);}} disabled={saving}/><span>Allow result limit</span></label>
+            <label className="studio-switch-field"><SwitchControl value={allowOffset} aria-label="Allow result offset" onChange={value=>{setAllowOffset(value);setOffsetChanged(true);}} disabled={saving}/><span>Allow result offset</span></label>
             {cubeEnabled && !fieldSelection && <Callout compact intent="warning">Enable field selection to preview selected cube dimensions and measures. This also permits field selection on the source reader.</Callout>}
-            {cubeEnabled && <Switch checked={visibility !== 'internal' && cubeMCP} label="Expose cube as an MCP tool" onChange={(event)=>setCubeMCP(event.target.checked)} disabled={saving || visibility === 'internal'}/>}
-            <Switch checked={composeEnabled} label="Enable cube composition" onChange={(event) => setComposeEnabled(event.target.checked)} disabled={saving || !cubeEnabled}/>
-            {composeEnabled && <div className="studio-component-settings-details"><div className="studio-form-grid"><FormGroup label="Maximum cubes" labelFor="compose-max-cubes"><InputGroup id="compose-max-cubes" value={maxCubes} onChange={(event) => setMaxCubes(event.target.value)} inputMode="numeric" disabled={saving}/></FormGroup><FormGroup label="Maximum result rows" labelFor="compose-max-limit"><InputGroup id="compose-max-limit" value={maxLimit} onChange={(event) => setMaxLimit(event.target.value)} inputMode="numeric" disabled={saving}/></FormGroup></div><FormGroup label="Timeout (ms)" labelFor="compose-timeout"><InputGroup id="compose-timeout" value={timeout} onChange={(event) => setTimeoutMs(event.target.value)} inputMode="numeric" disabled={saving}/></FormGroup><Switch checked={visibility !== 'internal' && composeMCP} label="Expose composition as an MCP tool" onChange={(event) => setComposeMCP(event.target.checked)} disabled={saving}/></div>}
+            {cubeEnabled && <label className="studio-switch-field"><SwitchControl value={visibility !== 'internal' && cubeMCP} aria-label="Expose cube as an MCP tool" onChange={(value)=>setCubeMCP(value)} disabled={saving || visibility === 'internal'}/><span>Expose cube as an MCP tool</span></label>}
+            <label className="studio-switch-field"><SwitchControl value={composeEnabled} aria-label="Enable cube composition" onChange={(value) => setComposeEnabled(value)} disabled={saving || !cubeEnabled}/><span>Enable cube composition</span></label>
+            {composeEnabled && <div className="studio-component-settings-details"><div className="studio-form-grid"><FormGroup label="Maximum cubes" labelFor="compose-max-cubes"><TextInput {...typographyProps('body')} data-forge-part="input" id="compose-max-cubes" value={maxCubes} onChange={(value) => setMaxCubes(value)} inputMode="numeric" disabled={saving}/></FormGroup><FormGroup label="Maximum result rows" labelFor="compose-max-limit"><TextInput {...typographyProps('body')} data-forge-part="input" id="compose-max-limit" value={maxLimit} onChange={(value) => setMaxLimit(value)} inputMode="numeric" disabled={saving}/></FormGroup></div><FormGroup label="Timeout (ms)" labelFor="compose-timeout"><TextInput {...typographyProps('body')} data-forge-part="input" id="compose-timeout" value={timeout} onChange={(value) => setTimeoutMs(value)} inputMode="numeric" disabled={saving}/></FormGroup><label className="studio-switch-field"><SwitchControl value={visibility !== 'internal' && composeMCP} aria-label="Expose composition as an MCP tool" onChange={(value) => setComposeMCP(value)} disabled={saving}/><span>Expose composition as an MCP tool</span></label></div>}
           </section>
 
           <section className="studio-component-settings-section" aria-labelledby="mcp-settings-title">
             <div><h3 id="mcp-settings-title">MCP reader tool</h3><p>The named tool reuses this route’s typed input, authorization predicates, output contract, and connector bindings.</p></div>
 
-          <Switch
-            checked={enabled}
-            label="Enable MCP tool"
-            onChange={(event) => setEnabled(event.target.checked)}
-            disabled={saving || !route || visibility !== 'public'}
-          />
+          <label className="studio-switch-field"><SwitchControl value={enabled} aria-label="Enable MCP tool" onChange={(value) => setEnabled(value)} disabled={saving || !route || visibility !== 'public'}/><span>Enable MCP tool</span></label>
 
           <FormGroup label="Route visibility" labelFor="route-visibility" helperText="Public enables HTTP routing. Authentication and authorization still apply. Internal exposes neither HTTP nor MCP; MCP only excludes HTTP.">
-            <HTMLSelect id="route-visibility" value={visibility} onChange={event => {const value=event.target.value;setVisibility(value);if(value==='internal')setEnabled(false);if(value==='mcp-only')setEnabled(true);}} disabled={saving || !route}>
+            <SelectControl {...typographyProps('body')} data-forge-part="input" id="route-visibility" value={visibility} onChange={event => {const value=event.target.value;setVisibility(value);if(value==='internal')setEnabled(false);if(value==='mcp-only')setEnabled(true);}} disabled={saving || !route}>
               <option value="internal">Internal</option><option value="public">Public HTTP route</option><option value="mcp-only">MCP only</option>
-            </HTMLSelect>
+            </SelectControl>
           </FormGroup>
 
           {enabled && (
             <div className="studio-exposure-form">
               <FormGroup label="Canonical MCP tool name" labelFor="mcp-tool-name" required helperText={`System-wide public identity. The component service requires the owner prefix ${report?.ownerPackage ?? ''}; Cube and CubeCompose names are reserved automatically.`}>
-                <InputGroup
+                <TextInput {...typographyProps('body')} data-forge-part="input"
                   id="mcp-tool-name"
                   value={name}
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(value) => setName(value)}
                   onBlur={() => setName(canonicalMCPName(name))}
                   disabled={saving}
                   autoComplete="off"
                 />
               </FormGroup>
               <FormGroup label="Description" labelFor="mcp-description" helperText={`${description.trim().length}/512 characters`}>
-                <InputGroup
+                <TextInput {...typographyProps('body')} data-forge-part="input"
                   id="mcp-description"
                   value={description}
-                  onChange={(event) => setDescription(event.target.value)}
+                  onChange={(value) => setDescription(value)}
                   disabled={saving}
                 />
               </FormGroup>
               <FormGroup label="Description resource" labelFor="mcp-description-path" helperText="Optional relative path to a versioned documentation resource. Publication fails if the resource is unavailable.">
-                <InputGroup
+                <TextInput {...typographyProps('body')} data-forge-part="input"
                   id="mcp-description-path"
                   placeholder="docs/vendor-summary.md"
                   value={descriptionPath}
-                  onChange={(event) => setDescriptionPath(event.target.value)}
+                  onChange={(value) => setDescriptionPath(value)}
                   disabled={saving}
                   autoComplete="off"
                 />
@@ -228,10 +215,10 @@ export function ReaderExposureDialog({ isOpen, readOnly = false, onCache, api, s
         </DialogBody>
         <DialogFooter actions={(
           <>
-            <Button onClick={onClose} disabled={saving}>Cancel</Button>
-            <Button type="submit" intent="primary" icon="floppy-disk" loading={saving} disabled={readOnly || !route || loadingConnectors}>
+            <SharedDialogButton variant="ghost" onClick={onClose} disabled={saving}>Cancel</SharedDialogButton>
+            <SharedDialogButton variant="primary" type="submit" icon="floppy-disk" loading={saving} disabled={readOnly || !route || loadingConnectors}>
               Save component
-            </Button>
+            </SharedDialogButton>
           </>
         )} />
       </form>

@@ -1,9 +1,10 @@
+import {Alert} from './Dialog.jsx';
 import WorkspaceRuntimeSurface from './WorkspaceRuntimeSurface.jsx';
 import {registerControlActions,invalidateControlActionState,isLiveControlVisible} from '../core/ui/controlActions.js';
 import {WindowContentMount, PersistentWindowContent} from './WindowContentMount.jsx';
 import React, {useState, useCallback, useEffect, useRef} from 'react';
 import {useSignals} from '@preact/signals-react/runtime';
-import {Card, Alert} from '@blueprintjs/core';
+import {Card} from '@blueprintjs/core';
 import {getWindowContext} from '../core/context/registry.js';
 import {windowCloseDecision, preventDirtyWindowUnload} from './windowCloseDecision.js';
 import WindowContent from './WindowContent';

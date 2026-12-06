@@ -458,7 +458,7 @@ export function DateRangePresetInput({
                     style={{width:'100%',justifyContent:'space-between'}}>{triggerLabel}</Button>
             </Popover> : <>
                 <Button ref={triggerRef} type="button" rightIcon={open ? 'chevron-up' : 'chevron-down'} aria-haspopup="dialog" aria-expanded={open} disabled={readOnly || disabled} title={triggerLabel} onClick={toggleOpen} style={{width:'100%',justifyContent:'space-between'}}>{triggerLabel}</Button>
-                {open && typeof document !== 'undefined' ? createPortal(panel,document.body) : null}
+                {open && typeof document !== 'undefined' ? createPortal(panel,theme?.portalContainer || document.body) : null}
             </>}
             {controlled && presetPending && <span role="status">Resolving date preset…</span>}
             {presetRequestError && <span role="alert">{presetRequestError}</span>}

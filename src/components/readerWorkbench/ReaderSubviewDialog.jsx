@@ -1,6 +1,11 @@
+import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
+import {typographyProps} from '../Typography.jsx';
+import {TextInput} from '../../packs/blueprint/index.jsx';
+import SelectControl from '../SelectControl.jsx';
+import SharedDialogButton from '../Button.jsx';
 import {WorkbenchDialog as Dialog} from './WorkbenchMutationContext.jsx';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Button, Callout, Dialog as BlueprintDialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup } from '@blueprintjs/core';
+import {Callout, DialogBody, DialogFooter} from '@blueprintjs/core';
 import { LazyEditor as Editor } from './LazyEditor.jsx';
 
 export function ReaderSubviewDialog({ isOpen, structure, initialParent = '', onClose, onApply }) {
@@ -11,7 +16,7 @@ export function ReaderSubviewDialog({ isOpen, structure, initialParent = '', onC
   const parentDefault = useMemo(() => views[0]?.name ?? '', [views]);
 
   useEffect(() => { if (isOpen) { setDraft({ name: '', kind: 'subview', parent: initialParent || parentDefault, sql: '', on: '' }); setSaving(false); setError(''); } }, [isOpen, parentDefault, initialParent]);
-  const update = (name) => (event) => setDraft((current) => ({ ...current, [name]: event.target.value }));
+  const update = (name, value) => setDraft(current => ({ ...current, [name]: value }));
   const submit = async (event) => {
     event.preventDefault();
     const joined = draft.kind === 'subview';
@@ -31,17 +36,17 @@ export function ReaderSubviewDialog({ isOpen, structure, initialParent = '', onC
   return <Dialog portalClassName="forge-reader-workbench-dialog" className="studio-connector-dialog studio-subview-dialog" isOpen={isOpen} onClose={onClose} title="Add view" icon="git-branch" canOutsideClickClose={!saving}>
     <form onSubmit={submit}>
       <DialogBody className="studio-connector-dialog-body">
-        <p className="studio-dialog-lead">Create a regular joined subview or a query-derived output. Datly compiles the typed relation before the version is updated.</p>
+        <p className="studio-dialog-lead">Add a joined subview or a query-derived output. Datly compiles the typed relation before updating the version.</p>
         {error && <Callout intent="danger" role="alert" style={{ marginBottom: 14 }}>{error}</Callout>}
         <div className="studio-form-grid">
-          <FormGroup label="View name" labelFor="subview-name" helperText="Stable DQL view identifier." required><InputGroup id="subview-name" value={draft.name} onChange={update('name')} placeholder={joined?'contacts':'totals'} autoFocus disabled={saving} /></FormGroup>
-          <FormGroup label="View type" labelFor="subview-kind" required><HTMLSelect id="subview-kind" value={draft.kind} onChange={update('kind')} fill disabled={saving}><option value="subview">Regular join</option><option value="derived">Derived view</option></HTMLSelect></FormGroup>
+          <FormGroup label="View name" labelFor="subview-name" helperText="Stable DQL view identifier." required><TextInput {...typographyProps('body')} data-forge-part="input" id="subview-name" value={draft.name} onChange={value => update('name', value)} placeholder={joined?'contacts':'totals'} autoFocus disabled={saving} /></FormGroup>
+          <FormGroup label="View type" labelFor="subview-kind" required><SelectControl {...typographyProps('body')} data-forge-part="input" id="subview-kind" value={draft.kind} onChange={event => update('kind', event.target.value)}  disabled={saving}><option value="subview">Regular join</option><option value="derived">Derived view</option></SelectControl></FormGroup>
         </div>
-        <FormGroup label={joined?'Parent view':'Root view'} labelFor="subview-parent" required><HTMLSelect id="subview-parent" value={joined?draft.parent:parentDefault} onChange={update('parent')} fill disabled={saving||!joined}>{views.map((view,index) => <option key={view.name} value={view.name} disabled={!joined&&index!==0}>{view.name}</option>)}</HTMLSelect></FormGroup>
+        <FormGroup label={joined?'Parent view':'Root view'} labelFor="subview-parent" required><SelectControl {...typographyProps('body')} data-forge-part="input" id="subview-parent" value={joined?draft.parent:parentDefault} onChange={event => update('parent', event.target.value)}  disabled={saving||!joined}>{views.map((view,index) => <option key={view.name} value={view.name} disabled={!joined&&index!==0}>{view.name}</option>)}</SelectControl></FormGroup>
         <FormGroup label={joined?'Subview SQL':'Derived SQL'} labelFor="subview-sql" helperText={joined?'One inner-view query; test it before applying the relation.':'A typed output query such as totals or bounds; it is not joined into each root row.'} required><div id="subview-sql" className="studio-code-editor"><Editor ariaLabel={joined?'Subview SQL source':'Derived SQL source'} value={draft.sql} onChange={(value)=>setDraft((current)=>({...current,sql:value}))} language="sql" height="180px" readOnly={saving}/></div></FormGroup>
-        {joined && <FormGroup label="Relation keys" labelFor="subview-on" helperText="Use complete parent/child keys, for example contacts.VENDOR_ID=vendor.ID." required><InputGroup id="subview-on" value={draft.on} onChange={update('on')} placeholder="contacts.VENDOR_ID=vendor.ID" disabled={saving} /></FormGroup>}
+        {joined && <FormGroup label="Relation keys" labelFor="subview-on" helperText="Use complete parent/child keys, for example contacts.VENDOR_ID=vendor.ID." required><TextInput {...typographyProps('body')} data-forge-part="input" id="subview-on" value={draft.on} onChange={value => update('on', value)} placeholder="contacts.VENDOR_ID=vendor.ID" disabled={saving} /></FormGroup>}
       </DialogBody>
-      <DialogFooter actions={<><Button onClick={onClose} disabled={saving}>Cancel</Button><Button type="submit" intent="primary" loading={saving}>Add {joined?'joined view':'derived view'}</Button></>} />
+      <DialogFooter actions={<><SharedDialogButton variant="ghost" onClick={onClose} disabled={saving}>Cancel</SharedDialogButton><SharedDialogButton variant="primary" type="submit" loading={saving}>Add {joined?'joined view':'derived view'}</SharedDialogButton></>} />
     </form>
   </Dialog>;
 }

@@ -1,7 +1,8 @@
+import {Alert} from '../Dialog.jsx';
 import {useRegisteredControlActions} from '../../runtime/useRegisteredControlActions.js';
 import {isLiveControlVisible} from '../../core/ui/controlActions.js';
 import React from 'react';
-import {Alert, Button} from '@blueprintjs/core';
+import {Button} from '@blueprintjs/core';
 import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
 import {executeCommand, getMutationCommandState, resetMutationCommandState, subscribeMutationCommand} from './primitiveMutation.js';
 import {usePredicateSignals} from './usePredicateSignals.js';

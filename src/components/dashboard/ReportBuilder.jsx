@@ -1,3 +1,4 @@
+import Dialog, {Alert as SharedAlert} from '../Dialog.jsx';
 import {readVisibleReport} from "../../core/ui/reportVisible.js";
 import Popover from '../Popover.jsx';
 import {updateReportChartTableSwitch} from '../../reporting/reportViewerSettings.js';
@@ -28,7 +29,7 @@ import {
 } from "./reportBuilderDatasourceDispatch.js";
 import ReportBuilderManualRunControl from "./ReportBuilderManualRunControl.jsx";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Button, Dialog, Icon, Menu, MenuDivider, MenuItem, Tooltip } from "@blueprintjs/core";
+import {Button, Icon, Menu, MenuDivider, MenuItem, Tooltip} from "@blueprintjs/core";
 import { useSignals } from "@preact/signals-react/runtime";
 
 import Chart from "../Chart.jsx";
@@ -13431,15 +13432,17 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         closeReportDocumentShellPanels();
         return true;
     }, [applyDocumentTemplate, closeReportDocumentShellPanels]);
+    const [pendingConfirmation, setPendingConfirmation] = useState(null);
     const confirmResetReportDocumentToBlank = React.useCallback(() => {
-        if (typeof window?.confirm === "function") {
-            const confirmed = window.confirm("Reset this report to blank? This removes the current report layout and blocks.");
-            if (!confirmed) {
-                return false;
-            }
-        }
-        return resetReportDocumentToBlank();
-    }, [resetReportDocumentToBlank]);
+        setPendingConfirmation({
+            action: "reset",
+            title: "Reset report?",
+            message: "Reset this report to blank? This removes the current report layout and blocks.",
+            confirmText: "Reset report",
+            reportState: state,
+            reportDefinitionSignature: currentReportDefinitionSignature,
+        });
+    }, [state, currentReportDefinitionSignature]);
     const requestedReportStarterId = useMemo(
         () => resolveAutoAppliedReportStarterId({
             requestedReportStarterId: hostedReportStarterId,
@@ -18713,10 +18716,15 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                                 intent="danger"
                                                 icon="trash"
                                                 onClick={() => {
-                                                    if (typeof window?.confirm === "function" && !window.confirm(`Remove ${inspectedReportDataSourceDetails.title}?`)) {
-                                                        return;
-                                                    }
-                                                    removeStaticDataset(inspectedReportDataSourceDetails.sourceCardId);
+                                                    setPendingConfirmation({
+                                                        action: "removeSource",
+                                                        title: `Remove ${inspectedReportDataSourceDetails.title}?`,
+                                                        message: "Remove this data source from the report?",
+                                                        confirmText: "Remove",
+                                                        sourceId: inspectedReportDataSourceDetails.sourceCardId,
+                                                        reportState: state,
+                                                        reportDefinitionSignature: currentReportDefinitionSignature,
+                                                    });
                                                 }}
                                             >
                                                 Remove
@@ -21224,6 +21232,28 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         data-report-builder-left-rail-width={compactMode ? "" : `${resolvedLeftRailWidthPercent.toFixed(2)}%`}
         data-report-builder-compact={compactMode ? "true" : "false"}
         data-report-builder-embedded={embeddedMode ? "true" : undefined}>
+            <SharedAlert
+                isOpen={Boolean(pendingConfirmation)}
+                title={pendingConfirmation?.title}
+                intent="danger"
+                cancelButtonText="Cancel"
+                confirmButtonText={pendingConfirmation?.confirmText}
+                onCancel={() => setPendingConfirmation(null)}
+                onConfirm={() => {
+                    setPendingConfirmation(null);
+                    if (!pendingConfirmation || pendingConfirmation.reportState !== state
+                        || pendingConfirmation.reportDefinitionSignature !== currentReportDefinitionSignature) {
+                        return;
+                    }
+                    if (pendingConfirmation.action === "removeSource") {
+                        removeStaticDataset(pendingConfirmation.sourceId);
+                    } else if (pendingConfirmation.action === "reset") {
+                        resetReportDocumentToBlank();
+                    }
+                }}
+            >
+                {pendingConfirmation?.message}
+            </SharedAlert>
             <input
                 ref={importReportFileInputRef}
                 type="file"

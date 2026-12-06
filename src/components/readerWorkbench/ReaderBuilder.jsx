@@ -1,10 +1,11 @@
+import SharedRetryButton from '../Button.jsx';
 import Popover from '../Popover.jsx';
 import {discoverViewColumns,sqlInspection} from './readerColumnDiscovery.js';
 import {WorkbenchAlert as Alert} from './WorkbenchMutationContext.jsx';
 import './ReaderWorkbench.css';
 import {WorkbenchMutationContext} from './WorkbenchMutationContext.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert as BlueprintAlert, Button, ButtonGroup, Callout, Card, Code, Divider, HTMLSelect, Icon, InputGroup, Menu, MenuItem, PopoverInteractionKind, Spinner, Tag } from '@blueprintjs/core';
+import {Button, ButtonGroup, Callout, Card, Code, Divider, HTMLSelect, Icon, InputGroup, Menu, MenuItem, PopoverInteractionKind, Spinner, Tag} from '@blueprintjs/core';
 import { LazyEditor as Editor } from './LazyEditor.jsx';
 import { DownloadComponentButton, ImportComponentButton } from './ComponentTransfer.jsx';
 import { ReaderSubviewDialog } from './ReaderSubviewDialog.jsx';
@@ -561,7 +562,7 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
     {versionsLoading && <span role="status">Loading versions…</span>}
     {versionsError && <Callout intent="warning" title="Version list unavailable">{versionsError}<Button small onClick={()=>{refreshVersions();refreshPublication();}}>Retry version list</Button></Callout>}
     {versionSwitchError && <Callout intent="danger" role="alert">{versionSwitchError}</Callout>}
-    {error && <Callout intent="danger" title="Reader Builder request failed" role="alert">{error}<Button small minimal intent="danger" onClick={()=>load()}>Retry</Button></Callout>}
+    {error && <Callout intent="danger" title="Reader Builder request failed" role="alert">{error}<SharedRetryButton variant="ghost" size="compact" onClick={()=>load()}>Try again</SharedRetryButton></Callout>}
     {loading && <div className="studio-loading"><Spinner size={28} /></div>}
     {(!loading || switchingVersion) && !error && needsReader && (creatingReader ? <ReaderCreateForm routePrefix={defaults.routePrefix} key={report.id} report={report} disabled={loading||capabilities.canEdit===false} onCreate={createReader} onDirtyChange={setRootDraftDirty} onBusyChange={setRootDraftSaving} onCancel={()=>rootDraftDirty ? setPendingTabAction({kind:'cancel-root'}) : setCreatingReader(false)} importAction={<ImportComponentButton api={api} report={report} label="Load DQL" onImported={(updated)=>onReportUpdated ? onReportUpdated(updated) : load()}/>}/> : <Card className="studio-card studio-empty" elevation={0}><h2>No reader definition yet</h2><p>Create a reader from SQL, or load an existing DQL file or archive.</p><div className="studio-schema-actions"><Button intent="primary" icon="new-object" disabled={capabilities.canEdit===false} onClick={()=>setCreatingReader(true)}>Create reader</Button><ImportComponentButton api={api} report={report} label="Load DQL" onImported={(updated)=>onReportUpdated ? onReportUpdated(updated) : load()}/></div></Card>)}
     {(!loading || switchingVersion) && version && !needsReader && <>

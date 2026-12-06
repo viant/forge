@@ -1,7 +1,9 @@
+import SharedRetryButton from '../Button.jsx';
+import {Alert} from '../Dialog.jsx';
 import {useRegisteredControlActions} from '../../runtime/useRegisteredControlActions.js';
 import {isLiveControlVisible} from '../../core/ui/controlActions.js';
 import React from 'react';
-import {Alert, Button} from '@blueprintjs/core';
+import {Button} from '@blueprintjs/core';
 import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
 import MutationCommand, {useMutationCommandState} from './MutationCommand.jsx';
 import {usePredicateSignals} from './usePredicateSignals.js';
@@ -71,7 +73,7 @@ export default function DraftForm({container, context, children}) {
     </div>
     {spec.lifecycle && lifecycle.status === 'waiting' ? <span role="status">Waiting for defaults context</span> : null}
     {spec.lifecycle && lifecycle.status === 'loading' ? <span role="status">Loading defaults…</span> : null}
-    {spec.lifecycle && lifecycle.status === 'failed' ? <div role="alert">{lifecycle.error}<Button disabled={busy} onClick={lifecycle.retry}>Retry</Button></div> : null}
+    {spec.lifecycle && lifecycle.status === 'failed' ? <div role="alert">{lifecycle.error}<SharedRetryButton variant="ghost" disabled={busy} onClick={lifecycle.retry}>Try again</SharedRetryButton></div> : null}
     {body}
     <Alert isOpen={confirmReset} intent="warning" confirmButtonText={spec.resetLabel || 'Reset'} cancelButtonText="Cancel" onCancel={() => setConfirmReset(false)} onConfirm={() => { setConfirmReset(false); reset(); }}>{spec.confirmDiscard}</Alert>
   </div>;

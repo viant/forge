@@ -1,5 +1,10 @@
+import {typographyProps} from '../Typography.jsx';
+import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
+import {TextInput} from '../../packs/blueprint/index.jsx';
+import Button from '../Button.jsx';
+import SelectControl from '../SelectControl.jsx';
 import React, {useContext, useEffect, useRef, useState} from 'react';
-import {Button, Callout, Checkbox, FormGroup, HTMLSelect, InputGroup, Tag} from '@blueprintjs/core';
+import {Callout, Checkbox, Tag} from '@blueprintjs/core';
 import {WorkbenchAlert, WorkbenchMutationContext} from './WorkbenchMutationContext.jsx';
 import {instantToWallTime,wallTimeToInstant} from '../primitives/scheduleTimeZone.js';
 
@@ -134,11 +139,11 @@ export function ReaderWarmupSchedule({model,versionNo,disabled}) {
       {state.status==='ready'&&!schedule&&<p>No schedule for this saved version.</p>}
       {schedule&&<><Tag minimal>{schedule.enabled?'Schedule enabled':'Schedule disabled'}</Tag><dl><dt>Schedule revision</dt><dd>{schedule.revision}</dd><dt>Saved first run ({timeZone})</dt><dd><time dateTime={schedule.firstRunAt}>{localDisplay(schedule.firstRunAt,timeZone)}</time></dd><dt>Next due ({timeZone})</dt><dd><time dateTime={schedule.nextDueAt}>{localDisplay(schedule.nextDueAt,timeZone)}</time></dd></dl></>}
       <div className="studio-form-grid">
-        <FormGroup label={`First-run date (${timeZone})`} labelFor="warmup-schedule-date"><InputGroup type="date" id="warmup-schedule-date" value={draft.date} disabled={!ready||blocked} aria-invalid={Boolean(timeError)} aria-describedby={timeError?'warmup-schedule-time-error':undefined} onChange={event=>updateTime('date',event.target.value)}/></FormGroup>
-        <FormGroup label={`First-run time (${timeZone})`} labelFor="warmup-schedule-first" helperText="Time uses the selected date, which defaults to today."><InputGroup type="time" step={60} id="warmup-schedule-first" value={draft.time} disabled={!ready||blocked} aria-invalid={Boolean(timeError)} aria-describedby={timeError?'warmup-schedule-time-error':undefined} onChange={event=>updateTime('time',event.target.value)}/></FormGroup>
-        <FormGroup label="Interval (seconds)" labelFor="warmup-schedule-interval"><InputGroup id="warmup-schedule-interval" inputMode="numeric" value={draft.intervalSeconds} disabled={!ready||blocked} onChange={event=>setDraft(current=>({...current,intervalSeconds:event.target.value}))}/></FormGroup>
+        <FormGroup label={`First-run date (${timeZone})`} labelFor="warmup-schedule-date"><TextInput {...typographyProps('body')} data-forge-part="input" type="date" id="warmup-schedule-date" value={draft.date} disabled={!ready||blocked} aria-invalid={Boolean(timeError)} aria-describedby={timeError?'warmup-schedule-time-error':undefined} onChange={value =>updateTime('date',value)}/></FormGroup>
+        <FormGroup label={`First-run time (${timeZone})`} labelFor="warmup-schedule-first" helperText="Time uses the selected date, which defaults to today."><TextInput {...typographyProps('body')} data-forge-part="input" type="time" step={60} id="warmup-schedule-first" value={draft.time} disabled={!ready||blocked} aria-invalid={Boolean(timeError)} aria-describedby={timeError?'warmup-schedule-time-error':undefined} onChange={value =>updateTime('time',value)}/></FormGroup>
+        <FormGroup label="Interval (seconds)" labelFor="warmup-schedule-interval"><TextInput {...typographyProps('body')} data-forge-part="input" id="warmup-schedule-interval" inputMode="numeric" value={draft.intervalSeconds} disabled={!ready||blocked} onChange={value =>setDraft(current=>({...current,intervalSeconds:value}))}/></FormGroup>
       </div>
-      {firstRun.ambiguous&&<FormGroup label="Repeated local time" labelFor="warmup-schedule-occurrence"><HTMLSelect id="warmup-schedule-occurrence" value={draft.occurrence} disabled={!ready||blocked} onChange={event=>setDraft(current=>({...current,occurrence:event.target.value}))} options={[{value:'',label:'Choose an occurrence'},{value:'earlier',label:`Earlier — ${firstRun.earlier}`},{value:'later',label:`Later — ${firstRun.later}`}]}/></FormGroup>}
+      {firstRun.ambiguous&&<FormGroup label="Repeated local time" labelFor="warmup-schedule-occurrence"><SelectControl data-forge-part="input" data-forge-type="body" id="warmup-schedule-occurrence" value={draft.occurrence} disabled={!ready||blocked} onChange={event=>setDraft(current=>({...current,occurrence:event.target.value}))}><option value="">Choose an occurrence</option><option value="earlier">Earlier — {firstRun.earlier}</option><option value="later">Later — {firstRun.later}</option></SelectControl></FormGroup>}
       {timeError&&<Callout intent="danger" role="alert" id="warmup-schedule-time-error">{timeError}</Callout>}
       {firstRun.instant&&Date.parse(firstRun.instant)<Date.now()&&<Callout intent="warning">The selected first-run time is in the past. The server determines missed occurrences using the saved cadence. Saving does not run warmup immediately.</Callout>}
       <Checkbox label="Schedule enabled" checked={draft.enabled} disabled={!ready||blocked} onChange={event=>setDraft(current=>({...current,enabled:event.target.checked}))}/>

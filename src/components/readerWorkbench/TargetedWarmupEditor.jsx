@@ -1,5 +1,10 @@
+import {typographyProps} from '../Typography.jsx';
+import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
+import {TextInput} from '../../packs/blueprint/index.jsx';
+import Button from '../Button.jsx';
+import SelectControl from '../SelectControl.jsx';
 import React, {useEffect, useRef, useState} from 'react';
-import {Button, Callout, FormGroup, HTMLSelect, InputGroup, NumericInput, TextArea} from '@blueprintjs/core';
+import {Callout, NumericInput, TextArea} from '@blueprintjs/core';
 import {WorkbenchAlert} from './WorkbenchMutationContext.jsx';
 import {warmupPolicyLabel,warmupPolicyReference} from './warmupLabels.js';
 
@@ -80,19 +85,19 @@ function DefinitionFields({definition,onChange,disabled,id}) {
   const [extraText,setExtraText]=useState(()=>extra.map(unquote).join('\n'));
   return <>
     <div className="studio-form-grid">
-      <FormGroup label="Index column" labelFor={`${id}-index`} helperText="Empty uses native unindexed warmup."><InputGroup id={`${id}-index`} value={unquote(args[1])} disabled={disabled} onChange={event=>setArgs([args[0],literal(event.target.value),...args.slice(2)])}/></FormGroup>
+      <FormGroup label="Index column" labelFor={`${id}-index`} helperText="Empty uses native unindexed warmup."><TextInput {...typographyProps('body')} data-forge-part="input" id={`${id}-index`} value={unquote(args[1])} disabled={disabled} onChange={value =>setArgs([args[0],literal(value),...args.slice(2)])}/></FormGroup>
       {options.flatMap(option=>{
         const indices=args.map((arg,index)=>index>=2&&matches(arg,option)?index:-1).filter(index=>index!==-1);
         return (indices.length?indices:[-1]).map((index,occurrence)=>{
           const fieldId=`${id}-${option.name}-${occurrence}`;
           return <FormGroup key={`${option.name}-${occurrence}`} label={`${option.label}${indices.length>1?` ${occurrence+1}`:''}`} labelFor={fieldId} helperText={['MaxCases','Limit'].includes(option.name)?'Empty: native default. Zero is preserved.':option.name==='CaseRefs'?'Comma-separated component-owned case references.':undefined}>
-            {option.numeric ? <NumericInput id={fieldId} value={optionValue(args[index])} fill disabled={disabled} onValueChange={(_number,text)=>setArgs(setOption(args,option,text,index))}/> : <InputGroup id={fieldId} value={optionValue(args[index])} disabled={disabled} onChange={event=>setArgs(setOption(args,option,event.target.value,index))}/>}
+            {option.numeric ? <NumericInput data-forge-part="input" {...typographyProps('body')} id={fieldId} value={optionValue(args[index])} fill disabled={disabled} onValueChange={(_number,text)=>setArgs(setOption(args,option,text,index))}/> : <TextInput {...typographyProps('body')} data-forge-part="input" id={fieldId} value={optionValue(args[index])} disabled={disabled} onChange={value =>setArgs(setOption(args,option,value,index))}/>}
           </FormGroup>;
         });
       })}
     </div>
     <FormGroup label="Case dimensions and additional native options" labelFor={`${id}-cases`} helperText="One native Name=value1,value2 option per line. ExcludeDefault stays with this definition; shared references are not expanded.">
-      <TextArea id={`${id}-cases`} fill rows={4} className="studio-code-input" disabled={disabled} value={extraText} onChange={event=>{
+      <TextArea data-forge-part="input" {...typographyProps('code')} id={`${id}-cases`} fill rows={4} className="forge-textarea forge-textarea--resizable" disabled={disabled} value={extraText} onChange={event=>{
         setExtraText(event.target.value);
         const lines=event.target.value.split('\n');
         let index=0;
@@ -145,7 +150,7 @@ export function TargetedWarmupEditor({structure,availableCaches=structure?.avail
   return <section className="studio-cache-section" aria-label="View inline warmup plans">
     <h3>View inline warmup plans</h3>
     <p>Targeted inline plans override the root component-level plan or the selected view’s host policy. Removing the targeted collection restores native fallback. Cache storage is configured independently.</p>
-    <FormGroup label="Target view" labelFor="warmup-target"><HTMLSelect id="warmup-target" fill value={selected} disabled={saving||Boolean(edit)||storageDirty} onChange={event=>{onSelectView(event.target.value);setStorageEdit(null);setError('');}}>{views.map(item=><option key={item.name} value={item.name}>{item.label}</option>)}</HTMLSelect></FormGroup>
+    <FormGroup label="Target view" labelFor="warmup-target"><SelectControl data-forge-part="input" data-forge-type="body" id="warmup-target" value={selected} disabled={saving||Boolean(edit)||storageDirty} onChange={event=>{onSelectView(event.target.value);setStorageEdit(null);setError('');}}>{views.map(item=><option key={item.name} value={item.name}>{item.label}</option>)}</SelectControl></FormGroup>
     {error&&<Callout intent="danger" role="alert">{error}</Callout>}
     {target&&<>
       <section className="studio-cache-section" aria-label="View cache storage">
@@ -154,9 +159,9 @@ export function TargetedWarmupEditor({structure,availableCaches=structure?.avail
         <p>Current authored {storageBinding?'view binding':componentStorage?'component reference':'storage reference'}: {currentStorage||'Not supplied'}.</p>
         {currentStorage&&!availableCaches.includes(currentStorage)&&<p>The current authored storage name is not in the supplied host catalog. No replacement is selected automatically.</p>}
         {storageDirty&&storageChoice&&!availableCaches.includes(storageChoice)&&<p>Your unsaved storage reference, {storageChoice}, is no longer in the supplied host catalog. The draft is retained.</p>}
-        {availableCaches.length ? <FormGroup label="Cache storage" labelFor="view-cache-storage"><HTMLSelect id="view-cache-storage" fill value={storageChoice} disabled={!canEdit||saving||Boolean(edit)||!storageEditable} onChange={event=>{setStorageEdit({view:selected,name:event.target.value});setError('');}}>
+        {availableCaches.length ? <FormGroup label="Cache storage" labelFor="view-cache-storage"><SelectControl data-forge-part="input" data-forge-type="body" id="view-cache-storage" value={storageChoice} disabled={!canEdit||saving||Boolean(edit)||!storageEditable} onChange={event=>{setStorageEdit({view:selected,name:event.target.value});setError('');}}>
           <option value="" disabled>Choose host cache</option>{availableCaches.map(name=><option key={name} value={name}>{name}</option>)}
-        </HTMLSelect></FormGroup> : <p>No host cache storage configurations were supplied by Studio. Storage selection is unavailable; existing declarations are preserved.</p>}
+        </SelectControl></FormGroup> : <p>No host cache storage configurations were supplied by Studio. Storage selection is unavailable; existing declarations are preserved.</p>}
         {!storageEditable&&<Callout intent="warning">This storage binding is not represented by one guarded editable function. Use source authoring to change it.</Callout>}
         <div aria-label="Resolved cache storage">{effectiveResolved&&effectiveWarmup.targets.some(item=>item.view===target.effectiveView) ? effectiveWarmup.targets.filter(item=>item.view===target.effectiveView).map((item,index)=><dl key={index}><dt>Resolved cache name</dt><dd>{item.cacheName||'Not supplied'}</dd><dt>Resolved backend</dt><dd>{item.cacheProvider||'Not supplied'}</dd></dl>) : <p>Resolved cache storage metadata is not supplied for this view.</p>}</div>
         <div className="studio-warmup-actions"><Button intent="primary" loading={saving} disabled={!canEdit||saving||Boolean(edit)||!availableCaches.length||!storageEditable||!storageChoice||storageChoice===currentStorage} onClick={()=>{

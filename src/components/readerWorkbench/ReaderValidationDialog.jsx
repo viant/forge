@@ -1,6 +1,7 @@
+import SharedDialogButton from '../Button.jsx';
 import {WorkbenchDialog as Dialog} from './WorkbenchMutationContext.jsx';
 import React, { useEffect, useState } from 'react';
-import { Button, Callout, Dialog as BlueprintDialog, DialogBody, DialogFooter, Tag } from '@blueprintjs/core';
+import {Callout, DialogBody, DialogFooter, Tag} from '@blueprintjs/core';
 
 export function ReaderValidationDialog({ isOpen, version, canUseDQL, onClose, onValidate, onOpenSource }) {
   const [validating, setValidating] = useState(false);
@@ -42,11 +43,11 @@ export function ReaderValidationDialog({ isOpen, version, canUseDQL, onClose, on
         {result && <Callout intent={valid ? 'success' : 'danger'} title={valid ? 'Runtime contract is ready' : 'Runtime contract is not ready'} role="status">
           {valid ? 'This exact source revision may proceed to publication.' : 'The draft remains editable and the current runtime generation is unchanged.'}
         </Callout>}
-        {diagnostics.length > 0 && <section className="studio-validation-diagnostics" aria-label="Validation diagnostics"><div className="studio-validation-diagnostic-summary"><strong>{diagnostics.length} {diagnostics.length===1?'diagnostic':'diagnostics'}</strong>{counts.error>0&&<Tag minimal intent="danger">{counts.error} errors</Tag>}{counts.warning>0&&<Tag minimal intent="warning">{counts.warning} warnings</Tag>}{counts.info>0&&<Tag minimal>{counts.info} info</Tag>}{canUseDQL&&onOpenSource&&<Button small minimal icon="code" onClick={onOpenSource}>Open component source</Button>}</div>
+        {diagnostics.length > 0 && <section className="studio-validation-diagnostics" aria-label="Validation diagnostics"><div className="studio-validation-diagnostic-summary"><strong>{diagnostics.length} {diagnostics.length===1?'diagnostic':'diagnostics'}</strong>{counts.error>0&&<Tag minimal intent="danger">{counts.error} errors</Tag>}{counts.warning>0&&<Tag minimal intent="warning">{counts.warning} warnings</Tag>}{counts.info>0&&<Tag minimal>{counts.info} info</Tag>}{canUseDQL&&onOpenSource&&<SharedDialogButton variant="ghost" icon="code" onClick={onOpenSource}>Open component source</SharedDialogButton>}</div>
           {diagnostics.map((item, index) => <DiagnosticItem item={item} index={index} key={`${item.code}-${index}`}/>)}
         </section>}
       </DialogBody>
-      <DialogFooter actions={<><Button onClick={onClose} disabled={validating}>Close</Button><Button intent="primary" icon="endorsed" loading={validating} onClick={validate}>Validate revision</Button></>} />
+      <DialogFooter actions={<><SharedDialogButton variant="ghost" onClick={onClose} disabled={validating}>Close</SharedDialogButton><SharedDialogButton variant="primary" icon="endorsed" loading={validating} onClick={validate}>Validate revision</SharedDialogButton></>} />
     </Dialog>
   );
 }
