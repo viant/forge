@@ -303,10 +303,18 @@ try {
         await dialog.press('Escape');
         await dialog.waitFor({state: 'hidden'});
         await proof.waitForFunction(() => document.activeElement?.textContent === 'Open example dialog');
-        for (const [value, text] of [['empty', 'No data.'], ['loading', 'Loading…'], ['error', 'Example data could not load. Try again.']]) {
-            await foundation.getByRole('combobox', {name: 'Example table state'}).selectOption(value);
-            await foundation.getByText(text, {exact: true}).waitFor();
-        }
+        const tableState = foundation.getByRole('combobox', {name: 'Example table state'});
+        await tableState.selectOption('empty');
+        const emptyTable = foundation.getByRole('status').filter({hasText:'No rows to display'});
+        await emptyTable.getByText('No rows are available for the current selection.', {exact:true}).waitFor();
+        await tableState.selectOption('loading');
+        const loadingTable = foundation.locator('.forge-document-table-wrap[aria-busy="true"]');
+        await loadingTable.waitFor();
+        assert.ok(await loadingTable.locator('.table-skeleton-row').count() > 0, 'Loading displays table skeleton rows');
+        assert.equal(await loadingTable.getAttribute('aria-hidden'), 'true');
+        await tableState.selectOption('error');
+        const tableError = foundation.getByRole('alert').filter({hasText:'Unable to load table'});
+        await tableError.getByText('Example data could not load. Try again.', {exact:true}).waitFor();
         await foundation.getByRole('combobox', {name: 'Example table state'}).selectOption('editing');
         const editable=foundation.locator('.forge-document-table');
         const quantity=editable.getByRole('spinbutton',{name:'Count row 1',exact:true});
