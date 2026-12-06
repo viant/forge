@@ -1,5 +1,6 @@
+import Dialog from '../Dialog.jsx';
 import React, { useEffect, useState } from 'react';
-import { Dialog, DialogBody, DialogFooter, FileInput, ProgressBar } from '@blueprintjs/core';
+import {DialogBody, DialogFooter, FileInput, ProgressBar} from '@blueprintjs/core';
 import Button from '../Button.jsx';
 import Icon from '../Icon.jsx';
 import Typography, {typographyProps} from '../Typography.jsx';
@@ -63,10 +64,11 @@ export default function AttachmentDialog({ isOpen, onClose, onSelect, uploads = 
 
   return (
     <Dialog isOpen={isOpen} onClose={onClose}
-      className="forge-foundation-overlay forge-attachment-dialog"
-      title={<Typography typeRole="section">Attach files</Typography>}
+      className="forge-attachment-dialog"
+      title="Attach files"
       onOpened={node => node.querySelector('input[type="file"]')?.focus()}>
       <DialogBody {...dropHandlers} className={fileDrag ? 'is-file-dragging' : undefined}>
+        <Typography as="p" typeRole="body" className="forge-attachment-dialog__intro">Choose files or drag them into the area below.</Typography>
         <FileInput fill {...typographyProps('body')}
           inputProps={{ multiple: true, 'aria-label': 'Choose files' }}
           hasSelection={localFiles.length > 0}
@@ -104,7 +106,7 @@ export default function AttachmentDialog({ isOpen, onClose, onSelect, uploads = 
         </>}
       </DialogBody>
       <DialogFooter actions={<>
-        <Button variant="secondary" onClick={onClose}>Close</Button>
+        <Button variant="ghost" onClick={onClose}>Close</Button>
         <Button variant="primary" onClick={handleUpload} disabled={localFiles.length === 0}>Upload</Button>
       </>} />
     </Dialog>

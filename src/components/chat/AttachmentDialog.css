@@ -1,33 +1,6 @@
-/* The existing dialog, file picker and progress controls consume workspace roles. */
-.forge-foundation-overlay.forge-attachment-dialog.bp6-dialog {
-    padding: 0;
-    max-height: calc(100dvh - var(--forge-spacing-6, 24px) * 2);
-    overflow: hidden;
-    border-radius: var(--forge-radius-surface, 12px);
-    background: var(--forge-surface-raised, var(--forge-surface));
-    color: var(--forge-text);
-}
-.forge-attachment-dialog.bp6-dialog .bp6-dialog-header {
-    padding: var(--forge-spacing-4, 16px) var(--forge-spacing-5, 20px);
-    background: inherit;
-    color: inherit;
-    box-shadow: none;
-}
-.forge-attachment-dialog.bp6-dialog .bp6-dialog-header .bp6-heading { color: inherit; }
-.forge-attachment-dialog.bp6-dialog .bp6-dialog-close-button { color: var(--forge-text-muted); }
-.forge-attachment-dialog.bp6-dialog .bp6-dialog-body {
-    margin: 0;
-    padding: 0 var(--forge-spacing-5, 20px) var(--forge-spacing-5, 20px);
-    overflow-y: auto;
-    min-height: 0;
-}
-.forge-attachment-dialog.bp6-dialog .bp6-dialog-footer {
-    padding: var(--forge-spacing-4, 16px) var(--forge-spacing-5, 20px);
-    border-top: var(--forge-border-width, 1px) solid var(--forge-border-color);
-}
-.forge-attachment-dialog.bp6-dialog .bp6-dialog-footer-actions { gap: var(--forge-spacing-2, 8px); flex-wrap: wrap; }
+.forge-attachment-dialog__intro {margin:0 0 var(--forge-spacing-4,16px);color:var(--forge-text-secondary);}
 .forge-attachment-dialog.bp6-dialog .bp6-file-input { display: block; height: auto; width: 100%; }
-.forge-attachment-dialog.bp6-dialog .bp6-file-upload-input {
+.bp6-dialog.forge-dialog.forge-attachment-dialog .bp6-file-input .bp6-file-upload-input {
     display: flex;
     flex-direction: column;
     position: relative;
@@ -35,12 +8,14 @@
     align-items: center;
     justify-content: center;
     gap: var(--forge-spacing-2, 8px);
+    --forge-control-height: 176px;
     height: auto;
-    min-height: var(--forge-control-height, 36px);
+    min-height: var(--forge-control-height);
     padding: var(--forge-spacing-6, 24px) var(--forge-spacing-4, 16px);
+    white-space:normal;
     border: var(--forge-border-width, 1px) dashed var(--forge-control-border);
     border-radius: var(--forge-control-radius, 4px);
-    background: var(--forge-surface);
+    background: var(--forge-surface-subtle,var(--forge-surface));
     color: var(--forge-control-text);
     box-shadow: none;
     font: inherit;
@@ -48,8 +23,9 @@
 }
 .forge-attachment-dialog.bp6-dialog .bp6-file-input:hover .bp6-file-upload-input { background: var(--forge-surface-subtle); }
 .forge-attachment-dialog.bp6-dialog .is-file-dragging .bp6-file-input .bp6-file-upload-input { background: var(--forge-selected-background); border-color: var(--forge-interaction-color); }
-.forge-attachment-dialog.bp6-dialog .bp6-file-upload-input > .forge-icon { color: var(--forge-text-muted); }
-.forge-attachment-dialog.bp6-dialog .bp6-file-upload-input::after {
+.forge-attachment-dialog.bp6-dialog .bp6-file-upload-input > .forge-icon {color:var(--forge-text-secondary);width:24px;height:24px;}
+.bp6-dialog.forge-dialog.forge-attachment-dialog .bp6-file-input .bp6-file-upload-input::after {
+    display:block;
     position: static;
     flex: none;
     width: auto;
@@ -85,7 +61,3 @@
 .forge-attachment-dialog__progress .bp6-progress-meter { background-color: var(--forge-interaction-color); }
 .forge-attachment-dialog__progress[data-upload-status="error"] { color: var(--forge-status-danger-foreground); }
 .forge-attachment-dialog__progress[data-upload-status="error"] .bp6-progress-meter { background-color: var(--forge-status-danger-foreground); }
-@media (pointer: coarse) {
-    .forge-attachment-dialog.bp6-dialog .bp6-file-upload-input,
-    .forge-attachment-dialog.bp6-dialog .bp6-dialog-close-button { min-height: 44px; min-width: 44px; }
-}

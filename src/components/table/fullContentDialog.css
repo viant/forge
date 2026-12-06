@@ -1,0 +1,4 @@
+.bp6-dialog.forge-dialog.forge-full-content-dialog {width:min(720px,calc(100vw - 32px));}
+.forge-full-content-dialog__text {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:inherit;max-width:72ch;}
+.forge-full-content-dialog__json {min-width:0;overflow:hidden;}
+.forge-full-content-dialog__tools {display:flex;justify-content:flex-end;margin-bottom:var(--forge-spacing-3,12px);}

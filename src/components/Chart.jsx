@@ -1,3 +1,4 @@
+import Dialog from './Dialog.jsx';
 import {useForgeTheme, usesSharedDesignSystem} from './ThemeBoundary.jsx';
 import ScenarioView from './scenarios/ScenarioViews.jsx';
 import {isScenarioType,scenarioKey} from './scenarios/scenarioContract.js';
@@ -14,15 +15,7 @@ import {resolveCategoryColor,resolveChartCategoryColor} from './chartTheme.js';
 import {normalizeChartExtent, resolveChartMargins} from './chartExtent.js';
 import React, {useState, useEffect, useMemo} from "react";
 import {useSignals} from '@preact/signals-react/runtime';
-import {
-    Dialog,
-    HTMLSelect,
-    RadioGroup,
-    Radio,
-    Tab,
-    Tabs,
-    Tooltip as BpTooltip,
-} from "@blueprintjs/core";
+import {HTMLSelect, RadioGroup, Radio, Tab, Tabs, Tooltip as BpTooltip} from "@blueprintjs/core";
 import {
     LineChart,
     Line,
