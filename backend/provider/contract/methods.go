@@ -8,6 +8,8 @@ import (
 	identity "github.com/viant/forge/backend/resource"
 )
 
+const WorkflowKind = "workflow"
+
 func Plural(kind string) string {
 	switch kind {
 	case "dialog":
@@ -24,6 +26,8 @@ func Plural(kind string) string {
 		return "windows"
 	case "report":
 		return "reports"
+	case WorkflowKind:
+		return "workflows"
 	case "playbook":
 		return "playbooks"
 	case KnowledgeKind:
@@ -48,7 +52,7 @@ func Plural(kind string) string {
 	return ""
 }
 func Kind(plural string) string {
-	for _, kind := range []string{"navigation", "toolfeed", "window", "dialog", "report", "playbook", KnowledgeKind, StarterTaskKind, RoutingKind, "intent", "template", "datasource", "skill", "eval", "prompt", "mcp", "lookup"} {
+	for _, kind := range []string{"navigation", "toolfeed", "window", "dialog", "report", WorkflowKind, "playbook", KnowledgeKind, StarterTaskKind, RoutingKind, "intent", "template", "datasource", "skill", "eval", "prompt", "mcp", "lookup"} {
 		if Plural(kind) == plural {
 			return kind
 		}

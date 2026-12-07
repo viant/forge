@@ -4,8 +4,8 @@ package primitive
 
 import "testing"
 
-func TestPlaybookAndLegacyIntentKeepExactResourceIdentity(t *testing.T) {
-	for _, kind := range []string{"playbook", "intent"} {
+func TestWorkflowPlaybookAndLegacyIntentKeepExactResourceIdentity(t *testing.T) {
+	for _, kind := range []string{"workflow", "playbook", "intent"} {
 		methods := Methods(kind, []string{"list", "get"})
 		if Kind(Plural(kind)) != kind || methods["get"] != kind+"s/get" {
 			t.Fatalf("unexpected methods for %s: %#v", kind, methods)
