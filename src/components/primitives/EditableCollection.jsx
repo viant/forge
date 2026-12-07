@@ -20,7 +20,7 @@ import DisabledActionShell from '../DisabledActionShell.jsx';
 import TableEditReview from '../TableEditReview.jsx';
 import Icon from '../Icon.jsx';
 import RegisteredPopover from '../RegisteredPopover.jsx';
-import {useForgeTheme} from '../ThemeBoundary.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
 import {resolveTableThemeOverrides} from '../table/tableThemeOverrides.js';
 import {resolveSelector} from '../../utils/selector.js';
 import './workflowPrimitives.css';
@@ -32,8 +32,9 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
   const dataContext = ref && context?.identity?.dataSourceRef !== ref ? context?.Context?.(ref) : context;
   const selection = dataContext?.signals?.selection?.value || {};
   const operations = Array.isArray(spec.operations) ? spec.operations : [];
-  const themeId = useForgeTheme()?.themeId;
-  const themedTable = resolveTableThemeOverrides(container?.table, [], themeId).table;
+  const theme = useForgeTheme();
+  const sharedDesignSystem = usesSharedDesignSystem(theme);
+  const themedTable = resolveTableThemeOverrides(container?.table, [], theme?.themeId).table;
   const operationToolbar = themedTable?.presentation === 'list-page'
     ? themedTable.operationToolbar : null;
   for (const operation of operations) {
@@ -117,7 +118,7 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
         })}
         {exportState && <TableExportSubmenu context={dataContext} exportState={exportState} close={close}/>}
       </Menu>}>
-      <Button className="forge-toolbar-action" rightIcon={<Icon name="lucide:chevron-down"/>} disabled={!exportState && operationMenuDisabled}>{operationToolbar.menu.label || 'Actions'}</Button>
+      <Button className={sharedDesignSystem ? "forge-toolbar-action forge-button forge-dropdown-trigger" : "forge-toolbar-action"} rightIcon={<Icon name="lucide:chevron-down"/>} disabled={!exportState && operationMenuDisabled}>{operationToolbar.menu.label || 'Actions'}</Button>
     </RegisteredPopover>}
     {exportState?.error ? <span className="forge-toolbar-export-error" role="alert">{exportState.error}</span> : null}
   </div> : null;

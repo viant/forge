@@ -101,6 +101,7 @@ it.each(['light','dark'])('groups the original guarded operations only in DS2 (%
   expect(f.button('New record').classList.contains('bp6-intent-primary')).toBe(true);
   expect(f.button('New record').classList.contains('forge-toolbar-action')).toBe(true);
   expect(f.button('Actions').classList.contains('forge-toolbar-action')).toBe(true);
+  expect(f.button('Actions').classList.contains('forge-dropdown-trigger')).toBe(true);
   expect(f.button('Actions').disabled).toBe(true);
   expect(f.button('Save names')).toBeUndefined();expect(f.button('Reset names')).toBeUndefined();
   expect(f.button('Upload entries')).toBeUndefined();expect(f.button('Archive')).toBeUndefined();

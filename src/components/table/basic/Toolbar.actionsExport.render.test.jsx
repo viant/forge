@@ -13,13 +13,13 @@ globalThis.ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};
 afterEach(async()=>{if(root)await act(async()=>root.unmount());owner?.dispose();host?.remove();root=host=owner=null;vi.restoreAllMocks();});
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const action=label=>[...document.querySelectorAll('button,.bp6-menu-item')].find(e=>e.textContent===label);
-async function mount(mode='light',theme='design-system-2',items,leftContent){
+async function mount(mode='light',theme='design-system-2',items,leftContent,toolbarClass='forge-list-page__actions'){
  const archive=vi.fn(),period=vi.fn();
  owner=Context(`toolbar-export-${++sequence}`,{dataSource:{rows:{autoFetch:false,selectionMode:'multi',uniqueKey:[{field:'id'}]}},actions:{import:()=>({example:{archive,period,hidden:()=>false}})}},'rows');owner.init();
  const context=owner.Context('rows'),rows=[{id:1,name:'One'},{id:2,name:'Two'}];context.handlers.dataSource.setCollection(rows);context.signals.control.value={loaded:true,inactive:false};
  const toolbarItems=items||[{id:'actions',type:'menu',label:'Actions',hideLabel:false,enableWhenSelection:true,menuItems:[{id:'archive',label:'Archive',on:[{event:'onClick',handler:'example.archive'}]}]},{id:'export',type:'tableExport',label:'Export',properties:{formats:['csv','xlsx'],filename:'records',scope:'page'}}];
  host=document.createElement('div');document.body.append(host);root=createRoot(host);
- await act(async()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{}} services={{}}><ForgeThemeProvider themeId={theme} componentSystem={theme==='sample-brand'?'shared':undefined} mode={mode}><ForgeThemeBoundary><Toolbar context={context} className="forge-list-page__actions" toolbarItems={toolbarItems} leftContent={leftContent} exportRows={rows} exportPageRows={rows.slice(0,1)} exportColumns={[{id:'id',name:'Record ID'},{id:'name',name:'Name'}]}/></ForgeThemeBoundary></ForgeThemeProvider></SettingProvider>));
+ await act(async()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{}} services={{}}><ForgeThemeProvider themeId={theme} componentSystem={theme==='sample-brand'?'shared':undefined} mode={mode}><ForgeThemeBoundary><Toolbar context={context} className={toolbarClass} toolbarItems={toolbarItems} leftContent={leftContent} exportRows={rows} exportPageRows={rows.slice(0,1)} exportColumns={[{id:'id',name:'Record ID'},{id:'name',name:'Name'}]}/></ForgeThemeBoundary></ForgeThemeProvider></SettingProvider>));
  return {context,rows,archive,period};
 }
 async function openExport(){
@@ -52,6 +52,23 @@ it.each(['light','dark'])('keeps Actions available, gates Archive by native sele
 });
 it('retains the separate export and selection-gated Actions in Baseline',async()=>{
  await mount('light','baseline');expect(host.querySelector('button[aria-label=Actions]').disabled).toBe(true);expect(host.querySelector('.forge-toolbar-table-export button').disabled).toBe(false);
+});
+it.each(['design-system-2','sample-brand','baseline'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('uses the shared dropdown trigger for an ungrouped list-page menu only in the shared component system (%s/%s)',async (theme,mode)=>{
+ const {archive}=await mount(mode,theme,[{id:'recordTools',type:'menu',label:'Record tools',menuItems:[
+  {id:'available',label:'Archive',on:[{event:'onClick',handler:'example.archive'}]},
+  {id:'unavailable',label:'Unavailable',disabled:true},
+ ]}]);
+ const trigger=host.querySelector('button[aria-label="Record tools"]');
+ expect(trigger.classList.contains('forge-dropdown-trigger')).toBe(theme!=='baseline');
+ await act(async()=>trigger.click());
+ expect(action('Unavailable').getAttribute('aria-disabled')).toBe('true');
+ await act(async()=>action('Archive').click());
+ expect(archive).toHaveBeenCalledOnce();
+ expect(trigger.getAttribute('aria-expanded')).toBe('false');
+});
+it('preserves text menu triggers outside the list-page action bar',async()=>{
+ await mount('light','design-system-2',[{id:'recordTools',type:'menu',label:'Record tools',menuItems:[{id:'details',label:'Details'}]}],undefined,'');
+ expect(host.querySelector('button[aria-label="Record tools"]').classList.contains('forge-dropdown-trigger')).toBe(false);
 });
 it.each(['light','dark'])('commits the heading period and invokes its original producer action once (%s)',async mode=>{
  const {context,period}=await mount(mode,'design-system-2',[{id:'period',type:'dateRangePreset',label:'Date range',dataField:'periodView',value:'month',properties:{customApplyEnabled:true},options:[{value:'month',label:'Month'},{value:'today',label:'Today'}],on:[{event:'onChange',handler:'example.period'}]}]);
