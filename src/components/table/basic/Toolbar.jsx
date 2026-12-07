@@ -302,7 +302,7 @@ export function TableExportSubmenu({context, exportState, close}) {
     </MenuItem>;
 }
 
-export function TableExportControl({context, item, align, disabled = false, rows = [], columns = []}) {
+export function TableExportControl({context, item, align, disabled = false, rows = [], columns = [], outlined = false}) {
     const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
     return <TableExportOwner context={context} item={item} disabled={disabled} rows={rows} columns={columns}>{({item, formats, exportDisabled, busy, error, runExport}) => (
         <span key={`table-export-${item.id}-${align}`} className={`forge-toolbar-table-export ${align === 'right' ? 'is-aligned-right' : 'is-aligned-left'}`} aria-busy={busy || undefined}>
@@ -315,7 +315,7 @@ export function TableExportControl({context, item, align, disabled = false, rows
                     type="button"
                     icon={sharedDesignSystem ? undefined : toolbarItemIcon(item.icon || 'export')}
                     rightIcon={sharedDesignSystem ? <UnifiedIcon name="lucide:chevron-down"/> : (actionIconOnly({...item, icon: item.icon || 'export'}) ? undefined : <UnifiedIcon name="caret-down"/>)}
-                    className={['forge-toolbar-action', !sharedDesignSystem && actionIconOnly(item) ? 'is-icon-only' : '', item.className].filter(Boolean).join(' ')}
+                    className={['forge-toolbar-action', !sharedDesignSystem && actionIconOnly(item) ? 'is-icon-only' : '', outlined && 'forge-button forge-dropdown-trigger', item.className].filter(Boolean).join(' ')}
                     loading={busy}
                     disabled={exportDisabled}
                     aria-label={item.ariaLabel || item.tooltip || item.label || 'Export'}
@@ -355,7 +355,8 @@ const Toolbar = ({
     const formDirty = formStatus?.value?.dirty === true;
     const hasSelection = toolbarHasSelection(signals?.selection?.value || {});
     const admittedItem = item => toolbarItemShouldRender(item, context, toolbarEvents[item.id]?.stateEvents?.onVisible?.() ?? true);
-    const actionsMenu = sharedDesignSystem && className.split(' ').includes('forge-list-page__actions')
+    const listPageActions = sharedDesignSystem && className.split(' ').includes('forge-list-page__actions');
+    const actionsMenu = listPageActions
         ? toolbarItems.find(item => Array.isArray(item.menuItems)
             && (item.id === 'actions' || String(item.className || '').split(' ').includes('forge-list-page-actions-menu'))
             && admittedItem(item)) : undefined;
@@ -370,8 +371,7 @@ const Toolbar = ({
         const {events = {}, stateEvents} = toolbarEvents[item.id] || {};
         const isVisible = stateEvents?.onVisible ? stateEvents.onVisible() : true;
         const allowed = toolbarItemShouldRender(item, context, isVisible);
-        const unavailablePrimary = !allowed && sharedDesignSystem
-            && className.split(' ').includes('forge-list-page__actions')
+        const unavailablePrimary = !allowed && listPageActions
             && (item.intent === 'primary' || item.variant === 'primary');
         if (!allowed && !unavailablePrimary) return null;
         if (unavailablePrimary) item = {...item, disabled: true,
@@ -386,7 +386,7 @@ const Toolbar = ({
         if (item.type === 'tableExport' || item.widget === 'tableExport') {
             if (menuExport?.id === item.id) return null;
             const rows = tableExportRows({filteredSortedRows: exportRows, pageRows: exportPageRows, scope: item?.properties?.scope});
-            return <TableExportControl context={context} key={`table-export-${item.id}-${align}`} item={item} align={align} disabled={item.disabled === true || disabled || isReadonly} rows={rows} columns={exportColumns}/>;
+            return <TableExportControl context={context} key={`table-export-${item.id}-${align}`} item={item} align={align} outlined={listPageActions} disabled={item.disabled === true || disabled || isReadonly} rows={rows} columns={exportColumns}/>;
         }
         if (item.type === 'collectionCount' || item.widget === 'collectionCount') {
             return <CollectionCountStatus key={`collection-count-${item.id}-${align}`} item={item} context={context} align={align}/>;
@@ -395,7 +395,7 @@ const Toolbar = ({
             const menuDisabled = toolbarItemShouldDisable(item, context, isReadonly)
                 || (item.enableWhenSelection === true && !hasSelection && !(menuExport && actionsMenu?.id === item.id))
                 || disabled;
-            const useDropdownTrigger = actionsMenu?.id === item.id && !actionIconOnly(item);
+            const useDropdownTrigger = listPageActions && !actionIconOnly(item);
             const spanStyle = align === 'center'
                 ? {margin: '0 10px'}
                 : (align === 'right' ? {marginLeft: '10px'} : {marginRight: '10px'});
@@ -561,11 +561,11 @@ const Toolbar = ({
                         )}>
                         <Button
                             type="button"
-                            rightIcon={<UnifiedIcon name="caret-down"/>}
+                            rightIcon={<UnifiedIcon name={listPageActions ? 'lucide:chevron-down' : 'caret-down'}/>}
                             disabled={toolbarItemShouldDisable(item, context, isReadonly) || disabled}
                             aria-label={`${item.label || item.id || 'Select'}: ${toolbarSelectLabel(item.options, value)}`}
                             title={sharedDesignSystem ? undefined : item.tooltip || item.label || item.id}
-                            className={`forge-toolbar-select-trigger${item.className ? ` ${item.className}` : ''}`}
+                            className={['forge-toolbar-select-trigger', listPageActions && 'forge-button forge-dropdown-trigger', item.className].filter(Boolean).join(' ')}
                         >
                             {toolbarSelectLabel(item.options, value)}
                         </Button>

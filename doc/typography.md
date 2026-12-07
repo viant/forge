@@ -1911,7 +1911,10 @@ appearance until the owning menu closes. Ghost and field selectors retain their
 own documented variants; List Page must not stretch Actions to field width.
 Creation and Actions use spacing-4 (16px), including grouped operations.
 Pointer/touch adds no focus decoration; native keyboard modality retains the
-shared inset indicator in both modes. Baseline and legacy remain unchanged.
+shared inset indicator in both modes. The List Page uses this trigger for
+authored Actions, editable collection Actions, standalone Export and
+labelled toolbar selectors. Existing option handlers, permissions, and
+icon-only controls retain their native behavior. Baseline and legacy remain unchanged.
 
 Table Export reuses native MenuItem and the shared 4px opening gap.
 Dropdown option panels use 8px outer inset, 8px option padding and 2px between
