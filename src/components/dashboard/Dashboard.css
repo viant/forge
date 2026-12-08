@@ -5887,7 +5887,7 @@ button.forge-report-builder__dialog-source-card:focus-visible {
 }
 
 .forge-report-builder__bottom-description {
-    color: var(--forge-text-muted, #6b778c);
+    color: var(--forge-text-secondary, #526277);
     font-size: 12px;
     line-height: 1.4;
     margin-top: 6px;

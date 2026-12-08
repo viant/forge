@@ -708,3 +708,30 @@
     outline-offset: var(--forge-focus-offset, -2px);
 }
 .forge-form-panel-tabs--badges [aria-disabled="true"] .forge-count-badge { color: inherit; }
+
+/* A table toolbar is outside the table surface and owns its separation. */
+.forge-container-body > .mb-2:has(+ .table-panel) {
+    margin-block-end: var(--forge-spacing-4, 16px);
+}
+
+@media (max-width:720px) {
+    .forge-container-body > .mb-2:has(+ .table-panel) .toolbar-container {
+        display:flex;
+        flex-wrap:wrap;
+        gap:var(--forge-spacing-2,8px);
+    }
+    .forge-container-body > .mb-2:has(+ .table-panel) :is(.toolbar-left,.toolbar-center,.toolbar-right):empty { display:none; }
+    .forge-container-body > .mb-2:has(+ .table-panel) :is(.toolbar-left,.toolbar-right) {
+        flex:1 1 100%;
+        min-width:0;
+        max-width:100%;
+        flex-wrap:wrap;
+        justify-content:flex-start;
+        gap:var(--forge-spacing-2,8px);
+    }
+    .forge-container-body > .mb-2:has(+ .table-panel) :is(.toolbar-left,.toolbar-right) > span {
+        margin-inline:0!important;
+        max-width:100%;
+    }
+    .forge-container-body > .mb-2:has(+ .table-panel) .forge-toolbar-action { white-space:nowrap; }
+}

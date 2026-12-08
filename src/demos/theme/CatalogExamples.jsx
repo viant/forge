@@ -190,6 +190,7 @@ function SelectorExample({variant, disabled, readOnly, invalid, searchable=false
     const [selected,setSelected]=useState(['With placeholder','In a prompt'].includes(variant)?null:items[0]);
     const id=useId();
     const inline=variant==='In a prompt';
+    const native=variant==='Native select'||variant==='Native select full width';
     const choices=items.map(item=>({...item,
         icon:variant==='With icons'?<Icon name={choiceIcons[item.value]||'lucide:users'}/>:undefined,
         description:variant==='With descriptions'
@@ -207,7 +208,14 @@ function SelectorExample({variant, disabled, readOnly, invalid, searchable=false
         aria-describedby={invalid?`${id}-error`:undefined}
         text={<span id={`${id}-value`}>{display || 'Choose a team'}</span>}
         rightIcon={<Icon name="lucide:chevron-down"/>}/>;
-    const dropdown=searchable
+    const dropdown=native
+        ? <SelectControl id={id} wrapperClassName={variant==='Native select full width'?'catalog-full':'catalog-native-select-hug'}
+            {...typographyProps('body')} data-forge-part="input" value={selected?.value||''}
+            aria-invalid={invalid||undefined} aria-describedby={invalid?`${id}-error`:undefined}
+            disabled={disabled} onChange={event=>setSelected(items.find(item=>item.value===event.target.value))}>
+            {items.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}
+        </SelectControl>
+        : searchable
         ? <SearchableDropdown label="Team" items={choices} value={selected?.value} onChange={setSelected} disabled={disabled}>
             {trigger}
         </SearchableDropdown>
@@ -226,7 +234,7 @@ function SelectorExample({variant, disabled, readOnly, invalid, searchable=false
             {trigger}
         </Select>;
     return <div className="catalog-example-field catalog-field-label">
-        <FieldLabel id={`${id}-label`} htmlFor={readOnly?id:undefined}>Team</FieldLabel>
+        <FieldLabel id={`${id}-label`} htmlFor={readOnly||native?id:undefined}>Team</FieldLabel>
         {readOnly?<TextInput id={id} value={display || 'No team selected'} readOnly fill
             data-forge-widget="text" data-forge-part="input" {...typographyProps('body')}/>:dropdown}
         {invalid&&<span id={`${id}-error`} className="catalog-error">Choose an available team.</span>}

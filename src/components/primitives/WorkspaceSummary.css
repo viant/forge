@@ -24,3 +24,7 @@
 .forge-workspace-summary__empty { padding:18px; margin:0; color:var(--forge-text-secondary, var(--forge-muted-color, #667085)); }
 @media(max-width:900px) { .forge-workspace-summary__sections { grid-template-columns:minmax(0,1fr); } .forge-workspace-summary__header { flex-wrap:wrap; } }
 @media(max-width:480px) { .forge-workspace-summary__list > button { flex-wrap:wrap; } .forge-workspace-summary__list time { max-width:none; } }
+
+/* Header-only summaries do not reserve space for absent actions or sections. */
+.forge-workspace-summary__actions:empty { display:none; }
+.forge-workspace-summary__header:has(+ .forge-workspace-summary__sections:empty) { margin-bottom:0; }

@@ -2159,3 +2159,27 @@ stay inside the shared table instead of widening the document.
 CodeMirror appearance follows the existing Forge theme context in both modes.
 The shared Editor owns syntax, surface, gutter and code typography. Preserve its
 read-only state, parsing, selection and change callback.
+
+The standalone named-source editor and source tree resolve text, supporting text,
+borders, selection and focus from the existing semantic roles even when mounted
+without the full window editor wrapper. Existing editor-local role overrides
+remain supported. The AI Studio catalog page mounts this native standalone path
+with synthetic files so both themes and keyboard file selection can be reviewed.
+
+Catalog tables keep their cell padding and native density while the outer frame
+has no extra inset. External native table toolbars retain the shared 16px gap.
+Report supporting instructions use the readable secondary text role. The code
+editor keeps native syntax distinctions and maps bright literal/error tokens to
+its existing semantic foreground override so light and dark remain readable.
+
+Header-only workspace summaries do not reserve a second line for empty actions
+or a trailing section gap. On phones, native external table actions wrap inside
+their available width with the existing control size and callbacks preserved.
+
+The shared native select protects its existing inline-end indicator reservation
+from containing form padding resets. Keep this structural rule with SelectControl;
+brands continue to supply the same indicator space, size, inset and appearance
+roles. The Selector library includes native content-sized and full-width examples
+alongside its existing popover composition, with the same states and native value,
+label, disabled, validation and keyboard contracts. Do not add page-specific
+padding fixes or another selection state.

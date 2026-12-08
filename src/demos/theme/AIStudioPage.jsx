@@ -4,6 +4,7 @@ import Button from '../../components/Button.jsx';
 import {TextInput} from '../../packs/blueprint/index.jsx';
 import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
 import CatalogExample from './CatalogExamples.jsx';
+import NamedWindowSourceEditor from '../../window-editor/NamedWindowSourceEditor.jsx';
 import {findComponent} from './componentCatalog.js';
 
 // Documentation composition only. Every example below mounts its existing
@@ -31,6 +32,17 @@ export default function AIStudioPage() {
             <Typography as="h2" typeRole="heading">Page layout and footers</Typography>
             <p>Page headers, content and completion actions share the same semantic inline gutter. Phone layouts use the existing compact gutter. A footer stays in the page layout, with its native actions reachable while the content scrolls.</p>
             <p>Reuse ResourceHeader, the metadata-driven Toolbar, and the existing resource and list layouts. A new public component API is not needed for this adoption.</p>
+        </section>
+        <section className="catalog-doc-section">
+            <Typography as="h2" typeRole="heading">Source files</Typography>
+            <p>The native source tree and code viewer share the current text, supporting-text, border and focus roles. Selecting a file keeps its native keyboard behavior in every appearance.</p>
+            <div className="catalog-preview catalog-preview--detail">
+                <NamedWindowSourceEditor readOnly title="Workspace source" sourceManifest={{binding:{windowKey:'workspace'},files:{
+                    'extension/forge/windows/workspace.yaml':'windowKey: workspace\nview:\n  content:\n    id: overview\n',
+                    'extension/forge/datasources/projects.yaml':'id: projects\ncardinality: collection\n',
+                    'extension/forge/windows/shared/overview.js':'export function overview() { return "Workspace overview"; }\n',
+                }}}/>
+            </div>
         </section>
         {examples.map(([id,title,description]) => {
             const spec=findComponent(id);
