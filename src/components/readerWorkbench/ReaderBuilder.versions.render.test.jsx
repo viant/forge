@@ -96,6 +96,50 @@ it('keeps editing restrictions for historical published versions',async()=>{
  const f=await mount();f.records.set(1,inspection(1,'published'));await select(1);
  expect(selector().selectedOptions[0].textContent).toContain('published');expect(button('Validate').disabled).toBe(true);expect(button('Create editable draft')).toBeDefined();await click(document.querySelector('#reader-tab-sql'));expect(document.querySelector('textarea[aria-label="Records1 SQL source"]').readOnly).toBe(true);
 });
+it('saves raw DQL through the draft revision guard and retains the text when saving fails',async()=>{
+ const onStateChange=vi.fn();
+ const applyVersionEdit=vi.fn().mockRejectedValueOnce(new Error('Draft source could not be saved'));
+ const f=await mount({applyVersionEdit},{onStateChange});
+ const edited='SELECT\n  42';
+ applyVersionEdit.mockImplementation(async()=>{
+  const next={...inspection(2),dql:edited,diagnostics:[{code:'DQL',severity:'error',message:'Check the reader source.'}]};
+  next.version={...next.version,sourceRevision:13,compileStatus:'pending'};
+  f.records.set(2,next);
+  return {version:next.version};
+ });
+ await click(document.querySelector('#reader-tab-sql'));
+ await click(document.querySelector('[aria-label="Advanced component DQL"]'));
+ await click(button('Show raw DQL'));
+ const editor=document.querySelector('textarea[aria-label="Component DQL source"]');
+ expect(editor.readOnly).toBe(false);
+ await act(async()=>{
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(editor,edited);
+  editor.dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ expect(onStateChange.mock.lastCall[0].dirty).toBe(true);
+ await click(button('Save DQL'));
+ expect(document.querySelector('[role="alert"]').textContent).toContain('Draft source could not be saved');
+ expect(editor.value).toBe(edited);
+ await click(button('Save DQL'));
+ expect(applyVersionEdit).toHaveBeenLastCalledWith('versions',2,{kind:'set_dql',expectedSourceRevision:12,payload:{authoredDql:edited}});
+ expect(document.querySelector('[aria-label="Component revision status"]').textContent).toContain('rev 13');
+ expect(document.querySelector('[role="alert"]').textContent).toContain('Check the reader source.');
+ expect(onStateChange.mock.lastCall[0].dirty).toBe(false);
+ expect(button('Save DQL').disabled).toBe(true);
+});
+it.each(['published','read-only'])('keeps raw DQL read-only for a %s version',async(state)=>{
+ const f=await mount({applyVersionEdit:vi.fn()});
+ const selected=inspection(1,state==='published'?'published':'draft');
+ if(state==='read-only')selected.capabilities.canEdit=false;
+ f.records.set(1,selected);
+ await select(1);
+ await click(document.querySelector('#reader-tab-sql'));
+ await click(document.querySelector('[aria-label="Advanced component DQL"]'));
+ await click(button('Show raw DQL'));
+ expect(document.querySelector('.studio-dql-source').textContent).toBe('SELECT 1');
+ expect(button('Save DQL')).toBeUndefined();
+ expect(f.api.applyVersionEdit).not.toHaveBeenCalled();
+});
 it('blocks selection during mutation work',async()=>{
  const f=await mount();await f.render({});await act(async()=>root.render(<WorkbenchMutationContext.Provider value={{busy:true,setExternalBusy:vi.fn()}}><ReaderBuilder api={f.api} report={report}/></WorkbenchMutationContext.Provider>));expect(selector().disabled).toBe(true);
 });

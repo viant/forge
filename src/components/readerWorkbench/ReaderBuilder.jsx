@@ -174,9 +174,14 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
   const outputSelection=useMemo(()=>({type:'output'}),[]);
   const [viewTabs, setViewTabs] = useState([]);
   const [showRawDQL, setShowRawDQL] = useState(false);
+  const [dqlDraft, setDQLDraft] = useState(null);
+  const [dqlSaving, setDQLSaving] = useState(false);
+  const [dqlError, setDQLError] = useState('');
+  const dqlSavePending = useRef(false);
   const [dirtyTabs,setDirtyTabs]=useState(()=>new Set());
   const [contractEditing,setContractEditing]=useState(false);
-  useEffect(()=>{onStateChange?.({dirty:rootDraftDirty||dirtyTabs.size>0||contractEditing,busy:rootDraftSaving||deleting});},[rootDraftDirty,dirtyTabs,contractEditing,rootDraftSaving,deleting,onStateChange]);
+  const authoringSaveBusy = rootDraftSaving || dqlSaving;
+  useEffect(()=>{onStateChange?.({dirty:rootDraftDirty||dirtyTabs.size>0||contractEditing,busy:authoringSaveBusy||deleting});},[rootDraftDirty,dirtyTabs,contractEditing,authoringSaveBusy,deleting,onStateChange]);
   const [pendingTabAction,setPendingTabAction]=useState(null);
   // Blueprint retains closing alert handlers during its exit transition.
   const pendingTabActionRef=useRef(null);
@@ -221,7 +226,7 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
   };
   useEffect(() => { load(report?.versionNo ?? null, false, initialVersionsRequest.current); return () => { loadGeneration.current++; }; }, [api, report?.id, report?.versionNo]);
 
-  useEffect(() => { setCreatingReader(true);setWorkspaceTab('graph');setSQLTab('');setViewTabs([]);setDirtyTabs(new Set());setPreviewError(''); }, [report?.id]);
+  useEffect(() => { setCreatingReader(true);setWorkspaceTab('graph');setSQLTab('');setViewTabs([]);setDirtyTabs(new Set());setPreviewError('');setDQLDraft(null);setDQLError(''); }, [report?.id]);
 
   useEffect(()=>{previewGeneration.current++;setPreview(null);setTestedView(null);setPreviewError('');setPreviewing(false);setTestingView('');},[report?.id,version?.versionNo,version?.sourceRevision]);
 
@@ -239,6 +244,7 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
   const canRun = ready && capabilities.canRun !== false;
   const canPublish = ready && capabilities.canPublish !== false;
   const canUseDQL = (ready || switchingVersion) && capabilities.canUseDql === true;
+  const canEditDQL = ready && canUseDQL && capabilities.canEdit === true && version?.state === 'draft' && typeof api.applyVersionEdit === 'function';
   const versionOptions = versions.map(item=>item.versionNo===version?.versionNo ? version : item);
   if(version && !versions.some(item=>item.versionNo===version.versionNo))versionOptions.push(version);
   useEffect(() => {
@@ -464,7 +470,7 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
   const resetVersionContext = () => {
     setViewTabs([]); setDirtyTabs(new Set()); setRootDraftDirty(false); setContractEditing(false);
     setCreatingReader(true); setWorkspaceTab('graph'); setSQLTab(''); setInputTab('parameters'); setOutputTab('parameters');
-    setSelectedNode(null); setGraphBrowse({query:'',page:0}); setShowRawDQL(false); setToolsOpen(false);
+    setSelectedNode(null); setGraphBrowse({query:'',page:0}); setShowRawDQL(false); setDQLDraft(null); setDQLError(''); setToolsOpen(false);
     setSubviewDialogOpen(false); setRemoveViewDialogOpen(false); setEditRelation(null); setEditFields(null);
     setAnalyticsDialogOpen(false); setCacheDialogOpen(false); setExposureDialogOpen(false);
     setValidationDialogOpen(false); setPublicationDialogOpen(false); setResourcesDialogOpen(false);
@@ -473,7 +479,7 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
     setCubePreviewOpen(false); setPreviewParametersOpen(false); setPreviewRefreshSchema(false); lastPreviewRequest.current=null; setError('');
   };
   const requestVersion = (versionNo) => {
-    if (versionNo===version?.versionNo || loading || mutationState.busy || rootDraftSaving || deleting || cloningDraft) return;
+    if (versionNo===version?.versionNo || loading || mutationState.busy || authoringSaveBusy || deleting || cloningDraft) return;
     if (rootDraftDirty || dirtyTabs.size || contractEditing) { setPendingTabAction({kind:'version',versionNo}); return; }
     load(versionNo, true);
   };
@@ -528,13 +534,66 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
       setPreview(null);setPreviewError(''); setTestedView(null); setTestedRelation(null);
     } catch (cause) { if (cause.code === 'conflict') setConflict(cause); throw cause; }
   };
+  const updateDQLDraft = (value) => {
+    const dirty = value !== source;
+    setDQLDraft(current => dirty ? {value, revision:current?.revision ?? version.sourceRevision} : null);
+    setDirtyTabs(current => {
+      const next = new Set(current);
+      if (dirty) next.add('advanced');
+      else next.delete('advanced');
+      return next;
+    });
+    setDQLError('');
+  };
+  const saveDQL = async () => {
+    if (!canEditDQL || !dqlDraft?.value.trim() || mutationState.busy || dqlSavePending.current) return;
+    const generation = loadGeneration.current;
+    const versionNo = version.versionNo;
+    dqlSavePending.current = true;
+    setDQLSaving(true);
+    setDQLError('');
+    try {
+      const saved = await api.applyVersionEdit(report.id, versionNo, {
+        kind: 'set_dql',
+        expectedSourceRevision: dqlDraft.revision,
+        payload: {authoredDql:dqlDraft.value},
+      });
+      if (generation !== loadGeneration.current) return;
+      if (saved?.version?.versionNo !== versionNo || saved.version.sourceRevision !== dqlDraft.revision + 1) {
+        throw new Error('The save did not confirm a new DQL revision. Reload the component to check.');
+      }
+      updateDQLDraft(source);
+      try {
+        const next = await api.inspectVersion(report.id, versionNo, {discoverColumns:false,includePreviewInput:false,includeEffectiveWarmup:false});
+        if (generation !== loadGeneration.current) return;
+        if (next?.version?.versionNo !== versionNo || next.version.sourceRevision < saved.version.sourceRevision) {
+          throw new Error('The saved revision is not ready for inspection.');
+        }
+        setInspection(next);
+        setVersion(next.version);
+        setTestedRelation(null);
+      } catch (cause) {
+        if (generation === loadGeneration.current) {
+          setVersion(saved.version);
+          setError(`DQL saved. Reload the reader to inspect the new revision. ${cause.message}`);
+        }
+      }
+    } catch (cause) {
+      if (generation === loadGeneration.current) setDQLError(isReaderRevisionConflict(cause)
+        ? 'The saved revision changed while you were editing. Copy your changes before reloading the component.'
+        : cause.message);
+    } finally {
+      dqlSavePending.current = false;
+      setDQLSaving(false);
+    }
+  };
 
   if (deleted) return <main aria-label="Component editor"><Callout intent={deleteError?'warning':'success'} role="status">{deleteError || 'Version permanently deleted.'}</Callout><Button onClick={returnToComponents}>Components</Button></main>;
 
   return <main key={`${report.id}:${inspection?.version?.versionNo}`} ref={headingRef} tabIndex={-1} aria-label="Component editor" className="studio-workspace studio-builder-workspace">
     <div className="studio-builder-header">
-      <div><Button minimal icon="arrow-left" disabled={rootDraftSaving||deleting||mutationState.busy} onClick={requestBack}>Components</Button></div>
-      {version && <div className="studio-builder-header-actions"><DownloadComponentButton api={api} report={report} versionNo={version.versionNo} disabled={!canUseDQL}/><div className="studio-builder-status" aria-label="Component revision status"><Tag minimal>{report?.namespace ?? 'general'}</Tag><><HTMLSelect aria-label="Component version" value={version.versionNo} disabled={loading||deleting||mutationState.busy||rootDraftSaving||cloningDraft||Boolean(deleteTarget)||Boolean(pendingTabAction)} onChange={event=>requestVersion(Number(event.target.value))}>{versionOptions.map(item=><option key={item.versionNo} value={item.versionNo}>v{item.versionNo} · {item.state || 'Version'}{item.versionNo===report.currentDraftVersion?' · Current draft':''}{publication?.status!=='unpublished'&&item.versionNo===publication?.activeVersionNo?' · Published':''}</option>)}</HTMLSelect>{versionsNextOffset!==null&&<Button small loading={versionsLoading} disabled={loading||mutationState.busy} onClick={()=>refreshVersions(versionsNextOffset)}>Load older versions</Button>}</><Tag minimal>rev {version.sourceRevision}</Tag><Tag intent={version.compileStatus === 'valid' ? 'success' : version.compileStatus === 'invalid' ? 'danger' : 'warning'} minimal>{version.compileStatus}</Tag>{serverScoped&&<Tag minimal intent="warning" title="Server-owned access context narrows this reader at runtime">Scoped</Tag>}</div>{version.state&&version.state!=='draft'?<Button icon="duplicate" loading={cloningDraft} disabled={!ready || capabilities.canEdit===false} onClick={createDraft}>Create editable draft</Button>:<Button icon="edit" disabled={!canEdit} onClick={()=>setExposureDialogOpen(true)}>Edit component</Button>}</div>}
+      <div><Button minimal icon="arrow-left" disabled={authoringSaveBusy||deleting||mutationState.busy} onClick={requestBack}>Components</Button></div>
+      {version && <div className="studio-builder-header-actions"><DownloadComponentButton api={api} report={report} versionNo={version.versionNo} disabled={!canUseDQL}/><div className="studio-builder-status" aria-label="Component revision status"><Tag minimal>{report?.namespace ?? 'general'}</Tag><><HTMLSelect aria-label="Component version" value={version.versionNo} disabled={loading||deleting||mutationState.busy||authoringSaveBusy||cloningDraft||Boolean(deleteTarget)||Boolean(pendingTabAction)} onChange={event=>requestVersion(Number(event.target.value))}>{versionOptions.map(item=><option key={item.versionNo} value={item.versionNo}>v{item.versionNo} · {item.state || 'Version'}{item.versionNo===report.currentDraftVersion?' · Current draft':''}{publication?.status!=='unpublished'&&item.versionNo===publication?.activeVersionNo?' · Published':''}</option>)}</HTMLSelect>{versionsNextOffset!==null&&<Button small loading={versionsLoading} disabled={loading||mutationState.busy} onClick={()=>refreshVersions(versionsNextOffset)}>Load older versions</Button>}</><Tag minimal>rev {version.sourceRevision}</Tag><Tag intent={version.compileStatus === 'valid' ? 'success' : version.compileStatus === 'invalid' ? 'danger' : 'warning'} minimal>{version.compileStatus}</Tag>{serverScoped&&<Tag minimal intent="warning" title="Server-owned access context narrows this reader at runtime">Scoped</Tag>}</div>{version.state&&version.state!=='draft'?<Button icon="duplicate" loading={cloningDraft} disabled={!ready || capabilities.canEdit===false} onClick={createDraft}>Create editable draft</Button>:<Button icon="edit" disabled={!canEdit} onClick={()=>setExposureDialogOpen(true)}>Edit component</Button>}</div>}
     </div>
     {version && !needsReader && <div className="studio-builder-actions" role="toolbar" aria-label="Component authoring commands">
       <Button intent="primary" icon="play" disabled={!canPreview} loading={previewing || Boolean(testingView) || currentPreview.status==='loading'} onClick={()=>requestPreview()}>Run preview</Button>
@@ -553,7 +612,7 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
       </Menu>}><Button icon="more" aria-label="More actions" disabled={loading}>More</Button></Popover>
     </div>}
     {version && !needsReader && (!canEdit || serverScoped) && <p className="studio-muted">{!canEdit && 'Create an editable draft to validate or change this version. '}{serverScoped && 'Preview uses your verified runtime access; the server enforces entity scope.'}</p>}
-    {typeof api.deleteVersion==='function' && subject && report.ownerId===subject && version && <Button intent="danger" icon="trash" disabled={loading||deleting||mutationState.busy||rootDraftSaving} onClick={confirmVersionDeletion}>Delete version v{version.versionNo}</Button>}
+    {typeof api.deleteVersion==='function' && subject && report.ownerId===subject && version && <Button intent="danger" icon="trash" disabled={loading||deleting||mutationState.busy||authoringSaveBusy} onClick={confirmVersionDeletion}>Delete version v{version.versionNo}</Button>}
     {deleteError && <Callout intent="danger" role="alert">{deleteError}</Callout>}
     <Alert portalClassName="forge-reader-workbench-dialog" isOpen={Boolean(deleteTarget)} intent="danger" icon="trash" confirmButtonText="Permanently delete version" cancelButtonText="Cancel" loading={deleting} onCancel={()=>{if(!deletionPending.current)setDeleteTarget(null);}} onConfirm={deleteSelectedVersion} canEscapeKeyCancel={!deleting} canOutsideClickCancel={!deleting}>
       <p>Permanently delete <strong>{deleteTarget?.title} ({deleteTarget?.id}) · version {deleteTarget?.versionNo}</strong>?</p>
@@ -590,7 +649,18 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
             {viewTabs.map((item)=>{const key=`sql:${item.name}`;const view=findView(rootView,item.name);const resource=viewSQLResource(inspection,item.name,sqlFiles);return view&&<section className="studio-sql-panel" role="tabpanel" id={workspacePanelId(key)} aria-labelledby={workspaceTabId(key)} hidden={sqlTab!==key} key={key}>
               <ViewWorkspace view={view} viewName={item.name} root={rootView} sql={resource.sql} resourcePath={resource.path} resourceError={sqlResourcesLoading?'Loading SQL resource…':sqlResourceError||resource.error} canEdit={canEdit&&!sqlResourcesLoading&&!sqlResourceError&&!resource.error} canRun={canPreview} onDirtyChange={(dirty)=>setDirtyTabs((current)=>{const next=new Set(current);if(dirty)next.add(key);else next.delete(key);return next;})} onApply={(operation)=>saveViewSQL(operation,item.name)} onTest={()=>runViewTest(item.name)} testing={testingView===item.name}/>
             </section>;})}
-            {canUseDQL&&<section className="studio-sql-panel" role="tabpanel" id={workspacePanelId('advanced')} aria-labelledby={workspaceTabId('advanced')} hidden={sqlTab!=='advanced'}><Card className="studio-card studio-advanced-panel" elevation={0}><div className="studio-panel-heading"><div><h2>Advanced component source</h2><p className="studio-muted">Component DQL is structural. View SQL opens in a dedicated SQL tab.</p></div><Button small minimal icon={showRawDQL ? 'eye-off' : 'eye-open'} onClick={() => setShowRawDQL((current) => !current)}>{showRawDQL ? 'Hide raw DQL' : 'Show raw DQL'}</Button></div>{showRawDQL ? <pre className="studio-dql-source">{source || 'No DQL source is defined.'}</pre> : <><div className="studio-dql-resource-list">{collectViewEntries(rootView).map((entry) => <Button key={entry.view.name} minimal icon="code" onClick={() => openSQLTab({ type: 'view', name: entry.view.name, label: entry.view.name, view: entry.view })}>{viewSQLResource(inspection,entry.view.name,sqlFiles).path ? `embed:${viewSQLResource(inspection,entry.view.name,sqlFiles).path}` : `${displayViewName(entry.view)} · inline SQL`}</Button>)}</div><Divider/><h3>Diagnostics</h3>{diagnostics.length === 0 ? <div className="studio-diagnostic-ok">Datly inspection completed without diagnostics.</div> : diagnostics.map((item, index) => <Callout key={`${item.code}-${index}`} intent={item.severity === 'error' ? 'danger' : 'warning'} title={item.code || item.severity}>{item.message}</Callout>)}</>}</Card></section>}
+            {canUseDQL&&<section className="studio-sql-panel" role="tabpanel" id={workspacePanelId('advanced')} aria-labelledby={workspaceTabId('advanced')} hidden={sqlTab!=='advanced'}><Card className="studio-card studio-advanced-panel" elevation={0}><div className="studio-panel-heading"><div><h2>Advanced component source</h2><p className="studio-muted">Component DQL is structural. View SQL opens in a dedicated SQL tab.</p></div><Button small minimal icon={showRawDQL ? 'eye-off' : 'eye-open'} onClick={() => setShowRawDQL((current) => !current)}>{showRawDQL ? 'Hide raw DQL' : 'Show raw DQL'}</Button></div>{showRawDQL ? (canEditDQL ? <>
+              <div className="studio-sql-actions">
+                {dqlDraft && <Tag minimal intent="warning">Unsaved DQL changes</Tag>}
+                {dqlDraft && <Button minimal disabled={dqlSaving} onClick={()=>updateDQLDraft(source)}>Discard DQL edits</Button>}
+                <Button intent="primary" icon="floppy-disk" disabled={!dqlDraft?.value.trim() || mutationState.busy} loading={dqlSaving} onClick={saveDQL}>Save DQL</Button>
+              </div>
+              {dqlError && <Callout intent="danger" role="alert">{dqlError}</Callout>}
+              <div className="studio-code-editor studio-code-editor-resizable" aria-label="DQL editor pane">
+                <Editor ariaLabel="Component DQL source" value={dqlDraft?.value ?? source} onChange={updateDQLDraft} language="sql" height="100%" readOnly={dqlSaving || mutationState.busy}/>
+              </div>
+              {diagnostics.filter(item=>item.severity==='error').map((item,index)=><Callout key={index} intent="danger" title={item.code || 'DQL diagnostic'} role="alert">{item.message}</Callout>)}
+            </> : <pre className="studio-dql-source">{source || 'No DQL source is defined.'}</pre>) : <><div className="studio-dql-resource-list">{collectViewEntries(rootView).map((entry) => <Button key={entry.view.name} minimal icon="code" onClick={() => openSQLTab({ type: 'view', name: entry.view.name, label: entry.view.name, view: entry.view })}>{viewSQLResource(inspection,entry.view.name,sqlFiles).path ? `embed:${viewSQLResource(inspection,entry.view.name,sqlFiles).path}` : `${displayViewName(entry.view)} · inline SQL`}</Button>)}</div><Divider/><h3>Diagnostics</h3>{diagnostics.length === 0 ? <div className="studio-diagnostic-ok">Datly inspection completed without diagnostics.</div> : diagnostics.map((item, index) => <Callout key={`${item.code}-${index}`} intent={item.severity === 'error' ? 'danger' : 'warning'} title={item.code || item.severity}>{item.message}</Callout>)}</>}</Card></section>}
           </div>
         </section>
         <section className="studio-workspace-panel studio-preview-workspace" role="tabpanel" id="reader-panel-preview" aria-labelledby="reader-tab-preview" hidden={workspaceTab!=='preview'}>
@@ -607,7 +677,7 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
               {currentPreview.diagnostics?.find(item=>item.code==='preview_input_unavailable')?.message||'Preview parameter metadata is unavailable.'}
               <Button small onClick={()=>loadPreviewInput()}>Refresh parameters</Button>
             </Callout>}
-            {dirtyTabs.size>0&&<Callout compact intent="warning">Preview uses the saved revision. Save SQL to include your edits.</Callout>}
+            {dirtyTabs.size>0&&<Callout compact intent="warning">Preview uses the saved revision. Save your source edits to include them.</Callout>}
             {(previewing||testingView)&&<div className="studio-loading" role="status"><Spinner size={24}/><span>{testingView?`Testing ${testingView}…`:'Running preview…'}</span></div>}
             {previewError&&<Callout intent="danger" role="alert" title="Preview failed">{previewError}<Button small intent="danger" onClick={retryPreview}>Retry preview</Button></Callout>}
             {!preview&&!testedView&&!previewError&&!previewing&&!testingView&&<div className="studio-empty-compact"><h2>Reader preview</h2><p>Run this revision to inspect its response. Source changes clear earlier results.</p><Button intent="primary" icon="play" disabled={!canPreview} onClick={()=>requestPreview()}>Run this revision</Button></div>}
