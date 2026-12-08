@@ -1,6 +1,7 @@
+import Dialog from './Dialog.jsx';
 import NativeControlTarget from '../runtime/NativeControlTarget.jsx';
 import React, {useEffect, useId, useLayoutEffect, useRef, useMemo, useState} from 'react';
-import {Dialog, DialogBody, DialogFooter, Button, Classes, InputGroup} from '@blueprintjs/core';
+import {Dialog as BlueprintDialog, DialogBody, DialogFooter, Button, Classes, InputGroup} from '@blueprintjs/core';
 import LayoutRenderer from './LayoutRenderer';
 import DataSource from './DataSource.jsx';
 import DataSourceContainer from './WindowContentDataSourceContainer.jsx';
@@ -87,9 +88,10 @@ export function ViewDialogFooterAction({action, context, disabled = false, onClo
                 disabled={blocked} loading={pending} onClick={invoke}>{action.label || action.id}</ForgeButton> : undefined}
         />;
     }
-    const ActionButton = variant ? ForgeButton : Button;
+    const ActionButton = ForgeButton;
+    const actionVariant = variant || (action?.intent === 'danger' ? 'danger' : ['primary','warning','success'].includes(action?.intent) ? 'primary' : action?.close ? 'ghost' : 'secondary');
     const button = <NativeControlTarget context={context} controlId={dialogId?`${dialogId}:${action.id}`:action.id} item={{...action,type:'button'}} disabled={disabled||invoking} actions={{click:({event})=>activate(event,true)}}><ActionButton
-        {...(variant ? {variant} : {})}
+        variant={actionVariant}
         intent={action?.intent}
         disabled={disabled || invoking}
         loading={invoking}
@@ -614,8 +616,8 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         if (dialog.actions && Array.isArray(dialog.actions) && dialog.actions.length > 0) return undefined; // keep metadata-driven buttons
         return (
             <>
-                <NativeControlTarget context={dsCtx} controlId={`${dialog.id}:cancel`} item={{type:'button'}} disabled={closeDisabled} actions={{click:handleClose}}><Button minimal onClick={handleClose}>Cancel</Button></NativeControlTarget>
-                <NativeControlTarget context={dsCtx} controlId={`${dialog.id}:select`} item={{type:'button'}} disabled={!canSelect} actions={{click:()=>context.handlers.dialog.commit?.({context:dsCtx})}}><Button intent="primary" disabled={!canSelect} onClick={() => context.handlers.dialog.commit?.({ context: dsCtx })}>Select</Button></NativeControlTarget>
+                <NativeControlTarget context={dsCtx} controlId={`${dialog.id}:cancel`} item={{type:'button'}} disabled={closeDisabled} actions={{click:handleClose}}><ForgeButton variant="ghost" onClick={handleClose}>Cancel</ForgeButton></NativeControlTarget>
+                <NativeControlTarget context={dsCtx} controlId={`${dialog.id}:select`} item={{type:'button'}} disabled={!canSelect} actions={{click:()=>context.handlers.dialog.commit?.({context:dsCtx})}}><ForgeButton variant="primary" disabled={!canSelect} onClick={() => context.handlers.dialog.commit?.({ context: dsCtx })}>Select</ForgeButton></NativeControlTarget>
             </>
         );
     };
@@ -714,8 +716,9 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         </ListPageDrawer>;
     }
 
+    const DialogFrame = fullScreen ? BlueprintDialog : Dialog;
     return <div onMouseDown={event => event.stopPropagation()}>
-        <Dialog isOpen={dialogOpen} onClose={handleClose}
+        <DialogFrame isOpen={dialogOpen} onClose={handleClose}
             title={fullScreen ? undefined : title}
             aria-labelledby={fullScreen ? titleId : undefined}
             isCloseButtonShown={fullScreen ? undefined : !closeDisabled}
@@ -739,7 +742,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
                 </DialogBody>
                 <DialogFooter actions={footer}/>
             </>}
-        </Dialog>
+        </DialogFrame>
     </div>;
 };
 

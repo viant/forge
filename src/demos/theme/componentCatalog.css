@@ -165,3 +165,8 @@
 .catalog-preview--bulk-edit .catalog-stack { width: 100%; align-items: stretch; }
 .catalog-preview--bulk-edit .catalog-stack > p { margin: 0; }
 .catalog-preview--bulk-edit .basic-table-wrapper { max-height: none; }
+
+.catalog-ai-studio .catalog-preview--detail{display:block;min-height:0;padding:var(--forge-spacing-6,24px)}
+.catalog-ai-studio .catalog-preview--detail>.bp6-form-group{max-width:440px;margin:0}
+.catalog-ai-studio [aria-label="Sample footer actions"]{justify-content:flex-end}
+@media(max-width:640px){.catalog-ai-studio .catalog-preview--detail{padding:var(--forge-spacing-4,16px)}}

@@ -952,8 +952,8 @@ export function registerPack() {
                         data-forge-type={rest['data-forge-type']}
                         data-forge-field-track-control={fieldTrackControl}
                         fill={resolvedFill}
-                        alignText={alignText ?? (isFieldTrack ? 'start' : undefined)}
-                        ellipsizeText={isFieldTrack || undefined}
+                        alignText={alignText ?? 'start'}
+                        ellipsizeText
                         text={selected?.label || (onOptionsRequest && value !== '' && value != null ? String(value) : placeholder || 'Select…')}
                         onFocus={event => { requestOptions('focus'); onFocus?.(event); }}
                         onClick={event => { requestOptions('open'); onClick?.(event); }}
@@ -1600,7 +1600,7 @@ export function registerPack() {
     });
 
     /* -------------------- Label ------------------------------------- */
-    registerWidget('label', ({ value, format, locale, timeZone, item, ...rest }) => {
+    registerWidget('label', ({ value, format, locale, timeZone, item, hideLabel, ...rest }) => {
         const LabelComponent = rest.as ? Typography : Label;
         const labelProps = rest.as ? {...rest, typeRole: rest['data-forge-type'] || 'body'} : rest;
         const hasBoundValue = value !== null && value !== undefined && !(typeof value === 'string' && value.trim() === '');
@@ -1614,7 +1614,7 @@ export function registerPack() {
         if (shouldRenderEmptyState) {
             return (
                 <LabelComponent {...labelProps}>
-                    <span style={{ color: '#8a9ba8', fontStyle: 'italic' }}>{resolveEmptyDisplayText(item)}</span>
+                    <span style={{ color: 'var(--forge-text-secondary, #8a9ba8)', fontStyle: 'italic' }}>{resolveEmptyDisplayText(item)}</span>
                 </LabelComponent>
             );
         }

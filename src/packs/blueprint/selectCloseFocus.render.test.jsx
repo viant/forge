@@ -55,3 +55,18 @@ it('keeps authored open and lazy-options callbacks when a field-track dropdown o
   expect(document.body.querySelector('.forge-field-track-select-portal')).not.toBeNull();
  } finally {await act(async()=>root.unmount());host.remove();}
 });
+
+it('single-select uses the native start-aligned frame, protects long labels and preserves authored alignment',async()=>{
+ globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+ const host=document.createElement('div');document.body.append(host);
+ const root=createRoot(host),SelectWidget=getWidget('select');
+ const options=[{value:'long',label:'A deliberately long workspace label remains the selected value'}];
+ try{
+  await act(async()=>root.render(<SelectWidget value="long" options={options}/>));
+  expect(host.querySelector('button').classList.contains('bp6-align-left')).toBe(true);
+  expect(host.querySelector('.bp6-button-text').textContent).toBe(options[0].label);
+  expect(host.querySelector('.bp6-button-text').classList.contains('bp6-text-overflow-ellipsis')).toBe(true);
+  await act(async()=>root.render(<SelectWidget value="long" options={options} alignText="end"/>));
+  expect(host.querySelector('button').classList.contains('bp6-align-right')).toBe(true);
+ }finally{await act(async()=>root.unmount());host.remove();}
+});

@@ -1,3 +1,8 @@
+import Button from '../components/Button.jsx';
+import FormGroup from '../packs/blueprint/ForgeFormGroup.jsx';
+import SelectControl from '../components/SelectControl.jsx';
+import {TextInput} from '../packs/blueprint/index.jsx';
+import {useForgeTheme} from '../components/ThemeBoundary.jsx';
 import React, {useEffect, useRef, useState} from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import {yaml} from '@codemirror/lang-yaml';
@@ -16,6 +21,7 @@ function windowFile(manifest){
 // persists sourceManifest beside definition. No browser file/resource fetching
 // or embedded script substitute is introduced here.
 export default function NamedWindowSourceEditor({sourceManifest,compileSourceManifest,onSourceManifestChange,onChange,onStateChange,readOnly=false,title='Window source'}) {
+  const appearance=useForgeTheme();
   const [draft,setDraft]=useState(sourceManifest);
   const [selected,setSelected]=useState(()=>windowFile(sourceManifest));
   const [busy,setBusy]=useState(false);
@@ -56,13 +62,13 @@ export default function NamedWindowSourceEditor({sourceManifest,compileSourceMan
   };
   return <section className="fwe-source" aria-label="Named window source">
     <h2>{title}</h2>
-    <label className="fwe-source-compat-select">Source file <select tabIndex={-1} aria-label="Source file" value={selected} disabled={busy} onChange={event=>setSelected(event.target.value)}>{Object.keys(draft.files).sort().map(name=><option key={name} value={name}>{name}</option>)}</select></label>
-    {!readOnly&&<div className="fwe-authoring-actions"><label>New source file <input aria-label="New source file" value={newFile} disabled={busy} placeholder="extension/forge/datasources/customers.yaml" onChange={event=>setNewFile(event.target.value)}/></label><button disabled={busy||!newFile.trim()} onClick={addFile}>Add source file</button></div>}
+    <label className="fwe-source-compat-select">Source file <SelectControl tabIndex={-1} aria-label="Source file" value={selected} disabled={busy} onChange={event=>setSelected(event.target.value)}>{Object.keys(draft.files).sort().map(name=><option key={name} value={name}>{name}</option>)}</SelectControl></label>
+    {!readOnly&&<div className="fwe-authoring-actions"><FormGroup label="New source file"><TextInput aria-label="New source file" value={newFile} disabled={busy} placeholder="extension/forge/datasources/customers.yaml" onChange={nextValue=>setNewFile(nextValue)}/></FormGroup><Button variant="primary" disabled={busy||!newFile.trim()} onClick={addFile}>Add source file</Button></div>}
     <div className="fwe-source-layout"><SourceAssetTree files={draft.files} selectedPath={selected} onSelect={setSelected} disabled={busy}/>
     <div className="fwe-source-document"><p className="fwe-source-document__path">{selected}</p>
-    <CodeMirror className="fwe-source-code-editor" value={draft.files[selected]||''} readOnly={readOnly||busy} editable={!readOnly&&!busy} height="100%" extensions={[...(/\.ya?ml$/.test(selected)?[yaml()]:/\.js$/.test(selected)?[javascript()]:/\.css$/.test(selected)?[css()]:[]),EditorView.lineWrapping,EditorView.contentAttributes.of({'aria-label':'Named source file'})]} onChange={text=>{if(readOnly||busy)return;setError('');setDraft(previous=>({...previous,files:{...previous.files,[selected]:text}}));}}/>
+    <CodeMirror theme={appearance?.mode==='dark'?'dark':'light'} className="fwe-source-code-editor forge-editor" value={draft.files[selected]||''} readOnly={readOnly||busy} editable={!readOnly&&!busy} height="100%" extensions={[...(/\.ya?ml$/.test(selected)?[yaml()]:/\.js$/.test(selected)?[javascript()]:/\.css$/.test(selected)?[css()]:[]),EditorView.lineWrapping,EditorView.contentAttributes.of({'aria-label':'Named source file'})]} onChange={text=>{if(readOnly||busy)return;setError('');setDraft(previous=>({...previous,files:{...previous.files,[selected]:text}}));}}/>
     </div></div>
-    <div className="fwe-authoring-actions"><button disabled={readOnly||busy||!pending} onClick={apply}>{busy?'Compiling source…':'Apply source changes'}</button><button disabled={busy||!pending} onClick={()=>{setDraft(sourceManifest);setSelected(previous=>Object.hasOwn(sourceManifest.files,previous)?previous:windowFile(sourceManifest));setNewFile('');setError('');}}>Discard source draft</button></div>
+    <div className="fwe-authoring-actions"><Button variant="ghost" disabled={readOnly||busy||!pending} onClick={apply}>{busy?'Compiling source…':'Apply source changes'}</Button><Button variant="ghost" disabled={busy||!pending} onClick={()=>{setDraft(sourceManifest);setSelected(previous=>Object.hasOwn(sourceManifest.files,previous)?previous:windowFile(sourceManifest));setNewFile('');setError('');}}>Discard source draft</Button></div>
     {error&&<p role="alert">{error}</p>}
     <p>Named YAML and JavaScript files are compiled by the original workspace loader. Imports and script references remain in their source files.</p>
   </section>;

@@ -31,7 +31,8 @@ const html = renderToStaticMarkup(<div className="dialog-footer-proof">
 </div>);
 
 assert.match(html, /dialog-footer-proof/);
-assert.match(html, /bp6-button-text">Close<\/span>/);
+assert.match(html, /data-forge-variant="ghost"/);
+assert.match(html, />Close<\/button>/);
 assert.match(html, /forge-disabled-action-shell/);
 assert.match(html, /title="Disabled until sparse updates are safe\." tabindex="0"/);
 assert.match(html, /forge-mutation-command/);
@@ -40,7 +41,7 @@ assert.match(html, /<button(?=[^>]*title="Save Record")(?=[^>]*disabled="")(?=[^
 assert.match(html, /bp6-button-text">Save Record<\/span>/);
 assert.match(html, /aria-live="polite"/);
 
-const closeIndex = html.indexOf('>Close</span>');
+const closeIndex = html.indexOf('>Close</button>');
 const saveIndex = html.indexOf('>Save Record</span>');
 assert.ok(closeIndex >= 0 && saveIndex > closeIndex, 'Close and Save Record must render together in authored footer order');
 

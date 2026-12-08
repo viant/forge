@@ -2132,3 +2132,30 @@ same slot map and CSS; no second calendar implementation is introduced.
 ## Empty and recovery guidance
 
 EmptyState descriptions use the Body role. EmptyState and RuntimeErrorPage use text-secondary for descriptions in both color modes. The native action slots remain unchanged.
+
+
+## AI Studio authoring composition
+
+AI Studio reuses the public shared fields, SearchableDropdown, Button, Typography,
+Editor and native Basic table. Page metadata supplies columns and existing actions;
+producer-owned state, permissions and save callbacks remain authoritative. Brands
+supply semantic colors and typography without changing those components. The
+AI Studio catalog page contains only generic examples of these same primitives.
+
+Single-select triggers keep their value at the leading inset and their chevron at
+the trailing inset. Preserve an explicitly authored alignment. SearchableDropdown
+owns option filtering, no-results content, dismissal and focus return; do not add
+a page-local search or selection store. SelectControl owns its native indicator
+reservation, so generic field styles must not overwrite its inline-end padding.
+
+A parent Container allocation honors the child's existing authored minHeight.
+A short viewport scrolls without allowing a table to cover its following footer.
+Fixed-row tables clamp stacked title and supporting text to their native slots;
+the shared fixed-slot cell rule owns vertical padding so generic authored cell
+padding cannot enlarge a reserved row. Content-sized rows retain wrapping.
+Column relationships and horizontal scrolling
+stay inside the shared table instead of widening the document.
+
+CodeMirror appearance follows the existing Forge theme context in both modes.
+The shared Editor owns syntax, surface, gutter and code typography. Preserve its
+read-only state, parsing, selection and change callback.

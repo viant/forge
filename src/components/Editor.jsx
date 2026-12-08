@@ -3,7 +3,9 @@ import {resolveSelector} from '../utils/selector.js';
 import {evaluatePlainVisibleWhen} from './visibleWhen.js';
 import React, {useMemo, useRef, useState} from "react";
 import {Card, Elevation, Callout} from "@blueprintjs/core";
-import {oneDark} from "@codemirror/theme-one-dark";
+import {useForgeTheme} from "./ThemeBoundary.jsx";
+import {oneDarkHighlightStyle} from "@codemirror/theme-one-dark";
+import "./editor.css";
 
 import CodeMirror from "@uiw/react-codemirror";
 import {EditorView} from "@codemirror/view";
@@ -39,8 +41,9 @@ const languages = {
 // CodeMirror changes its generated class names.
 // Explicit base highlighting stays active alongside the accessible string override.
 const baseSyntax = syntaxHighlighting(defaultHighlightStyle);
+const darkSyntax = syntaxHighlighting(oneDarkHighlightStyle);
 const accessibleSyntax = syntaxHighlighting(HighlightStyle.define([
-    {tag: tags.string, color: "#b42318"},
+    {tag: tags.string, color: "var(--forge-status-danger-foreground, #b42318)"},
 ]));
 
 const BoundEditor = ({context, container}) => {
@@ -106,16 +109,17 @@ const BoundEditor = ({context, container}) => {
 };
 
 function ControlledEditor({value, onChange, language, height, width, readOnly = false, ariaLabel}) {
+    const theme = useForgeTheme();
     // Keep the language/facet identities stable while unrelated form state
     // changes. Reconfiguring a multi-megabyte YAML document on every render
     // repeatedly restarts parsing and can stall the editor's browser tab.
     const extensions = useMemo(() => [
         ...(languages[language ?? 'sql'] ? [languages[language ?? 'sql']] : []),
-        baseSyntax,
+        theme?.mode === 'dark' ? darkSyntax : baseSyntax,
         accessibleSyntax,
         ...(ariaLabel ? [EditorView.contentAttributes.of({'aria-label': ariaLabel})] : []),
-    ], [language, ariaLabel]);
-    return <CodeMirror value={value || ''} height={height || '280px'} width={width} style={height==='100%'?{height:'100%',minHeight:0,width:'100%'}:undefined} extensions={extensions} onChange={onChange} readOnly={readOnly} />;
+    ], [language, ariaLabel, theme?.mode]);
+    return <CodeMirror className="forge-editor" theme={theme?.mode === 'dark' ? 'dark' : 'light'} value={value || ''} height={height || '280px'} width={width} style={height==='100%'?{height:'100%',minHeight:0,width:'100%'}:undefined} extensions={extensions} onChange={onChange} readOnly={readOnly} />;
 }
 
 const Editor = props => props.value !== undefined

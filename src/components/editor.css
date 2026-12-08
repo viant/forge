@@ -1,0 +1,9 @@
+/* CodeMirror keeps its native editing, syntax and selection behavior. The
+   shared appearance roles own the reading surface and registered code type. */
+.forge-editor .cm-editor {background:var(--forge-surface,var(--app-surface,#fff));color:var(--forge-text,var(--app-text,#1f2937));}
+.forge-editor .cm-scroller {font-family:var(--forge-type-code-family,var(--agently-theme-type-code-family,ui-monospace,monospace));font-size:var(--forge-type-code-size,var(--forge-default-type-code-size,13px));line-height:var(--forge-type-code-line-height,var(--forge-default-type-code-line-height,20px));}
+.forge-editor .cm-content {caret-color:var(--forge-text,var(--app-text));}
+.forge-editor .cm-gutters {background:var(--forge-surface-subtle,var(--app-surface-soft));color:var(--forge-text-secondary,var(--app-text-secondary));border-color:var(--forge-border-color,var(--app-border));}
+.forge-editor .cm-activeLine,.forge-editor .cm-activeLineGutter {background:var(--forge-hover-bg,var(--app-hover-bg));}
+.forge-editor .cm-editor.cm-focused {outline:var(--forge-focus-width,2px) solid var(--forge-focus-color,currentColor);outline-offset:calc(-1 * var(--forge-focus-width,2px));}
+.forge-editor .cm-selectionBackground,.forge-editor .cm-focused .cm-selectionBackground {background:var(--forge-selected-background,var(--app-active-bg));}
