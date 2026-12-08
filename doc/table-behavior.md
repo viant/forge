@@ -307,8 +307,11 @@ in the label when needed.
 Keep the producer's native validation and write the chosen field through the
 existing operation. After confirmed success, return to the field list and show
 the shared success toast. Present confirmed save failures in the same toast
-position and keep the drawer and its draft open for retry. Compound values such as a schedule
-retain the inputs and review steps their producer needs.
+position and keep the drawer and its draft open for retry. An authored Apply
+handler that calls the native mutation executor can return its failed outcome
+to the drawer. Return `false` for field validation so that feedback stays
+inline. Compound values such as a schedule retain the inputs and review steps
+their producer needs.
 
 An editable collection can open the same chooser for an existing operation.
 Keep its ID in `operationToolbar.menu.operations` and set
