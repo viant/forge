@@ -4,6 +4,7 @@ import {useSignals} from '@preact/signals-react/runtime';
 import {findDialogSignal} from '../../core/store/signals.js';
 import Typography from '../Typography.jsx';
 import TableEditReview from '../TableEditReview.jsx';
+import {formatDataSourceError} from '../../utils/dataSourceError.js';
 
 const TableActionDrawerContext = createContext(null);
 const InlineDrawerEditorContext = createContext(null);
@@ -39,8 +40,14 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
     const fieldScroll = useRef(null);
     const [feedbackTarget, setFeedbackTarget] = useState(null);
     const [closeDisabled, setCloseDisabled] = useState(false);
-    const [confirmedSave, setConfirmedSave] = useState(0);
-    const showSuccess = useCallback(() => setConfirmedSave(current => current + 1), []);
+    const [saveFeedback, setSaveFeedback] = useState(null);
+    const showSuccess = useCallback(() => setSaveFeedback(current => ({
+        id: (current?.id || 0) + 1, phase: 'succeeded',
+    })), []);
+    const showFailure = useCallback(error => setSaveFeedback(current => ({
+        id: (current?.id || 0) + 1, phase: 'failed',
+        message: formatDataSourceError(error) || 'Changes could not be applied.',
+    })), []);
     const opener = useRef(null);
     const editorClose = useRef(null);
     const titleFocus = useRef(null);
@@ -66,6 +73,7 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
             setSession(current => current === session ? {...current, editor: openedEditor} : current);
         } else if (session?.editor && !editor) {
             setQuery('');
+            setSaveFeedback(current => current?.phase === 'failed' ? null : current);
             setSession(current => current === session ? {...current, field: null, editor: null} : current);
         }
     }, [session, editor, openedEditor]);
@@ -80,13 +88,14 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
         opener.current = null;
         setSession(null);
         setCloseDisabled(false);
-        setConfirmedSave(0);
+        setSaveFeedback(null);
         const restore = session?.returnFocus;
         if (restore) requestAnimationFrame(restore);
     };
     const open = request => {
         opener.current = null;
         setSession(request);
+        setSaveFeedback(null);
         setQuery('');
         setCloseDisabled(false);
     };
@@ -94,6 +103,7 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
         if (opener.current) return false;
         const field = {label, preexisting: readOpenDialogs(false)};
         opener.current = field;
+        setSaveFeedback(current => current?.phase === 'failed' ? null : current);
         setSession(current => current && {...current, field, error: false});
         const complete = () => {
             if (opener.current !== field) return;
@@ -121,7 +131,7 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
     const blocked = !!editor && closeDisabled;
     const editorTitle = editor ? session.field.label : null;
     return <TableActionDrawerContext.Provider value={{
-        open, feedbackTarget, registerClose, setCloseDisabled, showSuccess,
+        open, feedbackTarget, registerClose, setCloseDisabled, showSuccess, showFailure,
     }}>
         {children(editor)}
         {session && <ListPageDrawer isOpen onClose={dismiss} accessibleTitle={editorTitle}
@@ -147,7 +157,8 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
                 </div>
             </ListPageDrawerBody>}
             <div className="forge-list-page-drawer__feedback" ref={setFeedbackTarget}>
-                {confirmedSave > 0 && <TableEditReview key={confirmedSave} changeCount={0} phase="succeeded"/>}
+                {saveFeedback && <TableEditReview key={saveFeedback.id} changeCount={0}
+                    phase={saveFeedback.phase} failureMessage={saveFeedback.message}/>}
             </div>
         </ListPageDrawer>}
     </TableActionDrawerContext.Provider>;

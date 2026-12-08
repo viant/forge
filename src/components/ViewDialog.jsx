@@ -33,9 +33,14 @@ export function resolveViewDialogDataSourceContext(context, reference, selection
     return reuse ? context : context.Context(reference, {selectionMode});
 }
 
-export function ViewDialogFooterAction({action, context, disabled = false, onClose, onInvoke, onOperateInvoke, dialogId, onConfirmedClose, invokeBeforeClose = false, variant, onValidate}) {
+export function ViewDialogFooterAction({action, context, disabled = false, onClose, onInvoke, onOperateInvoke, dialogId, onConfirmedClose, onConfirmedFailure, invokeBeforeClose = false, variant, onValidate}) {
     const [invoking, setInvoking] = useState(false);
     const invocationPending = useRef(false);
+    const mounted = useRef(false);
+    useLayoutEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
     const activate = (event,strict=false) => {
         if (disabled || invocationPending.current) return false;
         if (onValidate?.() === false) return false;
@@ -44,6 +49,10 @@ export function ViewDialogFooterAction({action, context, disabled = false, onClo
         if (!invokeBeforeClose) return onClose?.();
         invocationPending.current = true;
         const complete = (result) => {
+            if (onConfirmedFailure && result?.status === 'failed') {
+                if (mounted.current) onConfirmedFailure(result.error);
+                return result;
+            }
             if (result !== false && result !== null) onClose?.();
             return result;
         };
@@ -646,6 +655,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
             disabled={dialogActionDisabled(action)}
             onClose={canClose => handleClose(canClose, action.id)}
             onConfirmedClose={inlineDrawer ? tableActionDrawer?.showSuccess : undefined}
+            onConfirmedFailure={inlineDrawer && action.intent === 'primary' ? tableActionDrawer?.showFailure : undefined}
             invokeBeforeClose={events.actions?.[action.id]?.onClick?.isDefined?.() === true}
             onInvoke={event => events.actions[action.id]?.onClick?.execute({event, action: action.id, context: dsCtx})}/>
     )) : renderFooterActions();

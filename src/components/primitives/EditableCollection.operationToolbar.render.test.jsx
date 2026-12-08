@@ -252,6 +252,34 @@ it.each(['Close','Escape'])('discards prepared editor results after %s dismisses
  }finally{await f.close();}
 });
 
+it('uses the same drawer feedback for an authored Apply failure and keeps the draft',async()=>{
+ const menuItems=[{id:'bulk',label:'Edit records',appearance:'drawer',requiresSelection:true,
+  menuItems:[{id:'editLabel',label:'Record label',on:[{event:'onClick',handler:'example.openField'}]}]}];
+ const f=await fixture('sample-brand','dark',{menuItems,commonDefinition:true,withFieldDrawer:true});
+ const drawer=()=>document.querySelector('.forge-list-page-drawer');
+ try{
+  await f.select([{id:1,writable:true}]);
+  await f.click(f.button('Actions'));
+  await f.click(f.item('Edit records'));
+  await f.click(f.item('Record label'));
+  const frame=drawer();
+  const draft=getWindowContext(f.context.identity.windowId).Context('draft');
+  await f.settle(()=>draft.handlers.dataSource.setEditedFormData({values:{value:'Updated'}}));
+  f.save.mockResolvedValueOnce({status:'failed',error:new Error('The sample write failed.')});
+  const apply=()=>[...frame.querySelectorAll('button')].find(button=>button.textContent==='Apply');
+  await f.click(apply());
+  await vi.waitFor(()=>expect(frame.querySelector('.forge-list-page-drawer__feedback [role="alert"]')?.textContent).toContain('The sample write failed.'));
+  expect(drawer()).toBe(frame);
+  expect(frame.getAttribute('aria-label')).toBe('Record label');
+  expect(draft.handlers.dataSource.getFormData().value).toBe('Updated');
+  expect(f.save).toHaveBeenCalledOnce();
+  await f.click(apply());
+  await vi.waitFor(()=>expect(frame.textContent).toContain('Available Fields'));
+  expect(drawer()).toBe(frame);
+  expect(f.save).toHaveBeenCalledTimes(2);
+ }finally{await f.close();}
+});
+
 it('keeps failed edits in the drawer and returns after a confirmed retry',async()=>{
  const menuItems=[{id:'bulk',label:'Edit records',appearance:'drawer',requiresSelection:true,
   menuItems:[{id:'editLabel',label:'Record label',on:[{event:'onClick',handler:'example.openField'}]}]}];
