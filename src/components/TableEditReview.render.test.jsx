@@ -81,6 +81,15 @@ it.each(['light', 'dark'])('keeps the same review frame through the producer lif
     expect(host.querySelector('[data-forge-component="table-edit-review"]')).toBeNull();
 });
 
+it('returns to the remaining inline draft after a confirmed separate save', async () => {
+    vi.useFakeTimers();
+    await render({changeCount: 2, phase: 'succeeded'});
+    expect(host.querySelector('button')).toBeNull();
+    await act(async () => vi.advanceTimersByTime(4000));
+    expect(host.querySelector('[data-edit-phase="idle"]').textContent).toContain('2 unsaved changes');
+    expect(host.querySelectorAll('button')).toHaveLength(2);
+});
+
 it('cancels stale success dismissal when another native phase or draft replaces it', async () => {
     vi.useFakeTimers();
     await render({changeCount: 0, phase: 'succeeded'});

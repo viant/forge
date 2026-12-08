@@ -656,6 +656,26 @@ cover authored order, narrow scrolling, full row detail, metadata round-trip,
 real component rendering and unchanged legacy behavior. This foundation does
 not migrate shell icons, lookup/pager anatomy, all tables or all screen layouts.
 
+## Side drawer interaction
+
+Use the shared Forge side drawer for a workflow. Open the drawer once and
+keep its shell, backdrop and focus trap mounted until the user leaves the
+workflow. Within the drawer, update the title, content and actions in place
+when the user chooses an option, goes back, validates a field or saves.
+Render loading and error states in the same drawer. Filter drill-down and
+Bulk Edit's field list and editor are examples of this pattern.
+
+Preserve the workflow's draft, validation and save behavior. Update the
+accessible dialog name as the view changes, keep keyboard focus in the
+drawer, and return focus to the original trigger when it closes. Use the
+shared opening and closing motion for the whole drawer.
+
+When reviewing a new drawer, verify in light and dark that moving between
+views, showing validation and returning after Apply keep the same drawer
+and backdrop nodes. Check keyboard Back and Escape and the layout at phone
+width. The shared Bulk Edit test exercises drawer and backdrop identity.
+
+
 ## AI contributor entry points
 
 The team uses Codex, Claude Code and Cursor. Root `AGENTS.md` links this guide;
@@ -1432,8 +1452,9 @@ add their own container padding.
 Dropdown selection examples use the native listbox/listoption API. The selected
 row retains the selected background and interaction foreground through hover
 and focus; the workspace theme maps those roles to the semantic menu selected
-pair. Text dropdown triggers include a trailing shared chevron icon. Icon-only
-More Menu triggers retain their ellipsis.
+pair. Text dropdown triggers align the label to the start and the shared chevron
+to the end, using the same control inset at either edge. Extra width goes between
+them. Icon-only More Menu triggers retain their centered ellipsis.
 
 ### Reader version deletion
 

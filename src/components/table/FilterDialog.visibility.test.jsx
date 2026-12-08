@@ -37,6 +37,11 @@ it.each(['light','dark'])('searches native checkbox choices and submits stable v
  const options=[{value:11,label:'First record'},{value:22,label:'Second record with a deliberately long name'}];
  await act(async()=>root.render(<ForgeThemeProvider themeId="design-system-2" mode={mode}><ForgeThemeBoundary><FilterDialog isOpen presentation="drawer" onClose={close} onApplyFilters={apply} filterSets={[{name:'records',default:true,template:[{id:'recordIds',label:'Record name',field:'id',operator:'in',type:'number[]',options}]}]}/></ForgeThemeBoundary></ForgeThemeProvider>));
  await act(async()=>button('Record name').click());
+ const group=document.querySelector('.forge-drawer-choice-list');
+ const label=document.getElementById(group.getAttribute('aria-labelledby'));
+ expect(group.getAttribute('role')).toBe('group');
+ expect(label.matches('.forge-field-label > .forge-field-label__text')).toBe(true);
+ expect(label.textContent).toBe('Options');
  const search=document.querySelector('input[aria-label="Search filter options"]');
  await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'Second');search.dispatchEvent(new Event('input',{bubbles:true}));});
  const checks=[...document.querySelectorAll('.forge-drawer-choice-list input[type=checkbox]')];

@@ -10,10 +10,10 @@ import {removeSignalsForKey} from '../../core/store/signals.js';
 import '../../packs/blueprint/index.jsx';
 
 let serial=0;
-async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false,authoredCreations=false,authoredSecondary=false,menuItems}={}){
+async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false,authoredCreations=false,authoredSecondary=false,menuItems,withFieldDrawer=false,compactActions=false,failFirstWrite=false,preparedEdit=false,readPrepared}={}){
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const windowId=`operation-toolbar-${++serial}`,host=document.createElement('div');document.body.append(host);
- const root=createRoot(host),create=vi.fn(),upload=vi.fn(),save=vi.fn(),dialog=vi.fn();
+ const root=createRoot(host),create=vi.fn(),upload=vi.fn(),save=vi.fn(),dialog=vi.fn(),prepare=vi.fn(),writes=[],reads=[];
  const operations=[
   {id:'save',label:'Save names',handler:'example.save',disabledWhen:{any:[{source:'windowForm',field:'changes',equals:0},{source:'windowForm',field:'invalid',equals:true}]}},
   {id:'reset',label:'Reset names',dialogId:'resetDialog',disabledWhen:{source:'windowForm',field:'changes',equals:0}},
@@ -23,7 +23,9 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
  ];
  const metadata={
   dataSource:{rows:{id:'rows',autoFetch:false,service:{uri:'/unused'},selectionMode:'multi',uniqueKey:[{field:'id'}],selectors:{data:'data'}}},
-  namespace:'example',actions:{code:'({create:args=>context.services.example.create(args),upload:args=>context.services.example.upload(args),save:args=>context.services.example.save(args),hidden:()=>false})'},
+  namespace:'example',actions:{code:`({create:args=>context.services.example.create(args),upload:args=>context.services.example.upload(args),save:args=>context.services.example.save(args),hidden:()=>false,
+    prepare:args=>{context.services.example.prepare(args);return {value:args.rows[0].name};},
+    openField:({context}, event)=>context.handlers.window.openDialog({context,execution:{args:['fieldEditor']}})})`},
   view:{content:{id:'root',containers:[{id:'records',title:'Records',dataSourceRef:'rows',fetchData:false,editableCollection:{operations},table:{
    columns:[{id:'id',name:'ID'},{id:'name',name:'Name'}],toolbar:{items:withExport?[{id:'export',type:'tableExport',label:'Export',properties:{formats:['csv','xlsx'],filename:'records'},...(hiddenExport?{on:[{event:'onVisible',handler:'example.hidden'}]}:{})},...(withAuxMenu?[{id:'inspect',type:'menu',label:'Inspect',menuItems:[{id:'details',label:'Details',disabled:true}]}]:[])]:[]},
    targetOverrides:{'theme:design-system-2':{presentation:'list-page',operationToolbar:{
@@ -32,12 +34,35 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
    }}},
   }}]}},
  };
+ if(withFieldDrawer){
+  metadata.dataSource.draft={id:'draft',autoFetch:false,service:{uri:'/unused'}};
+  metadata.dialogs=[{id:'fieldEditor',title:'Native field editor',dataSourceRef:'draft',fetchOnOpen:false,
+   content:{id:'fieldBody',layout:{kind:'grid',columns:1,labels:{mode:'top'}},items:[{id:'draftValue',dataField:'value',scope:'form',type:'text',label:'New value',required:true}]},
+   actions:[{id:'cancel',label:'Cancel',close:true},
+    {id:'apply',label:'Apply',intent:'primary',close:true,on:[{event:'onClick',handler:'example.save'}]}]}];
+  if(withFieldDrawer==='draft'){
+   metadata.dataSource.writer={id:'writer',autoFetch:false,replayPendingFetchOnRestore:false,service:{uri:'/unused'},selectors:{data:'data'}};
+   metadata.dialogs[0].actions.pop();
+   metadata.dialogs[0].content.containers=[{id:'fieldWriter',dataSourceRef:'draft',
+    draftForm:{saveLabel:'Save records',submit:{commandId:'save-record',dataSourceRef:'writer'}}}];
+  }
+ }
+ if(preparedEdit){
+  metadata.dataSource.reader={id:'reader',autoFetch:false,service:{uri:'/fixture/selected-records'},selectors:{data:'data'}};
+  operations.push({id:'edit',label:'Bulk Edit',dialogId:'fieldEditor',requiresSelection:true,
+   selection:{max:1,every:{source:'row',field:'writable',equals:true}},
+   prepareSelection:{dataSourceRef:'reader',idsParameter:'Ids',identityField:'id',prepare:'example.prepare'}});
+  const menu=metadata.view.content.containers[0].table.targetOverrides['theme:design-system-2'].operationToolbar.menu;
+  menu.operations.push('edit');
+  menu.drawerLabels={edit:'Record settings'};
+ }
  if(reviewOnly){
   const table=metadata.view.content.containers[0];
   table.editableCollection.operations=operations.filter(operation=>['save','reset'].includes(operation.id));
   delete table.table.targetOverrides['theme:design-system-2'].operationToolbar.primary;
   delete table.table.targetOverrides['theme:design-system-2'].operationToolbar.menu;
  }
+ if(compactActions)delete metadata.view.content.containers[0].table.targetOverrides['theme:design-system-2'].presentation;
  if(authoredCreations){
   const container=metadata.view.content.containers[0];
   container.editableCollection.operations=operations.filter(operation=>operation.id!=='new');
@@ -50,24 +75,33 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
  if(authoredSecondary)metadata.view.content.containers[0].table.toolbar.items.unshift({id:'createGrouped',label:'New grouped record',align:'left',disabled:true,on:[{event:'onClick',handler:'example.create'}]});
  if(commonDefinition){const table=metadata.view.content.containers[0].table;Object.assign(table,table.targetOverrides['theme:design-system-2']);delete table.targetOverrides;}
  const settle=async fn=>act(async()=>{fn?.();for(let i=0;i<30;i++)await Promise.resolve()});
- await settle(()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}} services={{example:{create,upload,save},dataConnectorTransport:async()=>({data:[]})}}><ForgeThemeProvider themeId={themeId} componentSystem={authoredCreations||authoredSecondary?'shared':undefined} mode={mode}><WindowContent window={{windowId,windowKey:'fixture'}} selectedMetadata={metadata}/></ForgeThemeProvider></SettingProvider>));
+ await settle(()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}} services={{example:{create,upload,save,prepare},dataConnectorTransport:async request=>{
+ if(request.dataSourceRef==='reader'){
+  reads.push(request);
+  return readPrepared?.() ?? {data:[{id:1,name:'First'}]};
+ }
+ if(request.dataSourceRef==='writer'){
+  writes.push(request);
+  if(failFirstWrite&&writes.length===1)throw new Error('The sample update failed.');
+  return {data:[{id:1}]};
+ }return {data:[]};}}}><ForgeThemeProvider themeId={themeId} componentSystem={authoredCreations||authoredSecondary?'shared':undefined} mode={mode}><WindowContent window={{windowId,windowKey:'fixture'}} selectedMetadata={metadata}/></ForgeThemeProvider></SettingProvider>));
  expect(getWindowContext(windowId),host.innerHTML).toBeTruthy();
  const context=getWindowContext(windowId).Context('rows');
  await settle(()=>{context.signals.windowForm.value={canCreate:true,canArchive:true,changes:0,changedRows:0};context.signals.control.value={loaded:true};context.signals.collection.value=[{id:1,name:'First',writable:true},{id:2,name:'Protected',writable:false}];});
- context.handlers.window.openDialog=dialog;
+ if(!withFieldDrawer)context.handlers.window.openDialog=dialog;
  const button=text=>[...document.querySelectorAll('button')].find(node=>node.textContent.trim()===text);
  const click=async node=>{expect(node).toBeTruthy();await settle(()=>node.dispatchEvent(new MouseEvent('click',{bubbles:true})));};
  const item=text=>[...document.querySelectorAll('[role="menuitem"]')].find(node=>node.textContent.trim()===text);
  const select=async rows=>settle(()=>{context.signals.selection.value={selected:rows[0],selection:rows};});
- return {host,context,create,upload,save,dialog,button,item,click,select,settle,close:async()=>{await settle(()=>root.unmount());host.remove();removeSignalsForKey(windowId);}};
+ return {host,context,create,upload,save,prepare,writes,reads,dialog,button,item,click,select,settle,close:async()=>{await settle(()=>root.unmount());host.remove();removeSignalsForKey(windowId);}};
 }
 
 it.each([['baseline','light'],['sample-brand','dark']])('shares nested menu actions with operations and export (%s, %s)', async (theme, mode) => {
  const menuItems = [{
-  id: 'bulk', label: 'Edit fields', requiresSelection: true,
+  id: 'bulk', label: 'Edit fields', className: 'forge-toolbar-submenu--text-only', icon: 'edit', requiresSelection: true,
   on: [{event: 'onOpen', handler: 'example.create'}],
   menuItems: [
-   {id: 'name', label: 'Name', on: [{event: 'onClick', handler: 'example.save', args: ['name']}]},
+   {id: 'name', label: 'Name', icon: 'edit', on: [{event: 'onClick', handler: 'example.save', args: ['name']}]},
    {id: 'hidden', label: 'Hidden field', on: [{event: 'onVisible', handler: 'example.hidden'}]},
   ],
  }];
@@ -78,6 +112,8 @@ it.each([['baseline','light'],['sample-brand','dark']])('shares nested menu acti
   await f.click(f.button('Actions'));
   const branch = () => document.querySelector('[role="menuitem"][aria-label="Edit fields"]');
   expect(branch().getAttribute('aria-disabled')).toBe('true');
+  expect(branch().querySelector('.forge-toolbar-submenu--text-only')).toBeTruthy();
+  expect(branch().querySelector('.bp6-menu-item-icon')).toBeNull();
   expect(f.item('Archive')).toBeTruthy();
   expect(document.querySelector('.forge-toolbar-export-submenu')).toBeTruthy();
   expect(f.create).not.toHaveBeenCalled();
@@ -85,6 +121,7 @@ it.each([['baseline','light'],['sample-brand','dark']])('shares nested menu acti
   await f.settle(() => branch().dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true})));
   expect(f.create).toHaveBeenCalledTimes(1);
   expect(f.item('Hidden field')).toBeUndefined();
+  expect(f.item('Name').querySelector('.bp6-menu-item-icon')).toBeNull();
   await f.click(f.item('Name'));
   expect(f.save).toHaveBeenCalledTimes(1);
   expect(f.save.mock.calls[0][0].execution.args).toEqual(['name']);
@@ -95,6 +132,159 @@ it.each([['baseline','light'],['sample-brand','dark']])('shares nested menu acti
  } finally { await f.close(); }
 });
 
+it.each(['light','dark'])('keeps the same drawer and backdrop while opening the real editor, going back, and applying (%s)',async mode=>{
+ const menuItems=[{id:'bulk',label:'Edit records',appearance:'drawer',requiresSelection:true,
+  menuItems:[
+   {id:'editLabel',label:'Record label',on:[{event:'onClick',handler:'example.openField'}]},
+   {id:'other',label:'Other field',on:[{event:'onClick',handler:'example.openField'}]},
+   {id:'locked',label:'Locked field',disabled:true},
+   {id:'secret',label:'Secret field',on:[{event:'onVisible',handler:'example.hidden'}]},
+  ]}];
+ const f=await fixture('sample-brand',mode,{menuItems,commonDefinition:true,withFieldDrawer:true,compactActions:mode==='dark'});
+ const waitOverlay=async()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,30));});
+ const drawer=()=>document.querySelector('.bp6-drawer.forge-list-page-drawer');
+ try{
+  await f.select([{id:1,writable:true}]);
+  await f.click(f.button('Actions'));
+  const branch=f.item('Edit records');
+  expect(branch.getAttribute('aria-haspopup')).toBe('dialog');
+  expect(branch.querySelector('.bp6-submenu-icon')).toBeNull();
+  await f.click(branch);
+  await waitOverlay();
+  const frame=drawer();
+  const backdrop=frame.previousElementSibling;
+  expect(frame.getAttribute('role')).toBe('dialog');
+  expect(backdrop.classList.contains('bp6-overlay-backdrop')).toBe(true);
+  const expectSameFrame=()=>{expect(drawer()).toBe(frame);expect(frame.previousElementSibling).toBe(backdrop);};
+  expect(frame.textContent).toContain('Available Fields');
+  const search=()=>frame.querySelector('input[aria-label="Search fields"]');
+  const searchFor=value=>f.settle(()=>{
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search(),value);
+   search().dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  const list=frame.querySelector('[aria-label="Available fields"]');
+  expect(search().closest('.forge-drawer-search').nextElementSibling).toBe(list.closest('.forge-drawer-scroll'));
+  expect(f.item('Locked field').getAttribute('aria-disabled')).toBe('true');
+  await searchFor('sEcReT');
+  expect(list.querySelector('[role="status"]').textContent).toBe('No matching fields.');
+  expect(f.item('Secret field')).toBeUndefined();
+  await searchFor(' ReCoRd ');
+  expect(f.item('Other field')).toBeUndefined();
+  expectSameFrame();
+  await f.click(f.item('Record label'));
+  await waitOverlay();
+  expectSameFrame();
+  expect(drawer().getAttribute('aria-label')).toBe('Record label');
+  const value=drawer().querySelector('input[aria-label="New value"]');
+  expect(value.getAttribute('aria-required')).toBe('true');
+  expect(value.labels[0].textContent).toBe('New value');
+  await f.click(drawer().querySelector('button[aria-label="Back to available fields"]'));
+  await waitOverlay();
+  expect(drawer().textContent).toContain('Available Fields');
+  expectSameFrame();
+  expect(f.save).not.toHaveBeenCalled();
+  expect(search().value).toBe('');
+  expect(f.item('Other field')).toBeTruthy();
+  await f.click(f.item('Record label'));
+  await waitOverlay();
+  await f.click(f.button('Apply'));
+  await waitOverlay();
+  expectSameFrame();
+  expect(f.save).toHaveBeenCalledOnce();
+  expect(drawer().textContent).toContain('Available Fields');
+ }finally{await f.close();}
+});
+
+it.each(['light','dark'])('opens a chooser before preparing a guarded collection operation (%s)',async mode=>{
+ const f=await fixture('sample-brand',mode,{commonDefinition:true,withFieldDrawer:true,preparedEdit:true});
+ const first={id:1,writable:true}, protectedRow={id:2,writable:false};
+ const frame=()=>document.querySelector('[role="dialog"].forge-list-page-drawer');
+ try{
+  await f.click(f.button('Actions'));
+  expect(f.item('Bulk Edit').getAttribute('aria-haspopup')).toBe('dialog');
+  expect(f.item('Bulk Edit').getAttribute('aria-disabled')).toBe('true');
+  await f.select([first,protectedRow]);
+  expect(f.item('Bulk Edit').getAttribute('aria-disabled')).toBe('true');
+  await f.select([first]);
+  await f.click(f.item('Bulk Edit'));
+  const drawer=frame();
+  expect(drawer.querySelector('input[aria-label="Search fields"]')).toBeTruthy();
+  expect(f.reads).toHaveLength(0);
+  expect(f.prepare).not.toHaveBeenCalled();
+  expect(drawer.querySelector('input[aria-label="New value"]')).toBeNull();
+  await f.select([protectedRow]);
+  expect(f.item('Record settings').getAttribute('aria-disabled')).toBe('true');
+  await f.click(f.item('Record settings'));
+  expect(f.reads).toHaveLength(0);
+  await f.select([first]);
+  await f.click(f.item('Record settings'));
+  await vi.waitFor(()=>expect(drawer.getAttribute('aria-label')).toBe('Record settings'));
+  expect(frame()).toBe(drawer);
+  expect(f.reads).toHaveLength(1);
+  expect(f.prepare).toHaveBeenCalledOnce();
+  expect(drawer.querySelector('input[aria-label="New value"]').value).toBe('First');
+  await f.click(drawer.querySelector('button[aria-label="Back to available fields"]'));
+  expect(frame()).toBe(drawer);
+  expect(f.item('Record settings')).toBeTruthy();
+  expect(f.reads).toHaveLength(1);
+ }finally{await f.close();}
+});
+
+it.each(['Close','Escape'])('discards prepared editor results after %s dismisses the field chooser',async dismissal=>{
+ const record={id:1,name:'First',writable:true};
+ let finishRead;
+ const readPrepared=()=>new Promise(resolve=>{finishRead=resolve;});
+ const f=await fixture('sample-brand','dark',{commonDefinition:true,withFieldDrawer:true,preparedEdit:true,readPrepared});
+ const frame=()=>document.querySelector('[role="dialog"].forge-list-page-drawer');
+ try{
+  await f.select([record]);
+  await f.click(f.button('Actions'));
+  await f.click(f.item('Bulk Edit'));
+  await f.click(f.item('Record settings'));
+  expect(f.reads).toHaveLength(1);
+  expect(frame().textContent).toContain('Opening field editor');
+  if(dismissal==='Close') await f.click(frame().querySelector('[aria-label="Close"]'));
+  else await f.settle(()=>frame().dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',keyCode:27,bubbles:true})));
+  await vi.waitFor(()=>expect(frame()).toBeNull());
+  await f.settle(()=>finishRead({data:[record]}));
+  expect(f.prepare).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+ }finally{await f.close();}
+});
+
+it('keeps failed edits in the drawer and returns after a confirmed retry',async()=>{
+ const menuItems=[{id:'bulk',label:'Edit records',appearance:'drawer',requiresSelection:true,
+  menuItems:[{id:'editLabel',label:'Record label',on:[{event:'onClick',handler:'example.openField'}]}]}];
+ const f=await fixture('sample-brand','dark',{menuItems,commonDefinition:true,withFieldDrawer:'draft',failFirstWrite:true});
+ const drawer=()=>document.querySelector('.forge-list-page-drawer');
+ try{
+  await f.select([{id:1,writable:true}]);
+  await f.click(f.button('Actions'));
+  await f.click(f.item('Edit records'));
+  await f.click(f.item('Record label'));
+  const frame=drawer();
+  expect(frame.querySelector('.forge-draft-form--editor')).toBeTruthy();
+  const footer=frame.querySelector('.forge-drawer-actions');
+  expect([...footer.querySelectorAll('button')].map(button=>button.textContent.trim())).toEqual(['Cancel','Apply']);
+  const apply=[...footer.querySelectorAll('button')].find(button=>button.textContent.trim()==='Apply');
+  expect(apply.disabled).toBe(true);
+  const draft=getWindowContext(f.context.identity.windowId).Context('draft');
+  await f.settle(()=>draft.handlers.dataSource.setEditedFormData({values:{value:'Updated'}}));
+  expect(apply.disabled).toBe(false);
+  await f.click(apply);
+  await vi.waitFor(()=>expect(frame.querySelector('.forge-list-page-drawer__feedback [role="alert"]')?.textContent).toContain('The sample update failed.'));
+  expect(drawer()).toBe(frame);
+  expect(frame.getAttribute('aria-label')).toBe('Record label');
+  expect(draft.handlers.dataSource.getFormData().value).toBe('Updated');
+  expect(frame.querySelector('.forge-mutation-command__status').textContent).toBe('');
+  await f.click(apply);
+  await vi.waitFor(()=>expect(frame.textContent).toContain('Changes Applied Successfully'));
+  expect(drawer()).toBe(frame);
+  expect(frame.textContent).toContain('Available Fields');
+  expect(f.writes).toHaveLength(2);
+ }finally{await f.close();}
+});
+
 it.each(['light','dark'])('groups the original guarded operations only in DS2 (%s)',async mode=>{
  const f=await fixture('design-system-2',mode);
  try{
@@ -102,7 +292,7 @@ it.each(['light','dark'])('groups the original guarded operations only in DS2 (%
   expect(f.button('New record').classList.contains('forge-toolbar-action')).toBe(true);
   expect(f.button('Actions').classList.contains('forge-toolbar-action')).toBe(true);
   expect(f.button('Actions').classList.contains('forge-dropdown-trigger')).toBe(true);
-  expect(f.button('Actions').disabled).toBe(true);
+  expect(f.button('Actions').disabled).toBe(false);
   expect(f.button('Save names')).toBeUndefined();expect(f.button('Reset names')).toBeUndefined();
   expect(f.button('Upload entries')).toBeUndefined();expect(f.button('Archive')).toBeUndefined();
   await f.click(f.button('New record'));expect(f.create).toHaveBeenCalledTimes(1);
@@ -184,7 +374,7 @@ it.each(['light','dark'])('exports inside guarded operation Actions without requ
 
 it('retains hidden export admission, empty export state and Baseline placement',async()=>{
  let f=await fixture('design-system-2','light',{withExport:true,hiddenExport:true});
- try{expect(f.button('Actions').disabled).toBe(true);expect(f.host.querySelector('.forge-toolbar-table-export')).toBeNull();}finally{await f.close();}
+ try{expect(f.button('Actions').disabled).toBe(false);expect(f.host.querySelector('.forge-toolbar-table-export')).toBeNull();await f.click(f.button('Actions'));expect(f.item('Export')).toBeUndefined();}finally{await f.close();}
  f=await fixture('design-system-2','light',{withExport:true});
  try{await f.settle(()=>{f.context.signals.collection.value=[]});await f.click(f.button('Actions'));const option=document.querySelector('.forge-toolbar-export-submenu');expect(option,document.body.innerHTML).toBeTruthy();expect(option.getAttribute('aria-disabled') || option.querySelector('[aria-disabled]')?.getAttribute('aria-disabled')).toBe('true');}finally{await f.close();}
  f=await fixture('baseline','dark',{withExport:true});
@@ -239,7 +429,7 @@ it.each(['light','dark'])('preserves the native toolbar exporter for review-only
 it.each(['first-brand','second-brand','baseline',''].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('honors base operation metadata independently of %s in %s',async(theme,mode)=>{
  const f=await fixture(theme,mode,{commonDefinition:true});
  try{
-  expect(f.button('Actions')).toBeTruthy();expect(f.button('Actions').disabled).toBe(true);
+  expect(f.button('Actions')).toBeTruthy();expect(f.button('Actions').disabled).toBe(false);
   await f.select([{id:2,writable:false}]);await f.click(f.button('Actions'));
   expect(f.item('Upload entries').getAttribute('aria-disabled')).toBe('true');
   await f.click(f.item('Upload entries'));expect(f.upload).not.toHaveBeenCalled();

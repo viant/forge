@@ -38,8 +38,9 @@
 .catalog-toolbar-icons{display:flex;align-items:center;gap:var(--forge-spacing-2,8px);flex:none}
 .catalog-action-toolbar .catalog-toolbar-actions.forge-dropdown-trigger {
     min-inline-size: calc(var(--forge-control-height, 40px) * 3);
-    justify-content: space-between;
 }
+.catalog-dropdown-wide { inline-size: min(100%, 18rem); }
+.catalog-dropdown-wide > .forge-dropdown-trigger { inline-size: 100%; }
 .catalog-list-row-with-actions {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -159,3 +160,8 @@
 .catalog-tree-list .bp6-tree-node-label > .forge-button { max-inline-size: 100%; color: inherit; }
 .catalog-table-validation { display: none; margin: 0 0 var(--forge-spacing-2, 8px); color: var(--forge-status-danger-foreground); }
 .catalog-example-table:has(input:invalid) > .catalog-table-validation { display: block; }
+
+.catalog-preview--bulk-edit { max-height: none; }
+.catalog-preview--bulk-edit .catalog-stack { width: 100%; align-items: stretch; }
+.catalog-preview--bulk-edit .catalog-stack > p { margin: 0; }
+.catalog-preview--bulk-edit .basic-table-wrapper { max-height: none; }

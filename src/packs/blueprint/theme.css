@@ -578,30 +578,34 @@ textarea.bp6-input.forge-textarea[data-forge-part="input"][readonly]:not(:disabl
     color: var(--forge-disabled-text);
 }
 
-/* The registered number widget keeps Blueprint's native stepper inside its
-   existing input border. Native DOM order preserves the configured side. */
+/* The registered numeric widgets keep Blueprint's native stepper inside the
+   input border. Native DOM order preserves the configured side. */
 .forge-number-input.bp6-numeric-input:has(> .bp6-button-group) {
     --forge-number-stepper-width: calc(var(--forge-spacing-6, 24px) + var(--forge-spacing-1, 4px));
     --forge-number-stepper-stroke: var(--forge-border-width, 1px) solid var(--forge-control-border, ButtonBorder);
     --forge-number-stepper-radius: max(0px, calc(var(--forge-control-radius, 8px) - var(--forge-border-width, 1px)));
     position: relative;
+    isolation: isolate;
 }
 
 .forge-number-input.bp6-numeric-input:has(> .bp6-button-group) > .bp6-input-group {
     inline-size: 100%;
+    /* Blueprint raises focused inputs. Keep the whole input group below the steppers. */
+    z-index: 0;
 }
 
-.forge-number-input.bp6-numeric-input > .bp6-input-group:has(+ .bp6-button-group) > .bp6-input[data-forge-widget="number"] {
+.forge-number-input.bp6-numeric-input > .bp6-input-group:has(+ .bp6-button-group) > .bp6-input {
     padding-inline-end: calc(var(--forge-control-padding-inline, 12px) + var(--forge-number-stepper-width)) !important;
 }
 
-.forge-number-input.bp6-numeric-input > .bp6-button-group + .bp6-input-group > .bp6-input[data-forge-widget="number"] {
+.forge-number-input.bp6-numeric-input > .bp6-button-group + .bp6-input-group > .bp6-input {
     padding-inline-start: calc(var(--forge-control-padding-inline, 12px) + var(--forge-number-stepper-width));
     padding-inline-end: var(--forge-control-padding-inline, 12px) !important;
 }
 
 .forge-number-input.bp6-numeric-input > .bp6-button-group.bp6-vertical.bp6-fixed {
     position: absolute;
+    z-index: 1;
     display: grid;
     grid-template-rows: repeat(2, minmax(0, 1fr));
     inset-block: var(--forge-border-width, 1px);
@@ -630,6 +634,7 @@ textarea.bp6-input.forge-textarea[data-forge-part="input"][readonly]:not(:disabl
 
 .forge-number-input.bp6-numeric-input > .bp6-button-group.bp6-vertical.bp6-fixed > .bp6-button {
     inline-size: 100%;
+    block-size: 100%;
     min-inline-size: 0;
     min-block-size: 0;
     margin: 0;

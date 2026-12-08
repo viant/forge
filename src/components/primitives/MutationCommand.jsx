@@ -2,12 +2,16 @@ import {Alert} from '../Dialog.jsx';
 import {useRegisteredControlActions} from '../../runtime/useRegisteredControlActions.js';
 import {isLiveControlVisible} from '../../core/ui/controlActions.js';
 import React from 'react';
+import {createPortal} from 'react-dom';
 import {Button} from '@blueprintjs/core';
 import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
 import {executeCommand, getMutationCommandState, resetMutationCommandState, subscribeMutationCommand} from './primitiveMutation.js';
 import {usePredicateSignals} from './usePredicateSignals.js';
 import {commandGuardKey, discardCommandRecovery, discardCommandVerification, recoverIndeterminateCommand, retryCommandVerification, stableContextOwner} from './commandExecutor.js';
 import DisabledActionShell from '../DisabledActionShell.jsx';
+import TableEditReview from '../TableEditReview.jsx';
+import {useInlineDrawerEditor, useTableActionDrawer} from '../table/TableActionDrawer.jsx';
+import {formatDataSourceError} from '../../utils/dataSourceError.js';
 import {findDialogSignal, protectedWindowEpoch} from '../../core/store/signals.js';
 import {getLogger} from '../../utils/logger.js';
 const mutationLog = getLogger('mutation');
@@ -45,6 +49,10 @@ export function useMutationCommandState(context, command) {
 export default function MutationCommand({command, context, extras = {}, disabled = false, children, onSettled, renderTrigger, dialogId, closeOnSuccess, onValidate}) {
   usePredicateSignals(context, [command?.validateWhen]);
   const {state, binding} = useBoundMutationCommandState(context, command);
+  const inlineEditor = useInlineDrawerEditor();
+  const drawer = useTableActionDrawer();
+  const feedbackTarget = dialogId && dialogId === inlineEditor?.dialogId ? drawer?.feedbackTarget : null;
+  const [failure, setFailure] = React.useState(null);
   const operationRoot = React.useRef(null);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [confirmMessage, setConfirmMessage] = React.useState('');
@@ -75,6 +83,7 @@ export default function MutationCommand({command, context, extras = {}, disabled
   const triggerDisabled = recover ? disabled || state.pending : retry ? disabled : blocked || busy;
   const statusMessage = !belongsHere ? (state.guarded ? (['indeterminate', 'partial_failure', 'verification_failed'].includes(state.phase)
     ? 'A previous submission needs verification before retrying.' : 'Another submission is in progress.') : '') : state.message || ({validating: 'Validating…', confirming: 'Awaiting confirmation…', preparing: 'Preparing…', pending: 'Saving…', indeterminate: 'Outcome unknown; refresh authoritative data before retrying.'}[state.phase]) || (state.guarded ? 'Working…' : '');
+  const showFailure = !!(feedbackTarget && belongsHere && failure?.binding === binding && state.phase === 'failed');
   const invoke = () => {
     mutationLog.debug('activate', {commandId: command?.commandId, dataSourceRef: command?.dataSourceRef, blocked, busy, phase: state.phase, guarded: getMutationCommandState(context, command).guarded});
     if (triggerDisabled) return;
@@ -82,7 +91,15 @@ export default function MutationCommand({command, context, extras = {}, disabled
     if (retry) return retryCommandVerification(context, command, binding);
     if (onValidate?.() === false) return false;
     activatedPresentation.current = {props: presentation, binding};
-    commandPromise.current = executeCommand(context, command, extras, {onSettled, dialogId, closeOnSuccess, presentationToken: binding, isPresent: () => liveBinding.current === binding, confirm: (message) => new Promise((resolve) => {
+    setFailure(null);
+    const settle = result => {
+      if (feedbackTarget && result.status === 'failed') {
+        setFailure({binding, invocationId: result.invocationId,
+          message: formatDataSourceError(result.error) || 'Changes could not be applied.'});
+      }
+      onSettled?.(result);
+    };
+    commandPromise.current = executeCommand(context, command, extras, {onSettled: settle, dialogId, closeOnSuccess, presentationToken: binding, isPresent: () => liveBinding.current === binding, confirm: (message) => new Promise((resolve) => {
       confirmResolver.current = resolve;
       setConfirmMessage(message);
       setConfirmOpen(true);
@@ -107,7 +124,9 @@ export default function MutationCommand({command, context, extras = {}, disabled
       {retry || recover ? <Button className={command?.className} data-forge-part="button" intent={command?.intent || undefined}
         disabled={triggerDisabled} onClick={invoke}>{recover ? 'Check outcome' : 'Retry verification'}</Button> : renderTrigger ? renderTrigger({invoke, disabled: blocked || busy, pending: state.phase === 'pending'}) :
         <Button className={command?.className} data-forge-part="button" icon={command?.icon || undefined} aria-label={command?.label || 'Save'} title={!valid ? command.invalidMessage || 'This action is not currently valid.' : command?.label || undefined} intent={command?.intent || undefined} loading={state.phase === 'pending'} disabled={blocked || busy} onClick={invoke}>{command?.hideLabel ? null : children || command?.label || 'Save'}</Button>}
-      <span className="forge-mutation-command__status" data-command-phase={(belongsHere || state.guarded ? state.phase : 'idle') || 'idle'} aria-live="polite">{statusMessage}</span>
+      <span className="forge-mutation-command__status" data-command-phase={(belongsHere || state.guarded ? state.phase : 'idle') || 'idle'} aria-live="polite">{showFailure ? '' : statusMessage}</span>
+      {showFailure && createPortal(<TableEditReview key={failure.invocationId} changeCount={0} phase="failed"
+        failureMessage={failure.message}/>, feedbackTarget)}
       <Alert isOpen={confirmOpen} intent={command?.intent === 'danger' ? 'danger' : 'primary'} confirmButtonText={children || command?.label || 'Confirm'} cancelButtonText="Cancel" onCancel={() => settleConfirmation(false)} onConfirm={() => settleConfirmation(true)}>{confirmMessage}</Alert>
     </DisabledActionShell></div>
   );

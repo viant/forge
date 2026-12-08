@@ -58,4 +58,7 @@ Reuse the documented shared components and semantic roles. Extend the owning
 shared component with its usage example, states and existing checks when a
 reusable capability is missing. Record remaining legacy scope in the change.
 
+- Keep one shared side drawer and backdrop mounted throughout each workflow.
+  Update its content in place following the [side drawer rule](doc/typography.md#side-drawer-interaction).
+
 - Render declared producer metadata without application-specific tool names, business-field fallbacks, or domain-driven filtering/formatting rules. Business schemas and validation remain with data producers.

@@ -5,7 +5,7 @@ import React from 'react';
 import {Button, ButtonGroup, Menu, MenuItem} from '@blueprintjs/core';
 import {useSignals} from '@preact/signals-react/runtime';
 import TablePanel from '../TablePanel.jsx';
-import {TableExportSubmenu, ToolbarMenuItems} from '../table/basic/Toolbar.jsx';
+import {DrawerFieldMenu, TableExportSubmenu, ToolbarMenuItems} from '../table/basic/Toolbar.jsx';
 import ResponsiveDataGrid from './ResponsiveDataGrid.jsx';
 import {resolveParameters} from '../../hooks/parameters.js';
 import {
@@ -18,6 +18,7 @@ import {openPreparedSelection, prepareDialogSources} from './prepareSelection.js
 import {permissionBoundaryAllows, permissionBoundaryAllowsRows} from './PermissionBoundary.jsx';
 import DisabledActionShell from '../DisabledActionShell.jsx';
 import TableEditReview from '../TableEditReview.jsx';
+import {useTableActionDrawer} from '../table/TableActionDrawer.jsx';
 import Icon from '../Icon.jsx';
 import RegisteredPopover from '../RegisteredPopover.jsx';
 import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
@@ -25,8 +26,17 @@ import {resolveTableThemeOverrides} from '../table/tableThemeOverrides.js';
 import {resolveSelector} from '../../utils/selector.js';
 import './workflowPrimitives.css';
 
+function OperationDrawerField({context, operation, label, getState, invoke, choose, pending, query}) {
+  useSignals();
+  const state = getState();
+  return <DrawerFieldMenu context={context} owner={operation.id}
+    items={state.visible ? [{id:operation.id, label}] : []}
+    disabled={pending || state.disabled} choose={choose} query={query} invokeField={invoke}/>;
+}
+
 export default function EditableCollection({sizingMode = 'fill', container, context, isActive}) {
   useSignals();
+  const operationTrigger = React.useRef(null);
   const spec = container?.editableCollection || {};
   const ref = spec.dataSourceRef || container?.dataSourceRef || context?.identity?.dataSourceRef;
   const dataContext = ref && context?.identity?.dataSourceRef !== ref ? context?.Context?.(ref) : context;
@@ -35,17 +45,16 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
   const theme = useForgeTheme();
   const sharedDesignSystem = usesSharedDesignSystem(theme);
   const themedTable = resolveTableThemeOverrides(container?.table, [], theme?.themeId).table;
-  const operationToolbar = themedTable?.presentation === 'list-page'
-    ? themedTable.operationToolbar : null;
+  const operationToolbar = themedTable?.operationToolbar;
   for (const operation of operations) {
     if (operation.prepareSelection) prepareDialogSources(dataContext.metadata);
-    trackVisibleWhen(operation.visibleWhen, dataContext);
-    trackVisibleWhen(operation.disabledWhen, dataContext);
-    trackVisibleWhen((operation.selection || spec.selection)?.disabledWhen, dataContext);
   }
   const selectedRows = editableCollectionRows(selection);
 
-  const operationState = (operation, owner = dataContext, currentSelection = selection) => {
+  const operationState = (operation, owner = dataContext, currentSelection = owner?.signals?.selection?.value || {}) => {
+    trackVisibleWhen(operation.visibleWhen, owner);
+    trackVisibleWhen(operation.disabledWhen, owner);
+    trackVisibleWhen((operation.selection || spec.selection)?.disabledWhen, owner);
     const state = editableCollectionOperationState({...operation, selection: operation.selection || spec.selection}, owner, currentSelection);
     const boundaryMode = String(container.permissionBoundary?.mode || 'resource').toLowerCase();
     const selectionPermitted = !container.permissionBoundary || (boundaryMode === 'resource'
@@ -54,11 +63,13 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
     return {...state, disabled: state.disabled || !selectionPermitted};
   };
 
-  const invoke = (operation) => {
+  const invoke = (operation, isCurrent) => {
     const state = operationState(operation);
     if (state.disabled) return false;
     if (operation.prepareSelection) {
       return openPreparedSelection(dataContext, operation, owner => {
+        // Dismissing the chooser supersedes a pending read before it can seed the editor.
+        if (isCurrent && !isCurrent()) return false;
         const live = operationState(operation, owner, owner.signals?.selection?.peek?.() || {});
         return live.visible && !live.disabled;
       });
@@ -88,6 +99,8 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
     .filter(operation => operation && (operation.handler || operation.dialogId));
   const primaryCandidate = byId.get(operationToolbar?.primary);
   const primary = primaryCandidate && (primaryCandidate.handler || primaryCandidate.dialogId) ? primaryCandidate : null;
+  const drawer = useTableActionDrawer();
+  const drawerFeedbackTarget = drawer?.feedbackTarget;
   const review = operationToolbar?.editReview;
   const applyCandidate = byId.get(review?.apply), revertCandidate = byId.get(review?.revert);
   const hasReview = !!review?.countField && !!(applyCandidate?.handler || applyCandidate?.dialogId) && !!(revertCandidate?.handler || revertCandidate?.dialogId);
@@ -102,7 +115,7 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
 
   const menuItems = operationToolbar?.menu?.menuItems;
   const hasMenuItems = Array.isArray(menuItems) && menuItems.length > 0;
-  const operationMenuDisabled = !hasMenuItems && (!selectedRows.length || !menuOperations.some(operation => operationState(operation).visible));
+  const operationMenuDisabled = !hasMenuItems && !menuOperations.some(operation => operationState(operation).visible);
   const groupedActions = (exportState, renderItems) => operationToolbar && (primary || hasMenuItems || menuOperations.length > 0 || exportState) ? <div className="forge-editable-collection__operation-bar forge-editable-collection__operation-menu">
     {primary && <Button intent="primary" className="forge-toolbar-action" disabled={operationState(primary).disabled} onClick={() => invoke(primary)}>{primary.label || primary.id}</Button>}
     {renderItems?.()}
@@ -110,15 +123,32 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
       context={dataContext} item={{id:`${container.id}-operations`,type:'menu',label:operationToolbar.menu.label || 'Actions'}}
       disabled={!exportState && operationMenuDisabled} placement="bottom-start" renderContent={close => <Menu className="forge-toolbar-select-menu forge-dropdown-menu" aria-label={`${operationToolbar.menu.label || 'Actions'} menu`}>
         {hasMenuItems && <ToolbarMenuItems context={dataContext} items={menuItems} owner={`${container.id}-operations`}
-          close={close} hasSelection={selectedRows.length > 0} enforceGuards/>}
+          close={close} hasSelection={selectedRows.length > 0} enforceGuards textOnly
+          returnFocus={() => operationTrigger.current?.focus()}/>}
         {menuOperations.map(operation => {
           const state = operationState(operation);
-          return state.visible ? <MenuItem key={operation.id} text={operationToolbar.menu.labels?.[operation.id] || operation.label || operation.id}
-            disabled={state.disabled} onClick={() => {close();return invoke(operation);}}/> : null;
+          if (!state.visible) return null;
+          const label = operationToolbar.menu.labels?.[operation.id] || operation.label || operation.id;
+          const option = operationToolbar.menu.drawerLabels?.[operation.id];
+          const inDrawer = typeof option === 'string' && option.trim().length > 0;
+          const disabled = state.disabled || (inDrawer && !drawer);
+          const activate = () => {
+            const liveState = operationState(operation);
+            if (!liveState.visible || liveState.disabled || (inDrawer && !drawer)) return false;
+            close();
+            if (!inDrawer) return invoke(operation);
+            drawer.open({title:label, returnFocus:() => operationTrigger.current?.focus(),
+              renderFields:(choose, pending, query) => <OperationDrawerField context={dataContext}
+                operation={operation} label={option} getState={() => operationState(operation)}
+                invoke={isCurrent => invoke(operation, isCurrent)} choose={choose} pending={pending} query={query}/>});
+            return true;
+          };
+          return <MenuItem key={operation.id} text={label} aria-haspopup={inDrawer ? 'dialog' : undefined}
+            disabled={disabled} onClick={activate}/>;
         })}
         {exportState && <TableExportSubmenu context={dataContext} exportState={exportState} close={close}/>}
       </Menu>}>
-      <Button className={sharedDesignSystem ? "forge-toolbar-action forge-button forge-dropdown-trigger" : "forge-toolbar-action"} rightIcon={<Icon name="lucide:chevron-down"/>} disabled={!exportState && operationMenuDisabled}>{operationToolbar.menu.label || 'Actions'}</Button>
+      <Button ref={operationTrigger} className={sharedDesignSystem ? "forge-toolbar-action forge-button forge-dropdown-trigger" : "forge-toolbar-action"} rightIcon={<Icon name="lucide:chevron-down"/>} disabled={!exportState && operationMenuDisabled}>{operationToolbar.menu.label || 'Actions'}</Button>
     </RegisteredPopover>}
     {exportState?.error ? <span className="forge-toolbar-export-error" role="alert">{exportState.error}</span> : null}
   </div> : null;
@@ -157,7 +187,7 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
   const toolbarActions = operationToolbar?.menu ? renderToolbarActions
     : primary || inlineOperations.length ? renderToolbarActions() : undefined;
   return (
-    <div style={containerSizingStyle(container,sizingMode,{chrome:true})} className={`forge-editable-collection${operationToolbar ? ' forge-list-page-review' : ''}`} data-forge-primitive="editableCollection">
+    <div style={containerSizingStyle(container,sizingMode,{chrome:true})} className={`forge-editable-collection${operationToolbar && themedTable?.presentation === 'list-page' ? ' forge-list-page-review' : ''}`} data-forge-primitive="editableCollection">
       {spec.selectionStatus === true ? (
         <div className="forge-editable-collection__selection-status" role="status" aria-live="polite">
           {selectedRows.length > 0
@@ -169,7 +199,7 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
         ? <ResponsiveDataGrid toolbarActions={toolbarActions} sizingMode={sizingMode} container={{...container, dataSourceRef: ref}} context={dataContext} isActive={isActive}/>
         : <TablePanel toolbarActions={toolbarActions} sizingMode={sizingMode} container={{...container, dataSourceRef: ref}} context={dataContext} isActive={isActive}/>}
       {operationToolbar && applyOperation && revertOperation && <TableEditReview
-        changeCount={changeCount} phase={reviewPhase}
+        changeCount={changeCount} phase={reviewPhase} successTarget={drawerFeedbackTarget}
         revertDisabled={operationState(revertOperation).disabled}
         applyDisabled={operationState(applyOperation).disabled}
         onRevert={() => invoke(revertOperation)} onApply={() => invoke(applyOperation)}/>}

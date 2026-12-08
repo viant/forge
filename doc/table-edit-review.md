@@ -37,7 +37,9 @@ execution, guards or reporting with a parallel save implementation.
   actions from layout so the surface hugs its content. Keep the same outer
   padding, border, radius and elevation as the default review bar. Feedback stays
   for 4000ms, then dismisses; its presentation timer clears on phase change or
-  unmount. A new draft returns to idle through the owning table lifecycle.
+  unmount. After this feedback, any outstanding inline edits return to the
+  review bar. Bulk Edit shows the same success feedback at the bottom center
+  of the viewport, above the open drawer's backdrop.
 
 `revertDisabled` and `applyDisabled` retain independent producer availability.
 Optional `validationMessage` still supplies existing guidance and describes

@@ -37,6 +37,7 @@ import DataSource from './DataSource.jsx';
 import MessageBus from './MessageBus.jsx';
 import WindowLayout from './WindowLayout.jsx';
 import ViewDialog from './ViewDialog.jsx';
+import TableActionDrawerProvider from './table/TableActionDrawer.jsx';
 import {visitCommandDataSourceRefs} from './dataSourceDependencies.js';
 import {openWindowPickerDialog} from './windowPickerDialog.js';
 import DataSourceContainer from './WindowContentDataSourceContainer.jsx';
@@ -1275,44 +1276,29 @@ function WindowContentInner({window, metadata, services}) {
         );
     };
 
-    const renderDialogs = () => {
-        if (!context) return null;
-        if (!dialogs || dialogs.length === 0) return null;
-        const view = metadata.view || {};
-        const dataSourceRef = view.dataSourceRef || Object.keys(dataSources)[0];
-        return (
-            <>
-                {dialogs
-                    .filter((dialog) => {
-                        const dialogId = String(dialog?.id || '').trim();
-                        if (!dialogId) return false;
-                        return !!findDialogSignal(`${windowId}Dialog${dialogId}`)?.value?.open;
-                    })
-                    .map((dialog) => {
-                        const dialogId = String(dialog?.id || '').trim();
-                        const dialogSignal = findDialogSignal(`${windowId}Dialog${dialogId}`)?.value || {};
-                        const dialogProps = dialogSignal?.props || {};
-                        const selectionMode = String(dialogSignal?.selectionMode || dialog?.selectionMode || dialog?.properties?.selectionMode || '').trim().toLowerCase()
-                            || (dialogProps?.multiple === true
-                                ? 'multi'
-                                : (dialogProps?.multiple === false ? 'single' : ''));
-                        return (
-                            <ViewDialog
-                                key={`${windowId}/D/${dialog.id}`}
-                                context={context.dialogContext(
-                                    dialog,
-                                    dialog.dataSourceRef || dataSourceRef,
-                                    selectionMode ? { selectionMode } : {},
-                                )}
-                                dialog={dialog}
-                                mountedDataSourceRefs={requiredDataSourceRefs}
-                                focusRequest={Number(dialogSignal?.focusRequest || 0)}
-                            />
-                        );
-                    })}
-            </>
-        );
+    const renderDialog = (dialog, inlineDrawer = false) => {
+        const dialogSignal = findDialogSignal(`${windowId}Dialog${dialog.id}`)?.value || {};
+        const dialogProps = dialogSignal.props || {};
+        const selectionMode = String(dialogSignal.selectionMode || dialog.selectionMode || dialog.properties?.selectionMode || '').trim().toLowerCase()
+            || (dialogProps.multiple === true ? 'multi' : (dialogProps.multiple === false ? 'single' : ''));
+        return <ViewDialog
+            key={`${windowId}/D/${dialog.id}`}
+            context={context.dialogContext(
+                dialog,
+                dialog.dataSourceRef || metadata.view?.dataSourceRef || Object.keys(dataSources)[0],
+                selectionMode ? { selectionMode } : {},
+            )}
+            dialog={dialog}
+            mountedDataSourceRefs={requiredDataSourceRefs}
+            focusRequest={Number(dialogSignal.focusRequest || 0)}
+            inlineDrawer={inlineDrawer}
+        />;
     };
+
+    const renderDialogs = activeEditor => (dialogs || [])
+        .filter(dialog => dialog?.id && dialog.id !== activeEditor &&
+            findDialogSignal(`${windowId}Dialog${dialog.id}`)?.value?.open)
+        .map(dialog => renderDialog(dialog));
 
     // Selection-aware default footer for floating windows.
     // Supports caller overrides via openWindow options.footer = {
@@ -1396,18 +1382,23 @@ function WindowContentInner({window, metadata, services}) {
             </div> : null}
             {!defaultDataSourceRef && context.signals ? <MessageBus context={context} /> : null}
             {renderDataSources()}
-            {renderDialogs()}
-            {!window.pickerDialogId && <WindowLayout
-                title={`${windowKey.toUpperCase()}${windowData ? ` (${windowData})` : ''}`}
-                context={context}
-                contentOverride={rootContainer}
-                onClose={() => {
-                    removeWindow(windowId);
-                }}
-                isInTab={window.isInTab}
-                fillParent={shouldFillParent}
-            />}
-            {!window.pickerDialogId && showWindowSelectionFooter(window) ? <FloatingFooter /> : null}
+            <TableActionDrawerProvider windowId={windowId} dialogs={dialogs}
+                renderEditor={id => renderDialog(dialogs.find(dialog => dialog.id === id), true)}>
+                {activeEditor => <>
+                    {renderDialogs(activeEditor)}
+                    {!window.pickerDialogId && <WindowLayout
+                        title={`${windowKey.toUpperCase()}${windowData ? ` (${windowData})` : ''}`}
+                        context={context}
+                        contentOverride={rootContainer}
+                        onClose={() => {
+                            removeWindow(windowId);
+                        }}
+                        isInTab={window.isInTab}
+                        fillParent={shouldFillParent}
+                    />}
+                    {!window.pickerDialogId && showWindowSelectionFooter(window) ? <FloatingFooter /> : null}
+                </>}
+            </TableActionDrawerProvider>
         </div>
     );
 }
