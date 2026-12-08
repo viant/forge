@@ -16,10 +16,8 @@
 .forge-report-document-actions { display: flex; align-items: flex-start; gap: var(--forge-spacing-2, 8px); flex-wrap: wrap; }
 /* Reading sections are borderless native surfaces. Composite wrappers stay
    transparent so a group never paints another card around its children. */
-[data-forge-report-appearance="document"] .forge-report-runtime-panel,
-:is([data-forge-component-system="shared"],[data-agently-component-system="shared"]) [data-forge-report-appearance="document"][data-forge-report-active-section] .forge-report-runtime-panel { border: 0; border-radius: var(--forge-radius-surface,12px) !important; box-shadow: none; background: var(--forge-surface) !important; padding: var(--forge-spacing-6,24px); gap: var(--forge-spacing-3,12px); }
-[data-forge-report-appearance="document"] .forge-report-runtime-panel:has(.forge-report-runtime-panel,.forge-report-document-metric),
-:is([data-forge-component-system="shared"],[data-agently-component-system="shared"]) [data-forge-report-appearance="document"][data-forge-report-active-section] .forge-report-runtime-panel:has(.forge-report-runtime-panel,.forge-report-document-metric) { border-radius:0 !important; background:transparent !important; padding:0; }
+[data-forge-report-appearance="document"] .forge-report-runtime-panel { border: 0; border-radius: var(--forge-radius-surface,12px); box-shadow: none; background: var(--forge-surface); padding: var(--forge-spacing-6,24px); gap: var(--forge-spacing-3,12px); }
+[data-forge-report-appearance="document"] .forge-report-runtime-panel:has(.forge-report-runtime-panel,.forge-report-document-metric) { border-radius:0; background:transparent; padding:0; }
 .forge-report-runtime-chart-panel {container-type:inline-size}
 @container (max-width:600px) {
  [data-forge-report-appearance="document"] .forge-report-runtime-panel:not(:has(.forge-report-runtime-panel,.forge-report-document-metric)),
