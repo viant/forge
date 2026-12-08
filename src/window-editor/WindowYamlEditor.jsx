@@ -1,3 +1,7 @@
+import Button from '../components/Button.jsx';
+import SelectControl from '../components/SelectControl.jsx';
+import {TextInput} from '../packs/blueprint/index.jsx';
+import {useForgeTheme} from '../components/ThemeBoundary.jsx';
 import {createAuthoringDocument,applyAuthoringDocument} from './authoringDocument';
 import NamedWindowSourceEditor from './NamedWindowSourceEditor';
 import {applyNamedTreeChange} from './namedSourceTree';
@@ -14,35 +18,7 @@ import React, {
 import CodeMirror from "@uiw/react-codemirror";
 import { yaml } from "@codemirror/lang-yaml";
 import { EditorView } from "@codemirror/view";
-import {
-  Desktop,
-  DeviceMobile,
-  DeviceTablet,
-  AppWindow,
-  Folder,
-  ListBullets,
-  TextT,
-  Hash,
-  ToggleLeft,
-  Tabs,
-  SquaresFour,
-  Cube,
-  SlidersHorizontal,
-  Database,
-  Lightning,
-  BracketsCurly,
-  Gear,
-  Code,
-  Palette,
-  CaretRight,
-  CaretDown,
-  Plus,
-  Trash,
-  ArrowCounterClockwise,
-  ArrowClockwise,
-  CheckCircle,
-  WarningCircle,
-} from "@phosphor-icons/react";
+import {Monitor as Desktop, Smartphone as DeviceMobile, Tablet as DeviceTablet, AppWindow, Folder, List as ListBullets, Type as TextT, Hash, ToggleLeft, PanelsTopLeft as Tabs, LayoutGrid as SquaresFour, Box as Cube, SlidersHorizontal, Database, Zap as Lightning, Braces as BracketsCurly, Settings as Gear, Code, Palette, ChevronRight as CaretRight, ChevronDown as CaretDown, Plus, Trash2 as Trash, Undo2 as ArrowCounterClockwise, Redo2 as ArrowClockwise, CircleCheck as CheckCircle, CircleAlert as WarningCircle} from 'lucide-react';
 import {
   canonicalSchema,
   pathKey,
@@ -155,7 +131,7 @@ function Attribute({
       </div>
       <div className="fwe-attribute-value">
         {complex ? (
-          <button
+          <Button variant="ghost"
             disabled={navigationDisabled}
             onClick={onNavigate}
             className="fwe-nested"
@@ -163,9 +139,9 @@ function Attribute({
           >
             {valueSummary(value)}
             <CaretRight />
-          </button>
+          </Button>
         ) : type === "boolean" ? (
-          <select
+          <SelectControl
             id={controlId}
             aria-label={name}
             disabled={disabled}
@@ -174,9 +150,9 @@ function Attribute({
           >
             <option>true</option>
             <option>false</option>
-          </select>
+          </SelectControl>
         ) : schema.enum ? (
-          <select
+          <SelectControl
             id={controlId}
             disabled={disabled}
             value={value}
@@ -189,9 +165,9 @@ function Attribute({
             {schema.enum.map((v) => (
               <option key={v}>{v}</option>
             ))}
-          </select>
+          </SelectControl>
         ) : String(value ?? "").includes("\n") ? (
-          <textarea
+          <textarea className="bp6-input forge-textarea" data-forge-part="input" data-forge-type="body"
             id={controlId}
             aria-label={name}
             disabled={disabled}
@@ -203,14 +179,14 @@ function Attribute({
             onBlur={commit}
           />
         ) : (
-          <input
+          <TextInput
             id={controlId}
             aria-label={name}
             disabled={disabled}
             value={draft}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? `${controlId}-error` : undefined}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(nextValue) => setDraft(nextValue)}
             onBlur={commit}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -221,7 +197,7 @@ function Attribute({
             inputMode={/number|integer/.test(type) ? "decimal" : undefined}
           />
         )}
-        <button
+        <Button variant="ghost"
           disabled={disabled}
           title={`Remove ${name}`}
           aria-label={`Remove ${name}`}
@@ -229,7 +205,7 @@ function Attribute({
           onClick={onRemove}
         >
           <Trash size={15} />
-        </button>
+        </Button>
       </div>
       {error && (
         <small
@@ -267,6 +243,7 @@ function AssembledWindowYamlEditor({
   editorMode,
   onEditorModeChange,
 }) {
+  const appearance=useForgeTheme();
   const [source, setSource] = useState(value ?? initialSource);
   const parsed = useMemo(() => readDocument(source), [source]);
   const [valid, setValid] = useState(parsed);
@@ -594,7 +571,7 @@ function AssembledWindowYamlEditor({
           onClick={() => activateRow(row)}
         >
           {childCount(node) ? (
-            <button
+            <Button variant="ghost"
               tabIndex={-1}
               className="fwe-expander"
               aria-label={`${open ? "Collapse" : "Expand"} ${node.label}`}
@@ -606,11 +583,11 @@ function AssembledWindowYamlEditor({
               }}
             >
               {open ? <CaretDown /> : <CaretRight />}
-            </button>
+            </Button>
           ) : (
             <span className="fwe-expander" />
           )}
-          <button
+          <Button variant="ghost"
             tabIndex={-1}
             className="fwe-node"
             title={node.label}
@@ -624,7 +601,7 @@ function AssembledWindowYamlEditor({
                 typeof node.value !== "object")) && (
               <small>{node.summary || valueSummary(node.value)}</small>
             )}
-          </button>
+          </Button>
         </div>
         {open && childCount(node) > 0 && (
           <ul id={groupId} role="group">
@@ -652,7 +629,7 @@ function AssembledWindowYamlEditor({
         </div>
         }
         <div className="fwe-header-actions">
-          <button
+          <Button variant="ghost"
             aria-label="Undo"
             title="Undo"
             disabled={readOnly || !history.length}
@@ -665,8 +642,8 @@ function AssembledWindowYamlEditor({
             }}
           >
             <ArrowCounterClockwise />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost"
             aria-label="Redo"
             title="Redo"
             disabled={readOnly || !future.length}
@@ -679,17 +656,17 @@ function AssembledWindowYamlEditor({
             }}
           >
             <ArrowClockwise />
-          </button>
-          {bundle && <button aria-pressed={technical} onClick={()=>setTechnical(value=>!value)}>Technical metadata</button>}
+          </Button>
+          {bundle && <Button variant="ghost" aria-pressed={technical} onClick={()=>setTechnical(value=>!value)}>Technical metadata</Button>}
           <div className="fwe-switch" aria-label="Editor mode">
             {["tree", "yaml"].map((m) => (
-              <button
+              <Button variant="ghost"
                 key={m}
                 aria-pressed={mode === m}
                 onClick={() => setMode(m)}
               >
                 {m === "tree" ? "Tree" : "YAML"}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -707,8 +684,8 @@ function AssembledWindowYamlEditor({
             : canonicalStateError ? `Save blocked: ${canonicalStateError}`
             : "Valid YAML · edits preserve custom attributes and source comments"}
         </span>
-        {needsFingerprintUpdate && <button disabled={disabled || pendingEdits > 0} onClick={updateFingerprints}>Apply YAML changes</button>}
-        {parsed.errors.length > 0 && <button onClick={() => setMode("yaml")}>Fix YAML</button>}
+        {needsFingerprintUpdate && <Button variant="primary" disabled={disabled || pendingEdits > 0} onClick={updateFingerprints}>Apply YAML changes</Button>}
+        {parsed.errors.length > 0 && <Button variant="ghost" onClick={() => setMode("yaml")}>Fix YAML</Button>}
       </div>
       {pendingDrafts.length > 0 && (
         <div className="fwe-pending" role="status">
@@ -726,21 +703,21 @@ function AssembledWindowYamlEditor({
                   <span className="fwe-field-error"> · {draft.error}</span>
                 )}
               </span>
-              <button
+              <Button variant="ghost"
                 onClick={() => {
                   setMode("tree");
                   navigate(draft.ownerPath);
                 }}
               >
                 Review {String(draft.path.at(-1))}
-              </button>
-              <button
+              </Button>
+              <Button variant="ghost"
                 onClick={() =>
                   { dispatchDraft({ type: "discard", path: draft.path }); setMutationError(""); }
                 }
               >
                 Discard {String(draft.path.at(-1))}
-              </button>
+              </Button>
             </div>
           ))}
         </div>
@@ -756,7 +733,7 @@ function AssembledWindowYamlEditor({
       {namedSourceSurface && <div className="fwe-named-source" hidden={mode!=="yaml"}>{namedSourceSurface}</div>}
       {mode === "yaml" && namedSourceSurface ? null : mode === "yaml" ? (
         <div className="fwe-source">
-          <CodeMirror
+          <CodeMirror className="forge-editor" theme={appearance?.mode==='dark'?'dark':'light'}
             value={authoring ? sourceDraft?.text ?? projected?.source ?? '' : source}
             editable={!readOnly}
             readOnly={readOnly}
@@ -771,21 +748,21 @@ function AssembledWindowYamlEditor({
             ]}
             onChange={(next) => {if(readOnly)return;if(authoring){if(!projected)return;setMutationError('');setSourceDraft(next===projected.source?null:{text:next,base:sourceDraft?.base||source,sidecar:sourceDraft?.sidecar||projected});}else update(next);}}
           />
-          {authoring ? <><div className="fwe-authoring-actions"><button disabled={readOnly || !sourceDraft || sourceDraftErrors.length>0} onClick={applySourceDraft}>Apply YAML changes</button><button disabled={!sourceDraft} onClick={()=>{setSourceDraft(null);setMutationError('');}}>Discard source draft</button></div><p>Assembled window source. Apply changes to compile datasource bindings and preserve every target. Original files and imports require a source manifest.</p></> : <p>Source edits update the tree as soon as the YAML is valid.</p>}
+          {authoring ? <><div className="fwe-authoring-actions"><Button variant="primary" disabled={readOnly || !sourceDraft || sourceDraftErrors.length>0} onClick={applySourceDraft}>Apply YAML changes</Button><Button variant="ghost" disabled={!sourceDraft} onClick={()=>{setSourceDraft(null);setMutationError('');}}>Discard source draft</Button></div><p>Assembled window source. Apply changes to compile datasource bindings and preserve every target. Original files and imports require a source manifest.</p></> : <p>Source edits update the tree as soon as the YAML is valid.</p>}
         </div>
       ) : (
         <div className="fwe-workspace">
           <aside className="fwe-outline">
             <div className="fwe-panel-heading">
               <PanelHeading className="fwe-panel-title">Targets & structure</PanelHeading>
-              <button
+              <Button variant="ghost"
                 onClick={() => {
                   setExpanded(new Set());
                   focusRow("group:web");
                 }}
               >
                 Collapse all
-              </button>
+              </Button>
             </div>
             <div className="fwe-tree-scroll">
               <ul role="tree" aria-label="Window structure">
@@ -815,7 +792,7 @@ function AssembledWindowYamlEditor({
               </span>
             </div>
             {sharedBindings > 1 && <p className="fwe-shared-notice" role="note">Shared variant: edits apply to all {sharedBindings} target bindings that reference this source.</p>}
-            {shared && <p className="fwe-shared-notice" role="note">Shared source: edits update anchor &amp;{shared.anchor} and all its aliases. <button onClick={() => navigate(shared.anchorPath)}>Go to anchor {shared.anchor}</button></p>}
+            {shared && <p className="fwe-shared-notice" role="note">Shared source: edits update anchor &amp;{shared.anchor} and all its aliases. <Button variant="ghost" onClick={() => navigate(shared.anchorPath)}>Go to anchor {shared.anchor}</Button></p>}
             <div className="fwe-inspector-scroll">
               <AttributeHeading className="fwe-section-title">
                 Attributes <span>{entries.length}</span>
@@ -872,7 +849,7 @@ function AssembledWindowYamlEditor({
                   {!Array.isArray(node) && (
                     <>
                       <label htmlFor={`${treeId}-add-field`}>Attribute</label>
-                      <select
+                      <SelectControl
                         id={`${treeId}-add-field`}
                         disabled={disabled}
                         value={addKey}
@@ -895,18 +872,18 @@ function AssembledWindowYamlEditor({
                           </option>
                         )}
                         <option value="__custom">Custom attribute…</option>
-                      </select>
+                      </SelectControl>
                       {["__custom", "__entry"].includes(addKey) && (
                         <div className="fwe-custom">
-                          <input
+                          <TextInput
                             disabled={disabled}
                             aria-label="Custom attribute name"
                             placeholder="Attribute name"
                             value={customKey}
-                            onChange={(e) => setCustomKey(e.target.value)}
+                            onChange={(nextValue) => setCustomKey(nextValue)}
                           />
                           {addKey === "__custom" && (
-                            <select
+                            <SelectControl
                               disabled={disabled}
                               aria-label="Custom attribute type"
                               value={customType}
@@ -922,13 +899,13 @@ function AssembledWindowYamlEditor({
                               ].map((t) => (
                                 <option key={t}>{t}</option>
                               ))}
-                            </select>
+                            </SelectControl>
                           )}
                         </div>
                       )}
                     </>
                   )}
-                  <button
+                  <Button variant="ghost"
                     className="fwe-primary"
                     disabled={
                       disabled ||
@@ -941,7 +918,7 @@ function AssembledWindowYamlEditor({
                   >
                     <Plus />
                     {Array.isArray(node) ? "Append item" : "Add attribute"}
-                  </button>
+                  </Button>
                   {notice && <p role="status">{notice}</p>}
                 </div>
               )}
@@ -984,7 +961,7 @@ function RetainedSourceWindowEditor(props){
  useEffect(()=>{if(!treeMounted)props.onStateChange?.({...state,readOnly:!!props.readOnly,canCommit:!props.readOnly&&state.canCommit});},[treeMounted,namedState,busy,error,props.readOnly,props.onStateChange]);
  const chooseMode=next=>{if(next==='tree')setTreeMounted(true);setMode(next);};
  return <div className="fwe-retained-source" data-editor-mode={mode}>
-  {!treeMounted&&<section className="fwe" aria-label={props.title||'Window editor'}><div className="fwe-header"><div className="fwe-switch" aria-label="Editor mode"><button aria-pressed={false} onClick={()=>chooseMode('tree')}>Tree</button><button aria-pressed={true}>YAML</button></div></div></section>}
+  {!treeMounted&&<section className="fwe" aria-label={props.title||'Window editor'}><div className="fwe-header"><div className="fwe-switch" aria-label="Editor mode"><Button variant="ghost" aria-pressed={false} onClick={()=>chooseMode('tree')}>Tree</Button><Button variant="ghost" aria-pressed={true}>YAML</Button></div></div></section>}
   {treeMounted&&<AssembledWindowYamlEditor {...props} editorMode={mode} onEditorModeChange={chooseMode} readOnly={props.readOnly||busy||(namedState?.pendingEdits||0)>0} onChange={applyTree} namedSourceState={state} namedSourceSurface={<></>}/>}
   <div className="fwe-named-source" hidden={mode!=='yaml'}><NamedWindowSourceEditor {...props} onStateChange={setNamedState}/></div>
   {error&&<p role="alert">{error}</p>}

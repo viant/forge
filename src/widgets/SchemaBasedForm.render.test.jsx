@@ -502,8 +502,8 @@ assert.equal(legacySelect.props.filterable, false);
 assert.equal(legacySelect.props.popoverTargetProps, undefined);
 assert.equal(legacySelect.props.menuProps, undefined);
 assert.equal(legacySelect.props.inputProps, undefined);
-assert.equal(legacySelect.props.children.props.alignText, undefined);
-assert.equal(legacySelect.props.children.props.ellipsizeText, undefined);
+assert.equal(legacySelect.props.children.props.alignText, 'start');
+assert.equal(legacySelect.props.children.props.ellipsizeText, true);
 assert.equal(legacySelect.props.itemRenderer(searchableOptions[0], {
     handleClick: () => {},
     modifiers: {active: false},

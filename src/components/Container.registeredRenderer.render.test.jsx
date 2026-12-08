@@ -6,6 +6,7 @@ import {registerContainerRenderer} from '../runtime/containerRendererRegistry.js
 
 const context = {
     identity: {windowId: 'hosted-window', dataSourceRef: 'fixture'},
+    metadata: {dataSource: {fixture: {}}},
     signals: {message: {value: [], peek: () => []}},
     handlers: {dataSource: {}},
     authorization: {canOpen: false},
@@ -46,4 +47,15 @@ for (const container of [
     assert.equal(renderToStaticMarkup(<Container container={container} context={context} />), '');
 }
 assert.equal(calls.length, callsBeforeHidden);
+// The parent allocation must honor the child's existing authored minimum.
+// A fill-sized body with a minimum may overflow a short viewport, but its
+// following sibling must stay after it instead of overlapping the content.
+const bounded=renderToStaticMarkup(<Container context={context} container={{
+    id:'bounded-parent', containers:[
+        {id:'bounded-content',kind:'custom.hostedFixture',sizingMode:'fill',style:{minHeight:280}},
+        {id:'following-footer',kind:'custom.hostedFixture',sizingMode:'content'},
+    ],
+}}/>);
+assert.match(bounded, /<div style="[^"]*min-height:280px/, 'the native child allocation preserves its authored minimum height');
+
 console.log('registered container renderer render tests passed');

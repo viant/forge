@@ -641,7 +641,7 @@ const ContainerContent = ({context, container, isActive, suppressTitle = false, 
                         display: visible ? 'flex' : 'none',
                         flexDirection: 'column',
                         flex: fixedWidth ? `0 0 ${typeof authoredWidth === 'number' ? authoredWidth+'px' : authoredWidth}` : resolveContainerSizing(subContainer, sizingMode === 'fill' && (isHorizontal || isLast) ? 'fill' : 'content') === 'fill' ? '1 1 0' : '0 0 auto',
-                        minHeight: 0,
+                        minHeight: subContainer.style?.minHeight ?? 0,
                         minWidth: 0,
                         overflow: 'visible',
                     };

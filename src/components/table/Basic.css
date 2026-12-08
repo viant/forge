@@ -748,7 +748,8 @@
 
 /* Opt-in fixed row slots. Blank slots never become records or controls. */
 .basic-table-wrapper.has-fixed-row-slots table tbody tr { height: var(--forge-table-row-height); }
-.basic-table-wrapper.has-fixed-row-slots table tbody td { height: var(--forge-table-row-height) !important; padding: 0 6px !important; max-height: none; vertical-align: middle; }
+.basic-table-wrapper.has-fixed-row-slots table tbody td,
+.agently-workspace[data-forge-component-system="shared"] .basic-table-wrapper.has-fixed-row-slots table tbody td { height: var(--forge-table-row-height) !important; padding: 0 6px !important; max-height: none; vertical-align: middle; }
 .forge-fixed-row-content { display: block; height: calc(var(--forge-table-row-height) - 1px); max-height: calc(var(--forge-table-row-height) - 1px); line-height: calc(var(--forge-table-row-height) - 1px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .forge-fixed-row-content > * { max-height: 100%; overflow: hidden; text-overflow: ellipsis; }
 .basic-table-wrapper.has-fixed-row-slots .table-state-spacer-row { pointer-events: none; }
@@ -861,3 +862,12 @@
 .forge-catalog-search [data-forge-part="fields"] { display:grid; grid-template-columns:minmax(240px,1fr) 170px auto auto !important; gap:10px; align-items:end; }
 .forge-catalog-search .bp6-form-group { margin-bottom:0; }
 @media(max-width:800px) { .forge-catalog-search [data-forge-part="fields"] { grid-template-columns:minmax(0,1fr) !important; } }
+
+/* Fixed native row slots retain complete text without painting across rows. */
+.has-fixed-row-slots .forge-table-stacked-summary__title,
+.has-fixed-row-slots .forge-table-stacked-summary__meta {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

@@ -54,6 +54,12 @@ const icons = {
     'zoom-in': ZoomIn, 'zoom-out': ZoomOut,
     'circle-help': CircleHelp, 'circle-pause': CirclePause, 'loader-circle': LoaderCircle, link: Link, 'rotate-ccw': RotateCcw, 'rotate-cw-fading-clock': RotateCwFadingClock,
     'thumbs-up': ThumbsUp, 'thumbs-down': ThumbsDown, ellipsis: Ellipsis,
+    // Existing authoring metadata action names reuse the same Lucide family.
+    add: Plus, 'floppy-disk': Save, bookmark: FileText, comparison: GitCompare,
+    shield: ShieldAlert, 'align-left': Rows3, layout: LayoutPanelLeft,
+    feed: Activity, tint: Palette, 'predictive-analysis': Brain,
+    'flow-linear': Route, book: FileText, manual: Wrench, endorsed: FlaskConical,
+    projects: Rocket, 'diagram-tree': Network,
     // Explicit Lucide names and established action names share one stroke family.
     'arrow-down': ArrowDown,
     'chevron-left': ChevronLeft,

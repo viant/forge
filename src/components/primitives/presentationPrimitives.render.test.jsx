@@ -19,7 +19,7 @@ const dataContext = {
   identity: {dataSourceRef: 'record'},
   resource: {timeZone: 'UTC'},
   signals: {form: signal(form), collection: signal([form]), selection: signal({selected: form, rowIndex: 0}), windowForm: signal({}), metrics: signal({total: 12.5, delta: 1}), control: signal({loaded: true})},
-  handlers: {dataSource: {getFormData: () => form, setFormData: ({values}) => { form = values; }, peekFilter: () => null}},
+  handlers: {dataSource: {getFormData: () => form, setFormData: ({values}) => { form = values; }, peekFilter: () => ({})}},
 };
 const context = {...dataContext, Context: () => dataContext, lookupHandler: () => () => true};
 const has = (markup, value) => { if (!markup.includes(value)) throw new Error(`missing ${value}: ${markup}`); };
