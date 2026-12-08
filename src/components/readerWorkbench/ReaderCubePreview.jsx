@@ -1,14 +1,40 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Callout, Checkbox, FormGroup, InputGroup } from '@blueprintjs/core';
+import { parseEditorValue } from '../editorValue.js';
 
-// Wire names retain the canonical column spelling; Datly lowercases only the
-// first letter when compiling the derived cube's public boolean fields.
-const wireName = (value) => String(value || '').replace(/^./, (letter) => letter.toLowerCase());
-const columnWireName = (column) => {
-  const tag = String(column.tag || '').replaceAll('\\"', '"');
-  const name = tag.match(/(?:^|\s)json:"([^",]+)(?:,[^"]*)?"/)?.[1];
-  return name && name !== '-' ? name : wireName(column.name);
-};
+// Match Datly's derived cube input names. Reader JSON output tags belong
+// to a different contract, and must not rename a cube selector.
+function wireName(value) {
+  const letters = Array.from(String(value || ''));
+  const words = [];
+  let start = 0;
+  const appendWord = end => {
+    if (end > start) words.push(letters.slice(start, end));
+  };
+  for (let index = 0; index < letters.length; index++) {
+    const letter = letters[index];
+    if (!/[\p{L}\p{Nd}]/u.test(letter)) {
+      appendWord(index);
+      start = index + 1;
+      continue;
+    }
+    if (index === start || !/\p{Lu}/u.test(letter)) continue;
+    const previous = letters[index - 1];
+    const next = letters[index + 1] ?? '';
+    const pluralSuffix = next === 's' && !/\p{Ll}/u.test(letters[index + 2] ?? '');
+    const startsWord = /[\p{Ll}\p{Nd}]/u.test(previous) ||
+      (/\p{Lu}/u.test(previous) && /\p{Ll}/u.test(next) && !pluralSuffix);
+    if (startsWord) {
+      appendWord(index);
+      start = index;
+    }
+  }
+  appendWord(letters.length);
+  return words.map(([first, ...rest], index) =>
+    (index === 0 ? first.toLowerCase() : first.toUpperCase()) + rest.join('').toLowerCase(),
+  ).join('');
+}
+const integerType = /^(u?int)(8|16|32|64)?$/;
 export function ReaderCubePreview({ structure, pending, onRun, onClose }) {
   const heading = useRef(null);
   useEffect(()=>{heading.current?.focus();},[]);
@@ -28,7 +54,7 @@ export function ReaderCubePreview({ structure, pending, onRun, onClose }) {
 
   const run = async () => {
     const dimensions = {}, measures = {}, inputFilters = {};
-    for (const column of columns.filter((column)=>typeof column.groupable==='boolean')) (column.groupable === true ? dimensions : measures)[columnWireName(column)] = Boolean(selected[column.name]);
+    for (const column of columns.filter((column)=>typeof column.groupable==='boolean')) (column.groupable === true ? dimensions : measures)[wireName(column.name)] = Boolean(selected[column.name]);
     try {
       for (const parameter of filters) {
         const value = values[parameter.name];
@@ -49,7 +75,7 @@ export function ReaderCubePreview({ structure, pending, onRun, onClose }) {
     {unresolved>0&&<p className="studio-muted">{unresolved} fields need a dimension or measure role.</p>}
     <InputGroup leftIcon="search" aria-label="Find cube fields" placeholder="Find a dimension or measure" value={query} onChange={(event)=>setQuery(event.target.value)}/>
     <div className="studio-cube-field-groups">{['Dimensions','Measures'].map((role)=><fieldset key={role}><legend>{role}</legend><div className="studio-cube-field-list">{choices.filter((column)=>(column.groupable===true)===(role==='Dimensions')).map((column)=><Checkbox key={column.name} label={column.name} checked={Boolean(selected[column.name])} disabled={pending} onChange={(event)=>setSelected({...selected,[column.name]:event.target.checked})}/>)}{!choices.some((column)=>(column.groupable===true)===(role==='Dimensions'))&&<p className="studio-muted">No matching {role.toLowerCase()}.</p>}</div></fieldset>)}</div>
-    {filters.length>0&&<details open={filtersOpen} onToggle={event=>setFiltersOpen(event.currentTarget.open)}><summary>Filters</summary><InputGroup aria-label="Find cube filters" placeholder="Find a filter" value={filterQuery} onChange={(event)=>setFilterQuery(event.target.value)}/><p className="studio-muted">Showing {Math.min(filterMatches.length,10)} of {filterMatches.length} filters{filterMatches.length>10?' · Refine search to find another filter':''}</p>{filterMatches.slice(0,10).map((parameter)=><FormGroup key={parameter.name} label={parameter.name+(parameter.required?' *':'')} labelFor={`cube-filter-${parameter.name}`} helperText={!supportsFilter(parameter)?`Filter type ${parameter.typeExpr||'unknown'} needs a structured editor`:String(parameter.typeExpr||'').startsWith('[]')?'Comma-separated values':undefined}><InputGroup id={`cube-filter-${parameter.name}`} value={values[parameter.name]||''} disabled={pending||!supportsFilter(parameter)} onChange={(event)=>setValues({...values,[parameter.name]:event.target.value})}/></FormGroup>)}</details>}
+    {filters.length>0&&<details open={filtersOpen} onToggle={event=>setFiltersOpen(event.currentTarget.open)}><summary>Filters</summary><InputGroup aria-label="Find cube filters" placeholder="Find a filter" value={filterQuery} onChange={(event)=>setFilterQuery(event.target.value)}/><p className="studio-muted">Showing {Math.min(filterMatches.length,10)} of {filterMatches.length} filters{filterMatches.length>10?' · Refine search to find another filter':''}</p>{filterMatches.slice(0,10).map((parameter)=><FormGroup key={parameter.name} label={parameter.name+(parameter.required?' *':'')} labelFor={`cube-filter-${parameter.name}`} helperText={filterHint(parameter)}><InputGroup id={`cube-filter-${parameter.name}`} value={values[parameter.name]||''} disabled={pending||!supportsFilter(parameter)} onChange={(event)=>setValues({...values,[parameter.name]:event.target.value})}/></FormGroup>)}</details>}
     <div className="studio-cube-preview-actions"><span aria-live="polite">{count} selected</span><Button intent="primary" icon="play" disabled={count===0||missingMeasures||pending} loading={pending} onClick={run}>Run cube preview</Button></div>
   </section>;
 }
@@ -58,7 +84,15 @@ function convertFilter(parameter, value) {
   const type = String(parameter.typeExpr || '').replace(/^\*/, '');
   const array = type.startsWith('[]');
   const scalar = array ? type.slice(2) : type;
-  const items = array ? value.split(',').map((item)=>item.trim()) : [value];
+  const integer = integerType.test(scalar);
+  let items = array ? value.split(',').map((item) => item.trim()) : [value];
+  if (array && integer && value.trim().startsWith('[')) {
+    const parsed = parseEditorValue(value, 'json');
+    if (!Array.isArray(parsed) || parsed.some(item => typeof item !== 'number' || !Number.isInteger(item))) {
+      throw new Error(`${parameter.name} requires a list of whole numbers.`);
+    }
+    items = parsed.map(String);
+  }
   if (items.some((item)=>item==='')) throw new Error(`${parameter.name} contains an empty value.`);
   const converted = items.map((item)=>{
     if (scalar==='string') return item;
@@ -67,7 +101,7 @@ function convertFilter(parameter, value) {
       return item;
     }
     if (scalar==='bool') {if(!['true','false'].includes(item))throw new Error(`${parameter.name} requires true or false.`);return item==='true';}
-    if (/^(u?int)(8|16|32|64)?$/.test(scalar)) {
+    if (integer) {
       if (!/^-?\d+$/.test(item)) throw new Error(`${parameter.name} requires whole numbers.`);
       const number=Number(item),bits=Number(scalar.match(/\d+/)?.[0]||64),unsigned=scalar.startsWith('uint');
       const min=unsigned?0:-(2**(bits-1)),max=unsigned?2**bits-1:2**(bits-1)-1;
@@ -78,6 +112,13 @@ function convertFilter(parameter, value) {
     throw new Error(`${parameter.name} uses unsupported filter type ${type||'unknown'}.`);
   });
   return array?converted:converted[0];
+}
+
+function filterHint(parameter) {
+  const type = String(parameter.typeExpr || '').replace(/^\*/, '');
+  if (!supportsFilter(parameter)) return `Filter type ${type || 'unknown'} needs a structured editor`;
+  if (!type.startsWith('[]')) return undefined;
+  return integerType.test(type.slice(2)) ? 'Comma-separated numbers or a JSON array' : 'Comma-separated values';
 }
 
 function supportsFilter(parameter) {return /^(\[\])?(string|time\.Time|bool|u?int(8|16|32|64)?|float(32|64)?)$/.test(String(parameter.typeExpr||'').replace(/^\*/,''));}

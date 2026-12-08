@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {afterEach,expect,it,vi} from 'vitest';
 vi.mock('./LazyEditor.jsx',()=>({LazyEditor:({value,onChange,readOnly,ariaLabel})=><textarea aria-label={ariaLabel} value={value} readOnly={readOnly} onChange={event=>onChange(event.target.value)}/>}));
 import {ReaderPreviewParameters} from './ReaderPreviewParameters.jsx';
+import {ReaderCubePreview} from './ReaderCubePreview.jsx';
 import {ReaderBuilder} from './ReaderBuilder.jsx';
 import {serializePreviewParameters} from './previewParameters.js';
 let host,root;
@@ -175,4 +176,48 @@ it('leaves selected-view testing on its existing operation without refresh optio
  const api=apiFor(inspection());api.testReaderView=vi.fn(async()=>({view:'records',data:[],duration:1}));await mount(<ReaderBuilder api={api} report={report}/>);
  await click(host.querySelector('[aria-label="Actions for Records"]'));await act(async()=>[...document.querySelectorAll('[role="menuitem"]')].find(node=>node.textContent==='Test view').click());
  expect(api.testReaderView).toHaveBeenCalledExactlyOnceWith('reader',1,'records');expect(api.previewReader).not.toHaveBeenCalled();
+});
+
+it.each([['2703166',[2703166]],['2703166, 2703167',[2703166,2703167]],['[2703166, 2703167]',[2703166,2703167]],['[]',[]]])('serializes a cube integer filter and derived field names for %s',async(text,ids)=>{
+ const onRun=vi.fn();
+ const cube={component:{rootView:{columns:[
+  {name:'advertiser_id',tag:'json:"readerAdvertiser"',groupable:true},
+  {name:'campaign_id',groupable:true},
+  {name:'TotalImpressions',groupable:false},
+ ]}},declarations:[{parameter:{name:'OrderIDs',typeExpr:'[]int',source:{kind:'query'}}}]};
+ await mount(<ReaderCubePreview structure={cube} onRun={onRun} onClose={()=>{}}/>);
+ const select=name=>[...host.querySelectorAll('label')].find(label=>label.textContent.trim()===name).querySelector('input');
+ await click(select('advertiser_id'));await click(select('TotalImpressions'));
+ await click(host.querySelector('details summary'));
+ await fill(host.querySelector('#cube-filter-OrderIDs'),text);
+ await click(button('Run cube preview'));
+ expect(onRun).toHaveBeenCalledExactlyOnceWith({dimensions:{advertiserId:true,campaignId:false},measures:{totalImpressions:true},filters:{orderIds:ids}});
+});
+
+it('keeps an invalid cube integer JSON array out of the request',async()=>{
+ const onRun=vi.fn();
+ const cube={component:{rootView:{columns:[{name:'TotalImpressions',groupable:false}]}},declarations:[{parameter:{name:'OrderIDs',typeExpr:'[]int',source:{kind:'query'}}}]};
+ await mount(<ReaderCubePreview structure={cube} onRun={onRun} onClose={()=>{}}/>);
+ await click(host.querySelector('fieldset input'));await click(host.querySelector('details summary'));
+ const input=host.querySelector('#cube-filter-OrderIDs');
+ await fill(input,'[1.5]');await click(button('Run cube preview'));
+ expect(host.querySelector('[role="alert"]').textContent).toContain('whole numbers');
+ await fill(input,'[9007199254740993]');await click(button('Run cube preview'));
+ expect(host.querySelector('[role="alert"]').textContent).toContain('range');
+ expect(onRun).not.toHaveBeenCalled();
+});
+
+it('shows the safe cube contract diagnostic when the server rejects a preview',async()=>{
+ const graph=inspection();
+ graph.structure.component.settings={report:{enabled:true}};
+ graph.structure.component.rootView.columns=[{name:'TotalImpressions',groupable:false}];
+ const api=apiFor(graph);
+ api.previewReader.mockRejectedValue(Object.assign(new Error('reader preview input or reader contract is invalid'),{
+  diagnostics:[{code:'cube_input_contract_mismatch',message:'Review the cube Preview settings.'}],
+ }));
+ await mount(<ReaderBuilder api={api} report={report}/>);
+ await click(button('Run preview'));
+ await click(host.querySelector('fieldset input'));
+ await click(button('Run cube preview'));
+ expect(host.textContent).toContain('Review the cube Preview settings.');
 });

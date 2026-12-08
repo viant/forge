@@ -339,7 +339,10 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
     const args=[report.id,inspection.version.versionNo,structuredClone(submitted),50,inspection?.structure?.component?.routes?.[0]?.path,cube];
     if(refreshSchema)args.push({refreshSchema:true});
     try { const result=await api.previewReader(...args);if(current())setPreview(result); }
-    catch (cause) { if(current())setPreviewError(cause.message); }
+    catch (cause) {
+      const diagnostic = cube && cause.diagnostics?.find(item => item.code === 'cube_input_contract_mismatch');
+      if (current()) setPreviewError(diagnostic?.message || cause.message);
+    }
     finally {
       if(current()){
         setPreviewing(false);
