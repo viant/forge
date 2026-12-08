@@ -2,7 +2,7 @@ import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect,it} from 'vitest';
 import {Classes, FocusStyleManager} from '@blueprintjs/core';
-import {ForgeThemeProvider,ForgeThemeBoundary} from './ThemeBoundary.jsx';
+import {ForgeThemeProvider,ForgeThemeBoundary,useForgeTheme} from './ThemeBoundary.jsx';
 
 it('uses the installed focus manager to distinguish pointer interaction from Tab navigation',()=>{
  const wasActive=FocusStyleManager.isActive();
@@ -133,4 +133,16 @@ it('opens calendar choices at the current value again after external navigation 
   await vi.waitFor(()=>expect(document.querySelector('[role=listbox][aria-label=Year]')).toBeNull());
   await act(async()=>trigger.click());await vi.waitFor(()=>expect(active()).toBe('2037'));
  }finally{await act(async()=>root.unmount());host.remove();}
+});
+
+it('inherits registered font descriptors through a light paper boundary and honors explicit replacement/removal',async()=>{
+ const fonts=[{family:'Sample Sans'}],replacement=[{family:'Alternate Sans'}],seen=[];
+ function Read(){seen.push(useForgeTheme());return <span>Paper</span>;}
+ const host=document.createElement('div'),root=createRoot(host);
+ const view=childFonts=><ForgeThemeProvider themeId="synthetic" mode="dark" fonts={fonts}><ForgeThemeProvider mode="light" fonts={childFonts}><Read/></ForgeThemeProvider></ForgeThemeProvider>;
+ try{
+  await act(async()=>root.render(view(undefined)));expect(seen.at(-1)).toMatchObject({themeId:'synthetic',mode:'light',fonts});expect(seen.at(-1).fonts).toBe(fonts);
+  await act(async()=>root.render(view(replacement)));expect(seen.at(-1).fonts).toBe(replacement);
+  await act(async()=>root.render(view([])));expect(seen.at(-1).fonts).toEqual([]);
+ }finally{await act(async()=>root.unmount());}
 });

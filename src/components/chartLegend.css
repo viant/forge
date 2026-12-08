@@ -1,0 +1,70 @@
+.forge-chart-document-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--forge-spacing-1, 4px) var(--forge-spacing-2, 8px);
+    min-inline-size: 0;
+    order: 2;
+}
+
+.forge-chart-legend-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--forge-chart-legend-marker-gap, 7px);
+    min-block-size: var(--forge-segmented-option-height, 30px);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    padding-inline: var(--forge-spacing-2, 8px);
+    color: var(--forge-chart-text-muted, var(--forge-text-muted));
+    font-family: var(--forge-type-small-family, var(--forge-font-family));
+    font-size: var(--forge-type-small-size, 12px);
+    font-weight: var(--forge-type-small-weight, 400);
+    line-height: var(--forge-type-small-line-height, 16px);
+    letter-spacing: var(--forge-type-small-letter-spacing, 0em);
+    overflow-wrap: anywhere;
+}
+
+.forge-chart-legend-marker {
+    inline-size: var(--forge-chart-legend-marker-size, 9px);
+    block-size: var(--forge-chart-legend-marker-size, 9px);
+    border-radius: var(--forge-chart-legend-marker-radius, 2px);
+    flex: none;
+}
+
+.forge-chart-legend-text[data-forge-value-type="number"] {
+    font-family: var(--forge-font-family-monospace, ui-monospace, monospace);
+    font-variant-numeric: tabular-nums;
+}
+
+[data-chart-legend="loading"] .forge-chart-legend-marker {
+    position: relative;
+    background: var(--chart-placeholder-tone);
+}
+
+.forge-chart-legend-placeholder {
+    position: relative;
+    min-block-size: var(--forge-spacing-2, 8px);
+    align-self: center;
+    block-size: var(--forge-spacing-2, 8px);
+    border-radius: var(--forge-chart-legend-marker-radius, 2px);
+    background: var(--chart-placeholder-tone);
+}
+.forge-chart-legend-placeholder > .forge-chart-legend-text {
+    visibility: hidden;
+}
+[data-chart-legend="loading"] :is(.forge-chart-legend-marker, .forge-chart-legend-placeholder) {
+    overflow: hidden;
+}
+
+[data-chart-legend="loading"] :is(.forge-chart-legend-marker, .forge-chart-legend-placeholder)::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    inline-size: 33.333%;
+    background: linear-gradient(90deg, transparent, var(--chart-loading-highlight), transparent);
+}
+
+.forge-heatmap-plot > .forge-chart-document-legend,
+.forge-category-range-chart > .forge-chart-document-legend {
+    margin-block-start: var(--forge-spacing-2, 8px);
+}

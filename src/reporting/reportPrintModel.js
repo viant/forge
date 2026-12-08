@@ -550,7 +550,7 @@ function stableSerialize(value) {
   return JSON.stringify(value == null ? null : value);
 }
 
-const REPORT_PRINT_THEME = Object.freeze({
+export const REPORT_PRINT_THEME = Object.freeze({
   pagePaddingTop: 12,
   pagePaddingBottom: 8,
   blockGap: 16,

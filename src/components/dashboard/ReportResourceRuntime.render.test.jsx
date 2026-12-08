@@ -1,24 +1,28 @@
 import React, {act, StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect, it, vi} from 'vitest';
+vi.mock('../RegisteredPopover.jsx',()=>({default:({children,renderContent})=><>{children}{renderContent(()=>{})}</>}));
 vi.mock('@blueprintjs/core', () => ({
     Button: ({children, onClick, disabled}) => <button onClick={onClick} disabled={disabled}>{children}</button>,
     Callout: ({children, title}) => <section role="status">{title}{children}</section>,
     Spinner: () => <span/>,
+    Tooltip: ({children}) => children,
+    Menu: ({children}) => <div>{children}</div>,
+    MenuItem: ({children,text,onClick,disabled,'aria-label':label}) => children?<div>{text}{children}</div>:<button onClick={onClick} disabled={disabled}>{label||text}</button>,
     HTMLSelect: props => <select {...props}/>,
 }));
 vi.mock('./ReportRuntime.jsx', () => ({default: ({reportRootRef,reportSpec,onChartMetricSelectionChange,sectionNavigation,selectedSectionId,onSectionChange,sectionLoading}) => <div ref={reportRootRef} data-forge-report-active-section="dashboard"><div data-report-runtime-block-id="metric">Visible KPI</div>
     {(sectionNavigation || (reportSpec.blocks || []).filter(block=>block.kind==='sectionBlock').map(block=>({id:block.id,label:block.title}))).map(section=><button key={section.id} onClick={()=>onSectionChange(section.id)}>{section.label}</button>)}
     {sectionLoading ? <p>Loading section…</p> : <output data-selected-section={selectedSectionId}>{reportSpec.title}</output>}
     {onChartMetricSelectionChange&&<button onClick={()=>onChartMetricSelectionChange({blockId:'trend',selection:{primaryField:'count',secondaryField:'rate'}})}>Choose metrics</button>}</div>}));
-vi.mock('./ReportPrintPreview.jsx', () => ({default: () => <aside>Print</aside>}));
+vi.mock('./ReportPrintPreview.jsx', () => ({default: ({loading}) => <aside>{loading?'Preparing print preview':'Print'}</aside>}));
 import ReportResourceRuntime from './ReportResourceRuntime.jsx';
 
 const pin = {uri:'report://workspace/example', kind:'stamped', revision:2,
     contentFingerprint:'a'.repeat(64), authorityBinding:'selected-principal'};
 const result = (resource=pin, title='Server report') => ({resource, reportSpec:{title}, reportFill:{}});
 const printedResult = (resource=pin, title='Fresh print') => ({...result(resource), reportPrint:{kind:'reportPrint', title, pages:[{number:1,elements:[]}],pageGeometry:{width:612,height:792}}});
-const button = (view,label) => [...view.host.querySelectorAll('button')].find(item=>item.textContent===label);
+const button = (view,label) => [...view.host.querySelectorAll('button')].find(item=>(item.getAttribute('aria-label')||item.textContent)===label);
 const deferred = () => {let resolve, reject; const promise=new Promise((yes,no)=>{resolve=yes;reject=no;}); return {promise,resolve,reject};};
 it('explains missing required inputs without exposing upstream details',async()=>{
     const failure=Object.assign(new Error('private-token https://internal/source'),{data:{diagnostics:[{code:'missing_report_parameter',message:'private-token'}]}});
@@ -102,21 +106,21 @@ it('reruns opted-in presentation choices and keeps scope parameters unchanged',a
  const run=vi.fn().mockResolvedValueOnce(result()).mockResolvedValueOnce(chosen);
  const view=await mount(run,{executeOnOpen:true,prefill:{advertiserIds:[42]},reportCapabilities:{run:true,export:true,chartMetricSelection:true}});
  try{
-  const button=[...view.host.querySelectorAll('button')].find(b=>b.textContent==='Choose metrics');
+  const button=[...view.host.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||b.textContent)==='Choose metrics');
   await act(async()=>button.click());
   expect(run).toHaveBeenCalledTimes(2);
   expect(run.mock.calls[1][0]).toEqual({resource:{uri:pin.uri,revision:2},resolvedResource:pin,parameters:{advertiserIds:[42]},chartMetricSelections:{trend:{primaryField:'count',secondaryField:'rate'}},fillOnly:true});
-  expect([...view.host.querySelectorAll('button')].find(b=>b.textContent==='Print preview').disabled).toBe(false);
+  expect([...view.host.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||b.textContent)==='Print Preview').disabled).toBe(false);
  }finally{await view.close();}
 });
 it('blocks stale print/export after local selection when the host has not opted in',async()=>{
  const run=vi.fn().mockResolvedValue(result());
  const view=await mount(run,{executeOnOpen:true,reportCapabilities:{run:true,export:true}});
  try{
-  await act(async()=>[...view.host.querySelectorAll('button')].find(b=>b.textContent==='Choose metrics').click());
+  await act(async()=>[...view.host.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||b.textContent)==='Choose metrics').click());
   expect(run).toHaveBeenCalledTimes(1);
   expect(view.host.textContent).toContain('Chart selections cannot be exported');
-  for(const label of ['Print preview','Export PDF','Export CSV','Export XLSX'])expect([...view.host.querySelectorAll('button')].find(b=>b.textContent===label).disabled).toBe(true);
+  for(const label of ['Print Preview','Export PDF','Export CSV','Export XLSX'])expect([...view.host.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||b.textContent)===label).disabled).toBe(true);
   await act(async()=>view.host.querySelector('button').click());
   expect(run).toHaveBeenCalledTimes(2);
   expect(view.host.textContent).not.toContain('Chart selections cannot be exported');
@@ -129,9 +133,9 @@ it('metric changes cancel a pending export before stale artifact retrieval',asyn
  const status=deferred(),getArtifact=vi.fn();
  view.handlers.reportExport={submitResource:vi.fn().mockResolvedValue({jobId:'pending'}),getStatus:vi.fn(()=>status.promise),getArtifact};
  try{
-  await act(async()=>[...view.host.querySelectorAll('button')].find(b=>b.textContent==='Export PDF').click());
+  await act(async()=>[...view.host.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||b.textContent)==='Export PDF').click());
   expect(view.handlers.reportExport.getStatus).toHaveBeenCalledTimes(1);
-  await act(async()=>[...view.host.querySelectorAll('button')].find(b=>b.textContent==='Choose metrics').click());
+  await act(async()=>[...view.host.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||b.textContent)==='Choose metrics').click());
   await act(async()=>status.resolve({status:'succeeded',artifactId:'stale'}));
   expect(getArtifact).not.toHaveBeenCalled();
   expect(view.host.textContent).not.toContain('Preparing PDF export');
@@ -147,14 +151,14 @@ it('reruns metric choices after an explicitly started report without executeOnOp
  try{
   expect(run).not.toHaveBeenCalled();
   await act(async()=>view.host.querySelector('button').click());
-  await act(async()=>[...view.host.querySelectorAll('button')].find(b=>b.textContent==='Choose metrics').click());
+  await act(async()=>[...view.host.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||b.textContent)==='Choose metrics').click());
   expect(run).toHaveBeenCalledTimes(2);
   expect(view.host.querySelector('output').textContent).toBe('Selected metrics');
  }finally{await view.close();}
 });
 
 
-it('renders a fill-only run, then prepares print only on an explicit action without blocking the report',async()=>{
+it('renders a fill-only run, then shows the preparing preview on an explicit action and restores the report on close',async()=>{
  const print=deferred();
  const run=vi.fn().mockResolvedValueOnce(result()).mockReturnValueOnce(print.promise);
  const view=await mount(run,{executeOnOpen:true,prefill:{advertiserIds:[42],from:'2026-08-01'},reportCapabilities:{run:true,export:true}});
@@ -163,16 +167,16 @@ it('renders a fill-only run, then prepares print only on an explicit action with
   expect(run.mock.calls[0][0].fillOnly).toBe(true);
   expect(view.host.querySelector('output').textContent).toBe('Server report');
   expect(view.host.querySelector('aside')).toBeNull();
-  await act(async()=>button(view,'Print preview').click());
+  await act(async()=>button(view,'Print Preview').click());
   expect(run).toHaveBeenCalledTimes(2);
   expect(run.mock.calls[1][0]).toEqual({resource:{uri:pin.uri,revision:2},resolvedResource:pin,parameters:{advertiserIds:[42],from:'2026-08-01'}});
-  expect(view.host.textContent).toContain('Preparing print preview.');
-  expect(view.host.querySelector('output').textContent).toBe('Server report');
+  expect(view.host.querySelector('aside').textContent).toBe('Preparing print preview');
+  expect(view.host.querySelector('output')).toBeNull();
   expect(button(view,'Run report').disabled).toBe(false);
   await act(async()=>print.resolve(printedResult()));
   expect(view.host.querySelector('aside').textContent).toBe('Print');
   expect(view.host.querySelector('output')).toBeNull();
-  await act(async()=>button(view,'Close print preview').click());
+  await act(async()=>button(view,'Close Print Preview').click());
   expect(view.host.querySelector('output').textContent).toBe('Server report');
   expect(run).toHaveBeenCalledTimes(2);
  }finally{await view.close();}
@@ -187,7 +191,7 @@ it('uses the completed run snapshot for lazy Print, including exact selected met
  try{
   await act(async()=>button(view,'Choose metrics').click());
   expect(run.mock.calls[1][0].fillOnly).toBe(true);
-  await act(async()=>button(view,'Print preview').click());
+  await act(async()=>button(view,'Print Preview').click());
   expect(run.mock.calls[2][0]).toEqual({resource:{uri:pin.uri,revision:2},resolvedResource:pin,parameters:{advertiserIds:[42]},chartMetricSelections:{trend:choice}});
   expect(view.host.querySelector('aside')).not.toBeNull();
  }finally{await view.close();}
@@ -202,7 +206,7 @@ it.each([
  const run=vi.fn().mockResolvedValueOnce(result()).mockImplementationOnce(prepare);
  const view=await mount(run,{executeOnOpen:true,reportCapabilities:{run:true,export:true}});
  try{
-  await act(async()=>button(view,'Print preview').click());
+  await act(async()=>button(view,'Print Preview').click());
   expect(view.host.textContent).toContain(message);
   expect(view.host.textContent).not.toContain('Preparing print preview.');
   expect(view.host.querySelector('aside')).toBeNull();
@@ -216,7 +220,7 @@ it.each(['parameters','resource'])('discards a pending Print after %s changes',a
  const run=vi.fn().mockResolvedValueOnce(result()).mockReturnValueOnce(print.promise).mockResolvedValueOnce(result(nextPin,'New selection'));
  const view=await mount(run,{executeOnOpen:true,prefill:{advertiserIds:[1]},reportCapabilities:{run:true,export:true}});
  try{
-  await act(async()=>button(view,'Print preview').click());
+  await act(async()=>button(view,'Print Preview').click());
   await view.render(change==='resource'?{reportResource:nextPin}:{prefill:{advertiserIds:[2]}});
   expect(run).toHaveBeenCalledTimes(3);
   expect(run.mock.calls[1][0].parameters).toEqual({advertiserIds:[1]});
@@ -231,7 +235,7 @@ it('invalidates a pending Print when an immediately completed rerun keeps the sa
  const print=deferred();const run=vi.fn().mockResolvedValueOnce(result()).mockReturnValueOnce(print.promise).mockResolvedValueOnce(result(pin,'New execution'));
  const view=await mount(run,{executeOnOpen:true,reportCapabilities:{run:true,export:true}});
  try{
-  await act(async()=>button(view,'Print preview').click());
+  await act(async()=>button(view,'Print Preview').click());
   await act(async()=>button(view,'Run report').click());
   expect(run).toHaveBeenCalledTimes(3);
   expect(run.mock.calls[2][0].fillOnly).toBe(true);
@@ -244,7 +248,7 @@ it('invalidates a pending Print when an immediately completed rerun keeps the sa
 it('ignores Print settlement after the report view closes',async()=>{
  const print=deferred();const run=vi.fn().mockResolvedValueOnce(result()).mockReturnValueOnce(print.promise);
  const view=await mount(run,{executeOnOpen:true,reportCapabilities:{run:true,export:true}});
- await act(async()=>button(view,'Print preview').click());
+ await act(async()=>button(view,'Print Preview').click());
  await view.close();
  await act(async()=>print.resolve(printedResult()));
  expect(view.host.childNodes.length).toBe(0);
@@ -315,7 +319,7 @@ it('shows one ready section while pending tab clicks stay within the same Strict
         expect(run).toHaveBeenCalledTimes(1);
         await act(async()=>run.mock.calls[0][1].onUpdate(sectionSnapshot()));
         expect(view.host.querySelector('output')?.textContent).toBe('Initial section');
-        expect(button(view,'Print preview')?.disabled).toBe(true);
+        expect(button(view,'Print Preview')?.disabled).toBe(true);
         await act(async()=>button(view,'Detail').click());
         expect(view.host.textContent).toContain('Loading section…');
         expect(view.host.querySelector('output')).toBeNull();
@@ -431,7 +435,7 @@ it('refreshes expired Print against its new pin and preserves captured parameter
     try {
         expect(getReport).not.toHaveBeenCalled();
         vi.setSystemTime(clockStart+301_000);
-        await act(async()=>button(view,'Print preview').click());
+        await act(async()=>button(view,'Print Preview').click());
         expect(view.host.textContent).toContain('Refreshing report details.');
         expect(run).toHaveBeenCalledTimes(1);expect(getReport).toHaveBeenCalledTimes(1);
         await act(async()=>metadata.resolve({resource:renewed}));
@@ -487,8 +491,8 @@ it('uses fresh action metadata for Run, Print and Export without any metadata re
     view.handlers.reportExport={submitResource:vi.fn().mockResolvedValue({jobId:'sample'}),getStatus:vi.fn().mockResolvedValue({status:'failed',error:'Sample stop'})};
     try {
         await act(async()=>button(view,'Run report').click());
-        await act(async()=>button(view,'Print preview').click());
-        await act(async()=>button(view,'Close print preview').click());
+        await act(async()=>button(view,'Print Preview').click());
+        await act(async()=>button(view,'Close Print Preview').click());
         await act(async()=>button(view,'Export PDF').click());
         expect(getReport).not.toHaveBeenCalled();expect(run).toHaveBeenCalledTimes(3);
         expect(view.handlers.reportExport.submitResource).toHaveBeenCalledTimes(1);
@@ -820,4 +824,16 @@ it('returns newly mounted visible content from the same waiting read',async()=>{
   expect(await waiting).toMatchObject({status:'ready',hasCompletedRun:true,visible:{blocks:[{id:'metric',text:'Visible KPI'}]}});
   expect(await waiting).not.toHaveProperty('reportFill');
  }finally{await view.close();view.host.remove();if(original)Object.defineProperty(HTMLElement.prototype,'checkVisibility',original);else delete HTMLElement.prototype.checkVisibility;}
+});
+
+
+it('uses the shared initial empty state and its existing filter-open callback without running',async()=>{
+ const run=vi.fn(),open=vi.fn(),host=document.createElement('div'),root=createRoot(host);
+ try{
+  await act(async()=>root.render(<ReportResourceRuntime filters={<button>Toolbar filters</button>} onOpenFilters={open}
+   container={{parameters:{reportResource:pin,reportCapabilities:{run:true},showRunControl:false}}} context={{handlers:{reportStore:{runReport:run}}}}/>));
+  expect(host.querySelector('.forge-empty-state__title').textContent).toBe('Apply filters to view this report');
+  const action=[...host.querySelectorAll('button')].find(button=>button.textContent==='Filters');
+  await act(async()=>action.click());expect(open).toHaveBeenCalledOnce();expect(run).not.toHaveBeenCalled();
+ }finally{await act(async()=>root.unmount());}
 });

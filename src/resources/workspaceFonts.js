@@ -29,3 +29,12 @@ export function prepareWorkspaceFonts(fonts, {familyName=name=>name}={}) {
  };
 }
 export function installWorkspaceFonts(fonts, options) { return prepareWorkspaceFonts(fonts)(options); }
+
+// Serialize the same validated, already-registered faces into an isolated SVG.
+// No URL fetch, alternate font loader or font ownership is introduced.
+export function workspaceFontFaceCSS(fonts = [], families = []) {
+ const wanted=new Set(families.flatMap(value=>String(value||'').split(',')).map(value=>value.trim().replace(/^['"]|['"]$/g,'').toLowerCase()));
+ return decodeWorkspaceFonts(fonts).filter(font=>!wanted.size||wanted.has(font.family.toLowerCase())).map(font=>
+  '@font-face{font-family:'+JSON.stringify(font.family)+';src:url("data:font/woff2;base64,'+font.data+'");font-style:'+font.style+';font-weight:'+(font.weightRange||font.weight)+';'+
+  (font.unicodeRange?'unicode-range:'+font.unicodeRange+';':'')+'font-display:swap;}').join('');
+}

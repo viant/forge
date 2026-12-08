@@ -33,3 +33,39 @@ it('uses the authoritative materialized comparison visibility without hiding the
   expect(node.querySelectorAll('[data-report-runtime-kpi-trend-row]')).toHaveLength(visible?1:0);
  }}finally{await act(async()=>root.unmount());node.remove();}
 });
+
+
+// Independent synthetic report; exercises the actual shared Chart/Tabs owner.
+import {compileInlineReport} from '../../reporting/inlineReportCompiler.js';
+import {ForgeThemeProvider} from '../ThemeBoundary.jsx';
+it('keeps each document chart title beside its one native view switch and retains KPI values and authored table-switch policy',async()=>{
+ globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+ const old=globalThis.ResizeObserver;globalThis.ResizeObserver=class{observe(){}disconnect(){}};
+ vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({measureText:text=>({width:text.length*6})});
+ const compiled=compileInlineReport({reportId:'section-heading-regression',grammar:'report-document-v1',source:{title:'Synthetic report',viewer:{appearance:'document',allowChartTableSwitch:true},blocks:[
+  {id:'total',kind:'kpiBlock',title:'Completed items',datasetRef:'summary',valueField:'total',valueFormat:'number'},
+  {id:'trend',kind:'chartBlock',title:'Completed items by day',datasetRef:'days',chartSpec:{appearance:'document',type:'line',xField:'day',yFields:['completed']}},
+ ]},dataSources:{summary:{rows:[{total:12}]},days:{rows:[{day:'Mon',completed:5},{day:'Tue',completed:7}]}}});
+ const before=JSON.stringify(compiled),host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const view=(mode,reportSpec=compiled.reportSpec)=><ForgeThemeProvider themeId={mode==='light'?'synthetic-one':'synthetic-two'} componentSystem="shared" mode={mode}><ReportRuntime {...compiled} reportSpec={reportSpec} presentationMode="report"/></ForgeThemeProvider>;
+ try{
+  for(const mode of ['light','dark']){
+   await act(async()=>root.render(view(mode)));
+   const panel=host.querySelector('.forge-report-runtime-chart-panel'),chart=panel.querySelector('.forge-chart-document--section');
+   expect([...panel.querySelectorAll('h2')].map(el=>el.textContent)).toEqual(['Completed items by day']);
+   expect(chart.firstElementChild.textContent).toBe('Completed items by day');
+   expect(chart.querySelectorAll('[role="tablist"]')).toHaveLength(1);
+   const table=chart.querySelector('[role="tab"][data-tab-id="table"]');expect(table).toBeTruthy();
+   await act(async()=>table.click());expect(table.getAttribute('aria-selected')).toBe('true');
+   expect(chart.querySelector('[role="tabpanel"][aria-hidden="false"]').textContent).toContain('Mon');
+   const chartTab=chart.querySelector('[role="tab"][data-tab-id="chart"]');await act(async()=>chartTab.click());expect(chartTab.getAttribute('aria-selected')).toBe('true');
+   expect(host.querySelector('.forge-report-document-metric dt').textContent).toBe('Completed items');
+   expect(host.querySelector('.forge-report-document-metric dd').textContent).toBe('12');
+   expect(JSON.stringify(compiled)).toBe(before);
+  }
+  const noSwitch={...compiled.reportSpec,viewer:{...compiled.reportSpec.viewer,allowChartTableSwitch:false}};
+  await act(async()=>root.render(view('light',noSwitch)));
+  expect(host.querySelector('.forge-chart-document--section h2').textContent).toBe('Completed items by day');
+  expect(host.querySelector('.forge-chart-document--section [role="tablist"]')).toBeNull();
+ }finally{await act(async()=>root.unmount());host.remove();globalThis.ResizeObserver=old;vi.restoreAllMocks();}
+});

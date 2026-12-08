@@ -107,3 +107,15 @@ When a declared input label has no numeric rows, a zero-row Dataset details entr
 retains the selected label and explicit missing numeric fields. The browser
 inspector and paginated print details preserve that entry. No data row or numeric
 result is fabricated.
+
+
+### Tooltip position feedback
+
+Recharts tooltip position animation is disabled through its existing
+`isAnimationActive` prop in every shared chart family. Hover is a high-frequency
+inspection action: place the popup immediately at the library's measured
+coordinate, rather than animating from the chart origin or the last mark.
+Native placement, collision bounds, visibility, pointer transparency and the
+keyboard/touch detail inspector remain unchanged. Chart-series drawing retains
+its existing separately controlled animation behavior. No animation dependency,
+new listener, timeout or theme-specific interaction is introduced.

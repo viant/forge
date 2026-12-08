@@ -57,7 +57,7 @@ function renderPrintLabelLines(lines = [], { x = 0, y = 0, anchor = "middle", fi
   return lines.map((line, index) => `<text x="${x}" y="${startY + index * 12}" text-anchor="${anchor}" font-size="10" fill="${fill}"><tspan>${escapeXml(line)}</tspan></text>`).join("");
 }
 
-const DEFAULT_REPORT_PRINT_CHART_PALETTE = [
+export const DEFAULT_REPORT_PRINT_CHART_PALETTE = [
   "#137cbd",
   "#0f9960",
   "#d9822b",

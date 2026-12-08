@@ -29,6 +29,19 @@ export function ChartHoverTooltip({active,payload,entries,chart}) {
   }
   return selected.size?<ChartTooltipBody entries={[...selected.values()]} popup/>:null;
 }
+export function ChartSeriesTooltip({active, label, payload, formatLabel, describeSeries}) {
+  if (!active || !payload?.length) return null;
+  const series = payload.filter(item => item.value != null).map(describeSeries);
+  if (!series.length) return null;
+  return <div className="forge-chart-tooltip forge-chart-series-tooltip" role="tooltip">
+    {label != null && <Typography as="div" typeRole="label">{formatLabel(label)}</Typography>}
+    <dl>{series.map(item => <React.Fragment key={item.key}>
+      <Typography as="dt" typeRole="small"><span aria-hidden="true" style={{backgroundColor:item.color}}/>{item.label}</Typography>
+      <Typography as="dd" typeRole="small">{item.value}</Typography>
+    </React.Fragment>)}</dl>
+  </div>;
+}
+
 export function ChartTooltipInspector({entries,activeId,onChange}) {
   const active=entries.find(entry=>entry.id===activeId)||entries[0];
   if(!active)return null;

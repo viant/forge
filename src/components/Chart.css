@@ -171,3 +171,23 @@
 :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) [data-dashboard-chart-id] :is(.recharts-legend-item-text,.recharts-tooltip-item){color:var(--forge-chart-text,var(--forge-text))!important}
 :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) [data-dashboard-chart-id] .recharts-pie-label-text{fill:var(--forge-chart-text,var(--forge-text))}
 :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-chart-document-legend button{font-family:var(--forge-type-small-family,var(--forge-font-family));font-size:var(--forge-type-small-size,12px);font-weight:var(--forge-type-small-weight,400);line-height:var(--forge-type-small-line-height,18px);letter-spacing:var(--forge-type-small-letter-spacing,0em)}
+
+/* Report sections reuse the native Chart/Table tabs and its existing state.
+   Grid aligns the native tab list with the section title; panels stay native. */
+.forge-chart-document--section {grid-template-columns:minmax(0,1fr) auto;align-items:start}
+.forge-chart-document--section>* {grid-column:1/-1;min-width:0}
+.forge-chart-document--section>.forge-chart-document__section-title {grid-area:1/1;align-self:center;margin:0;overflow-wrap:anywhere}
+.forge-chart-document--section>[role="group"][aria-label="Chart view"],
+.forge-chart-document--section>[role="group"][aria-label="Chart view"]>.forge-segmented-tabs {display:contents}
+.forge-chart-document--section>.forge-chart-document__section-title~[role="group"][aria-label="Chart view"]>.forge-segmented-tabs>.bp6-tab-list {grid-area:1/2;justify-self:end;align-self:center;margin:0}
+.forge-chart-document--section>[role="group"][aria-label="Chart view"]>.forge-segmented-tabs>.bp6-tab-panel {grid-column:1/-1;margin-block-start:0;min-width:0}
+
+.forge-chart-document--section:not(:has([role="tablist"])) {grid-template-columns:minmax(0,1fr)}
+
+@container (max-width:360px) {
+ .forge-chart-document--section {grid-template-columns:minmax(0,1fr)}
+ .forge-chart-document--section>.forge-chart-document__section-title~[role="group"][aria-label="Chart view"]>.forge-segmented-tabs>.bp6-tab-list {grid-area:2/1;justify-self:end}
+}
+
+/* Native value guides use the active chart grid role. */
+.forge-chart-value-guide {stroke:var(--forge-chart-grid,color-mix(in srgb,var(--forge-chart-text,#30404d) 12%,transparent));stroke-width:1px;stroke-dasharray:3 3;vector-effect:non-scaling-stroke;pointer-events:none}

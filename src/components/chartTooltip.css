@@ -6,3 +6,36 @@
 .forge-chart-tooltip-inspector { min-width: 0; margin-block: var(--forge-spacing-3, 12px); padding: var(--forge-spacing-3, 12px); border: 1px solid var(--forge-chart-border, #d8e1e8); border-radius: var(--forge-radius-surface, 8px); }
 .forge-chart-tooltip-inspector label { display: grid; gap: var(--forge-spacing-2, 8px); }
 .forge-chart-tooltip-inspector select { width: 100%; min-width: 0; }
+
+.forge-chart-series-tooltip {
+    box-sizing: border-box;
+    min-inline-size: min(180px, 70vw);
+    max-inline-size: min(260px, 75vw);
+    padding: var(--forge-spacing-3, 12px);
+    background: var(--forge-chart-surface, var(--forge-surface));
+    border: var(--forge-border-width, 1px) solid var(--forge-chart-border, var(--forge-border-color));
+    border-radius: var(--forge-control-radius, 8px);
+}
+.forge-chart-series-tooltip dl {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    margin: var(--forge-spacing-2, 8px) 0 0;
+}
+.forge-chart-series-tooltip dl:first-child { margin: 0; }
+.forge-chart-series-tooltip dt {
+    display: flex;
+    align-items: center;
+    gap: var(--forge-spacing-2, 8px);
+    color: var(--forge-chart-text-muted, var(--forge-text-secondary));
+}
+.forge-chart-series-tooltip dt > span {
+    flex: none;
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: var(--forge-radius-pill, 999px);
+}
+.forge-chart-series-tooltip dl > dd[data-forge-type] {
+    font-family: var(--forge-font-family-monospace, ui-monospace, monospace);
+    font-weight: var(--forge-type-label-weight, 600);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+}

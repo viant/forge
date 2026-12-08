@@ -14,7 +14,17 @@
 .forge-report-document-header :is(h1, p) { margin: 0; }
 .forge-report-document-header p { color: var(--forge-text-secondary); }
 .forge-report-document-actions { display: flex; align-items: flex-start; gap: var(--forge-spacing-2, 8px); flex-wrap: wrap; }
-[data-forge-report-appearance="document"] .forge-report-runtime-panel { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 0; gap: var(--forge-spacing-3, 12px); }
+/* Reading sections are borderless native surfaces. Composite wrappers stay
+   transparent so a group never paints another card around its children. */
+[data-forge-report-appearance="document"] .forge-report-runtime-panel,
+:is([data-forge-component-system="shared"],[data-agently-component-system="shared"]) [data-forge-report-appearance="document"][data-forge-report-active-section] .forge-report-runtime-panel { border: 0; border-radius: var(--forge-radius-surface,12px) !important; box-shadow: none; background: var(--forge-surface) !important; padding: var(--forge-spacing-6,24px); gap: var(--forge-spacing-3,12px); }
+[data-forge-report-appearance="document"] .forge-report-runtime-panel:has(.forge-report-runtime-panel,.forge-report-document-metric),
+:is([data-forge-component-system="shared"],[data-agently-component-system="shared"]) [data-forge-report-appearance="document"][data-forge-report-active-section] .forge-report-runtime-panel:has(.forge-report-runtime-panel,.forge-report-document-metric) { border-radius:0 !important; background:transparent !important; padding:0; }
+.forge-report-runtime-chart-panel {container-type:inline-size}
+@container (max-width:600px) {
+ [data-forge-report-appearance="document"] .forge-report-runtime-panel:not(:has(.forge-report-runtime-panel,.forge-report-document-metric)),
+ :is([data-forge-component-system="shared"],[data-agently-component-system="shared"]) [data-forge-report-appearance="document"][data-forge-report-active-section] .forge-report-runtime-panel:not(:has(.forge-report-runtime-panel,.forge-report-document-metric)) {padding:var(--forge-spacing-4,16px)}
+}
 .forge-report-document-panel-title, .forge-report-document-panel-subtitle, .forge-report-document-copy { margin: 0; }
 .forge-report-document-panel-subtitle { color: var(--forge-text-secondary); }
 .forge-report-document-header h1,
@@ -160,3 +170,7 @@ button.forge-report-document-map-tile[aria-pressed="true"] { box-shadow: inset 0
 :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-report-document-metric dt{color:var(--forge-text-secondary,var(--forge-text))}
 :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-report-document-metric dd{font-size:min(var(--forge-type-metric-size,28px),max(1rem,10cqi));color:var(--forge-text)}
 :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-report-document-comparison{gap:var(--forge-spacing-1,4px) var(--forge-spacing-2,8px);color:var(--forge-text-secondary,var(--forge-text))}
+
+/* KPI cards reuse the active semantic surface in both color modes. */
+.forge-report-document-metric {height:100%;box-sizing:border-box;padding:var(--forge-spacing-4,16px);border-radius:var(--forge-radius-surface,12px);background:var(--forge-surface);border:0;box-shadow:none}
+.forge-report-document-metric:has(> dl) {background:var(--forge-surface)}

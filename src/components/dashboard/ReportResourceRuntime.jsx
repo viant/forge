@@ -2,7 +2,11 @@ import {readVisibleReport} from "../../core/ui/reportVisible.js";
 import NativeControlTarget from "../../runtime/NativeControlTarget.jsx";
 import {registerReportWindowActions} from "../../core/ui/reportActions.js";
 import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from "react";
-import {Button, Callout, Spinner} from "@blueprintjs/core";
+import {Callout, Spinner} from "@blueprintjs/core";
+import Button from '../Button.jsx';
+import Typography from '../Typography.jsx';
+import EmptyState from '../EmptyState.jsx';
+import SoftSkeleton, {SoftBlock} from '../SoftSkeleton.jsx';
 import ReportPrintPreview from "./ReportPrintPreview.jsx";
 import ReportRuntime from "./ReportRuntime.jsx";
 import ReportOutputActions from "./ReportOutputActions.jsx";
@@ -38,7 +42,7 @@ export function validateReportSectionSnapshot(value, expected, choices = {}) {
     return value;
 }
 
-export default function ReportResourceRuntime({container, context, onViewStateChange}) {
+export default function ReportResourceRuntime({container, context, onViewStateChange, filters, onOpenFilters}) {
     const rendererRoot = useRef(null);
     const pin = hostedReportResource(container);
     const parameters = hostedReportParameters(container);
@@ -235,21 +239,22 @@ export default function ReportResourceRuntime({container, context, onViewStateCh
         }});
     },[onViewStateChange,windowId,identity,displayedTitle,displayedStatus,displayedSection,canRun,runReport,error,progress,runResult,context?.windowState?.windowForm,controls.exportDisabled,output.busy]);
     const tables=parameters.reportCapabilities?.tableBlockSelection===true?result?.reportSpec?.blocks?.filter(block=>block.kind==='tableBlock'):undefined;
-    return <section style={{padding:16}}>
-        <h2>{result?.reportSpec?.title || parameters.reportTitle || "Selected report"}</h2>
+    return <section className="forge-report-resource">
+        <Typography as="h2" typeRole="title" className="forge-report-resource__title">{result?.reportSpec?.title || parameters.reportTitle || "Selected report"}</Typography>
         <div style={{display:"flex", gap:8, flexWrap:"wrap"}}>
-            {parameters.showRunControl !== false && <NativeControlTarget context={context} controlId="report-run" item={{type:"button"}} disabled={controls.runDisabled} actions={{click:run}}><Button icon="play" onClick={run} disabled={controls.runDisabled}>Run report</Button></NativeControlTarget>}
+            {parameters.showRunControl !== false && <NativeControlTarget context={context} controlId="report-run" item={{type:"button"}} disabled={controls.runDisabled} actions={{click:run}}><Button variant="primary" icon="lucide:play" onClick={run} disabled={controls.runDisabled}>Run report</Button></NativeControlTarget>}
 
         </div>
-        <ReportOutputActions context={context} scopeKey={identity} output={output} disabled={!canExport||!runResult||!!progress||unexportedMetricSelection} tableBlocks={tables} reportSpec={result?.reportSpec} workbookExport={parameters.reportCapabilities?.workbookExport===true}/>
+        <ReportOutputActions context={context} scopeKey={identity} output={output} toolbarEnd={filters} disabled={!canExport||!runResult||!!progress||unexportedMetricSelection} tableBlocks={tables} reportSpec={result?.reportSpec} workbookExport={parameters.reportCapabilities?.workbookExport===true}/>
+        {!result&&!progress&&!error&&!executeOnOpen&&filters&&<EmptyState icon="lucide:funnel" title="Apply filters to view this report" description="Choose your filters, then select Apply to load the report." actionLabel={onOpenFilters?'Filters':undefined} onAction={onOpenFilters} actionVariant="primary"/>}
         {unexportedMetricSelection && <Callout>Chart selections cannot be exported from this preview. Run the report again to restore its saved chart choices.</Callout>}
-        {progress && <Callout role="status" aria-live="polite" data-forge-status="info" icon={<Spinner size={18}/>} title="Report progress">{progress}</Callout>}
+        {progress && <div className="forge-report-resource__loading" role="status" aria-live="polite" aria-label="Report progress">{!result&&<Typography as="p" typeRole="section">Preparing report</Typography>}<Typography as="p" typeRole="small">{progress}</Typography>{!result && <div className="forge-report-resource__skeleton" aria-hidden="true"><div className="forge-report-resource__skeleton-metrics">{[0,1,2,3].map(id=><div key={id}><SoftSkeleton lines={1}/><SoftBlock height={24}/></div>)}</div><SoftSkeleton lines={1}/><SoftBlock height={240}/></div>}</div>}
         {metadataRefreshing && <Callout role="status" aria-live="polite" data-forge-status="info" icon={<Spinner size={18}/>}>Refreshing report details.</Callout>}
         {error && <Callout intent="danger" title="Report unavailable">{error}</Callout>}
-        {result && !output.printModel && <ReportRuntime reportRootRef={rendererRoot} reportSpec={result.reportSpec} reportFill={result.reportFill} presentationMode="report" onChartMetricSelectionChange={changeMetrics}
+        {result && !output.printModel && output.busy!=='print' && <ReportRuntime reportRootRef={rendererRoot} reportSpec={result.reportSpec} reportDocument={{viewer:{appearance:'document',allowChartTableSwitch:true}}} reportFill={result.reportFill} presentationMode="report" suppressFilterBarBlocks={!!filters} onChartMetricSelectionChange={changeMetrics}
             selectedSectionId={selectedSectionId} onSectionChange={changeSection} onActiveSectionChange={setVisibleSectionId}
             sectionNavigation={sectionSnapshot?.sections || null}
             sectionLoading={!!sectionSnapshot && selectedSectionId !== sectionSnapshot.sectionId}/>}
-        {output.printModel && <ReportPrintPreview reportPrint={output.printModel}/>}
+        {(output.printModel||output.busy==='print') && <ReportPrintPreview reportPrint={output.printModel} loading={output.busy==='print'}/>}
     </section>;
 }

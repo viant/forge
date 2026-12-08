@@ -20,6 +20,7 @@ import SoftSkeleton from '../../components/SoftSkeleton.jsx';
 import FilterChips from '../../components/content/FilterChips.jsx';
 import StatusChip from '../../components/StatusChip.jsx';
 import CountBadge from '../../components/CountBadge.jsx';
+import {decodeWorkspaceFonts} from '../../resources/workspaceFonts.js';
 import './ds2LibraryPreview.css';
 import '../../components/chat.css';
 
@@ -35,20 +36,35 @@ function loadStylesheet(url) {
         const link = document.createElement('link');
         link.rel = 'stylesheet';
         link.href = url;
-        link.onload = resolve;
+        link.onload = () => resolve(link);
         link.onerror = () => reject(new Error(`Could not load theme stylesheet: ${url}`));
         document.head.appendChild(link);
     });
 }
 
 async function loadReviewTheme() {
-    await Promise.all(themeStylesheets.map(loadStylesheet));
+    const links = await Promise.all(themeStylesheets.map(loadStylesheet));
+    // Read the embedded faces from the library's existing stylesheets. Native
+    // validation/serialization owns the same descriptors used by the product.
+    const fonts=[];
+    for(const link of links) for(const rule of Array.from(link.sheet?.cssRules || [])) {
+        if(rule.type!==5) continue;
+        const source=rule.style.getPropertyValue('src').match(/data:font\/woff2;base64,([A-Za-z0-9+/=]+)/);
+        if(!source) continue;
+        const weight=rule.style.getPropertyValue('font-weight').trim();
+        fonts.push({family:rule.style.getPropertyValue('font-family').trim().replace(/^['"]|['"]$/g,''),
+            format:'woff2',data:source[1],style:rule.style.getPropertyValue('font-style')||'normal',
+            ...(weight.includes(' ')?{weightRange:weight}:{weight:Number(weight)||400}),
+            ...(rule.style.getPropertyValue('unicode-range')?{unicodeRange:rule.style.getPropertyValue('unicode-range').replace(/\s/g,'')}:{} )});
+    }
+    decodeWorkspaceFonts(fonts);
     const fontUrl = import.meta.env.VITE_DESIGN_SYSTEM_FONT_URL;
     const fontFamily = import.meta.env.VITE_DESIGN_SYSTEM_FONT_FAMILY;
     if (fontUrl && fontFamily) {
         const font = new FontFace(fontFamily, `url("${fontUrl}")`, {weight: '200 800'});
         document.fonts.add(await font.load());
     }
+    return fonts;
 }
 
 const messages = [
@@ -179,6 +195,6 @@ function App() {
     return <ComponentCatalog route={route} mode={mode} onModeChange={setMode} themeLabel={themeLabel}/>;
 }
 
-loadReviewTheme().then(() => createRoot(document.getElementById('root')).render(<App/>)).catch(error => {
+loadReviewTheme().then(fonts => createRoot(document.getElementById('root')).render(<ForgeThemeProvider themeId="design-system-2" fonts={fonts}><App/></ForgeThemeProvider>)).catch(error => {
     document.getElementById('root').textContent = error.message;
 });

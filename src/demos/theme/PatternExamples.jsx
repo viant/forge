@@ -7,6 +7,10 @@ import Typography from '../../components/Typography.jsx';
 import WidgetRenderer from '../../runtime/WidgetRenderer.jsx';
 import {DateRangePresetInput} from '../../packs/blueprint/index.jsx';
 import ReportRuntime from '../../components/dashboard/ReportRuntime.jsx';
+import ReportOutputActions from '../../components/dashboard/ReportOutputActions.jsx';
+import ReportPrintPreview from '../../components/dashboard/ReportPrintPreview.jsx';
+import {useReportOutput} from '../../components/dashboard/useReportOutput.js';
+import ReportFilterBar from '../../components/dashboard/ReportFilterBar.jsx';
 import {compileInlineReport} from '../../reporting/inlineReportCompiler.js';
 import './patternExamples.css';
 
@@ -123,15 +127,24 @@ export function AnalyticalReportExample({variant = 'Overview', thumbnail = false
     const compiled = useMemo(() => compileInlineReport({reportId: 'catalog-quality-review', grammar: 'report-document-v1', source,
         dataSources: {summary: {rows: [{reviewed: 124, coverage: .89, findings: 8}]}, areas: {rows: categories}}}), [source]);
     const [section, setSection] = useState(variant === 'Records' ? 'records' : 'overview');
+    const [filterDraft,setFilterDraft] = useState(reviewRange);
+    const [outputNotice,setOutputNotice] = useState('');
+    const printOutput=useReportOutput({scopeKey:'catalog-quality-review',onPrint:async()=>compiled.reportPrint});
     if (thumbnail) return <div className="catalog-stack catalog-full">
-        <Typography as="strong" typeRole="label">{source.title}</Typography>
+        <Typography as="strong" typeRole="label">Library quality review</Typography>
         {variant === 'Records' ? <dl className="catalog-metadata catalog-full">{categories.map(row => <div key={row.area}><dt>{row.area}</dt><dd>{row.reviewed} reviewed</dd></div>)}</dl>
             : <><Typography typeRole="metric">124</Typography><Typography typeRole="small">Reviewed items · 8 open findings</Typography></>}
     </div>;
     return <div className="catalog-pattern-example" data-pattern-variant={variant}>
-        <div className="catalog-pattern-sheet catalog-pattern-report">
-            <ReportRuntime {...compiled} title={source.title} subtitle={source.subtitle} presentationMode="report"
-                selectedSectionId={section} onSectionChange={setSection}/>
+        <div className="catalog-pattern-sheet catalog-pattern-report forge-report-resource">
+            <Typography as="h2" typeRole="title" className="forge-report-resource__title">{source.title}</Typography>
+            <ReportOutputActions scopeKey="catalog-quality-review" tableBlocks={compiled.reportSpec.blocks.filter(block=>block.kind==='tableBlock')} reportSpec={compiled.reportSpec} workbookExport
+                output={{...printOutput,exportReport:(format,id)=>setOutputNotice(`Example export requested: ${format.toUpperCase()}${id?` (${id})`:''}. No file is generated in this local specimen.`)}}
+                toolbarEnd={<ReportFilterBar placement="drawer" controls={[{id:'period',label:'Date range',kind:'dateRange',start:'start',end:'end'}]} values={filterDraft}
+                    onChange={(id,value)=>setFilterDraft(previous=>({...previous,[id]:value}))} onApply={()=>setOutputNotice('Example Apply requested. The product host owns report refresh; this preview makes no producer request.')} onReset={()=>setFilterDraft(reviewRange)}/>}/>
+            {outputNotice&&<Typography as="p" typeRole="small" role="status">{outputNotice}</Typography>}
+            {printOutput.printModel||printOutput.busy==='print'?<ReportPrintPreview reportPrint={printOutput.printModel} loading={printOutput.busy==='print'}/>:<ReportRuntime {...compiled} title={source.title} subtitle={reportSource.subtitle} presentationMode="report"
+                selectedSectionId={section} onSectionChange={setSection} suppressFilterBarBlocks/>}
         </div>
     </div>;
 }
