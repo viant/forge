@@ -6,6 +6,7 @@ import SelectControl from '../../components/SelectControl.jsx';
 import {ForgeThemeProvider, ForgeThemeBoundary, useForgeTheme} from '../../components/ThemeBoundary.jsx';
 import {componentCatalog, componentFamilies, catalogSections, catalogComponentGroups, referenceComponents, filterCatalog, findComponent} from './componentCatalog.js';
 import CatalogExample,{FilterDrawerStateExample} from './CatalogExamples.jsx';
+import BulkEditDrawerExample from './BulkEditDrawerExample.jsx';
 import FoundationSpecimen from './FoundationSpecimen.jsx';
 import ChartSpecimen from './ChartSpecimen.jsx';
 import exampleSource from './CatalogExamples.jsx?raw';
@@ -131,7 +132,7 @@ const AnatomyDescriptions={
  'Helper text':'Supporting guidance associated with the field.',
  'Validation message':'An actionable explanation associated with an invalid field.',
  'Trigger':'The named control that opens the contextual surface.',
- 'Panel':'The surface containing the related content or options. Field dropdowns and action menus prefer below-start, separated from their trigger by the shared spacing-2 (8px) gap; native viewport fallback preserves this gap above.',
+ 'Panel':'The surface containing the related content or options. Field dropdowns and action menus prefer below-start, separated from their trigger by the shared spacing-1 (4px) opening gap; the option panel has an 8px inset.',
  'Items':'The individual choices or commands in their reading order.',
  'Full-width option target':'The native MenuItem or select option fills its menu width. Its 40px border-box minimum includes vertical padding and border, preserving the same Body typography, menu radius and 2px separation. Multiline content may grow without clipping.',
  'Vertically centered content group':'Center the existing label and optional icons within the option target in every state. A text-only 40px row with the 20px Body line box has equal 10px space above and below; supporting descriptions may grow as one content group.',
@@ -421,7 +422,20 @@ function ComponentPage({spec,mode,initialVariant=spec.variants[0]}){
      {source&&<div className="catalog-code-block"><div className="catalog-code-heading"><span>Usage example</span><CopyButton value={source}/></div><pre><code>{source}</code></pre></div>}
    </section>
    <section id="component-examples" className="catalog-doc-section"><h2>{spec.id==='table'?'Configurations':'Variants'}</h2><p>{spec.id==='table'?'Choose the columns and header types. These configurations share the same table states and interactions.':'Compare every documented configuration using the same semantic roles.'}</p><div className={`catalog-variant-grid${isDocumentPattern||['table','table-edit-review-bar'].includes(spec.id)?' catalog-pattern-variants':''}`}>{examples.map(v=><div className="catalog-variant" key={v}><h3>{v}</h3><div className="catalog-preview catalog-preview--variant"><CatalogExample spec={spec} variant={v} iconSize={iconSize} thumbnail={!isDocumentPattern}/></div></div>)}</div>
-     {spec.id==='drawer'&&<><h2 className="catalog-subsection">Examples using the 360px drawer</h2><p>These layouts reuse the same drawer size and shared controls.</p><div className="catalog-variant-grid">{['Customize view','Filter view','Condition filter'].map(example=><div className="catalog-variant" key={example}><h3>{example}</h3><div className="catalog-preview catalog-preview--variant"><CatalogExample spec={spec} variant={example} thumbnail/></div></div>)}</div></>}
+     {spec.id==='drawer'&&<>
+      <h2 className="catalog-subsection">Examples using the 360px drawer</h2>
+      <p>These layouts reuse the same drawer size and shared controls.</p>
+      <div className="catalog-variant-grid">
+       {['Customize view','Filter view','Condition filter'].map(example=><div className="catalog-variant" key={example}>
+        <h3>{example}</h3>
+        <div className="catalog-preview catalog-preview--variant"><CatalogExample spec={spec} variant={example} thumbnail/></div>
+       </div>)}
+       <section className="catalog-variant">
+        <h3>Bulk Edit</h3>
+        <div className="catalog-preview catalog-preview--variant catalog-preview--bulk-edit"><BulkEditDrawerExample/></div>
+       </section>
+      </div>
+     </>}
      {spec.id==='drawer'&&<><h2 className="catalog-subsection">Filter option loading</h2><p>These content states reuse the 360px Filter view drawer. Open a preview and choose Name. Loading options shows the native Skeleton; Load error offers a keyboard-operable Try again action. The existing Toast reports recoverable failures in the product.</p><div className="catalog-state-grid">{['Loading options','Load error'].map(state=><section className="catalog-variant" key={state}><h3>{state}</h3><div className="catalog-preview catalog-preview--variant"><FilterDrawerStateExample state={state}/></div></section>)}</div></>}
 
      {spec.id==='icon-button'&&<><h2 className="catalog-subsection">Sizes</h2><p>Default matches the regular button height. Small uses the smaller semantic target; the icon glyph stays consistent.</p><div className="catalog-variant-grid"><div className="catalog-variant"><h3>Default · same height as Button</h3><div className="catalog-preview catalog-preview--variant"><div className="catalog-row"><CatalogExample spec={findComponent('button')} variant={variant} thumbnail/><CatalogExample spec={spec} variant={variant} iconSize="default" thumbnail/></div></div></div><div className="catalog-variant"><h3>Small</h3><div className="catalog-preview catalog-preview--variant"><CatalogExample spec={spec} variant={variant} iconSize="small" thumbnail/></div></div></div></>}

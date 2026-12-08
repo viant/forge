@@ -3,13 +3,14 @@ import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
 import {TextInput} from '../../packs/blueprint/index.jsx';
 import SharedDialogButton from '../Button.jsx';
 import Dialog from '../Dialog.jsx';
+import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter} from './ListPageDrawer.jsx';
 import UnifiedIcon from '../Icon.jsx';
 import React, { useState, useEffect } from "react";
 import './SettingsDialog.css';
 import TableViewPresets from './TableViewPresets.jsx';
 import Typography, {typographyProps} from '../Typography.jsx';
 import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
-import {Button, Checkbox, Classes, Drawer, DialogBody, DialogFooter, Menu, MenuItem, Tabs, Tab, NumericInput} from "@blueprintjs/core";
+import {Button, Checkbox, Classes, DialogBody, DialogFooter, Menu, MenuItem, Tabs, Tab, NumericInput} from "@blueprintjs/core";
 
 const SettingsDialog = ({
                             isOpen,
@@ -162,7 +163,9 @@ const SettingsDialog = ({
     );
 
     const drawer = presentation === 'drawer';
-    const Frame = drawer ? Drawer : Dialog;
+    const Frame = drawer ? ListPageDrawer : Dialog;
+    const Body = drawer ? ListPageDrawerBody : DialogBody;
+    const Footer = drawer ? ListPageDrawerFooter : DialogFooter;
     const changed=JSON.stringify(localColumns)!==JSON.stringify(columns)||localDensity!==density;
     const defaultView=JSON.stringify(localColumns)===JSON.stringify(baseColumns);
     const allColumnsView=!defaultView&&localColumns.length>0&&localColumns.every(column=>column.nonExcludable||column.visible!==false);
@@ -171,10 +174,9 @@ const SettingsDialog = ({
             isOpen={isOpen}
             onClose={onClose}
             title={drawer?'Customize View':'Table Settings'}
-            className={`forge-table-settings${drawer?' forge-drawer forge-list-page-drawer':''}`}
-            {...(drawer ? {position:'right',size:360,transitionDuration:200,shouldReturnFocusOnClose:true} : {})}
+            className="forge-table-settings"
         >
-            <DialogBody className={drawer?'forge-drawer-body':undefined}>
+            <Body>
                 {drawer && <TextInput {...typographyProps('body')} type="search" className="forge-drawer-search" data-forge-part="input" aria-label="Search columns" placeholder="Search" leftIcon={<UnifiedIcon name="lucide:search" className="bp6-icon"/>} value={columnQuery} onChange={setColumnQuery}/>}
                 {!drawer && savedViews && <TableViewPresets model={savedViews} columns={localColumns} baseColumns={baseColumns} density={localDensity}
                     onApply={(nextColumns, preferences) => {setLocalColumns(nextColumns); setLocalDensity(preferences.density || density);}}/>}
@@ -193,9 +195,8 @@ const SettingsDialog = ({
                             onResetColumns();
                             onClose();
                         }}>Reset columns</SharedDialogButton>}
-            </DialogBody>
-            <DialogFooter
-                className={drawer?'forge-drawer-actions':undefined}
+            </Body>
+            <Footer
                 actions={[
                     <SharedDialogButton variant="ghost" key="cancel" onClick={onClose}>Cancel</SharedDialogButton>,
                     <SharedDialogButton variant="primary" key="save" disabled={drawer&&!changed} onClick={() => {

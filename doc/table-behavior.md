@@ -278,23 +278,52 @@ disabled/read-only admission and switching back to the original profile.
 Private producer schemas and data stay outside this public framework.
 
 
-### DS2 Actions and export
+### Actions and export
+
+Shared Actions menus render every admitted entry with its text label and no
+leading icon, including entries in submenus. Declare row prerequisites with
+`enableWhenSelection` on toolbar menu items or `requiresSelection` and
+`selection` on editable collection operations. Use `disabledWhen` for
+temporary conditions such as pending work. These rules keep the entry visible
+and disable it until it can run. Reserve `visibleWhen` and `onVisible` for
+whether the entry belongs in the current view or is available to the account.
+A row-selection requirement belongs in a disabled rule.
+
+To place an authored group such as Bulk Edit in the shared field drawer, put
+the item in Actions and set its existing appearance to `drawer`. Its
+`menuItems` supply the available fields. Show the chooser even for one
+option. Open the editor after the user selects that option, using its existing
+dialog-opening handler and validation. Record editors opened by these fields use the right
+drawer; Back and a successful close return to the field list. Existing editor
+dialogs that already contain the fields use `properties.presentation:
+action-drawer`. Filter, Customize and Bulk Edit use the same list drawer
+frame, body and footer. The field chooser uses the same search control as Filter.
+Keep search above the scroll area so the full list below it scrolls as one
+region. For single-field updates, use the shared Field Label with the caption
+Value, the field’s native control, and the shared Apply action. Give a scalar
+field the full drawer content width. Omit the visual required mark for a single
+field in the drawer editor and keep its native required semantics. Include units
+in the label when needed.
+Keep the producer's native validation and write the chosen field through the
+existing operation. After confirmed success, return to the field list and show
+the shared success toast. Present confirmed save failures in the same toast
+position and keep the drawer and its draft open for retry. Compound values such as a schedule
+retain the inputs and review steps their producer needs.
+
+An editable collection can open the same chooser for an existing operation.
+Keep its ID in `operationToolbar.menu.operations` and set
+`operationToolbar.menu.drawerLabels` to a map from operation ID to option
+label. Selecting the option invokes that operation with its live selection,
+permission boundary and existing preparation. Opening the chooser leaves
+the editor unopened and the selection unprepared.
 
 A declared export composes into the List Page Actions menu as its native nested
-CSV/XLSX options. Actions remains available without selected rows; existing
-row-dependent operations retain their guards. Export and its formats use text
-labels without decorative icons, with the parent retaining a trailing Lucide
-chevron. Native focus, dismissal and actual download ownership remain intact.
-The producer-bound heading period updates its original field and invokes its
-existing change callback exactly once. Other themes retain their prior toolbar.
-
-Editable collections place the same admitted export inside their existing
-operation Actions menu. Upload, archive and other producer operations retain
-their native permissions, selection limits and row-writability checks. No
-selection is needed to open Actions for export. Hidden exports stay hidden;
-empty, unavailable and pending exports retain the native disabled treatment.
-The exporter remains mounted when either menu closes, preserving the download
-and its error announcement. Pending inline-edit review remains independent.
+CSV/XLSX options. Export has a trailing Lucide chevron to identify its submenu.
+Native focus, dismissal and download ownership stay with the existing
+exporter, which remains mounted when the menus close. The producer-bound
+heading period updates its original field and invokes its change callback once.
+Editable collection Actions use the same exporter and preserve native
+permissions, selection limits, row-writability checks and pending edit review.
 
 DS2 row-mutation buttons use the shared Icon renderer, including pressed and
 unpressed watch icons. Native `aria-pressed`, disabled and pending state remain

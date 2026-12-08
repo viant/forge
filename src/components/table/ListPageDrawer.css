@@ -1,0 +1,10 @@
+/* Drawer options participate in the shared, full-height body scroll. */
+.forge-drawer.forge-list-page-drawer .forge-drawer-body .forge-drawer-options.bp6-menu {
+    max-height: none;
+    overflow: visible;
+    overscroll-behavior: auto;
+}
+
+.forge-list-page-drawer .forge-drawer-draft-actions {
+    display: contents;
+}

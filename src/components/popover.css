@@ -60,7 +60,7 @@
 :is(.forge-dropdown-menu, .forge-anchored-popover) .bp6-menu-item > .bp6-menu-item-label:has(> .forge-icon) { display: inline-flex; align-items: center; }
 :is(.forge-dropdown-menu, .forge-anchored-popover) .bp6-menu-item > .bp6-menu-item-label > .forge-icon { display: block; }
 :is(.forge-dropdown-menu, .forge-anchored-popover) .bp6-menu-item-selected-icon { display: none; }
-.forge-dropdown-menu .forge-toolbar-export-submenu > .bp6-submenu-icon { display: none; }
+.forge-dropdown-menu :is(.forge-toolbar-export-submenu, .forge-toolbar-submenu--text-only) > .bp6-submenu-icon { display: none; }
 .forge-dropdown-menu .forge-toolbar-export-submenu > .bp6-menu-item-label { margin-inline-end: 0; }
 :is(.forge-dropdown-menu, .forge-anchored-popover) .bp6-menu-item .bp6-text-overflow-ellipsis { overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
 

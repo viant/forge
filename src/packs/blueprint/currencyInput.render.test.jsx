@@ -29,6 +29,13 @@ assert.equal(clearedRequiredNumber, '-', 'partial negative numeric text remains 
 const defaultStepElement = CurrencyInput({value: 12.34, stepSize: 0.01, currency: 'USD'});
 assert.equal(defaultStepElement.props.stepSize, 0.01);
 assert.equal(defaultStepElement.props.minorStepSize, 0.01);
+const registeredCurrency = {fill: true};
+assert.match(CurrencyInput(registeredCurrency).props.className, /\bforge-number-input\b/);
+const moneyAppearance = CurrencyInput({...registeredCurrency, appearance:'money'});
+assert.match(moneyAppearance.props.className, /\bforge-adorned-input\b/);
+assert.doesNotMatch(moneyAppearance.props.className, /\bforge-number-input\b/);
+assert.equal(moneyAppearance.props.buttonPosition, 'none');
+
 
 const explicitStepElement = CurrencyInput({
     value: 12.34,

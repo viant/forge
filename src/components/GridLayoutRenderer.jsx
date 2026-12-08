@@ -4,6 +4,7 @@ import './GridLayoutRenderer.css';
 import {useSignals} from '@preact/signals-react/runtime';
 import ControlRenderer from './ControlRenderer.jsx';
 import FieldLabel from './FieldLabel.jsx';
+import {useInlineDrawerEditor} from './table/TableActionDrawer.jsx';
 import {useForgeTheme, usesSharedDesignSystem} from './ThemeBoundary.jsx';
 import {resolveGridAlignment} from './gridLayoutAlignment.js';
 import {gridLayoutAttributes, gridLayoutItemAttributes} from './gridLayoutAppearance.js';
@@ -204,6 +205,7 @@ export default function GridLayoutRenderer({
 }) {
     useSignals();
     const sharedSystem = usesSharedDesignSystem(useForgeTheme());
+    const inlineDrawer = useInlineDrawerEditor();
     const gridInstanceId=useId();
     const layout = container?.layout || {};
     const isFieldTracks = String(layout?.appearance || '').trim().toLowerCase() === 'field-tracks';
@@ -230,6 +232,7 @@ export default function GridLayoutRenderer({
         return true;
     });
 
+    const showRequiredMark = !inlineDrawer || visibleEntries.length > 1;
     const dense = layout?.dense !== false;
     const { placements, rowCount } = useMemo(() => placeItems(visibleEntries, columns, dense), [visibleEntries, columns, dense]);
 
@@ -283,10 +286,10 @@ export default function GridLayoutRenderer({
                     style: {display: 'flex', alignItems: cellAlignment, ...labelStyle, ...css.label},
                 };
                 const labelNode = hasLabel && (sharedSystem || isFieldTracks
-                    ? <FieldLabel {...labelProps} required={required} help={item.tooltip}>{item.label}</FieldLabel>
+                    ? <FieldLabel {...labelProps} required={required && showRequiredMark} help={item.tooltip}>{item.label}</FieldLabel>
                     : <label {...labelProps} title={item.tooltip || undefined}>
                         <span>{item.label}</span>
-                        {required && <span aria-hidden="true">&nbsp;*</span>}
+                        {required && showRequiredMark && <span aria-hidden="true">&nbsp;*</span>}
                     </label>);
 
                 // Control cell

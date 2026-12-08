@@ -6,7 +6,9 @@
  *   chevron up) and disabled. Open follows the owner's aria-expanded; there is
  *   no parallel flag. Geometry stays with the control's own size roles, and
  *   keyboard focus keeps the shared inset indicator. */
-:is([data-forge-theme="design-system-2"], [data-agently-theme="design-system-2"]) {
+:is([data-forge-component-system="shared"], [data-agently-component-system="shared"],
+    [data-forge-theme="design-system-2"]:where(:not([data-forge-component-system])),
+    [data-agently-theme="design-system-2"]:where(:not([data-agently-component-system]))) {
     --forge-dropdown-default-background: var(--steward-semantic-component-dropdown-default-background);
     --forge-dropdown-default-border: var(--steward-semantic-component-dropdown-default-border);
     --forge-dropdown-default-text: var(--steward-semantic-component-dropdown-default-text);
@@ -75,11 +77,43 @@ button.forge-dropdown-trigger.forge-button:not(.bp6-button):not([data-forge-vari
         min-height: var(--forge-touch-target-min, 44px);
     }
 }
-.forge-dropdown-trigger .lucide-chevron-down { transition: transform var(--forge-motion-fast, 120ms) var(--forge-motion-easing, ease); }
-.forge-dropdown-trigger[aria-expanded="true"] .lucide-chevron-down,
-.bp6-popover-target[aria-expanded="true"] > .forge-dropdown-trigger .lucide-chevron-down { transform: rotate(180deg); }
+/* A wider trigger adds room between the label and its trailing chevron.
+ * Auto margin also keeps the chevron at the end in centred button layouts. */
+:is(.forge-dropdown-trigger, .forge-multi-select-trigger, .forge-searchable-dropdown-trigger,
+    .forge-time-zone-trigger):has(> :last-child.lucide-chevron-down, > :last-child .lucide-chevron-down) {
+    justify-content: space-between;
+    text-align: start;
+}
+:is(.forge-dropdown-trigger, .forge-multi-select-trigger, .forge-searchable-dropdown-trigger,
+    .forge-time-zone-trigger) > :last-child:is(.lucide-chevron-down, .bp6-icon:has(.lucide-chevron-down)) {
+    flex: none;
+    margin-inline-start: auto;
+}
+:is(.forge-dropdown-trigger, .forge-time-zone-trigger) > .bp6-button-text {
+    min-inline-size: 0;
+    text-align: start;
+}
+/* Match the real open state on both the native button and Blueprint's target.
+ * Compact and token triggers keep their existing geometry. */
+:is(.forge-dropdown-trigger, .forge-multi-select-trigger, .forge-searchable-dropdown-trigger,
+    .forge-calendar-dropdown, .forge-time-zone-trigger) .lucide-chevron-down {
+    transition: transform var(--forge-motion-fast, 120ms) var(--forge-motion-easing, ease);
+}
+:is([aria-expanded="true"], .bp6-popover-target:is([aria-expanded="true"], .bp6-popover-open) > *):is(
+    .forge-dropdown-trigger, .forge-multi-select-trigger, .forge-searchable-dropdown-trigger,
+    .forge-calendar-dropdown, .forge-time-zone-trigger
+):not(:disabled, .bp6-disabled, [aria-disabled="true"]) .lucide-chevron-down {
+    color: var(--forge-dropdown-pressed-border, var(--forge-interaction-color, currentColor));
+    transform: rotate(180deg);
+}
+.bp6-popover-target:is([aria-expanded="true"], .bp6-popover-open):not([aria-invalid="true"])
+    > .forge-multi-select-trigger:not(.bp6-disabled) {
+    border-color: var(--forge-dropdown-pressed-border, var(--forge-interaction-color));
+}
 @media (prefers-reduced-motion: reduce) {
-    :is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger.forge-button, .forge-dropdown-trigger .lucide-chevron-down { transition: none; }
+    :is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger.forge-button,
+    :is(.forge-dropdown-trigger, .forge-multi-select-trigger, .forge-searchable-dropdown-trigger,
+        .forge-calendar-dropdown, .forge-time-zone-trigger) .lucide-chevron-down { transition: none; }
 }
 
 .forge-select-control {
@@ -118,6 +152,18 @@ button.forge-dropdown-trigger.forge-button:not(.bp6-button):not([data-forge-vari
 }
 .forge-select-control > select:disabled + .forge-icon { opacity: .5; }
 @media(pointer:coarse) { .forge-select-control > select { min-height:44px; } }
+
+/* Keep native selects on their own browser-owned open state. */
+@supports selector(select:open) {
+    :is(.agently-workspace[data-forge-component-system="shared"], .agently-application[data-agently-component-system="shared"])
+        select:open:not(:disabled, [aria-invalid="true"], [aria-errormessage], [multiple]) {
+        border-color: var(--forge-dropdown-pressed-border, var(--forge-interaction-color));
+    }
+    .forge-select-control > select:open:not(:disabled, [aria-invalid="true"], [aria-errormessage], [multiple]) + .forge-icon {
+        color: var(--forge-dropdown-pressed-border, var(--forge-interaction-color, currentColor));
+        transform: translateY(-50%) rotate(180deg);
+    }
+}
 
 /* Shared native popup anatomy; native value, validation, refs and keyboard remain intact. */
 @supports (appearance: base-select) {

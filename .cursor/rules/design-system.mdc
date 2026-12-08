@@ -6,3 +6,9 @@ alwaysApply: true
 Before UI or theme changes, read @doc/typography.md. Reuse its supported components and
 semantic roles, extend the owning shared component when necessary, and run its
 checks. Keep workspace branding in the workspace owner.
+Follow the Side drawer interaction section in @doc/typography.md for every
+drawer workflow. Keep the drawer and backdrop mounted while its content changes.
+
+For Bulk Edit, follow the Actions and export guidance in @doc/table-behavior.md.
+Reuse the searchable 360px drawer for authored field choices, one Value input
+for a scalar change, and the producer's existing editor for compound changes.

@@ -50,8 +50,12 @@ it.each(['light','dark'])('keeps Actions available, gates Archive by native sele
  expect(csv).toContain('Record ID');expect(csv).toContain('One');expect(csv).not.toContain('Two');
  }finally{URL.createObjectURL=create;URL.revokeObjectURL=revoke;}
 });
-it('retains the separate export and selection-gated Actions in Baseline',async()=>{
- await mount('light','baseline');expect(host.querySelector('button[aria-label=Actions]').disabled).toBe(true);expect(host.querySelector('.forge-toolbar-table-export button').disabled).toBe(false);
+it('keeps separate export and visible, disabled row actions in Baseline',async()=>{
+ await mount('light','baseline');
+ const trigger=host.querySelector('button[aria-label=Actions]');
+ expect(trigger.disabled).toBe(false);expect(host.querySelector('.forge-toolbar-table-export button').disabled).toBe(false);
+ await act(async()=>trigger.click());
+ expect(action('Archive').getAttribute('aria-disabled')).toBe('true');
 });
 it.each(['design-system-2','sample-brand','baseline'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('uses the shared dropdown trigger for an ungrouped list-page menu only in the shared component system (%s/%s)',async (theme,mode)=>{
  const {archive}=await mount(mode,theme,[{id:'recordTools',type:'menu',label:'Record tools',menuItems:[
@@ -65,6 +69,41 @@ it.each(['design-system-2','sample-brand','baseline'].flatMap(theme=>['light','d
  await act(async()=>action('Archive').click());
  expect(archive).toHaveBeenCalledOnce();
  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+});
+it.each(['light','dark'])('applies the Actions defaults to newly authored options outside the list page (%s)',async mode=>{
+ const {context,rows,archive}=await mount(mode,'sample-brand',[{id:'sectionActions',type:'menu',label:'Actions',menuItems:[
+  {id:'reviewRecord',label:'Review record',icon:'edit',enableWhenSelection:true,on:[{event:'onClick',handler:'example.archive'}]},
+  {id:'retryCheck',label:'Retry check',icon:'refresh',disabledWhen:{source:'windowForm',field:'checking',equals:true}},
+  {id:'openGuide',label:'Open guide',icon:'document'},
+  {id:'publishDraft',label:'Publish draft',icon:'upload',readOnly:true},
+  {id:'restricted',label:'Restricted',icon:'edit',on:[{event:'onVisible',handler:'example.hidden'}]},
+ ]}],undefined,'');
+ const trigger=host.querySelector('button[aria-label=Actions]');
+ const actionState=label=>action(label).getAttribute('aria-disabled')==='true';
+ await act(async()=>{context.signals.windowForm.value={checking:true};});
+ expect(trigger.classList.contains('forge-dropdown-trigger')).toBe(true);
+ await act(async()=>trigger.click());
+ expect(actionState('Review record')).toBe(true);
+ expect(actionState('Retry check')).toBe(true);
+ expect(actionState('Open guide')).toBe(false);
+ expect(actionState('Publish draft')).toBe(true);
+ for (const label of ['Review record','Retry check','Open guide','Publish draft']) {
+  expect(action(label).querySelector('.bp6-menu-item-icon')).toBeNull();
+ }
+ expect(action('Restricted')).toBeUndefined();
+ await act(async()=>context.handlers.dataSource.toggleSelection({row:rows[0],rowIndex:0}));
+ expect(actionState('Review record')).toBe(false);
+ expect(actionState('Retry check')).toBe(true);
+ await act(async()=>{context.signals.windowForm.value={checking:false};});
+ expect(actionState('Retry check')).toBe(false);
+ expect(actionState('Publish draft')).toBe(true);
+ await act(async()=>context.handlers.dataSource.resetSelection());
+ expect(actionState('Review record')).toBe(true);
+ await act(async()=>action('Review record').click());
+ expect(archive).not.toHaveBeenCalled();
+ await act(async()=>context.handlers.dataSource.toggleSelection({row:rows[0],rowIndex:0}));
+ await act(async()=>action('Review record').click());
+ expect(archive).toHaveBeenCalledTimes(1);
 });
 it('preserves text menu triggers outside the list-page action bar',async()=>{
  await mount('light','design-system-2',[{id:'recordTools',type:'menu',label:'Record tools',menuItems:[{id:'details',label:'Details'}]}],undefined,'');

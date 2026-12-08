@@ -1,4 +1,5 @@
 import React, {useEffect, useId, useState} from 'react';
+import {createPortal} from 'react-dom';
 import Button from './Button.jsx';
 import Icon from './Icon.jsx';
 import {typographyProps} from './Typography.jsx';
@@ -6,33 +7,38 @@ import './tableEditReview.css';
 
 /**
  * Controlled table-edit presentation. The producer owns drafts, validation,
- * permissions and the authoritative save phase. Only success dwell is local.
+ * permissions and the authoritative save phase. Only feedback dwell is local.
  *
  * @param {object} props
  * @param {number} props.changeCount Number of currently changed cells.
  * @param {function} props.onRevert Existing reset operation.
  * @param {function} props.onApply Existing apply operation.
- * @param {'idle'|'pending'|'succeeded'} [props.phase] Existing save lifecycle.
+ * @param {'idle'|'pending'|'succeeded'|'failed'} [props.phase] Existing save lifecycle.
  * @param {boolean} [props.revertDisabled] Producer-owned reset availability.
  * @param {boolean} [props.applyDisabled] Producer-owned apply availability.
  * @param {string} [props.validationMessage] Existing validation guidance.
+ * @param {string} [props.failureMessage] Formatted save failure.
  */
 export default function TableEditReview({changeCount, onRevert, onApply, phase = 'idle',
-    revertDisabled = false, applyDisabled = false, validationMessage}) {
+    revertDisabled = false, applyDisabled = false, validationMessage, successTarget, failureMessage}) {
     const messageId = useId();
-    const applying = phase === 'pending', succeeded = phase === 'succeeded';
-    const feedback = applying || succeeded;
-    const [successDismissed, setSuccessDismissed] = useState(false);
+    const [feedbackDismissed, setFeedbackDismissed] = useState(false);
+    const applying = phase === 'pending';
+    const settled = phase === 'succeeded' || (phase === 'failed' && !!failureMessage);
+    const feedbackVisible = settled && !feedbackDismissed;
+    const feedback = applying || feedbackVisible;
+    const displayedPhase = feedback ? phase : 'idle';
+    const message = phase === 'failed' ? failureMessage : 'Changes Applied Successfully';
     useEffect(() => {
-        setSuccessDismissed(false);
-        if (!succeeded) return;
-        const timer = setTimeout(() => setSuccessDismissed(true), 4000);
+        setFeedbackDismissed(false);
+        if (!settled) return;
+        const timer = setTimeout(() => setFeedbackDismissed(true), 4000);
         return () => clearTimeout(timer);
-    }, [succeeded]);
-    if ((!changeCount && !feedback) || (succeeded && successDismissed)) return null;
-    return <div className="forge-table-edit-review" data-forge-component="table-edit-review"
-        data-edit-phase={phase} role="region" aria-label="Review table changes">
-        {!succeeded && <>
+    }, [phase, settled]);
+    if (!feedback && (settled || !changeCount)) return null;
+    const review = <div className="forge-table-edit-review" data-forge-component="table-edit-review"
+        data-edit-phase={displayedPhase} role="region" aria-label="Review table changes">
+        {!settled && <>
             <span className="forge-table-edit-review__status" {...typographyProps('body')}
                 role="status" aria-live="polite">
                 <span className="forge-table-edit-review__dot" aria-hidden="true"/>
@@ -45,13 +51,14 @@ export default function TableEditReview({changeCount, onRevert, onApply, phase =
             <Button variant="primary" loading={applying} disabled={applyDisabled}
                 onClick={onApply} aria-describedby={validationMessage ? messageId : undefined}>Apply changes</Button>
         </>}
-        {succeeded && <span className="forge-table-edit-review__feedback forge-table-edit-review__feedback--succeeded"
+        {feedbackVisible && <span className={`forge-table-edit-review__feedback forge-table-edit-review__feedback--${phase}`}
             {...typographyProps('body')} aria-hidden="true">
-            <Icon name="lucide:check" className="forge-table-edit-review__check"/>
-            <span>Changes Applied Successfully</span>
+            <Icon name={phase === 'failed' ? 'lucide:circle-alert' : 'lucide:check'} className={phase === 'failed' ? 'forge-table-edit-review__failure' : 'forge-table-edit-review__check'}/>
+            <span>{message}</span>
         </span>}
-        <span className="bp6-visually-hidden" role="status" aria-live="polite" aria-atomic="true">
-            {applying ? 'Applying Changes' : succeeded ? 'Changes Applied Successfully' : ''}
+        <span className="bp6-visually-hidden" role={phase === 'failed' ? 'alert' : 'status'} aria-live={phase === 'failed' ? 'assertive' : 'polite'} aria-atomic="true">
+            {applying ? 'Applying Changes' : feedbackVisible ? message : ''}
         </span>
     </div>;
+    return phase === 'succeeded' && successTarget ? createPortal(review, successTarget) : review;
 }

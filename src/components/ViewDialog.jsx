@@ -20,6 +20,8 @@ import DisabledActionShell from './DisabledActionShell.jsx';
 import ForgeButton from './Button.jsx';
 import Icon from './Icon.jsx';
 import FullScreenPattern from './patterns/FullScreenPattern.jsx';
+import {InlineDrawerFooterTarget, TableActionDrawerEditor, useTableActionDrawer} from './table/TableActionDrawer.jsx';
+import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter} from './table/ListPageDrawer.jsx';
 import {fullScreenFormErrors, fullScreenSectionErrorCount, withFullScreenErrors} from './fullScreenFormValidation.js';
 
 export function resolveViewDialogDataSourceContext(context, reference, selectionMode = '') {
@@ -31,7 +33,7 @@ export function resolveViewDialogDataSourceContext(context, reference, selection
     return reuse ? context : context.Context(reference, {selectionMode});
 }
 
-export function ViewDialogFooterAction({action, context, disabled = false, onClose, onInvoke, onOperateInvoke, dialogId, invokeBeforeClose = false, variant, onValidate}) {
+export function ViewDialogFooterAction({action, context, disabled = false, onClose, onInvoke, onOperateInvoke, dialogId, onConfirmedClose, invokeBeforeClose = false, variant, onValidate}) {
     const [invoking, setInvoking] = useState(false);
     const invocationPending = useRef(false);
     const activate = (event,strict=false) => {
@@ -63,7 +65,11 @@ export function ViewDialogFooterAction({action, context, disabled = false, onClo
     if (action?.mutationCommand) {
         return <MutationCommand
             dialogId={dialogId}
-            closeOnSuccess={action.close === true ? onClose : undefined}
+            closeOnSuccess={action.close === true ? (onConfirmedClose ? async canClose => {
+                const closed = await onClose?.(canClose);
+                if (closed) onConfirmedClose();
+                return closed;
+            } : onClose) : undefined}
             command={{...action.mutationCommand, commandId: action.mutationCommand.commandId || action.id, label: action.label || action.id, icon: action.icon || action.mutationCommand.icon, hideLabel: action.hideLabel === true, intent: action.intent || action.mutationCommand.intent, tooltip: action.tooltip || action.mutationCommand.tooltip}}
             context={context}
             disabled={disabled}
@@ -262,9 +268,11 @@ export function resolveDialogSelectionMode(dialog = {}, callerProps = {}) {
     return "";
 }
 
-const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs}) => {
+const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, inlineDrawer = false}) => {
     useSignals();
     const titleId = useId();
+    const tableActionDrawer = useTableActionDrawer();
+    const useDrawer = inlineDrawer || dialog.properties?.presentation === 'action-drawer';
     const fullScreenRoot = useRef(null);
     const fullScreenPattern = useRef(null);
     const invalidFocusRequest = useRef(null);
@@ -632,11 +640,12 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs}) 
     const quickSearch = <DialogQuickSearch dsCtx={dsCtx} dialog={dialog} quickFilterSpecs={quickFilterSpecs}/>;
     const footer = dialog.actions?.length ? visibleDialogActions.map(action => (
         <ViewDialogFooterAction key={action.id} action={action} dialogId={dialog.id} context={dsCtx}
-            variant={fullScreen ? (action.intent === 'primary' ? 'primary' : 'ghost') : undefined}
+            variant={fullScreen || useDrawer ? (action.intent === 'primary' ? 'primary' : 'ghost') : undefined}
             onValidate={fullScreen && action.intent === 'primary' && !action.close ? validateFullScreen : undefined}
             onOperateInvoke={event => events.actions?.[action.id]?.onClick?.executeStrict?.({event, action: action.id, context: dsCtx})}
             disabled={dialogActionDisabled(action)}
             onClose={canClose => handleClose(canClose, action.id)}
+            onConfirmedClose={inlineDrawer ? tableActionDrawer?.showSuccess : undefined}
             invokeBeforeClose={events.actions?.[action.id]?.onClick?.isDefined?.() === true}
             onInvoke={event => events.actions[action.id]?.onClick?.execute({event, action: action.id, context: dsCtx})}/>
     )) : renderFooterActions();
@@ -673,6 +682,27 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs}) 
             ...(grouped ? {fetchData: false} : {}),
         }),
     })) : [];
+
+    if (useDrawer) {
+        const drawerContent = <>
+            <ListPageDrawerBody>
+                <div className={`forge-drawer-scroll ${inlineDrawer ? focusClassName : ''}`.trimEnd()}>
+                    {sourceMounts}
+                    {quickSearch}
+                    {renderContent(content)}
+                </div>
+            </ListPageDrawerBody>
+            <ListPageDrawerFooter actions={inlineDrawer ? <>{footer}<InlineDrawerFooterTarget/></> : footer}/>
+        </>;
+        if (inlineDrawer) return <TableActionDrawerEditor close={handleClose} closeDisabled={closeDisabled} dialogId={dialog.id}>
+            {drawerContent}
+        </TableActionDrawerEditor>;
+        return <ListPageDrawer isOpen onClose={() => handleClose()} title={title} accessibleTitle={title}
+            isCloseButtonShown={!closeDisabled} canEscapeKeyClose={!closeDisabled} canOutsideClickClose={!closeDisabled}
+            className={focusClassName} portalClassName={dialog.properties?.portalClassName}>
+            {drawerContent}
+        </ListPageDrawer>;
+    }
 
     return <div onMouseDown={event => event.stopPropagation()}>
         <Dialog isOpen={dialogOpen} onClose={handleClose}

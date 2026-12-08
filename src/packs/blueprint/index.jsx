@@ -453,7 +453,8 @@ export function DateRangePresetInput({
             {themedCalendar ? <Popover minimal matchTargetWidth popupKind="dialog" isOpen={open} disabled={readOnly || disabled}
                 onInteraction={next => {if(next && !open)setCustomDraft({start,end});setOpen(next);}}
                 content={panel} targetProps={{onKeyDown:undefined}}>
-                <Button ref={triggerRef} type="button" rightIcon={open ? 'chevron-up' : 'chevron-down'}
+                <Button ref={triggerRef} type="button" className="forge-button forge-dropdown-trigger"
+                    rightIcon={<SharedIcon name="lucide:chevron-down" className="bp6-icon"/>}
                     aria-haspopup="dialog" aria-expanded={open} disabled={readOnly || disabled} title={triggerLabel}
                     style={{width:'100%',justifyContent:'space-between'}}>{triggerLabel}</Button>
             </Popover> : <>
@@ -650,7 +651,7 @@ export function registerPack() {
                 <NumericInput
                     {...rest}
                     className={mergeClassNames(
-                        rest['data-forge-widget'] === 'number' && 'forge-number-input',
+                        'forge-number-input',
                         fieldTrackControl && 'forge-field-track-number',
                         className,
                     )}
@@ -1273,7 +1274,11 @@ export function registerPack() {
             return (
                 <NumericInput
                     {...rest}
-                    className={mergeClassNames(className, fieldTrackControl && 'forge-field-track-number', money && 'forge-adorned-input')}
+                    className={mergeClassNames(className,
+                        !money && 'forge-number-input',
+                        fieldTrackControl && 'forge-field-track-number',
+                        money && 'forge-adorned-input',
+                    )}
                     fill={resolveFieldTrackFill(fieldTrackControl, fill)}
                     buttonPosition={buttonPosition === undefined && (fieldTrackControl || money) ? 'none' : buttonPosition}
                     {...(money ? {'data-forge-part': 'input', rightElement: affix} : {})}
