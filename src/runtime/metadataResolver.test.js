@@ -405,3 +405,15 @@ const formatting = {formattingRules: [
 for (const platform of ['web','ios','android']) {
   assert.deepEqual(resolveMetadataForTarget(formatting,{platform}),formatting,'formatting targets survive platform resolution');
 }
+
+const groupedMetadata = {view: {content: {containers: [
+    {id: 'grouped', derivedDataSource: {sources: ['readings'], pipeline: [
+        {operation: 'group', groupBy: ['station'], measures: [{target: 'firstReading', source: 'reading', operation: 'first'}]},
+    ]}},
+    {id: 'webOnly', target: 'web'},
+]}}};
+for (const platform of ['web', 'ios', 'android']) {
+    const containers = resolveMetadataForTarget(groupedMetadata, {platform}).view.content.containers;
+    assert.deepEqual(containers[0].derivedDataSource, groupedMetadata.view.content.containers[0].derivedDataSource);
+    assert.equal(containers.length, platform === 'web' ? 2 : 1);
+}

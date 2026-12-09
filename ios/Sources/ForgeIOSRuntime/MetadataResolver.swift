@@ -47,6 +47,11 @@ public enum MetadataResolver {
             if shouldStripTargetingKey(key, value) {
                 continue
             }
+            if key == "measures", working["operation"] == .string("group"), case .array = value {
+                // A grouped measure's target names an output column.
+                result[key] = value
+                continue
+            }
             if let resolved = resolveValue(value, for: targetContext) {
                 result[key] = resolved
             }

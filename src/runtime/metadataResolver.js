@@ -226,6 +226,11 @@ function resolveValue(node, targetContext = {}) {
 
     const result = {};
     for (const [key, value] of Object.entries(working)) {
+        if (key === 'measures' && working.operation === 'group' && Array.isArray(value)) {
+            // A grouped measure's target names an output column.
+            result[key] = value;
+            continue;
+        }
         const resolved = resolveValue(value, targetContext);
         if (typeof resolved !== 'undefined') {
             result[key] = resolved;

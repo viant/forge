@@ -327,4 +327,18 @@ class TargetingTest {
         assertEquals("Not configured", row["target"]!!.jsonPrimitive.content)
         assertEquals("business data", row["targetOverrides"]!!.jsonObject["source"]!!.jsonPrimitive.content)
     }
+    @Test
+    fun preservesGroupedMeasureOutputColumnDuringTargetResolution() {
+        val fixture = Json.parseToJsonElement(
+            """
+            {"view":{"content":{"containers":[{"id":"grouped","derivedDataSource":{"sources":["readings"],"pipeline":[{"operation":"group","groupBy":["station"],"measures":[{"target":"firstReading","source":"reading","operation":"first"}]}]}},{"id":"webOnly","target":"web"}]}}}
+            """.trimIndent()
+        )
+        val result = requireNotNull(MetadataResolver.resolve(fixture, ForgeTargetContext(platform = "android")))
+        val containers = result.jsonObject.getValue("view").jsonObject.getValue("content").jsonObject.getValue("containers").jsonArray
+        assertEquals(1, containers.size)
+        val step = containers.single().jsonObject.getValue("derivedDataSource").jsonObject.getValue("pipeline").jsonArray.single()
+        val measure = step.jsonObject.getValue("measures").jsonArray.single().jsonObject
+        assertEquals("firstReading", measure.getValue("target").jsonPrimitive.content)
+    }
 }

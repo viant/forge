@@ -52,6 +52,11 @@ object MetadataResolver {
                 result[key] = value
                 return@forEach
             }
+            if (key == "measures" && working["operation"] == JsonPrimitive("group") && value is JsonArray) {
+                // A grouped measure's target names an output column.
+                result[key] = value
+                return@forEach
+            }
             val resolved = resolveValue(value, targetContext)
             if (resolved != null) {
                 result[key] = resolved

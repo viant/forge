@@ -28,4 +28,15 @@ final class ToolbarTargetResolutionTests: XCTestCase {
         let search = resolved.view?.content?.containers.first?.table?.toolbar?.items.first { $0.type?.lowercased() == "quicksearch" }
         XCTAssertEqual(search?.properties["field"], .string("contactName"))
     }
+    func testGroupedMeasureOutputColumnSurvivesTargetResolution() throws {
+        let payload = #"""
+        {"view":{"content":{"containers":[{"id":"grouped","derivedDataSource":{"sources":["readings"],"pipeline":[{"operation":"group","groupBy":["station"],"measures":[{"target":"firstReading","source":"reading","operation":"first"}]}]}},{"id":"webOnly","target":"web"}]}}}
+        """#
+        let expected = try JSONDecoder().decode(WindowMetadata.self, from: Data(payload.utf8))
+        let resolved = MetadataResolver.resolve(expected, for: ForgeTargetContext(platform: "ios"))
+        let containers = try XCTUnwrap(resolved.view?.content?.containers)
+        XCTAssertEqual(containers.map(\.id), ["grouped"])
+        let specs = try XCTUnwrap(containers.first?.derivedDataSource)
+        XCTAssertEqual(specs.pipeline.first?.measures?.first?.target, "firstReading")
+    }
 }
