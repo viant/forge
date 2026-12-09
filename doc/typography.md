@@ -2356,3 +2356,28 @@ reduced to spacing-4 in smaller containers. Borders and shadows remain absent.
 The native report metric grid and its smaller-layout wrapping remain intact.
 Chart data, table values, filters, calculations, print models and export callbacks
 are unchanged. The Analytical Report and Metrics pages document the same owner.
+
+
+### Completed empty chart results
+
+Chart and ReportRuntime reuse ChartEmptyState for a successful empty response,
+including a valid completed dataset that has no compiled chart model. The
+existing ChartSilhouette supplies the matching muted chart shape, followed by
+the native no-data message in Body typography. The silhouette is decorative;
+one status region exposes the message. No legend of actual series, shimmer,
+fabricated values or data-sized blank viewport is retained in this state.
+
+Use the shared spacing roles, chart-small-plot-height and chart placeholder/text
+colors. The silhouette fits its container up to 420px; the empty block uses its
+existing compact minimum instead of inheriting a populated plot's height.
+An explicitly authored emptyHeight still takes precedence. The same component
+serves current and future themes, including light, dark and contrasting palettes.
+
+Keep pending requests, producer errors, genuine zero values, cleared series,
+summary/conditional donut totals and populated results on their existing native
+paths. Chart/Table tabs, data access, queries and exports are unchanged. The
+measurement and empty-runtime render checks cover recovery to populated content.
+Specialized heatmaps, category ranges, overlaps and scenarios keep their native
+empty axes/cells, configuration errors and controls; conditional donut centers
+keep their existing summary representation. Legacy loading/populated-presentation
+gates remain outside this completed-empty change.

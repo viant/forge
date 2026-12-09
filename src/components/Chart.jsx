@@ -110,6 +110,7 @@ import Typography, {typographyProps} from './Typography.jsx';
 import {DocumentPresentationContext} from './documentPresentation.js';
 import {useWorkspacePresentation,distinctWorkspaceTitle} from '../core/context/WorkspacePresentation.jsx';
 import ChartSkeleton from './ChartSkeleton.jsx';
+import ChartEmptyState from './ChartEmptyState.jsx';
 import ChartLegend, {chartLegendPlaceholders} from './ChartLegend.jsx';
 import SelectControl from './SelectControl.jsx';
 import SharedButton from './Button.jsx';
@@ -1750,6 +1751,11 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         position: "relative",
     };
     const showChartSkeleton = effectiveLoading && !staleWhileLoading && !showResolvedEmptyStateWhileLoading && !error;
+    // Specialized charts retain their own empty axes, controls and config errors.
+    const hasSpecializedEmptyState = type === "heatmap" || type === "category-range"
+        || type === "two-set-overlap" || isScenarioType(type);
+    const showEmptyChartState = viewMode === "chart" && showEmptyDataMessage
+        && !chartErrorMessage && !centerState.error && !centerState.resolved && !hasSpecializedEmptyState;
     const chartCanRenderViewport = chartSize.width > 0 && chartSize.height > 0;
     const renderView = (panel) => viewSwitchEnabled && documentAppearance && showSeriesSelectionControls ? (
         <div role="group" aria-label="Chart view">
@@ -1775,7 +1781,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         >
             {sectionTitle && <Typography as="h2" typeRole="heading" className="forge-chart-document__section-title">{sectionTitle}</Typography>}
             {sharedDocumentChart && showChartSkeleton && viewMode === "chart" && <ChartLegend pending entries={chartLegendPlaceholders(chart, seriesToggleOptions.map(option=>({...option,key:option.value})))}/>}
-            {documentAppearance && !smallMultiples && chart.showLegend !== false && availableDataKeys.length > 1 && <div className="forge-chart-document-legend" aria-label="Chart series">
+            {documentAppearance && !smallMultiples && !showEmptyChartState && chart.showLegend !== false && availableDataKeys.length > 1 && <div className="forge-chart-document-legend" aria-label="Chart series">
                 {seriesToggleOptions.map(option => <button key={option.value} type="button" aria-pressed={selectedDataKeys.includes(option.value)} onClick={() => interactiveLegendSelection ? emitLegendSelection({dataKey:option.value,value:option.label}) : handleDataKeySelect(option.value)}>
                     <span aria-hidden="true" style={{background:option.color}}/>{option.label}
                 </button>)}
@@ -1890,7 +1896,10 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                 <div role={documentAppearance ? 'alert' : undefined} style={{color: 'var(--forge-status-danger-foreground, #a82a2a)', padding: 4}}>{chartErrorMessage}</div>
             )}
 
-            {renderView(viewMode === "chart" ? (
+            {renderView(showEmptyChartState ? (
+                <ChartEmptyState chart={chart} description={emptyChartMessage}
+                    minHeight={normalizeChartExtent(chart.emptyHeight, undefined)} />
+            ) : viewMode === "chart" ? (
                 <div ref={setChartViewport} data-forge-part="chart-viewport" style={chartViewportStyle}>
                     {effectiveLoading && !staleWhileLoading && !showResolvedEmptyStateWhileLoading && !error ? (sharedDocumentChart ? <ChartSkeleton chart={chart} height={resolvedMinHeight || resolvedHeight}/> : (
                         <div
@@ -1958,23 +1967,6 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                         >
                             <strong style={{ color: "var(--forge-chart-text, #30404d)" }}>All values are zero for the selected period.</strong>
                             <span>Adjust the report filters or choose a wider date interval.</span>
-                        </div>
-                    ) : showEmptyDataMessage ? (
-                        <div
-                            style={{
-                                height: "100%",
-                                minHeight: embedded ? 110 : 180,
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                textAlign: "center",
-                                color: "var(--forge-chart-text-muted, #7d8da1)",
-                                fontSize: chartCaptionTypography.size,
-                                lineHeight: `${chartCaptionTypography.lineHeight}px`,
-                                fontFamily: chartCaptionTypography.family, fontWeight: chartCaptionTypography.weight, letterSpacing: chartCaptionTypography.letterSpacing,
-                            }}
-                        >
-                            {emptyChartMessage}
                         </div>
                     ) : showSelectionMessage ? (
                         <div

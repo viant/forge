@@ -26,6 +26,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Icon } from "@blueprintjs/core";
 
 import Chart from "../Chart.jsx";
+import ChartEmptyState from "../ChartEmptyState.jsx";
 import WorldCountryMap from "./WorldCountryMap.jsx";
 import SectionTabRail from "../SectionTabRail.jsx";
 import {
@@ -3643,10 +3644,8 @@ export default function ReportRuntime({
           ) : sectionError ? (
             <div role="alert">{sectionError}</div>
           ) : emptyChart ? (
-            <div className="forge-report-runtime-chart-empty" role="status"
-              style={{ fontSize: "var(--forge-report-type-small-size, 12px)", color: "var(--forge-report-text-muted, #5f6b7c)", lineHeight: "var(--forge-report-type-small-line-height, 1.5)" }}>
-              No data for the selected scope.
-            </div>
+            <ChartEmptyState className="forge-report-runtime-chart-empty" chart={chartSpec}
+              description="No data for the selected scope." />
           ) : (
             <div style={{ fontSize: "var(--forge-report-type-small-size, 12px)", color: "var(--forge-report-text-muted, #5f6b7c)", lineHeight: "var(--forge-report-type-small-line-height, 1.5)" }}>
               Chart actions are unavailable because this authored chart does not compile to a runtime chart model.

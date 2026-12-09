@@ -2,6 +2,7 @@ import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
 import Chart from './Chart.jsx';
+import {ForgeThemeProvider} from './ThemeBoundary.jsx';
 
 it('keeps unavailable measurements distinct from genuine zero and formats fractional rates',async()=>{
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
@@ -141,5 +142,35 @@ it('keeps horizontal chart sizing stable across its own percentage breakpoint',a
   availableWidth=566;await measure();await measure();expect(chart().style.width).toBe('85%');
  }finally{
   await act(async()=>root.unmount());host.remove();width.mockRestore();height.mockRestore();globalThis.ResizeObserver=previousObserver;
+ }
+});
+
+
+it.each(['light', 'dark'])('uses the shared empty chart instead of a blank plot and ready legend in %s', async mode => {
+ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+ const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(700);
+ const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
+ const host = document.createElement('div'); document.body.append(host);
+ const root = createRoot(host);
+ const container = {id:'empty-state',title:'Results by category',dataSourceRef:'sample',chart:{
+  type:'bar',appearance:'document',height:600,xAxis:{dataKey:'category'},
+  series:{values:[{value:'count',label:'Count'},{value:'amount',label:'Amount'}]},
+ }};
+ const render = rows => root.render(<ForgeThemeProvider themeId="synthetic-contrast" componentSystem="shared" mode={mode}>
+  <Chart container={container} context={{identity:{dataSourceRef:'sample'},signals:{collection:{value:rows},control:{value:{}},metrics:{value:{}}}}} showControls={false}/>
+ </ForgeThemeProvider>);
+ try {
+  await act(async () => render([]));
+  expect(host.querySelector('.forge-chart-empty-plot svg')).toBeTruthy();
+  expect(host.querySelector('.forge-chart-empty [role="status"]')?.textContent).toContain('No data for the selected period.');
+  expect(host.querySelector('[data-forge-part="chart-viewport"]')).toBeNull();
+  expect(host.querySelector('.forge-chart-document-legend')).toBeNull();
+  expect(host.querySelector('[data-chart-skeleton]')).toBeNull();
+  await act(async () => render([{category:'First',count:4,amount:8}]));
+  expect(host.querySelector('.forge-chart-empty')).toBeNull();
+  expect(host.querySelector('.recharts-surface')).toBeTruthy();
+  expect(host.querySelector('.forge-chart-document-legend')).toBeTruthy();
+ } finally {
+  await act(async () => root.unmount()); host.remove(); width.mockRestore(); height.mockRestore();
  }
 });
