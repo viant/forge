@@ -72,47 +72,99 @@ export function filterDataSourceOptions(rows, optionFilter, context) {
 }
 
 function optionRowsSnapshot(context, dataSourceRef, selector = '') {
-	if (!dataSourceRef || typeof context?.Context !== 'function') return {rows: [], selectorPresent: false};
-	const target = context.Context(dataSourceRef);
-	const collection = target?.signals?.collection?.value || target?.signals?.collection?.peek?.() || [];
-	const form = target?.signals?.form?.value || target?.signals?.form?.peek?.() || {};
-	if (!selector) return {rows: Array.isArray(collection) ? collection : [], selectorPresent: true};
-	const root = Array.isArray(collection) && collection.length === 1 ? collection[0] : (form && Object.keys(form).length ? form : collection);
-	const selected = resolveSelector(root, selector);
-	return {rows: Array.isArray(selected) ? selected : [], selectorPresent: selected !== undefined};
+    const target = dataSourceRef && typeof context?.Context === 'function' ? context.Context(dataSourceRef) : null;
+    const collection = target?.signals?.collection?.value || target?.signals?.collection?.peek?.() || [];
+    const form = target?.signals?.form?.value || target?.signals?.form?.peek?.() || {};
+    const control = target?.signals?.control?.value || target?.signals?.control?.peek?.() || {};
+    const hasCollection = Array.isArray(collection) && collection.length > 0;
+    const hasForm = form && typeof form === 'object' && Object.keys(form).length > 0;
+    const root = Array.isArray(collection) && collection.length === 1 ? collection[0] : (form && Object.keys(form).length ? form : collection);
+    const selected = selector ? resolveSelector(root, selector) : collection;
+    return {
+        rows: Array.isArray(selected) ? selected : [],
+        selectorPresent: selected !== undefined,
+        hasPayload: hasCollection || hasForm,
+        control,
+    };
 }
 
-function rowsFromDataSource(context, dataSourceRef, selector = '') {
-	return optionRowsSnapshot(context, dataSourceRef, selector).rows;
+export function resolveDataSourceOptionRows(item = {}, context = {}, unresolved = []) {
+    const selector = item?.optionsDataSelector || item?.optionsSelector || '';
+    const primary = optionRowsSnapshot(context, String(item?.optionsDataSourceRef || '').trim(), selector);
+    if (primary.rows.length > 0) return primary.rows;
+    if (primary.control.loading === true) return unresolved;
+
+    // An absent selector on an older envelope can use the existing fallback.
+    // A present empty selector on a successful read stays empty.
+    const missingSelector = selector && !primary.selectorPresent;
+    if (primary.hasPayload && !missingSelector && !primary.control.error) return [];
+
+    const fallback = optionRowsSnapshot(
+        context,
+        String(item?.fallbackOptionsDataSourceRef || '').trim(),
+        item?.fallbackOptionsDataSelector || item?.fallbackOptionsSelector || '',
+    );
+    if (fallback.rows.length > 0) return fallback.rows;
+    if (!missingSelector && primary.control.loaded === true && !primary.control.error) return [];
+    if (fallback.selectorPresent && fallback.control.loaded === true
+        && !fallback.control.loading && !fallback.control.error) return [];
+    return unresolved;
 }
 
-export function resolveDataSourceOptionRows(item = {}, context = {}) {
-	const primaryRef = String(item?.optionsDataSourceRef || '').trim();
-	const primaryTarget = primaryRef && typeof context?.Context === 'function' ? context.Context(primaryRef) : null;
-	const primarySelector = item?.optionsDataSelector || item?.optionsSelector || '';
-	const primarySnapshot = optionRowsSnapshot(context, primaryRef, primarySelector);
-	const primary = primarySnapshot.rows;
-	if (primary.length > 0) return primary;
-	const primaryControl = primaryTarget?.signals?.control?.value || primaryTarget?.signals?.control?.peek?.() || {};
-	if (primaryControl.loading === true) return [];
-	const primaryCollection = primaryTarget?.signals?.collection?.value || primaryTarget?.signals?.collection?.peek?.() || [];
-	const primaryForm = primaryTarget?.signals?.form?.value || primaryTarget?.signals?.form?.peek?.() || {};
-	const hasPrimaryPayload = (Array.isArray(primaryCollection) && primaryCollection.length > 0)
-		|| (primaryForm && typeof primaryForm === 'object' && Object.keys(primaryForm).length > 0);
-	// Older compatible servers may return the primary envelope without a newly
-	// introduced nested collection. Only a present-but-empty selector is an
-	// authoritative true-empty response; an absent selector uses the fallback.
-	if (hasPrimaryPayload && primarySelector && !primarySnapshot.selectorPresent) {
-		return rowsFromDataSource(
-			context,
-			String(item?.fallbackOptionsDataSourceRef || '').trim(),
-			item?.fallbackOptionsDataSelector || item?.fallbackOptionsSelector || '',
-		);
-	}
-	if (hasPrimaryPayload && !primaryControl.error) return [];
-	return rowsFromDataSource(
-		context,
-		String(item?.fallbackOptionsDataSourceRef || '').trim(),
-		item?.fallbackOptionsDataSelector || item?.fallbackOptionsSelector || '',
-	);
+export function resolveDataSourceOptions(item = {}, context = {}, fallback, unresolved = []) {
+    const dataSourceRef = String(item?.optionsDataSourceRef || '').trim();
+    if (!dataSourceRef || typeof context?.Context !== 'function') {
+        return Array.isArray(fallback) ? fallback : unresolved;
+    }
+    try {
+        const rows = resolveDataSourceOptionRows(item, context, unresolved);
+        if (!Array.isArray(rows)) return unresolved;
+        const labelSelector = String(item?.optionLabelField || item?.optionLabelSelector || 'label').trim();
+        const valueSelector = String(item?.optionValueField || item?.optionValueSelector || 'value').trim();
+        const secondarySelector = String(item?.optionSecondaryField || item?.optionSecondarySelector || '').trim();
+        const disabledSelector = String(item?.optionDisabledField || item?.optionDisabledSelector || '').trim();
+        const options = filterDataSourceOptions(rows, item?.optionFilter || item?.optionFilters, context)
+            .map((row) => {
+                const value = resolveSelector(row, valueSelector);
+                const label = resolveSelector(row, labelSelector);
+                if (value === undefined || value === null || label === undefined || label === null) return null;
+                const secondary = secondarySelector ? resolveSelector(row, secondarySelector) : undefined;
+                const disabledValue = disabledSelector ? resolveSelector(row, disabledSelector) : false;
+                const disabled = disabledValue === true || Number(disabledValue) === 1;
+                const displayLabel = secondary === undefined || secondary === null || secondary === ''
+                    ? String(label)
+                    : `${String(label)} (${String(secondary)})`;
+                return secondary === undefined || secondary === null || secondary === ''
+                    ? {value, label: displayLabel, disabled}
+                    : {value, label: displayLabel, secondary, disabled};
+            })
+            .filter(Boolean);
+        if (item?.includeEmptyOption === true) {
+            return [{value: '', label: String(item?.emptyOptionLabel || 'Select…')}, ...options];
+        }
+        return options;
+    } catch (_) {
+        return Array.isArray(fallback) ? fallback : unresolved;
+    }
+}
+
+// Both the control and submit validation read the same options. The validator
+// passes null to distinguish unresolved choices from a resolved empty list.
+export function resolveControlOptions(item, context, adapter, lazyOptions, unresolved = []) {
+    if (item.options) return item.options;
+    if (lazyOptions && !lazyOptions.current && !item.fallbackOptionsDataSourceRef) return unresolved;
+    return resolveDataSourceOptions(item, context, adapter?.getOptions?.(), unresolved);
+}
+
+export function normalizeMultiValues(value) {
+    if (Array.isArray(value)) return value.map((v) => `${v}`);
+    if (typeof value === 'string') {
+        return value.split(',').map((v) => v.trim()).filter(Boolean);
+    }
+    if (value && typeof value === 'object') {
+        return Object.entries(value)
+            .filter(([, selected]) => !!selected)
+            .map(([key]) => `${key}`);
+    }
+    return [];
 }
