@@ -7,6 +7,7 @@ const props = {value: '', context: {}, item: {}, adapter: {set() {}}};
 let view;
 act(() => { view = create(<TextLookup {...props} readOnly />); });
 const openButton = () => view.root.find((node) => node.type === 'button' && node.props['aria-label'] === 'Open lookup');
+assert.equal(view.root.findAll(node => node.type === 'svg' && /lucide-search/.test(node.props.className || '')).length, 1, 'the owning shared lookup uses the Lucide search glyph');
 assert.equal(openButton().props.disabled, true, 'lookup starts disabled before the criterion is hydrated');
 
 act(() => { view.update(<TextLookup {...props} readOnly={false} />); });
