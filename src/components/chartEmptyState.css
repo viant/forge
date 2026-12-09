@@ -1,0 +1,29 @@
+.forge-chart-empty {
+    display: grid;
+    align-content: center;
+    gap: var(--forge-spacing-4, 16px);
+    min-block-size: var(--forge-chart-small-plot-height, 164px);
+    min-inline-size: 0;
+}
+
+.forge-chart-empty-plot {
+    display: grid;
+    justify-items: center;
+    gap: var(--forge-spacing-2, 8px);
+    min-inline-size: 0;
+    text-align: center;
+    color: var(--forge-chart-text-muted, var(--forge-text-muted));
+}
+
+.forge-chart-empty-plot > svg {
+    display: block;
+    inline-size: min(100%, 420px);
+    block-size: auto;
+    color: var(--chart-placeholder-tone);
+}
+
+.forge-chart-empty-plot > p { margin: 0; }
+
+.forge-chart-empty > :is([data-forge-donut-center-details], .forge-chart-empty-summary) {
+    text-align: center;
+}

@@ -36,7 +36,7 @@ it('runs native authored model to UI, accessible fallback/raw table, filter refr
  for(const width of [320,680]) {const model=buildTwoSetOverlap(container.chart.twoSetOverlap,fixture.rows),graphic=twoSetOverlapSvg(model,width,{print:true,colors:container.chart.series.palette});const printed=buildReportPrintChartSvg({chartModel:container.chart,resolvedChart:buildReportFillChartPayload(container.chart,fixture.rows),width});expect(printed.svg).toEqual(graphic.svg);expect(graphic.svg).toContain(`width="${width}"`);}
  await act(async()=>root.render(<Chart container={container} context={context([{...fixture.rows[0],both:0,bothPercent:null}])}/>));
  expect(host.querySelector('[data-overlap-region="intersection"]').getAttribute('aria-label')).toBe('Both: 0, Unavailable');
- const table=[...host.querySelectorAll('button')].find(b=>b.textContent==='Table');expect(table).toBeTruthy();await act(async()=>table.click());expect(host.textContent).toContain('monitoringAOnlyPercent');
+ const table=[...host.querySelectorAll('[role="tab"]')].find(b=>b.textContent==='Table');expect(table).toBeTruthy();await act(async()=>table.click());expect(table.getAttribute('aria-selected')).toBe('true');expect(host.textContent).toContain('monitoringAOnlyPercent');
  }finally{await act(async()=>root.unmount());host.remove();}
 });
 it('retains every labeled source row independently in all three region lists and accessible table',async()=>{
