@@ -37,10 +37,19 @@ export function tableExportFormats(formats = null) {
     return supported.length > 0 ? supported : ['csv', 'xlsx'];
 }
 
-export function tableExportRows({filteredSortedRows = [], pageRows = [], scope = 'filtered'} = {}) {
+export function tableExportRows({filteredSortedRows = [], pageRows = [], scope = 'filtered', selection, rowKey} = {}) {
+    const loadedRows = Array.isArray(filteredSortedRows) ? filteredSortedRows : [];
+    if (selection?.length) {
+        const identity = row => {
+            const key = rowKey?.(row);
+            return key == null || key === '' ? row : key;
+        };
+        const keys = new Set(selection.map(identity));
+        return loadedRows.filter(row => keys.has(identity(row)));
+    }
     return String(scope || '').trim().toLowerCase() === 'page'
         ? (Array.isArray(pageRows) ? pageRows : [])
-        : (Array.isArray(filteredSortedRows) ? filteredSortedRows : []);
+        : loadedRows;
 }
 
 export function assertTableExportBounds(rowCount, columnCount) {

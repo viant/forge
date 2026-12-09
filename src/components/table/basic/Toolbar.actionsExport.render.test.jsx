@@ -57,6 +57,56 @@ it('keeps separate export and visible, disabled row actions in Baseline',async()
  await act(async()=>trigger.click());
  expect(action('Archive').getAttribute('aria-disabled')).toBe('true');
 });
+
+it.each(['complete', 'missing', 'denied', 'scope changed'])('reads all checked IDs before writing the file (%s)', async result => {
+ const exportItem = {id:'export', type:'tableExport', label:'Export', properties:{
+  preferSelection:true, formats:['csv'], filename:'records', scope:'page',
+  selectionRead:{dataSourceRef:'rows', idsParameter:'ids', identityField:'id', scopeFields:{parentId:'parentId'},
+   parameters:[{name:'parentId', in:'windowForm', location:'parentId'}]},
+ }};
+ const {context,rows} = await mount('light','design-system-2',[exportItem]);
+ await act(async () => {
+  context.signals.windowForm.value = {parentId: 7};
+  context.signals.selection.value = {selection:[{id:3,name:'Old name'},rows[0]]};
+ });
+ const loaded = [{id:1,parentId:7,name:'One'},{id:3,parentId:7,name:'Refreshed'}];
+ const reader = vi.spyOn(context.handlers.dataSource,'fetchRecords').mockImplementation(async () => {
+  if (result === 'denied') throw Object.assign(new Error('Denied'), {status:403});
+  if (result === 'scope changed') context.signals.windowForm.value = {parentId: 8};
+  return {data: result === 'missing' ? loaded.slice(0,1) : loaded};
+ });
+ const [create,revoke] = [URL.createObjectURL,URL.revokeObjectURL];
+ const payloads = [];
+ URL.createObjectURL = vi.fn(blob => {payloads.push(blob);return 'blob:checked-export';});
+ URL.revokeObjectURL = vi.fn();
+ vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(() => {});
+ try {
+  await act(async () => host.querySelector('button[aria-label=Export]').click());
+  await act(async () => {
+   action('CSV').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));
+   await pause(340);
+  });
+  expect(reader, host.querySelector('.forge-toolbar-export-error')?.textContent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+   parameters:{parentId:7,ids:[3,1]},cache:{bypassCache:true},
+  }));
+  if (result === 'complete') {
+   expect(payloads).toHaveLength(1);
+   const content = await new Promise((resolve,reject) => {
+    const file = new FileReader();
+    file.onload = () => resolve(file.result);
+    file.onerror = reject;
+    file.readAsText(payloads[0]);
+   });
+   expect(content).toBe('"Record ID","Name"\n"3","Refreshed"\n"1","One"');
+  } else {
+   expect(payloads).toHaveLength(0);
+   expect(host.querySelector('.forge-toolbar-export-error')).not.toBeNull();
+  }
+ } finally {
+  URL.createObjectURL = create;
+  URL.revokeObjectURL = revoke;
+ }
+});
 it.each(['design-system-2','sample-brand','baseline'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('uses the shared dropdown trigger for an ungrouped list-page menu only in the shared component system (%s/%s)',async (theme,mode)=>{
  const {archive}=await mount(mode,theme,[{id:'recordTools',type:'menu',label:'Record tools',menuItems:[
   {id:'available',label:'Archive',on:[{event:'onClick',handler:'example.archive'}]},

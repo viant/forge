@@ -113,10 +113,22 @@ Reuse toolbar definitions through parameterized `$import(...)` rather than
 copying subtly different actions across tabs. Imports are resolved by the host's
 metadata loader, not by CSS.
 
-`tableExport` exports actual loaded, filtered/sorted rows and visible columns.
-`properties.scope: page` limits it to the rendered page. It is not an automatic
-server-side export of unloaded pages. Refresh without an explicit event handler
-uses the table datasource refresh behavior.
+`tableExport` exports visible data columns from loaded, filtered and sorted
+rows. `properties.scope: page` limits the default to the rendered page.
+Set `properties.preferSelection: true` to export checked rows when there is a
+selection.
+
+Web tables that retain selection across server pages can also declare
+`properties.selectionRead` with a `dataSourceRef`, `idsParameter`,
+`identityField`, and any `parameters` and `scopeFields` needed by the reader.
+The reader receives one fresh request for the checked IDs, using the same
+identity and scope checks as selected-record dialogs. A missing, duplicate,
+or out-of-scope record stops the download. An optional `prepare` handler can
+project those records with authorized reads for derived visible columns. The
+selection, scope and caller are checked again before the file is created.
+
+Refresh without an explicit event handler uses the table datasource refresh
+behavior.
 
 ## Search request timing
 

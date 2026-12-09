@@ -1,10 +1,10 @@
 import {batch} from '@preact/signals-react';
 import {loadedParentRows} from '../../runtime/parentPreparation.js';
+import {fetchSelectedRecords, orderedSelectedRecords, selectedRecordKeys, selectedRecordScope} from '../../runtime/selectedRecordRead.js';
 import {findDialogSignal, findMetadataSignal, protectedWindowEpoch} from '../../core/store/signals.js';
 import {resolveParameters} from '../../hooks/parameters.js';
 import {resolveSelector} from '../../utils/selector.js';
 import {formatDataSourceError} from '../../utils/dataSourceError.js';
-import {extractData} from '../dataSourceExtract.js';
 import {snapshotResourceValue} from './resourceModel.js';
 import {pendingValidationContext, draftHookContext} from './commandExecutor.js';
 import {applyPrimitiveState, editableCollectionRows, mutationCommandTargetParameters} from './editableCollectionModel.js';
@@ -23,29 +23,6 @@ export function prepareDialogSources(metadata) {
     draftSources.set(metadata, sources);
   }
   return sources;
-}
-
-function identity(value) {
-  if (typeof value === 'number' && Number.isSafeInteger(value)) return String(value);
-  if (typeof value === 'string' && value.trim()) {
-    return /^-?\d+$/.test(value) ? BigInt(value).toString() : value;
-  }
-  throw new Error('A selected record has an invalid identity or scope value.');
-}
-
-function orderedRows(records, keys, field, scope) {
-  if (records.length !== keys.length) throw new Error('The reader did not return exactly the selected records.');
-  const positions = new Map(keys.map((key, index) => [key, index]));
-  const result = new Array(keys.length);
-  for (const record of records) {
-    const index = positions.get(identity(resolveSelector(record, field)));
-    if (index === undefined || result[index] !== undefined) throw new Error('The reader returned an extra or duplicate record.');
-    for (const [selector, expected] of scope) {
-      if (identity(resolveSelector(record, selector)) !== expected) throw new Error('The reader returned a record outside the requested scope.');
-    }
-    result[index] = record;
-  }
-  return result;
 }
 
 function projectCases(context, name, rows) {
@@ -146,21 +123,17 @@ export async function openPreparedSelection(context, operation, eligible) {
     const value = parent ? parameters[parent] : null;
     const ids = parent ? (Array.isArray(value) ? value : [value]) : selection();
     if (parent && (spec.idsParameter || ids.length !== 1)) throw new Error('Parent preparation requires exactly one bound identity.');
-    const keys = ids.map(identity);
-    if (!keys.length || new Set(keys).size !== keys.length) throw new Error('Select one or more distinct records.');
+    const keys = selectedRecordKeys(ids);
     const selectionCurrent = () => {
       try {
-        const current = selection();
-        return current.length === keys.length && current.every((id, index) => identity(id) === keys[index]);
+        const current = selectedRecordKeys(selection());
+        return current.length === keys.length && current.every((key, index) => key === keys[index]);
       } catch {
         return false;
       }
     };
     if (!parent && Object.hasOwn(parameters, spec.idsParameter)) throw new Error('The selected ID parameter is already bound.');
-    const scope = Object.entries(spec.scopeFields || {}).map(([field, parameter]) => {
-      const value = parameters[parameter];
-      return [field, identity(Array.isArray(value) && value.length === 1 ? value[0] : value)];
-    });
+    const scope = selectedRecordScope(spec.scopeFields, parameters);
     const originalActor = actor(), originalArguments = JSON.stringify(bound);
     const eligibilityContext = pendingValidationContext(context, pending, originalWindowForm);
     active = () => {
@@ -195,15 +168,16 @@ export async function openPreparedSelection(context, operation, eligible) {
     let rows;
     const loaded = parent && loadedParentRows(reader, input);
     if (loaded) {
-      try { rows = orderedRows(loaded, keys, spec.identityField, scope); }
+      try { rows = orderedSelectedRecords(loaded, keys, spec.identityField, scope); }
       catch { /* A different stored parent requires the declared reader. */ }
     }
     if (!rows) {
-      const response = await reader.handlers.dataSource.fetchRecords({parameters: input, cache: {bypassCache: true}, invocationId});
-      if (!active()) return {accepted: true, status: 'superseded'};
-      const source = context.metadata.dataSource[spec.dataSourceRef];
-      const {records} = extractData(source.selectors, undefined, response, true);
-      rows = orderedRows(records, keys, spec.identityField, scope);
+      rows = await fetchSelectedRecords({
+        reader: reader.handlers.dataSource,
+        selectors: context.metadata.dataSource[spec.dataSourceRef].selectors,
+        parameters: input, keys, field: spec.identityField, scope, options: {invocationId}, isCurrent: active,
+      });
+      if (!rows) return {accepted: true, status: 'superseded'};
     }
     const modelRef = context.metadata.dataSource[destination].resourceModelRef;
     const projected = {

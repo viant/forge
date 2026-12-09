@@ -28,6 +28,9 @@ import {resolveSelector, setSelector} from '../../../utils/selector.js';
 import {evaluatePlainVisibleWhen,trackVisibleWhen} from '../../visibleWhen.js';
 import {toolbarBooleanField, toolbarBooleanValue, updateToolbarBoolean} from './toolbarBoolean.js';
 import {downloadTableExport, tableExportColumns, tableExportFormats, tableExportRows} from './tableExport.js';
+import {readTableExportSelection} from './tableExportSelection.js';
+import {editableCollectionRows} from '../../primitives/editableCollectionModel.js';
+import {formatDataSourceError} from '../../../utils/dataSourceError.js';
 import DisabledActionShell from '../../DisabledActionShell.jsx';
 import {anchoredPopoverProps, menuTriggerMinWidthModifier} from '../../anchoredPopoverProps.js';
 
@@ -190,35 +193,65 @@ function TableExportOwner({context, item, disabled = false, rows = [], columns =
     const mountedRef = React.useRef(true);
     const timerRef = React.useRef(null);
     const completionRef = React.useRef(null);
-    React.useEffect(() => () => {
-        mountedRef.current = false;
-        if (timerRef.current != null) clearTimeout(timerRef.current);
-        timerRef.current = null;
-        busyRef.current = false;
-        completionRef.current?.({status:'cancelled'});completionRef.current=null;
+    const requestRef = React.useRef(null);
+    const properties = item.properties || {};
+    const selectedRead = properties.preferSelection === true && properties.selectionRead;
+    const hasCheckedRows = selectedRead && editableCollectionRows(context.signals?.selection?.value || {}).length > 0;
+    const visibleColumns = tableExportColumns(columns);
+    const currentRef = React.useRef(null);
+    currentRef.current = {disabled, visibleColumns};
+    React.useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+            requestRef.current?.abort();
+            if (timerRef.current != null) clearTimeout(timerRef.current);
+            timerRef.current = null;
+            busyRef.current = false;
+            completionRef.current?.({status:'cancelled'});completionRef.current=null;
+        };
     }, []);
-    const formats = tableExportFormats(item?.properties?.formats);
-    const exportDisabled = disabled || busy || rows.length === 0 || tableExportColumns(columns).length === 0;
+    const formats = tableExportFormats(properties.formats);
+    const exportDisabled = disabled || busy || (!hasCheckedRows && rows.length === 0) || visibleColumns.length === 0;
     const runExport = (format,strict=false) => {
         if (busyRef.current || exportDisabled) return false;
         busyRef.current = true;
         setBusy(true);
         setError('');
-        return new Promise((resolve,reject)=>{completionRef.current=resolve;timerRef.current = setTimeout(() => {
+        return new Promise((resolve,reject)=>{completionRef.current=resolve;timerRef.current = setTimeout(async () => {
             timerRef.current = null;
             try {
+                const limits = {maxRows: properties.maxRows, maxCells: properties.maxCells, maxBytes: properties.maxBytes};
+                let data = rows;
+                if (hasCheckedRows) {
+                    const request = new AbortController();
+                    requestRef.current = request;
+                    const eligible = () => {
+                        const latest = currentRef.current;
+                        return mountedRef.current && !latest.disabled && toolbarItemShouldRender(item, context)
+                            && !toolbarItemShouldDisable(item, context)
+                            && latest.visibleColumns.length === visibleColumns.length
+                            && latest.visibleColumns.every((column, index) => column.id === visibleColumns[index].id);
+                    };
+                    data = await readTableExportSelection({
+                        context, spec: selectedRead, columns: visibleColumns, limits, signal: request.signal, eligible,
+                    });
+                    if (!data) throw new Error('Selection or access changed. Select the records again to export.');
+                }
                 downloadTableExport({
-                    rows,
-                    columns,
+                    rows: data,
+                    columns: visibleColumns,
                     format,
-                    filename: item?.properties?.filename || item.id || 'table-export',
-                    limits: {maxRows: item?.properties?.maxRows, maxCells: item?.properties?.maxCells, maxBytes: item?.properties?.maxBytes},
+                    filename: properties.filename || item.id || 'table-export',
+                    limits,
                 });
                 resolve({status:'download_requested'});
             } catch (cause) {
-                if (mountedRef.current) setError(cause?.message || 'Export could not be created.');
+                if (mountedRef.current) setError(formatDataSourceError(cause) || 'Export could not be created.');
                 if(strict)reject(cause);else resolve({status:'failed'});
             } finally {
+                requestRef.current?.abort();
+                requestRef.current = null;
                 completionRef.current=null;busyRef.current = false;
                 if (mountedRef.current) setBusy(false);
             }
@@ -409,7 +442,15 @@ const Toolbar = ({
     const { control, formStatus } = signals;
     const disabled = control.value?.inactive || false;
     const formDirty = formStatus?.value?.dirty === true;
-    const hasSelection = toolbarHasSelection(signals?.selection?.value || {});
+    const selection = signals?.selection?.value || {};
+    const hasSelection = toolbarHasSelection(selection);
+    const rowsForExport = item => tableExportRows({
+        filteredSortedRows: exportRows,
+        pageRows: exportPageRows,
+        scope: item?.properties?.scope,
+        selection: item?.properties?.preferSelection === true ? editableCollectionRows(selection) : undefined,
+        rowKey: context.handlers?.dataSource?.getUniqueKeyValue,
+    });
     const admittedItem = item => toolbarItemShouldRender(item, context, toolbarEvents[item.id]?.stateEvents?.onVisible?.() ?? true);
     const listPageActions = sharedDesignSystem && className.split(' ').includes('forge-list-page__actions');
     const actionsMenu = listPageActions
@@ -439,7 +480,7 @@ const Toolbar = ({
         }
         if (item.type === 'tableExport' || item.widget === 'tableExport') {
             if (menuExport?.id === item.id) return null;
-            const rows = tableExportRows({filteredSortedRows: exportRows, pageRows: exportPageRows, scope: item?.properties?.scope});
+            const rows = rowsForExport(item);
             return <TableExportControl context={context} key={`table-export-${item.id}-${align}`} item={item} align={align} outlined={listPageActions} disabled={item.disabled === true || disabled || isReadonly} rows={rows} columns={exportColumns}/>;
         }
         if (item.type === 'collectionCount' || item.widget === 'collectionCount') {
@@ -490,7 +531,7 @@ const Toolbar = ({
                 const readonly = toolbarEvents[menuExport.id]?.stateEvents?.onReadonly?.() || false;
                 return <TableExportOwner key={`actions-export-${item.id}`} context={context} item={menuExport}
                     disabled={toolbarItemShouldDisable(menuExport, context, readonly) || disabled}
-                    rows={tableExportRows({filteredSortedRows: exportRows, pageRows: exportPageRows, scope: menuExport?.properties?.scope})}
+                    rows={rowsForExport(menuExport)}
                     columns={exportColumns}>{renderMenu}</TableExportOwner>;
             }
             return renderMenu();
@@ -745,7 +786,7 @@ const Toolbar = ({
         const readonly = toolbarEvents[menuExport.id]?.stateEvents?.onReadonly?.() || false;
         return <TableExportOwner context={context} item={menuExport}
             disabled={toolbarItemShouldDisable(menuExport, context, readonly) || disabled}
-            rows={tableExportRows({filteredSortedRows: exportRows, pageRows: exportPageRows, scope: menuExport?.properties?.scope})}
+            rows={rowsForExport(menuExport)}
             columns={exportColumns}>{renderToolbar}</TableExportOwner>;
     }
     return renderToolbar();
