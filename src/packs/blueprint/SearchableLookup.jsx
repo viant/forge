@@ -15,24 +15,24 @@ export default function SearchableLookup({
     const term = query.trim();
     const source = item.lookup;
     const hasSearchBinding = Boolean(source.dataSource && source.queryInput && item.optionValueField && item.optionLabelField);
-    const current = result?.term === term && result.source === source ? result : null;
+    const current = result?.term === term && result.source === source && result.context === context ? result : null;
 
     useEffect(() => {
         if (unavailable || !term || !hasSearchBinding) return;
         const controller = new AbortController();
         const timer = setTimeout(async () => {
             try {
-                const rows = await searchLookupRows({item, query: term, signal: controller.signal});
-                if (!controller.signal.aborted) setResult({source, term, rows});
+                const rows = await searchLookupRows({item, context, query: term, signal: controller.signal});
+                if (!controller.signal.aborted) setResult({source, context, term, rows});
             } catch {
-                if (!controller.signal.aborted) setResult({source, term, error: true});
+                if (!controller.signal.aborted) setResult({source, context, term, error: true});
             }
         }, SEARCH_DELAY_MS);
         return () => {
             clearTimeout(timer);
             controller.abort();
         };
-    }, [unavailable, term, hasSearchBinding, source, item]);
+    }, [unavailable, term, hasSearchBinding, source, item, context]);
 
     const options = (current?.rows || []).flatMap(record => {
         const optionValue = resolveSelector(record, item.optionValueField);
@@ -53,7 +53,7 @@ export default function SearchableLookup({
     return <NativeControlTarget context={context} item={item} value={value} readOnly={readOnly} disabled={disabled}
         validate={next => typeof next === 'string' ? null : 'lookup input must be a string'}
         actions={{setValue: async ({value: next}) => {
-            const record = await resolveLookupValue({item, value: next});
+            const record = await resolveLookupValue({item, context, value: next});
             if (!record) throw new Error('No matching lookup record.');
             return await selectRecord(record, true);
         }}}>

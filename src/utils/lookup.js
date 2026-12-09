@@ -291,11 +291,21 @@ export function applyLookupSelection({ item, context, adapter, outputs = [], rec
     return applied;
 }
 
-async function fetchLookupRows({ item, input, value, signal, operation }) {
+async function fetchLookupRows({ item, context, input, value, signal, operation }) {
     const dataSource = String(item?.lookup?.dataSource || '').trim();
     const raw = value == null ? '' : String(value).trim();
     if (!dataSource || !input || !raw) return [];
 
+    if (item.variant === 'searchable-dropdown') {
+        const reader = context?.Context?.(dataSource)?.handlers?.dataSource;
+        if (typeof reader?.fetchRecords !== 'function') {
+            throw new Error('Lookup datasource is unavailable in this window.');
+        }
+        const result = await reader.fetchRecords({parameters: {[input]: raw}, signal});
+        return Array.isArray(result?.rows) ? result.rows : [];
+    }
+
+    // Existing standalone lookup inputs retain their original resolution route.
     const res = await fetch(`/v1/api/datasources/${encodeURIComponent(dataSource)}/fetch`, {
         method: 'POST',
         signal,
@@ -316,14 +326,14 @@ async function fetchLookupRows({ item, input, value, signal, operation }) {
     return Array.isArray(body?.rows) ? body.rows : [];
 }
 
-export function searchLookupRows({ item, query, signal }) {
+export function searchLookupRows({ item, context, query, signal }) {
     const input = String(item?.lookup?.queryInput || '').trim();
-    return fetchLookupRows({ item, input, value: query, signal, operation: 'search' });
+    return fetchLookupRows({ item, context, input, value: query, signal, operation: 'search' });
 }
 
-export async function resolveLookupValue({ item, value }) {
+export async function resolveLookupValue({ item, context, value }) {
     const input = String(item?.lookup?.resolveInput || '').trim();
-    const rows = await fetchLookupRows({ item, input, value, operation: 'resolve' });
+    const rows = await fetchLookupRows({ item, context, input, value, operation: 'resolve' });
     if (rows.length === 0) return null;
     if (rows.length > 1) {
         throw new Error(`lookup resolve expected 1 row, got ${rows.length}`);
