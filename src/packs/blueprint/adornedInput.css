@@ -117,3 +117,17 @@
     padding-inline: var(--forge-control-padding-inline);
     border-inline-end: var(--forge-border-width, 1px) solid var(--forge-control-border);
 }
+
+/* The app input-group defaults reserve absolute icon space. Adorned inputs
+ * lay out their affixes in flow, so reserve only the gap between them. */
+:is([data-forge-component-system="shared"], [data-agently-component-system="shared"])
+    .forge-adorned-input.bp6-numeric-input > .bp6-input-group:has(> .bp6-icon.forge-icon)
+    > .bp6-icon.forge-icon {
+    margin-inline-start: var(--forge-control-padding-inline, 12px);
+}
+:is([data-forge-component-system="shared"], [data-agently-component-system="shared"])
+    .forge-adorned-input.bp6-numeric-input > .bp6-input-group:has(> .bp6-icon.forge-icon)
+    > input.bp6-input[data-forge-part="input"] {
+    padding-inline-start: var(--forge-spacing-2, 8px) !important;
+    padding-inline-end: var(--forge-spacing-2, 8px) !important;
+}
