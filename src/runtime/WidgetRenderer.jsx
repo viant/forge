@@ -21,47 +21,12 @@ import {evaluatePlainVisibleWhen, trackVisibleWhen} from '../components/visibleW
 import {resolveDynamicDataSourceRef} from './dataSourceRef.js';
 import {resolveRequiredControlState, usesResolvedRequiredPastel} from './requiredControlState.js';
 import MutationCommand from '../components/primitives/MutationCommand.jsx';
-import {filterDataSourceOptions, resolveDataSourceOptionRows} from './optionFilter.js';
+import {resolveControlOptions} from './optionFilter.js';
 
 import ControlWrapper from './ControlWrapper.jsx';
 import {lazyOptionsState, requestLazyOptions} from './optionsFetch.js';
 
-export function resolveDataSourceOptions(item = {}, context = {}, fallback = []) {
-    const dataSourceRef = String(item?.optionsDataSourceRef || '').trim();
-    if (!dataSourceRef || typeof context?.Context !== 'function') {
-        return Array.isArray(fallback) ? fallback : [];
-    }
-    try {
-        const rows = resolveDataSourceOptionRows(item, context);
-        if (!Array.isArray(rows)) return Array.isArray(fallback) ? fallback : [];
-        const labelSelector = String(item?.optionLabelField || item?.optionLabelSelector || 'label').trim();
-        const valueSelector = String(item?.optionValueField || item?.optionValueSelector || 'value').trim();
-        const secondarySelector = String(item?.optionSecondaryField || item?.optionSecondarySelector || '').trim();
-        const disabledSelector = String(item?.optionDisabledField || item?.optionDisabledSelector || '').trim();
-        const options = filterDataSourceOptions(rows, item?.optionFilter || item?.optionFilters, context)
-            .map((row) => {
-                const value = resolveSelector(row, valueSelector);
-                const label = resolveSelector(row, labelSelector);
-                if (value === undefined || value === null || label === undefined || label === null) return null;
-                const secondary = secondarySelector ? resolveSelector(row, secondarySelector) : undefined;
-                const disabledValue = disabledSelector ? resolveSelector(row, disabledSelector) : false;
-                const disabled = disabledValue === true || Number(disabledValue) === 1;
-                const displayLabel = secondary === undefined || secondary === null || secondary === ''
-                    ? String(label)
-                    : `${String(label)} (${String(secondary)})`;
-                return secondary === undefined || secondary === null || secondary === ''
-                    ? {value, label: displayLabel, disabled}
-                    : {value, label: displayLabel, secondary, disabled};
-            })
-            .filter(Boolean);
-        if (item?.includeEmptyOption === true) {
-            return [{value: '', label: String(item?.emptyOptionLabel || 'Select…')}, ...options];
-        }
-        return options;
-    } catch (_) {
-        return Array.isArray(fallback) ? fallback : [];
-    }
-}
+export {resolveDataSourceOptions} from './optionFilter.js';
 
 function WidgetRendererContent({
     item,
@@ -222,7 +187,7 @@ function WidgetRendererContent({
     }
 
     const lazyOptions = lazyOptionsState(item, resolvedContext);
-    const options = item.options || (lazyOptions && !lazyOptions.current && !item.fallbackOptionsDataSourceRef ? [] : resolveDataSourceOptions(item, resolvedContext, adapter.getOptions()));
+    const options = resolveControlOptions(item, resolvedContext, adapter, lazyOptions);
 
     const boundValue = adapter.get();
     const literalValue = item?.properties?.value !== undefined
