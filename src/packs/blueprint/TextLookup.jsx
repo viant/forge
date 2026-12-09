@@ -1,11 +1,18 @@
 import NativeControlTarget from '../../runtime/NativeControlTarget.jsx';
 import React from 'react';
 import SharedIcon from '../../components/Icon.jsx';
+import SearchableLookup from './SearchableLookup.jsx';
 import { InputGroup, Button } from '@blueprintjs/core';
 import { applyLookupSelection, openLookup, resolveLookupValue } from '../../utils/lookup.js';
 import { createLookupOpenHandler } from './TextLookupHandlers.js';
 
 export default function TextLookup(props) {
+    return props.item?.variant === 'searchable-dropdown'
+        ? <SearchableLookup {...props} />
+        : <DialogTextLookup {...props} />;
+}
+
+function DialogTextLookup(props) {
     const { value = '', readOnly, context, item, adapter, onChange, ...rest } = props;
 
     const latest = React.useRef(null);
