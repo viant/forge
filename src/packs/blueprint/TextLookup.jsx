@@ -1,5 +1,6 @@
 import NativeControlTarget from '../../runtime/NativeControlTarget.jsx';
 import React from 'react';
+import SharedIcon from '../../components/Icon.jsx';
 import { InputGroup, Button } from '@blueprintjs/core';
 import { applyLookupSelection, openLookup, resolveLookupValue } from '../../utils/lookup.js';
 import { createLookupOpenHandler } from './TextLookupHandlers.js';
@@ -57,7 +58,7 @@ export default function TextLookup(props) {
     };
     const intent = item?.lookup?.intent || item?.intent || rest?.intent;
     const rightElement = React.useMemo(() => (
-        <Button icon="search" minimal onClick={handleOpen} aria-label="Open lookup" disabled={readOnly || rest.disabled} data-forge-part="button" />
+        <Button icon={<SharedIcon name="lucide:search"/>} minimal onClick={handleOpen} aria-label="Open lookup" disabled={readOnly || rest.disabled} data-forge-part="button" />
     ), [handleOpen, readOnly, rest.disabled]);
 
     return (
