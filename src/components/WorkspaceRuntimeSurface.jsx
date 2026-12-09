@@ -78,6 +78,7 @@ export function WorkspaceRuntimePanels({id='workspace',entries=[],selectedId,act
     return windows.map(entry=><RuntimePanel key={identity(entry)} entry={entry} id={id} tabIdFor={tabIdFor} panelIdFor={panelIdFor} active={active&&identity(entry)===selected} preload={preloadContent(entry)===true} className={className} panelProps={panelProps(entry)} presentation={getPresentation?.(entry)} renderContent={renderContent} onLifecycle={onLifecycle} onRuntimeEvent={onRuntimeEvent}/>);
 }
 export default function WorkspaceRuntimeSurface({children,tabProps,panelProps,className='',style,tabMount}) {
+    const tabsVisible=shouldShowWorkspaceTabs(workspaceRuntimeEntries(tabProps?.entries).length,tabProps?.visibility || 'always');
     return <div className={className} style={style} data-forge-workspace-runtime="true">{tabMount ? createPortal(<WorkspaceRuntimeTabs {...tabProps}/>,tabMount) : <WorkspaceRuntimeTabs {...tabProps}/>}
-{children}<WorkspaceRuntimePanels {...panelProps}/></div>;
+{children}<WorkspaceRuntimePanels {...panelProps} tabIdFor={tabsVisible ? panelProps?.tabIdFor : () => undefined}/></div>;
 }

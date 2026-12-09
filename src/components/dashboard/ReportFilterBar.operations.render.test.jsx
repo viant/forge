@@ -7,6 +7,11 @@ import {activeWindows,getMetadataSignal,getViewSignal} from '../../core/store/si
 import {runUICommand} from '../../core/ui/commands.js';
 import '../../packs/blueprint/index.jsx';
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+async function openOutputFormats(windowId){
+ await act(async()=>runUICommand({method:'ui.control.click',params:{windowId,controlId:'report-output:actions'}}));
+ const submenu=document.querySelector('.forge-toolbar-export-submenu');
+ await act(async()=>{submenu.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));await new Promise(resolve=>setTimeout(resolve,220));});
+}
 
 it('native Read and Operate reuse normal filter callbacks and Apply exactly once',async()=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host),apply=vi.fn();
@@ -83,8 +88,9 @@ it('native export operates the existing enabled output callback and rejects unav
  const render=disabled=>act(async()=>root.render(<ReportOutputActions context={{identity:{windowId:id}}} scopeKey="applied-example" output={output} disabled={disabled}/>));
  try{
   await render(true);
-  await expect(runUICommand({method:'ui.control.click',params:{windowId:id,controlId:'report-output:pdf'}})).rejects.toThrow(/disabled/);
+  await expect(runUICommand({method:'ui.control.click',params:{windowId:id,controlId:'report-output:actions'}})).rejects.toThrow(/disabled/);
   expect(exportReport).not.toHaveBeenCalled();await render(false);
+  await openOutputFormats(id);
   const read=await runUICommand({method:'ui.controls.list',params:{windowId:id,limit:20}});
   await act(async()=>runUICommand({method:'ui.control.click',params:{windowId:id,controlId:'report-output:pdf',expectedRevision:read.operationRevision}}));
   expect(exportReport).toHaveBeenCalledExactlyOnceWith('pdf',undefined);
@@ -103,6 +109,7 @@ it('returns the completed export receipt through the mounted native action witho
  function Output(){const output=useReportOutput({scopeKey:'same',onExport:exportData});return <ReportOutputActions context={{identity:{windowId:id}}} scopeKey="same" output={output} workbookExport/>;}
  try{
   await act(async()=>root.render(<Output/>));
+  await openOutputFormats(id);
   let result;await act(async()=>{result=await runUICommand({method:'ui.control.click',params:{windowId:id,controlId:'report-output:xlsx'}})});
   expect(result.receipt).toEqual({status:'succeeded',format:'xlsx',artifactId:'artifact-1',jobId:'job-1'});
   expect(result.status).toBe('succeeded');expect(download).toHaveBeenCalledOnce();expect(exportData).toHaveBeenCalledOnce();

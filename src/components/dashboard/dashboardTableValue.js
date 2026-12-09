@@ -49,3 +49,6 @@ export function resolveDashboardTableColumnValue(row = {}, column = {}, {preferD
     }
     return sourceValue;
 }
+
+// Existing report formats, shared by screen tables and their print preview.
+export const numericDisplayFormats = new Set(['currency','currency2','compact','compactNumber','percent','percentFraction','percentFraction2','number','number2','number5','durationHours']);

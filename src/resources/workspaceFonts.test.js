@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {decodeWorkspaceFonts,installWorkspaceFonts} from './workspaceFonts.js';
+import {decodeWorkspaceFonts,installWorkspaceFonts,workspaceFontFaceCSS} from './workspaceFonts.js';
 const font={family:'Inter',format:'woff2',data:btoa('wOF2synthetic'),weight:400,style:'normal',license:'Synthetic test data'};
 test('workspace fonts load from owned buffers and cleanup preserves other mounts',async()=>{
  const unrelated={};const entries=new Set([unrelated]);const loaded=[];
@@ -29,4 +29,15 @@ test('variable font ranges and unicode subsets retain the native face descriptor
  const cleanup=installWorkspaceFonts(Array(17).fill(variable),{FontFace:Face,fontSet:new Set()});
  assert.equal(faces.length,17);assert.equal(faces[0].descriptors.weight,'100 700');assert.equal(faces[0].descriptors.unicodeRange,variable.unicodeRange);cleanup();
  for(const change of [{weight:400},{weightRange:'700 100'},{weightRange:'0 1000'},{unicodeRange:'url(x)'}])assert.throws(()=>decodeWorkspaceFonts([{...variable,...change}]));
+});
+
+
+test('isolated previews serialize only matching registered faces through the same native validation',()=>{
+ const {weight,...variable}=font;variable.weightRange='100 700';variable.unicodeRange='U+0000-00FF,U+0131';
+ const css=workspaceFontFaceCSS([variable,{...font,family:'Other Sans'}],['"Inter", sans-serif']);
+ assert.ok(css.includes('@font-face{font-family:"Inter"'));assert.ok(css.includes('font-weight:100 700;'));assert.ok(css.includes('unicode-range:'+variable.unicodeRange));
+ assert.ok(css.includes('data:font/woff2;base64,'+font.data));assert.ok(!css.includes('Other Sans'));
+ assert.equal(workspaceFontFaceCSS([font],['Missing Sans']), '');
+ assert.throws(()=>workspaceFontFaceCSS([{...font,data:'https://example.invalid/font.woff2'}]));
+ assert.throws(()=>workspaceFontFaceCSS([{...font,family:'Inter;url(x)'}]));
 });

@@ -312,6 +312,7 @@
     padding: 0 var(--forge-control-padding-inline, 12px);
     color: var(--forge-dashboard-table-control-text, #263443);
     background: var(--forge-dashboard-table-control-surface, #fbfdff);
+    font-family: var(--forge-type-body-family, inherit);
     font-size: var(--forge-type-body-size, 14px);
     line-height: var(--forge-type-body-line-height, 20px);
 }
@@ -7686,3 +7687,44 @@ button.forge-report-builder__dialog-source-card:focus-visible {
 @container (max-width: 600px) {
     .forge-report-runtime-collection-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Hosted analytical reports share semantic surfaces and typography with the library. */
+.forge-report-resource { position: relative; min-width: 0; padding: var(--forge-spacing-4, 16px); }
+.forge-report-resource__title { display:flex;align-items:center;min-height:var(--forge-control-height,40px);margin:0;padding-inline-end:calc(var(--forge-control-height,40px) + var(--forge-spacing-2,8px));text-wrap:balance; }
+/* The hosted viewer owns its one title; the runtime retains the native scope action. */
+.forge-report-resource [data-forge-report-appearance="document"] > .forge-report-document-header {position:absolute;inset-block-start:0;inset-inline-end:0;margin:0;min-height:var(--forge-control-height,40px);align-items:center}
+.forge-report-resource [data-forge-report-appearance="document"] > .forge-report-document-header > div:first-child {display:none}
+.forge-report-resource [data-forge-report-appearance="document"] {gap:var(--forge-spacing-6,24px)}
+.forge-report-resource [data-forge-report-active-section] div[data-report-runtime-composite-layout="responsiveGrid"]:has(> [data-report-runtime-block-id] > .forge-report-document-metric) {
+    grid-template-columns:repeat(4,minmax(0,1fr))!important;
+    gap:var(--forge-spacing-6,24px)!important;
+    padding-block:var(--forge-spacing-4,16px);
+}
+.forge-report-resource [data-forge-report-appearance="document"] .forge-report-document-metric dt {color:var(--forge-text-secondary,var(--forge-text));font-size:var(--forge-type-small-size,12px);line-height:var(--forge-type-small-line-height,18px)}
+.forge-report-resource [data-forge-report-appearance="document"] .forge-report-document-metric dd[data-forge-type="metric"] {font-family:var(--forge-font-family-monospace,var(--forge-type-metric-family,var(--forge-type-body-family,monospace)));font-size:var(--forge-type-title-size,22px);font-weight:var(--forge-type-title-weight,600);line-height:var(--forge-type-title-line-height,28px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.forge-report-resource .forge-report-runtime-chart-panel {min-width:0}
+.forge-report-resource .forge-dashboard-table {
+    --forge-dashboard-table-surface:var(--forge-table-surface,var(--forge-surface));
+    --forge-dashboard-table-muted-surface:var(--forge-table-muted-surface,var(--forge-surface));
+    --forge-dashboard-table-hover-surface:var(--forge-table-hover-surface,var(--forge-surface-subtle));
+    --forge-dashboard-table-header-surface:var(--forge-table-header-surface,var(--forge-surface-subtle));
+    --forge-dashboard-table-text:var(--forge-text);
+    --forge-dashboard-table-muted-text:var(--forge-text-secondary,var(--forge-text));
+    --forge-dashboard-table-border:var(--forge-border-color);
+    font-size:var(--forge-type-body-size,14px);line-height:var(--forge-type-body-line-height,20px);
+}
+.forge-report-resource .forge-dashboard-table th {font-size:var(--forge-type-section-size,14px);font-weight:var(--forge-type-section-weight,600);line-height:var(--forge-type-section-line-height,20px);padding:var(--forge-spacing-3,12px)}
+.forge-report-resource .forge-dashboard-table td {padding:var(--forge-spacing-3,12px)}
+.forge-report-resource .forge-dashboard-table-wrap {border:var(--forge-border-width,1px) solid var(--forge-border-color);border-radius:var(--forge-radius-surface,12px);max-width:100%}
+.forge-report-resource .forge-dashboard-table td[data-forge-cell-kind="metric"] {font-family:var(--forge-font-family-monospace,var(--forge-type-metric-family,var(--forge-type-body-family,monospace)))!important;font-variant-numeric:tabular-nums}
+
+@container (max-width:760px) {
+ .forge-report-resource [data-forge-report-active-section] div[data-report-runtime-composite-layout="responsiveGrid"]:has(> [data-report-runtime-block-id] > .forge-report-document-metric) {grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}
+@container (max-width:420px) {
+ .forge-report-resource [data-forge-report-active-section] div[data-report-runtime-composite-layout="responsiveGrid"]:has(> [data-report-runtime-block-id] > .forge-report-document-metric) {grid-template-columns:minmax(0,1fr)!important}
+}
+
+.forge-report-resource__loading {display:flex;flex-direction:column;gap:var(--forge-spacing-3,12px);margin-block:var(--forge-spacing-4,16px);color:var(--forge-text-secondary,var(--forge-text))}
+.forge-report-resource__loading p {margin:0}
+.forge-report-resource__loading > div {display:grid;gap:var(--forge-spacing-4,16px)}

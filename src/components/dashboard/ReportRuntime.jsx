@@ -3605,7 +3605,7 @@ export default function ReportRuntime({
         <RuntimePanel
           className="forge-report-runtime-chart-panel"
           key={block.id}
-          title={normalizeString(block?.title || block?.content?.chartSpec?.title || block?.chartSpec?.title || "Chart")}
+          title={documentPresentation && chartModel ? "" : normalizeString(block?.title || block?.content?.chartSpec?.title || block?.chartSpec?.title || "Chart")}
         >
           <BlockDiagnosticsCallout diagnostics={diagnostics} onRetryProviderActions={retryProviderActions} providerActionsLoading={providerActionsLoading} />
           {chartModel ? (
@@ -3737,7 +3737,7 @@ export default function ReportRuntime({
     .find(id => runtimeSections.some(section => normalizeString(section?.id) === id)) || "";
   const sectionsAreTabbed = sectionPresentation !== 'stack' && (runtimeSections.length > 1
     || (runtimeTabGroup?.includeUnlistedSections === false && runtimeSections.length > 0));
-  const topFilterBarBlocks = reportPresentation
+  const topFilterBarBlocks = reportPresentation && !suppressFilterBarBlocks
     ? resolveRuntimeSectionFilterBars(allRuntimeBlocks, resolvedActiveSectionId, {
         tabbed: sectionsAreTabbed,
         visibleSectionIds: new Set(runtimeSections.map(section => section.id)),
@@ -3901,7 +3901,7 @@ export default function ReportRuntime({
             </div>
           ) : null}
           <SectionTabRail
-            overflowBehavior={documentPresentation ? 'menu' : 'scroll'}
+            overflowBehavior="scroll"
             items={runtimeSections.map((section) => ({id: section.id, label: section.navigationLabel}))}
             selectedId={resolvedActiveSectionId}
             onChange={changeSection}

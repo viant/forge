@@ -19,7 +19,7 @@ import {
     resolveDashboardRowActionPresentation,
     resolveDashboardRowActionVisibleLabel,
 } from "./dashboardRowActionPresentation.js";
-import { resolveDashboardTableColumnValue } from "./dashboardTableValue.js";
+import { numericDisplayFormats, resolveDashboardTableColumnValue } from "./dashboardTableValue.js";
 import { buildTableRuntimeColumns } from "./tableCellVisuals.js";
 import { withFrozenIdentifierColumn } from "./tableFrozenIdentifier.js";
 import { renderDashboardTableCell as renderLegacyDashboardTableCell, titleizeDashboardKey } from "./dashboardVisualUtils.jsx";
@@ -151,7 +151,7 @@ export default function DashboardTableContent({
                 : undefined,
             label,
             format: col?.format,
-            align: col?.align,
+            align: col?.align || (col?.kind === 'measure' || col?.kind === 'metric' || numericDisplayFormats.has(col?.format) ? 'right' : undefined),
             type: col?.type,
             kind: col?.kind,
             link: col?.link,
@@ -474,7 +474,7 @@ export default function DashboardTableContent({
                                                 row, col, locale, context)
                                             : customContent;
                                         return (
-                                            <td key={`${index}-${ci}`} data-forge-value-type={documentTable ? documentCellValueType(col, value) : undefined} className={[cellClassName, col.frozen ? 'forge-table-frozen-identifier' : ''].filter(Boolean).join(' ')} style={{...cellStyle, ...(col.frozen ? {'--forge-frozen-column-width': `${col.resolvedCompactWidth}px`, '--forge-frozen-left': multiSelect ? '42px' : '0px'} : {})}}>
+                                            <td key={`${index}-${ci}`} data-forge-value-type={documentTable ? documentCellValueType(col, value) : (col.kind === 'measure' || col.kind === 'metric' || numericDisplayFormats.has(col.format) ? 'number' : undefined)} className={[cellClassName, col.frozen ? 'forge-table-frozen-identifier' : ''].filter(Boolean).join(' ')} style={{...cellStyle, ...(col.frozen ? {'--forge-frozen-column-width': `${col.resolvedCompactWidth}px`, '--forge-frozen-left': multiSelect ? '42px' : '0px'} : {})}}>
                                                 {hierarchy && col.key === hierarchy.labelField ? <TableRowLabel
                                                     label={String(row[hierarchy.labelField] ?? row[hierarchy.keyField])}
                                                     depth={hierarchyModel?.nodes.get(row[hierarchy.keyField])?.depth || 0}

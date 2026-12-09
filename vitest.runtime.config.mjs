@@ -80,6 +80,7 @@ export default defineConfig({
       'src/components/WindowContent.reconnect.render.test.jsx',
       'src/components/WindowContent.parentTitle.render.test.jsx',
       'src/components/WorkspaceRuntimeSurface.render.test.jsx',
+      'src/components/WindowManager.selection.render.test.jsx',
       'src/components/WorkspaceRefresh.render.test.jsx',
       'src/components/WindowContent.nestedTabFetch.render.test.jsx',
       'src/runtime/controlDOMIdentity.render.test.jsx',

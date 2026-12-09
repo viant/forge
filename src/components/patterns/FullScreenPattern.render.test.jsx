@@ -89,6 +89,22 @@ it('presents owner errors, focuses the invalid control and does not refocus when
   expect([...document.querySelectorAll('.forge-fullscreen-destination-copy')].map(node => node.textContent)).toEqual(['Details', 'Settings', 'Execution']);
 });
 
+it('scrolls far enough to reveal the focused invalid field in a long section', async () => {
+  await mount();
+  const viewport = document.querySelector('.forge-fullscreen-body');
+  const section = document.querySelector('[data-fullscreen-section="details"]');
+  const field = section.querySelector('input');
+  Object.defineProperties(viewport, {scrollHeight: {value: 1400}, clientHeight: {value: 320}});
+  viewport.style.scrollPaddingTop = '24px';
+  viewport.style.scrollPaddingBottom = '16px';
+  viewport.getBoundingClientRect = () => ({top: 40, bottom: 360});
+  section.getBoundingClientRect = () => ({top: 90});
+  field.getBoundingClientRect = () => ({top: 675, bottom: 715});
+  await mount({errors: 1});
+  expect(document.activeElement).toBe(field);
+  expect(viewport.scrollTo).toHaveBeenLastCalledWith({top: 371, behavior: 'instant'});
+});
+
 it('preserves native submission and guarded dismissal', async () => {
   const close = vi.fn(), save = vi.fn();
   await mount({close, save});

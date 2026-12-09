@@ -58,10 +58,17 @@ const FullScreenPattern = forwardRef(function FullScreenPattern({
         setActive(section);
         (field || node?.querySelector('input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), button:not(:disabled), [tabindex="0"]'))?.focus({preventScroll: true});
         if (node && viewport) {
-            const inset = parseFloat(getComputedStyle(viewport).scrollPaddingTop) || 0;
+            const viewportStyle = getComputedStyle(viewport);
+            const bounds = viewport.getBoundingClientRect();
+            const inset = parseFloat(viewportStyle.scrollPaddingTop) || 0;
             const margin = parseFloat(getComputedStyle(node).scrollMarginTop) || 0;
+            const sectionTop = viewport.scrollTop + node.getBoundingClientRect().top - bounds.top - inset - margin;
+            const bottomInset = parseFloat(viewportStyle.scrollPaddingBottom) || 0;
+            const fieldBottom = field
+                ? viewport.scrollTop + field.getBoundingClientRect().bottom - bounds.bottom + bottomInset
+                : sectionTop;
             const top = Math.max(0, Math.min(viewport.scrollHeight - viewport.clientHeight,
-                viewport.scrollTop + node.getBoundingClientRect().top - viewport.getBoundingClientRect().top - inset - margin));
+                Math.max(sectionTop, fieldBottom)));
             sectionJump.current = Math.abs(viewport.scrollTop - top) > 1 ? {section, top} : null;
             viewport.scrollTo({top, behavior: 'instant'});
         }
