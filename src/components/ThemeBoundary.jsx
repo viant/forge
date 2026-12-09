@@ -9,7 +9,7 @@ export const useForgeTheme = () => useContext(ThemeContext);
 const useClientLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
 // The host owns selection and asset loading. Forge owns DOM/portal propagation.
-export function ForgeThemeProvider({themeId, mode, componentSystem, scopeClassName, portalContainer, children}) {
+export function ForgeThemeProvider({themeId, mode, componentSystem, scopeClassName, portalContainer, fonts, children}) {
     const inherited = useContext(ThemeContext);
     const inheritedSystem = themeId === '' ? undefined : inherited?.componentSystem;
     themeId=themeId??inherited?.themeId??'';
@@ -18,7 +18,8 @@ export function ForgeThemeProvider({themeId, mode, componentSystem, scopeClassNa
     scopeClassName=scopeClassName??inherited?.scopeClassName??'agently-workspace';
     // Nested window providers keep the host's portal ownership unless explicitly overridden.
     const resolvedPortalContainer = portalContainer ?? inherited?.portalContainer;
-    const value = useMemo(() => ({themeId, componentSystem, mode: mode === 'dark' ? 'dark' : 'light', scopeClassName, portalContainer: resolvedPortalContainer}), [themeId, componentSystem, mode, scopeClassName, resolvedPortalContainer]);
+    const resolvedFonts = fonts ?? inherited?.fonts;
+    const value = useMemo(() => ({themeId, componentSystem, mode: mode === 'dark' ? 'dark' : 'light', scopeClassName, portalContainer: resolvedPortalContainer, fonts: resolvedFonts}), [themeId, componentSystem, mode, scopeClassName, resolvedPortalContainer, resolvedFonts]);
     useEffect(() => {
         if (inherited || !usesSharedDesignSystem(value)) return;
         const wasActive = FocusStyleManager.isActive();

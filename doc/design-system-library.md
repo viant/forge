@@ -137,6 +137,10 @@ owns validation, drafts and submission.
 Authored window dialogs opt into this layout with `forge-fullscreen-dialog`.
 Keep the dialog's existing data sources, actions, and close conditions. The
 dialog renderer places its authored sections inside the shared pattern.
+Keep the primary action available while an editable draft is incomplete.
+On activation, show inline validation and focus the first invalid field so it
+is visible in the form's scroll area. Keep permission and pending-work guards
+in the owning action, and run the submit handler only after validation passes.
 
 Routes use `#components/<component-id>`, `#category/<category-id>`, `#variables`,
 and `#guidelines`. Foundations use `#foundations` within the same library shell.

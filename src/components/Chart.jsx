@@ -6,7 +6,7 @@ import {resolvePieSliceLabel} from './pieSliceLabel.js';
 import {resolveDonutCenter} from './donutCenter.js';
 import {DonutCenterLabel,DonutCenterDetails,EmptyDonutCenter} from './DonutCenter.jsx';
 import {buildChartTooltipEntries,chartTooltipEntryId,chartTooltipPieFields} from './chartTooltip.js';
-import {ChartHoverTooltip,ChartTooltipInspector} from './ChartTooltip.jsx';
+import {ChartHoverTooltip,ChartSeriesTooltip,ChartTooltipInspector} from './ChartTooltip.jsx';
 import TwoSetOverlap from './TwoSetOverlap.jsx';
 import CategoryRange from './CategoryRange.jsx';
 import CategoricalHeatmap from './CategoricalHeatmap.jsx';
@@ -27,6 +27,7 @@ import {
     Curve,
     PieChart,
     Pie,
+    Sector,
     Cell,
     XAxis,
     YAxis,
@@ -106,6 +107,10 @@ import "./Chart.css";
 import ComparisonBars from './ComparisonBars.jsx';
 import ChartPoint from './ChartPoint.jsx';
 import Typography, {typographyProps} from './Typography.jsx';
+import {DocumentPresentationContext} from './documentPresentation.js';
+import {useWorkspacePresentation,distinctWorkspaceTitle} from '../core/context/WorkspacePresentation.jsx';
+import ChartSkeleton from './ChartSkeleton.jsx';
+import ChartLegend, {chartLegendPlaceholders} from './ChartLegend.jsx';
 import SelectControl from './SelectControl.jsx';
 import SharedButton from './Button.jsx';
 import DashboardTableContent from './dashboard/DashboardTableContent.jsx';
@@ -227,16 +232,15 @@ function ChartActionButton({
     );
 }
 
-function useMeasuredContainer() {
-    const ref = React.useRef(null);
+function useMeasuredContainer(rootRef) {
+    const [node, setNode] = useState(null);
     const [size, setSize] = useState({width: 0, height: 0, availableWidth: 0});
 
     useEffect(() => {
-        const node = ref.current;
         if (!node || typeof ResizeObserver === "undefined") return undefined;
-        // The viewport's parent is the percentage-sized chart root. Its
-        // containing block provides a stable basis for responsive breakpoints.
-        const containingBlock = node.parentElement?.parentElement;
+        // The chart's available width comes from outside its root, including
+        // when the viewport mounts inside the segmented Chart panel.
+        const containingBlock = rootRef.current?.parentElement;
         const update = () => {
             const nextWidth = Number(node.clientWidth || 0);
             const nextHeight = Number(node.clientHeight || 0);
@@ -254,9 +258,9 @@ function useMeasuredContainer() {
         observer.observe(node);
         if (containingBlock) observer.observe(containingBlock);
         return () => observer.disconnect();
-    }, []);
+    }, [node, rootRef]);
 
-    return [ref, size];
+    return [setNode, size, node];
 }
 
 function isDirectSeriesChart(chart = {}) {
@@ -573,6 +577,19 @@ export function resolveEmptyChartMessage(metrics = {}) {
     return 'No data for the selected period.';
 }
 
+function numericGridCoordinates(axis) {
+    const scale = axis?.scale;
+    if (typeof scale?.ticks !== 'function') return [];
+    const ticks = axis.niceTicks ?? scale.ticks(axis.tickCount);
+    const points = ticks.map(value => scale(value)).filter(Number.isFinite);
+    if (points.length < 3) return points;
+
+    // Native fixed domains may append the exact bound after the regular ticks.
+    // Keep that value on the axis without adding an off-cadence guide.
+    const step = points[1] - points[0];
+    return points.filter((point, index) => Math.abs(point - points[0] - step * index) < 0.01);
+}
+
 const Chart = ({container, context, isActive = true, embedded = false, onDatumSelect = null, onLegendItemSelect = null, showControls = true, allowTableSwitch = undefined, onMetricSelectionChange = null, onScenarioStateChange = null, tooltipEntriesOverride = null, showTooltipInspector = true, onTooltipInspect = null}) => {
     const viewSwitchEnabled = typeof allowTableSwitch === "boolean" ? allowTableSwitch : (typeof container?.chart?.allowTableSwitch === "boolean" ? container.chart.allowTableSwitch : showControls !== false);
     const controlsVisible = container?.chart?.showControls !== false && showControls !== false;
@@ -584,8 +601,13 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
     validateChartAppearance(chart);
     const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
     const documentAppearance = chart.appearance === 'document';
+    const sharedDocumentChart = sharedDesignSystem && documentAppearance;
+    const documentReport = React.useContext(DocumentPresentationContext);
+    const presentation = useWorkspacePresentation();
+    const sectionTitle = documentReport && documentAppearance ? distinctWorkspaceTitle(container.title,presentation?.sectionLabel) : '';
     const smallMultiples = chart.layout === 'small-multiples';
-    const [chartRef, chartSize] = useMeasuredContainer();
+    const chartRootRef = React.useRef(null);
+    const [setChartViewport, chartSize, chartViewport] = useMeasuredContainer(chartRootRef);
 
     // Extract chart configuration
     const {
@@ -608,11 +630,12 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         lineHeight:sharedDesignSystem?chartTypography.smallLineHeight:chartTypography.captionLineHeight,
     };
     useEffect(() => {
+        if (!chartViewport) return undefined;
         let frame;
         const update = () => {
             cancelAnimationFrame(frame);
             frame = requestAnimationFrame(() => {
-                const next = {...resolveChartTypography(chartRef.current), documentStyle: resolveDocumentChartStyle(chartRef.current)};
+                const next = {...resolveChartTypography(chartViewport), documentStyle: resolveDocumentChartStyle(chartViewport)};
                 setChartTypography(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
             });
         };
@@ -620,14 +643,14 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         const stylesheetLoaded = event => { if(event.target?.tagName === 'LINK' && event.target.rel === 'stylesheet') update(); };
         observer.observe(document.documentElement, {attributes: true});
         observer.observe(document.head, {childList: true, subtree: true, characterData: true});
-        for (let node = chartRef.current; node && node !== document.documentElement; node = node.parentElement) {
+        for (let node = chartViewport; node && node !== document.documentElement; node = node.parentElement) {
             observer.observe(node, {attributes: true, attributeFilter: ['style', 'class', 'data-forge-theme', 'data-forge-color-mode']});
         }
         document.fonts?.addEventListener('loadingdone', update);
         document.addEventListener('load',stylesheetLoaded,true);
         update();
         return () => { cancelAnimationFrame(frame); observer.disconnect(); document.fonts?.removeEventListener('loadingdone', update); document.removeEventListener('load',stylesheetLoaded,true); };
-    }, [documentAppearance]);
+    }, [chartViewport]);
     const documentStyle = chartTypography.documentStyle;
     const directSeriesChart = isDirectSeriesChart(chart);
     const seriesDefinitions = useMemo(() => getSeriesDefinitions(chart), [chart]);
@@ -808,7 +831,11 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
     }, [embedded, documentAppearance, viewSwitchEnabled, viewMode]);
 
     // Category charts expose aggregated name/value rows, not one column per legend key.
-    const tableXAxis = useMemo(() => isPieChart ? {dataKey: 'name', label: 'Category'} : xAxis, [isPieChart, xAxis]);
+    const tableXAxis = useMemo(() => {
+        if (isPieChart) return {dataKey:'name', label:'Category'};
+        if (xAxis?.label || !sharedDocumentChart || resolvedTickFormat || ['civil', 'instant'].includes(resolvedTickValueMode)) return xAxis;
+        return {...xAxis, label:'Category'};
+    }, [isPieChart, xAxis, sharedDocumentChart, resolvedTickFormat, resolvedTickValueMode]);
     const tableSeriesDefinitions = useMemo(() => {
         if (!isPieChart) return seriesDefinitions;
         const metric = seriesDefinitions.find(entry => entry.value === (series.valueKey || selectedValueKey)) || {};
@@ -898,6 +925,14 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         ? ((props) => <ClampedCategoryTick {...props} config={categoryLabelConfig} orientation="y" valueFormatter={value=>formatChartXAxisValue(value,resolvedTickFormat,resolvedTickValueMode)} style={axisTickStyle} availableWidth={Math.max(0, horizontalBarLayout.categoryWidth - 10)} />)
         : (sharedDesignSystem || embedded || documentAppearance ? axisTickStyle : undefined);
     const gridStroke = "var(--forge-chart-grid, rgba(152,162,179,0.22))";
+    const gridAppearance = sharedDesignSystem
+        ? {
+            className: 'forge-chart-value-guide',
+            horizontalCoordinatesGenerator: ({yAxis}) => numericGridCoordinates(yAxis),
+            verticalCoordinatesGenerator: ({xAxis}) => numericGridCoordinates(xAxis),
+        }
+        : {stroke: gridStroke, strokeDasharray: documentAppearance ? undefined : cartesianGrid.strokeDasharray};
+    const showDocumentSeriesLegend = documentAppearance && !smallMultiples && chart.showLegend !== false && availableDataKeys.length > 1;
     const showEmbeddedSeriesSelector = !documentAppearance && embedded && !isPieChart && availableDataKeys.length > 1;
     const showChartLegend = !documentAppearance && chart?.showLegend !== false && !showEmbeddedSeriesSelector && (embedded || !controlsVisible);
 
@@ -1134,6 +1169,27 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         />;
     };
 
+    const sharedTrendChart = sharedDocumentChart && ['line', 'area'].includes(responsiveChartType);
+    const seenStackTracks = new Set();
+    const areaPatterns = renderableSeriesDefinitions.map((entry, index) =>
+        sharedTrendChart && entry.type === 'area' && entry.fillOpacity == null && index % 2 === 1
+            ? {id: `${chartViewId}-fill-${index}`, color: entry.color}
+            : null
+    );
+    const sharedBarChart = sharedDocumentChart && ['bar', 'horizontal_bar'].includes(responsiveChartType);
+    const sharedSeriesTooltip = !chart.tooltip && (sharedBarChart || sharedTrendChart);
+    const comparisonBars = sharedDocumentChart && responsiveChartType === "horizontal_bar" && selectedSeriesDefinitions.length > 1;
+    const renderSeriesTooltip = (props) => <ChartSeriesTooltip {...props}
+        formatLabel={value => formatChartXAxisValue(value,
+            resolvedTickFormat === 'MMM' && resolvedTickValueMode === 'civil' ? 'MMMM yyyy' : resolvedTickFormat,
+            resolvedTickValueMode)}
+        describeSeries={item => {
+            const definition = selectedSeriesDefinitions.find(entry => entry.value === item.dataKey);
+            const format = definition?.format || item.payload?.__seriesFormats?.[item.dataKey]
+                || item.payload?.__seriesAxes?.[item.dataKey] || leftAxis.format;
+            return {key: item.dataKey, color: definition?.color || item.color,
+                label: definition?.label || item.name, value: tooltipFormatterForFormat(format)(item.value)};
+        }}/>;
     const cartesianSeriesElements = renderableSeriesDefinitions.map((entry, seriesIndex) => {
         const singlePointSeries = normalizedChartData.filter(row => isChartNumericValue(readChartDataValue(row, entry.value))).length === 1;
         const defaultLineDash = renderableSeriesDefinitions.length > 1 && (entry.type === "line" || entry.type === "area")
@@ -1144,8 +1200,10 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
             name: entry.name || entry.label,
             yAxisId: entry.axis || "left",
             stroke: entry.color,
-            fill: entry.color,
-            strokeWidth: documentAppearance ? documentStyle.lineWidth : entry.strokeWidth || (embedded ? 3 : 2),
+            fill: areaPatterns[seriesIndex] ? `url(#${areaPatterns[seriesIndex].id})` : entry.color,
+            strokeWidth: documentAppearance
+                ? documentStyle.lineWidth * (sharedTrendChart && seriesIndex > 0 ? 0.75 : 1)
+                : entry.strokeWidth || (embedded ? 3 : 2),
             strokeDasharray: documentAppearance ? (sharedDesignSystem ? defaultLineDash : undefined) : entry.strokeDasharray || defaultLineDash,
             fillOpacity: entry.fillOpacity ?? (entry.type === "area" ? 0.22 : 1),
             opacity: entry.opacity,
@@ -1158,8 +1216,28 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         // Recharts mirrors these logical corners with signed width/height.
         // The same tip corners therefore handle positive and negative bars.
         if (entry.type === "bar") {
+            const stackId = entry.stackId || (chart.stacked ? 'total' : undefined);
+            const sharedStack = sharedDocumentChart && stackId !== undefined;
+            const axis = entry.axis === 'right' ? rightAxis : leftAxis;
+            const trackKey = JSON.stringify([commonProps.yAxisId, stackId]);
+            let showTrack = false;
+            if (sharedStack && !seenStackTracks.has(trackKey)) {
+                seenStackTracks.add(trackKey);
+                const stackEntries = renderableSeriesDefinitions.filter(series =>
+                    series.type === 'bar' && (series.axis || 'left') === commonProps.yAxisId
+                    && (series.stackId || (chart.stacked ? 'total' : undefined)) === stackId);
+                showTrack = !(axis?.domain?.[0] < 0) && !normalizedChartData.some(row =>
+                    stackEntries.some(series => readChartDataValue(row, series.value) < 0));
+            }
+            const radius = sharedStack ? 4 : stackId ? 0 : resolveChartBarCornerRadii(1, 'vertical', sharedDocumentChart ? 4 : undefined);
             return (
-                <Bar key={entry.value} {...commonProps} radius={entry.stackId || chart.stacked ? 0 : resolveChartBarCornerRadii(1, 'vertical')} barSize={documentAppearance ? undefined : configuredBarSize} maxBarSize={documentAppearance ? configuredBarSize : undefined} stackId={entry.stackId || (chart.stacked ? 'total' : undefined)} {...barSelectionProps(entry)}>
+                <Bar key={entry.value} {...commonProps}
+                    radius={radius} stackId={stackId}
+                    barSize={documentAppearance ? undefined : configuredBarSize}
+                    maxBarSize={documentAppearance ? (sharedStack ? documentStyle.barSize : configuredBarSize) : undefined}
+                    {...(sharedStack ? {stroke:'none', activeBar:{stroke:'var(--forge-chart-surface, var(--forge-surface))',strokeWidth:1}} : {})}
+                    {...(showTrack ? {background:{fill:'var(--forge-chart-surface-subtle, var(--forge-surface-subtle))',radius}} : {})}
+                    {...barSelectionProps(entry)}>
                     {normalizedChartData.map((row, index) => (
                         <Cell key={`${entry.value}-cell-${index}`}
                               {...barCellProps(entry, row)}
@@ -1172,9 +1250,11 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
             );
         }
         if (entry.type === "area") {
+            const areaPattern = areaPatterns[seriesIndex];
             const dotRenderer = documentAppearance ? props=>documentPoint(props,entry) : renderSeriesPoint(entry, singlePointSeries || embedded || interactiveDatumSelection || entry.pointColorMode === "bySign");
             return (
-                <Area key={entry.value} {...commonProps} type={documentAppearance ? 'linear' : 'monotone'} connectNulls={!documentAppearance} dot={dotRenderer} activeDot={documentAppearance ? {r:documentStyle.pointRadius + 1,strokeWidth:documentStyle.pointStrokeWidth,pointerEvents:"none"} : embedded || interactiveDatumSelection ? { r: 6, strokeWidth: 1.5 } : { r: 4 }} {...(interactiveDatumSelection ? { onClick: (payload) => emitSeriesDatumSelection(entry.value, payload) } : {})}>
+                <Area key={entry.value} {...commonProps}
+                    fillOpacity={areaPattern ? 1 : commonProps.fillOpacity} strokeLinecap="round" strokeLinejoin="round" type={sharedTrendChart || !documentAppearance ? 'monotone' : 'linear'} connectNulls={!documentAppearance} dot={dotRenderer} activeDot={documentAppearance ? {r:documentStyle.pointRadius + 1,strokeWidth:documentStyle.pointStrokeWidth,pointerEvents:"none"} : embedded || interactiveDatumSelection ? { r: 6, strokeWidth: 1.5 } : { r: 4 }} {...(interactiveDatumSelection ? { onClick: (payload) => emitSeriesDatumSelection(entry.value, payload) } : {})}>
                     {showSeriesDataLabels ? (
                         <LabelList dataKey={entry.value} position="top" formatter={dataLabelFormatter} fill="var(--forge-chart-text-muted, #5f6b7c)" fontSize={chartCaptionTypography.size} fontFamily={chartCaptionTypography.family} fontWeight={chartCaptionTypography.weight} letterSpacing={chartCaptionTypography.letterSpacing} />
                     ) : null}
@@ -1183,7 +1263,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         }
         const lineDotRenderer = documentAppearance ? props=>documentPoint(props,entry) : renderSeriesPoint(entry, singlePointSeries || embedded || interactiveDatumSelection || entry.pointColorMode === "bySign");
         return (
-            <Line key={entry.value} {...commonProps} type={documentAppearance ? 'linear' : 'monotone'} connectNulls={!documentAppearance} strokeLinecap="round" strokeLinejoin="round" dot={lineDotRenderer} activeDot={documentAppearance ? {r:documentStyle.pointRadius + 1,strokeWidth:documentStyle.pointStrokeWidth,pointerEvents:"none"} : embedded || interactiveDatumSelection ? { r: 6, strokeWidth: 1.5 } : { r: 4 }} {...(interactiveDatumSelection ? { onClick: (payload) => emitSeriesDatumSelection(entry.value, payload) } : {})}>
+            <Line key={entry.value} {...commonProps} type={sharedTrendChart || !documentAppearance ? 'monotone' : 'linear'} connectNulls={!documentAppearance} strokeLinecap="round" strokeLinejoin="round" dot={lineDotRenderer} activeDot={documentAppearance ? {r:documentStyle.pointRadius + 1,strokeWidth:documentStyle.pointStrokeWidth,pointerEvents:"none"} : embedded || interactiveDatumSelection ? { r: 6, strokeWidth: 1.5 } : { r: 4 }} {...(interactiveDatumSelection ? { onClick: (payload) => emitSeriesDatumSelection(entry.value, payload) } : {})}>
                 {showSeriesDataLabels ? (
                     <LabelList dataKey={entry.value} position="top" formatter={dataLabelFormatter} fill="var(--forge-chart-text-muted, #5f6b7c)" fontSize={chartCaptionTypography.size} fontFamily={chartCaptionTypography.family} fontWeight={chartCaptionTypography.weight} letterSpacing={chartCaptionTypography.letterSpacing} />
                 ) : null}
@@ -1193,7 +1273,14 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
 
     const sharedChartChildren = (
         <>
-            <CartesianGrid strokeDasharray={documentAppearance ? undefined : cartesianGrid.strokeDasharray} vertical={!documentAppearance} stroke={gridStroke}/>
+            {areaPatterns.some(Boolean) && <defs>
+                {areaPatterns.filter(Boolean).map(({id, color}) => (
+                    <pattern key={id} id={id} width="8" height="8" patternUnits="userSpaceOnUse">
+                        <path d="M0 8L8 0M0 0L8 8" fill="none" stroke={color} strokeWidth="0.75" strokeOpacity="0.24"/>
+                    </pattern>
+                ))}
+            </defs>}
+            <CartesianGrid {...gridAppearance} vertical={!sharedDesignSystem && !documentAppearance}/>
             {resolvedChartAnnotations.background}
             <XAxis
                 dataKey={xAxis?.dataKey || "name"}
@@ -1206,6 +1293,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                 tick={renderXAxisCategoryTick}
                 axisLine={false}
                 tickLine={false}
+                tickMargin={sharedTrendChart ? 8 : sharedBarChart ? 10 : undefined}
                 minTickGap={responsiveCivilDateAxis.compact ? 18 : (embedded ? 24 : 5)}
                 label={{
                     value: embedded ? "" : (xAxis.label || ""),
@@ -1251,8 +1339,12 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                     domain={rightAxis?.domain}
                 />
             ) : null}
-            <Tooltip
+            <Tooltip isAnimationActive={false}
                 {...(chart.tooltip ? {content: props => <ChartHoverTooltip {...props} entries={tooltipEntries} chart={chart}/>, allowEscapeViewBox: {x:false,y:false}, wrapperStyle:{maxWidth:"100%",pointerEvents:"none"}} : {})}
+                {...(sharedSeriesTooltip ? {
+                    cursor: sharedTrendChart ? {stroke: gridStroke} : false,
+                    content: renderSeriesTooltip,
+                } : {})}
                 labelFormatter={(val) => formatChartXAxisValue(val, resolvedTickFormat, resolvedTickValueMode)}
                 formatter={(value, name, item) => {
                     const formatType = item?.payload?.__seriesFormats?.[item?.dataKey] || item?.payload?.__seriesAxes?.[item?.dataKey];
@@ -1284,6 +1376,8 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         </BarChart>
     );
 
+    const showHorizontalSeriesLegend = chart.showLegend !== false && selectedSeriesDefinitions.length > 1
+        && !(sharedDesignSystem && showDocumentSeriesLegend);
     const horizontalBarChart = (() => {
         const categoryKey = xAxis?.dataKey;
         const primarySeries = selectedSeriesDefinitions[0];
@@ -1296,11 +1390,15 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         const primaryDataLabelFormatter = buildDataLabelFormatter(primarySeries.format || leftAxis.format);
 
         return (
-            <BarChart accessibilityLayer={documentAppearance || !!chart.tooltip || undefined} data={normalizedChartData} margin={chartMargin} layout="vertical">
-                <CartesianGrid strokeDasharray={documentAppearance ? undefined : cartesianGrid.strokeDasharray} vertical={!documentAppearance} stroke={gridStroke}/>
+            <BarChart accessibilityLayer={documentAppearance || !!chart.tooltip || undefined} data={normalizedChartData} margin={chartMargin} layout="vertical" barCategoryGap={comparisonBars ? '30%' : undefined}>
+                <CartesianGrid {...gridAppearance}
+                    horizontal={!sharedDesignSystem}
+                    vertical={sharedDesignSystem || !documentAppearance}/>
                 {resolvedChartAnnotations.background}
                 <XAxis
                     type="number"
+                    axisLine={comparisonBars ? false : undefined}
+                    tickLine={comparisonBars ? false : undefined}
                     tickFormatter={createAxisTickFormatter(primarySeries.format || leftAxis.format,documentAppearance)}
                     tick={axisTickStyle}
                     label={{
@@ -1318,11 +1416,15 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                     type="category"
                     dataKey={categoryKey}
                     width={categoryWidth}
+                    axisLine={comparisonBars ? false : undefined}
+                    tickLine={comparisonBars ? false : undefined}
+                    tickMargin={comparisonBars ? 10 : undefined}
                     tick={renderYAxisCategoryTick}
                     tickFormatter={value=>formatChartXAxisValue(value,resolvedTickFormat,resolvedTickValueMode)}
                 />
-                <Tooltip
+                <Tooltip isAnimationActive={false}
                 {...(chart.tooltip ? {content: props => <ChartHoverTooltip {...props} entries={tooltipEntries} chart={chart}/>, allowEscapeViewBox: {x:false,y:false}, wrapperStyle:{maxWidth:"100%",pointerEvents:"none"}} : {})}
+                    {...(sharedSeriesTooltip ? {cursor: false, content: renderSeriesTooltip} : {})}
                     formatter={(value) => tooltipFormatterForFormat(primarySeries.format || leftAxis.format)(value)}
                     contentStyle={sharedDesignSystem || embedded || documentAppearance ? {fontSize: chartCaptionTypography.size, lineHeight: `${chartCaptionTypography.lineHeight}px`, fontFamily: chartCaptionTypography.family, fontWeight: chartCaptionTypography.weight, letterSpacing: chartCaptionTypography.letterSpacing, color: "var(--forge-chart-text, #30404d)", background: "var(--forge-chart-surface, #ffffff)", borderRadius: documentAppearance ? "var(--forge-radius-surface, 8px)" : "8px", border: documentAppearance ? "var(--forge-border-width, 1px) solid var(--forge-chart-border, #d8e1e8)" : "1px solid var(--forge-chart-border, #d8e1e8)"} : undefined}
                 />
@@ -1354,7 +1456,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                     selectedSeriesDefinitions.map((entry) => (
                         <Bar
                             key={entry.value}
-                            radius={entry.stackId ? 0 : resolveChartBarCornerRadii(1, 'horizontal')}
+                            radius={entry.stackId ? 0 : resolveChartBarCornerRadii(1, 'horizontal', comparisonBars ? 2 : undefined)}
                             dataKey={entry.value}
                             name={entry.name || entry.label}
                             fill={entry.color}
@@ -1392,10 +1494,33 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
     const piePalette = palette.length > 0
         ? palette
         : resolveThemeAwareChartPalette(['#137cbd', '#0f9960', '#d9822b', '#8f398f', '#c23030', '#5c7080', '#2965cc', '#29a634'], {forceRole: true});
+    const pieLegendColors = isPieChart ? new Map(seriesToggleOptions.map(option => [option.value, option.color])) : null;
     const compactPie = isPieChart && Number(chartSize.width || 0) > 0 && Number(chartSize.width || 0) <= 520;
-    const pieInnerRadius = type === "donut" ? (chart.center?(compactPie?"40%":"55%"):(compactPie ? "34%" : "45%")) : 0;
+    const sharedDonut = sharedDocumentChart && type === "donut";
+    const patternedRing = sharedDocumentChart && type === "pie";
+    const sharedSliceChart = sharedDonut || patternedRing;
+    const sliceDesigns = patternedRing ? new Map(chartData.map((entry, index) => {
+        const color = resolveChartCategoryColor(chart, entry.name, piePalette[index % piePalette.length]);
+        const kind = index % 4 === 0 ? 'lines' : index % 4 === 2 ? 'dots' : null;
+        return [entry.name, {color, kind, id: `${chartViewId}-slice-${index}`}];
+    })) : null;
+    const renderSliceTooltip = (props) => <ChartSeriesTooltip {...props} label={null}
+        describeSeries={item => ({key:item.name, label:item.name,
+            color:sliceDesigns?.get(item.name)?.color || item.payload?.fill || item.color,
+            value:formatValueByFormat(item.value, tableSeriesDefinitions[0]?.format || 'number')})}/>;
+    const pieInnerRadius = patternedRing ? "32%" : type === "donut" ? (chart.center?(compactPie?"40%":"55%"):(compactPie ? "34%" : "45%")) : 0;
     const pieChart = (
         <PieChart margin={embedded ? {top: 8, right: 8, bottom: 8, left: 8} : {top: 10, right: 10, bottom: 10, left: 10}}>
+            {sliceDesigns && <defs>
+                {[...sliceDesigns.values()].filter(design => design.kind).map(({id, color, kind}) => (
+                    <pattern key={id} id={id} width="6" height="6" patternUnits="userSpaceOnUse">
+                        <rect width="6" height="6" fill="var(--forge-chart-surface, var(--forge-surface))"/>
+                        {kind === 'lines'
+                            ? <path d="M0 6L6 0M-1 1L1 -1M5 7L7 5" fill="none" stroke={color} strokeWidth="2"/>
+                            : <circle cx="3" cy="3" r="1.55" fill={color}/>}
+                    </pattern>
+                ))}
+            </defs>}
             <Pie
                 data={pieFilteredData}
                 dataKey="value"
@@ -1406,17 +1531,23 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                 cy={compactPie ? "38%" : "50%"}
                 innerRadius={pieInnerRadius}
                 outerRadius={compactPie ? "52%" : "78%"}
-                paddingAngle={pieFilteredData.length > 1 ? 2 : 0}
+                paddingAngle={pieFilteredData.length > 1 ? (sharedSliceChart ? 3 : 2) : 0}
+                {...(sharedSliceChart ? {cornerRadius:patternedRing ? 4 : 5, stroke:'var(--forge-chart-surface, var(--forge-surface))', strokeWidth:2,
+                    activeShape:({outerRadius = 0,...sector}) => <Sector {...sector} outerRadius={outerRadius + 6}/>}: {})}
                 label={chart.sliceLabel ? props => props.payload?.sliceLabel==null?null:<text x={props.x} y={props.y} textAnchor={props.textAnchor} fill="var(--forge-chart-text, #30404d)" fontSize={chartTypography.smallSize} fontFamily={chartTypography.smallFamily} fontWeight={chartTypography.smallWeight} letterSpacing={chartTypography.smallLetterSpacing}>{props.payload.sliceLabel}</text> : embedded || compactPie || documentAppearance ? false : props => visiblePiePercentage(props) ? `${props.name} ${(props.percent * 100).toFixed(0)}%` : null}
                 labelLine={!embedded && !compactPie && !documentAppearance ? PiePercentageLeader : false}
             >
                 {centerState.resolved && <Label position="center" content={<DonutCenterLabel center={centerState.resolved} typography={chartTypography} measure={(text,size,role,emphasis)=>measureCategoryTickText(text,{fontSize:size,fontFamily:role==='value'?chartTypography[(centerState.resolved.valueRole==='body'?'body':'small')+'Family']:chartCaptionTypography.family,fontWeight:emphasis?.includes('bold')?'bold':role==='value'?chartTypography[(centerState.resolved.valueRole==='body'?'body':'small')+'Weight']:chartCaptionTypography.weight,fontStyle:emphasis?.includes('italic')?'italic':undefined,letterSpacing:role==='value'?chartTypography[(centerState.resolved.valueRole==='body'?'body':'small')+'LetterSpacing']:chartCaptionTypography.letterSpacing})} onLayout={setCenterNeedsDetails}/>}/>}
-                {pieFilteredData.map((entry, index) => (
-                    <Cell key={buildPieSliceCellKey(entry, index)} fill={resolveChartCategoryColor(chart, entry.name, piePalette[index % piePalette.length])} />
-                ))}
+                {pieFilteredData.map((entry, index) => {
+                    const design = sliceDesigns?.get(entry.name);
+                    const color = design?.color || pieLegendColors?.get(entry.name)
+                        || resolveChartCategoryColor(chart, entry.name, piePalette[index % piePalette.length]);
+                    return <Cell key={buildPieSliceCellKey(entry, index)} fill={design?.kind ? `url(#${design.id})` : color}/>;
+                })}
             </Pie>
-            <Tooltip
+            <Tooltip isAnimationActive={false}
                 {...(chart.tooltip ? {content: props => <ChartHoverTooltip {...props} entries={tooltipEntries} chart={chart}/>, allowEscapeViewBox: {x:false,y:false}, wrapperStyle:{maxWidth:"100%",pointerEvents:"none"}} : {})}
+                {...(sharedSliceChart && !chart.tooltip ? {cursor:false,content:renderSliceTooltip} : {})}
                 formatter={(value) => formatLargeNumber(value)}
                 contentStyle={sharedDesignSystem || embedded || documentAppearance ? {fontSize: chartCaptionTypography.size, lineHeight: `${chartCaptionTypography.lineHeight}px`, fontFamily: chartCaptionTypography.family, fontWeight: chartCaptionTypography.weight, letterSpacing: chartCaptionTypography.letterSpacing, color: "var(--forge-chart-text, #30404d)", background: "var(--forge-chart-surface, #ffffff)", borderRadius: documentAppearance ? "var(--forge-radius-surface, 8px)" : "8px", border: documentAppearance ? "var(--forge-border-width, 1px) solid var(--forge-chart-border, #d8e1e8)" : "1px solid var(--forge-chart-border, #d8e1e8)"} : undefined}
             />
@@ -1618,6 +1749,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         margin: isHorizontalBar ? "0 auto" : undefined,
         position: "relative",
     };
+    const showChartSkeleton = effectiveLoading && !staleWhileLoading && !showResolvedEmptyStateWhileLoading && !error;
     const chartCanRenderViewport = chartSize.width > 0 && chartSize.height > 0;
     const renderView = (panel) => viewSwitchEnabled && documentAppearance && showSeriesSelectionControls ? (
         <div role="group" aria-label="Chart view">
@@ -1630,16 +1762,19 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
     ) : panel;
     return (
         <div
-            style={{width: resolvedWidth, minWidth: 0, display: "flex", flexDirection: "column", gap: 8, position: "relative"}}
+            style={{width: resolvedWidth, minWidth: 0, display: sectionTitle ? "grid" : "flex", flexDirection: "column", gap: sectionTitle ? "var(--forge-spacing-3, 12px)" : 8, position: "relative"}}
+            ref={chartRootRef}
             data-dashboard-chart-id={chartExportId}
             data-chart-loading={effectiveLoading ? "true" : "false"}
             data-chart-stale={staleWhileLoading ? "true" : "false"}
-            className={documentAppearance ? 'forge-chart-document' : undefined}
+            className={[sharedDocumentChart ? 'forge-chart-document forge-chart-document--shared' : documentAppearance ? 'forge-chart-document' : '',sectionTitle ? 'forge-chart-document--section' : ''].filter(Boolean).join(' ')||undefined}
             data-forge-chart-appearance={chart.appearance}
             data-forge-chart-layout={chart.layout}
             data-forge-chart-type={type}
             aria-busy={effectiveLoading || undefined}
         >
+            {sectionTitle && <Typography as="h2" typeRole="heading" className="forge-chart-document__section-title">{sectionTitle}</Typography>}
+            {sharedDocumentChart && showChartSkeleton && viewMode === "chart" && <ChartLegend pending entries={chartLegendPlaceholders(chart, seriesToggleOptions.map(option=>({...option,key:option.value})))}/>}
             {documentAppearance && !smallMultiples && chart.showLegend !== false && availableDataKeys.length > 1 && <div className="forge-chart-document-legend" aria-label="Chart series">
                 {seriesToggleOptions.map(option => <button key={option.value} type="button" aria-pressed={selectedDataKeys.includes(option.value)} onClick={() => interactiveLegendSelection ? emitLegendSelection({dataKey:option.value,value:option.label}) : handleDataKeySelect(option.value)}>
                     <span aria-hidden="true" style={{background:option.color}}/>{option.label}
@@ -1756,8 +1891,8 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
             )}
 
             {renderView(viewMode === "chart" ? (
-                <div ref={chartRef} data-forge-part="chart-viewport" style={chartViewportStyle}>
-                    {effectiveLoading && !staleWhileLoading && !showResolvedEmptyStateWhileLoading && !error ? (
+                <div ref={setChartViewport} data-forge-part="chart-viewport" style={chartViewportStyle}>
+                    {effectiveLoading && !staleWhileLoading && !showResolvedEmptyStateWhileLoading && !error ? (sharedDocumentChart ? <ChartSkeleton chart={chart} height={resolvedMinHeight || resolvedHeight}/> : (
                         <div
                             style={{
                                 height: "100%",
@@ -1792,6 +1927,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                                 Loading chart…
                             </div>
                         </div>
+)
                     ) : centerState.error ? (<Typography as="p" typeRole="body" role="alert">{centerState.error}</Typography>
                     ) : centerState.resolved && (showZeroDataMessage||showEmptyDataMessage||showSelectionMessage) ? (
                         <EmptyDonutCenter center={centerState.resolved} typography={chartTypography} message={showSelectionMessage?"No slices selected.":showZeroDataMessage?"All slice values are zero.":"No slice data."}/>
@@ -1933,7 +2069,8 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
             {staleWhileLoading ? (
                 <div
                     style={{
-                        position: "absolute",
+                        position: sectionTitle ? "static" : "absolute",
+                        justifySelf: sectionTitle ? "end" : undefined,
                         top: embedded ? 6 : 10,
                         right: embedded ? 6 : 10,
                         padding: "2px 8px",

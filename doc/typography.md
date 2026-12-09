@@ -227,6 +227,23 @@ accessibility contract and semantic variable names. Agently composes these
 patterns into the application shell. Each workspace selects them in its own
 metadata and publishes its token values.
 
+### Native window selection in an embedded viewer
+
+`WindowManager.workspaceRuntime` forwards the existing runtime panel contract.
+An embedded host can provide `{selectedId, onSelect, tabVisibility: 'never'}` to
+retain its own selected native window without selecting a top-level application
+tab. Omit `selectedId` to retain the original global selection behavior.
+`tabVisibility` reuses the runtime's `always` (default), `auto` and `never`
+values; a hidden rail retains a named panel without a dangling tab reference.
+Admission, resource loading, dirty-close checks, native identity and retention
+remain with their existing owners. The host must call native recovery and keep
+its outer selection when explicitly opening a new embedded instance.
+
+This is a composition contract, independent of appearance. Use the same native
+panels and focus/typography roles across themes. The selection render regression
+checks controlled and default global behavior; the workspace runtime render
+suite checks hidden-rail accessibility and retained mounted content.
+
 The first public pattern is `SectionPattern`, which supports the semantic
 `primary` and `quiet` appearances plus the `flush` content inset. New pages
 should use that contract instead of adding page-specific panel CSS. A new
@@ -325,6 +342,17 @@ behavior. Toolsets should expose selection state through the existing named
 toggle and present a clear empty result when the search finds no matches. Queued
 requests open the shared Dialog from the composer. Edit, save and cancel keep
 using the host’s existing queued-turn callback.
+
+For a lookup that searches directly as the user types, set `type: lookup` and
+`variant: searchable-dropdown`. Supply the existing `lookup.dataSource` and
+`lookup.queryInput` for the producer's search parameter, plus
+`optionValueField` and `optionLabelField` for the returned ID and name.
+The shared dropdown opens below the field when the user enters a search term.
+Focusing the field or clearing the search leaves the menu closed. The field has
+no search icon. Keep `lookup.resolveInput`, `lookup.outputs` and authored validation.
+Search text stays a draft. A chosen row uses the existing lookup mapping,
+and leaving the field without selecting restores the committed display value.
+Existing lookup fields keep their picker presentation unless they opt in.
 
 An authored `validationError` marks its field `aria-invalid="true"` and links the
 visible error through `aria-errormessage`, including optional fields. The
@@ -2183,3 +2211,148 @@ roles. The Selector library includes native content-sized and full-width example
 alongside its existing popover composition, with the same states and native value,
 label, disabled, validation and keyboard contracts. Do not add page-specific
 padding fixes or another selection state.
+### Hosted report toolbar and drawer
+
+Resource reports keep one page heading followed by ReportOutputActions. Its
+native SelectControl uses an accessible Export table name without a repeated
+visible label. Actions opens the shared DropdownMenu: Export contains PDF, CSV
+and XLSX. A Print Preview ghost icon sits immediately before Filters; it changes
+to Close Print Preview (Lucide ×) while preparing or open. Closing during
+preparation uses the existing cancellation path and ignores late results. Native controls retain the same
+IDs and export callbacks. Menu actions are registered while their native menu
+is mounted; open Actions and its Export submenu before operating a format.
+One table or the complete workbook follows the existing producer contract;
+selecting/exporting an arbitrary subset together remains unsupported.
+
+ReportResourceRuntime accepts a filters composition in its toolbar end slot.
+The host supplies its existing controlled ReportFilterBar with placement drawer.
+Only one Filter view ghost icon is shown, using the same Lucide funnel as the
+List Page. The optional isOpen/onOpenChange props let that icon and the native
+Empty State action open the same drawer; standalone callers retain uncontrolled
+behavior. The native Blueprint Drawer owns
+backdrop, motion, focus containment, Escape and trigger focus return. Its named
+shared header and close button surround an independently scrolling form body
+and fixed footer: secondary Reset, primary Apply. Reset changes the host draft
+through the original callback; Apply submits only when the original rules allow
+it and closes the drawer. Closing without Apply retains the controlled draft. If Apply removes the
+initial empty-state opener, native onClosed returns focus to the stable Filters
+icon after the Drawer has attempted its ordinary opener restoration.
+All options, date logic, lazy loading and producer permissions stay native.
+
+The existing suppressFilterBarBlocks option also suppresses the report runtime's
+top scope toolbar, avoiding a duplicate filter toggle when the hosted form owns
+those inputs. Standalone runtime callers retain their original inline filters.
+Report sections use the existing SectionTabRail scrolling behavior with overflow
+cues and arrow/Home/End keyboard access, even when every label cannot fit at once.
+Chart/Table, authored section order, data, measurements and print layout remain
+unchanged. The toolbar wraps in DOM order; the 360px drawer caps at viewport width.
+
+Appearance reuses the existing control-height, control-padding-inline, spacing,
+drawer-title/border, text, focus, menu and typography roles across themes. No
+new token, permission mechanism or export contract is introduced. The Analytical
+Report component page includes the same anatomy, roles, native controls and a
+clearly labelled local callback example. Real output/admission stays in the host.
+
+
+### Report empty, preparing and print-preview states
+
+Before the first explicit run of a filtered resource report, use the shared
+Empty State with “Apply filters to view this report”, a short explanation and a
+primary Filters action. That action only opens the same controlled drawer; it
+never runs a request. Reports without filters keep their existing Run action.
+ReportResourceRuntime retains its producer execution/progress lifecycle. Before
+first data, four metric Skeletons and a chart SoftBlock reserve the reading
+surface; once data arrives, the original progress message stays quiet above it.
+Initial metadata loading uses the same native Skeleton building blocks.
+
+ReportPrintPreview reuses native Card (zero elevation), ScrollArea, Typography,
+Button and SelectControl. Its rounded border contains one scrollable canonical
+page and a separate persistent pagination footer: previous, page selector,
+recorded page count, next and Actual size/Fit width. The center page position
+stays between the arrow controls on narrow containers; the visible Page label
+can disappear because the selector retains its accessible Print page name.
+Pagination wraps as a group, independently of document scrolling. The same
+frame reserves space during preparation, showing Skeletons and disabled page
+controls without inventing a page or count. The toolbar × remains available to
+cancel preparation and to restore the selected report section afterward.
+
+The surrounding frame uses radius-surface, border-width/border-color,
+surface-raised/surface-subtle, text, existing spacing and numeric-family roles.
+Buttons and fields retain their own native control states. Keyboard Tab reaches
+the preview toggle, Filters, canvas, page controls and sizing action in reading
+order; native select keyboard navigation changes pages. Page changes announce
+the current page politely and reset only the new page canvas. The original
+backend page geometry, elements, page numbers and escaping remain canonical.
+Declared custom element fonts and colors remain authoritative. The preview
+paper uses the selected workspace's Light mode inside the current mode's frame,
+through the existing ForgeThemeProvider and ForgeThemeBoundary. This keeps a
+readable paper surface in both modes without changing the producer's print model.
+Default titles, headings, body, table labels and numeric cells consume existing
+typography roles at the recorded print size. Declared numeric table formats use
+the numeric family with tabular figures; text identifiers remain text. Header
+alignment reuses the corresponding formatted column cell and its recorded box.
+Native table-header and summary backgrounds share table-header-surface; borders
+consume border-color. No values, totals or column widths are inferred/recomputed.
+
+Embedded charts remain isolated SVG image documents. The preview resolves the
+existing Chart typography, series, grid and line-width roles in the paper scope
+and applies them to a private parsed copy of the native SVG. Path data, points,
+domains, labels, coordinate boxes and canonical source strings stay unchanged.
+Unknown authored paints and explicit font families retain precedence. The same
+registered WOFF2 faces accompany the isolated image through the existing font
+resource owner and its validation; there is no new font request, loader or cache.
+WorkspaceStyleProvider passes its currently admitted global font definitions
+through ForgeThemeProvider, with the same replacement/withdrawal lifecycle.
+The library reads those registered embedded faces from its existing loaded
+stylesheets and supplies the same provider contract. It does not ship a private
+font copy. No active SVG/HTML insertion, iframe or report-specific style gate is
+introduced. The original export generator, requests and validation are unchanged.
+
+
+The Analytical Report library example uses compileInlineReport's native
+reportPrint through useReportOutput and this same preview. Its sample data and
+export notices remain explicitly illustrative; product output uses the admitted
+producer path. Light/dark and container-width previews share one implementation.
+
+
+#### Existing export scope
+
+Preserve the host's current export capability and selector behavior. CSV uses
+the selected table. When workbookExport is available, XLSX exports the full
+workbook independently of that CSV selection; existing table-only XLSX callers
+keep their original behavior. PDF and Print Preview use the complete report.
+These layout and loading refinements do not change export scope or add
+selected-table PDF support.
+
+
+### Report section headers and KPI cards
+
+A document report keeps its native KPI blocks as a related card group, followed
+by named report sections. RuntimePanel titles use the existing Heading role.
+For an actual chart model, the shared Chart renders the same authored title once
+inside its report composition; RuntimePanel does not repeat it. The existing
+DocumentPresentationContext and WorkspacePresentation title deduplication keep
+this distinct from an embedded chart or a navigation label. No caller flag,
+new view state or producer metadata is introduced.
+
+The native Chart/Table Tab list aligns at the far inline end of that heading,
+centered vertically. Its existing Tabs owner retains selection, panels, ARIA IDs,
+arrow-key focus and Enter/Space activation. CSS grid only lays out the existing
+heading, tab list and full-width content; legends and metric selectors remain
+below the header. A long title wraps; in a narrow section card, the view control moves below the
+heading and remains aligned at the far inline end.
+Loading, empty, error and stale-data feedback retain their original owners; a
+stale status stays in normal flow so it cannot cover the header control. An
+authored disabled/hidden Chart/Table switch stays unavailable. The existing
+legacy shared-component-system gate for the segmented appearance is unchanged;
+this layout does not migrate unshared legacy chart controls or gate a new feature
+on a theme name. The same heading structure and native state apply across themes.
+
+KPI cards retain their original definition-list labels, formatted values,
+comparisons, trends, diagnostics and numeric roles. Their surface background,
+surface radius and spacing-4 padding come from the existing design system.
+Report sections use the same surface family with their own spacing-6 inset,
+reduced to spacing-4 in smaller containers. Borders and shadows remain absent.
+The native report metric grid and its smaller-layout wrapping remain intact.
+Chart data, table values, filters, calculations, print models and export callbacks
+are unchanged. The Analytical Report and Metrics pages document the same owner.

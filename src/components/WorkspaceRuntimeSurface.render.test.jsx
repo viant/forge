@@ -3,6 +3,13 @@ import {Simulate} from 'react-dom/test-utils';
 import {createRoot} from 'react-dom/client';
 import {it,expect,vi} from 'vitest';
 import WorkspaceRuntimeSurface,{requestWorkspaceClose,WorkspaceRuntimePanels} from './WorkspaceRuntimeSurface.jsx';
+it.each(['never','auto'])('keeps an accessible named panel when the %s tab rail is absent',async visibility=>{
+ globalThis.IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const entries=[{windowId:'report',label:'Selected report'}];
+ try{await act(async()=>root.render(<WorkspaceRuntimeSurface tabProps={{entries,visibility}} panelProps={{entries,renderContent:()=> <button>Report filters</button>}}/>));
+ expect(host.querySelector('[role=tablist]')).toBeNull();const panel=host.querySelector('[role=tabpanel]');expect(panel.getAttribute('aria-label')).toBe('Selected report');expect(panel.hasAttribute('aria-labelledby')).toBe(false);expect(panel.hidden).toBe(false);
+ }finally{await act(async()=>root.unmount());host.remove();}
+});
 it.each([false,true])('shares keyboard navigation, close and retained drafts with header mount %s',async portaled=>{
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div');document.body.append(host);const header=document.createElement('header');document.body.append(header);const tabs=portaled?header:host;const root=createRoot(host),mounted=vi.fn(),closed=vi.fn(),events=vi.fn();
  function Draft({id}){const [draft,setDraft]=useState('');useEffect(()=>{mounted(id);},[]);return <input aria-label={id} value={draft} onChange={e=>setDraft(e.target.value)}/>;}

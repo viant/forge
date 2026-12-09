@@ -3,9 +3,13 @@ import Button from '../Button.jsx';
 import LookupPickerDialog from '../lookup/LookupPickerDialog.jsx';
 import {resolveSelector} from '../../utils/selector.js';
 import SelectControl from '../SelectControl.jsx';
+import SoftSkeleton from '../SoftSkeleton.jsx';
+import Icon from '../Icon.jsx';
+import Popover from '../Popover.jsx';
+import {Checkbox, Drawer, Radio, Tooltip} from '@blueprintjs/core';
 import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
 import ArrayFields from '../primitives/ArrayFields.jsx';
-import {typographyProps} from '../Typography.jsx';
+import Typography, {typographyProps} from '../Typography.jsx';
 import {getWidget, listWidgets} from '../../runtime/widgetRegistry.js';
 import './ReportFilterBar.css';
 import NativeControlTarget from '../../runtime/NativeControlTarget.jsx';
@@ -98,27 +102,36 @@ function Choice({control, values, onChange, loadChoices, scopeKey, onChoices, co
         return () => controller.abort();
     }, [key, open, retry, control.refreshSelected]);
     const choices = current.choices || [];
+    const ChoiceControl = control.multiple === false ? Radio : Checkbox;
+    const TextField = getWidget('text');
     return <FilterControl context={context} controlId={control.id} type="multiSelect" value={selected} options={choices} required={control.required} disabled={busy||current.loading} click={()=>setOpen(value=>!value)} change={current.choices?value=>onChange(control.id,value):undefined}><fieldset className="forge-report-filter-choice">
         <legend>{control.label}{control.required ? ' (required)' : ''}</legend>
-        <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-            <summary aria-label={control.label}>{current.loading ? 'Loading choices…' : current.error ? 'Choices unavailable' : selected.length ? `${selected.length} selected` : explicitNone ? '(None)' : emptyPolicy && !control.required && values[control.id] == null ? '(All)' : `Choose ${control.label.toLowerCase()}`}</summary>
-            <div className="forge-report-filter-choice-panel">
-                {current.error && <><span role="alert">{current.error}</span><Button onClick={() => setRetry(value => value + 1)}>Retry choices</Button></>}
+        <Popover minimal isOpen={open} onInteraction={next => setOpen(next)} disabled={busy}
+            placement="bottom-start" popoverClassName="forge-report-filter-choice-popover" popupKind="dialog"
+            targetProps={{onKeyDown:undefined}} content={<div className="forge-report-filter-choice-panel" role="dialog" aria-label={`${control.label} choices`}>
+                {current.loading && <div role="status" aria-label={`Loading ${control.label.toLowerCase()}`}><SoftSkeleton lines={4}/></div>}
+                {current.error && <><span role="alert">{current.error}</span><Button variant="secondary" onClick={() => setRetry(value => value + 1)}>Retry choices</Button></>}
                 {current.choices && <>
                     {current.omitted > 0 && <span role="status">{current.omitted} {current.omitted === 1 ? 'entry has' : 'entries have'} no selectable ID and {current.omitted === 1 ? 'is' : 'are'} omitted.</span>}
-                    <label>Find {control.label}<input type="search" value={query} onChange={event => setQuery(event.target.value)}/></label>
+                    <TextField type="search" aria-label={`Find ${control.label}`} placeholder={`Search ${control.label.toLowerCase()}`}
+                        leftIcon={<Icon name="lucide:search" className="bp6-icon"/>} value={query} onChange={setQuery}/>
                     <div role="group" aria-label={control.label} className="forge-report-filter-choice-list">
                         {choices.filter(choice => choice.label.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(choice =>
-                            <label key={JSON.stringify(choice.value)}><input type={control.multiple === false ? 'radio' : 'checkbox'} name={control.id}
+                            <ChoiceControl key={JSON.stringify(choice.value)} name={control.id} label={choice.label}
                                 checked={selected.includes(choice.value)} onChange={event => onChange(control.id, event.target.checked
                                     ? control.multiple === false ? [choice.value] : [...selected.filter(value => value !== choice.value), choice.value]
-                                    : selected.filter(value => value !== choice.value))}/>{choice.label}</label>)}
+                                    : selected.filter(value => value !== choice.value))}/>)}
                         {!choices.filter(choice => choice.label.toLocaleLowerCase().includes(query.toLocaleLowerCase())).length && <span>No matching {control.label.toLowerCase()}</span>}
                     </div>
                 </>}
                 <Button variant="ghost" size="compact" onClick={() => onChange(control.id, [])}>Clear {control.label}</Button>
-            </div>
-        </details>
+            </div>}>
+            <Button className="forge-report-filter-choice-trigger forge-dropdown-trigger" data-forge-part="input" aria-label={control.label}
+                aria-haspopup="dialog" aria-expanded={open} disabled={busy} {...typographyProps('body')}>
+                <span>{current.loading ? 'Loading choices…' : current.error ? 'Choices unavailable' : selected.length ? `${selected.length} selected` : explicitNone ? '(None)' : emptyPolicy && !control.required && values[control.id] == null ? '(All)' : `Choose ${control.label.toLowerCase()}`}</span>
+                <Icon name="lucide:chevron-down"/>
+            </Button>
+        </Popover>
     </fieldset></FilterControl>;
 }
 
@@ -149,14 +162,26 @@ function DatePresets({control, values, context, busy, onDatePreset, onDateRange,
 // Hosts normalize published metadata into controls and own authenticated choice
 // transport. This component never constructs resource URIs or permission grants.
 export default function ReportFilterBar({controls = [], values = {}, onChange, onApply, onReset, loadChoices, loadLookupRows,
-    scopeKey = '', context, onChoices, onDatePreset, onDateRange, onDateDraft, onDateTimeZone, busy = false, applyDisabled = false, error = '', placement = 'top', className = ''}) {
+    scopeKey = '', context, onChoices, onDatePreset, onDateRange, onDateDraft, onDateTimeZone, busy = false, applyDisabled = false, error = '', placement = 'top', className = '', isOpen, onOpenChange}) {
     const themed = usesSharedDesignSystem(useForgeTheme());
     const DateField = getWidget('date');
+    const [localDrawerOpen,setLocalDrawerOpen] = useState(false);
+    const drawerOpen=isOpen===undefined?localDrawerOpen:isOpen;
+    const setDrawerOpen=next=>{if(isOpen===undefined)setLocalDrawerOpen(next);onOpenChange?.(next);};
+    const drawerHeadingId = React.useId();
+    const drawerTrigger = useRef(null);
+    const restoreDrawerFocus = node => {
+        const trigger = drawerTrigger.current;
+        // Native Drawer restores the opener first. An initial empty-state CTA
+        // can disappear after Apply; retain a stable destination in that case.
+        if (!trigger) return;
+        const active = trigger.ownerDocument.activeElement;
+        if (active === trigger.ownerDocument.body || node?.closest('.bp6-overlay')?.contains(active)) trigger.focus();
+    };
+    const drawer = placement === 'drawer';
     if (!controls.length) return null;
-    const apply=()=>{if(!busy&&!applyDisabled)onApply?.();};
-    return <form className={`forge-report-filter-bar ${className}`.trim()} data-filter-placement={['left','rail-left'].includes(placement)?'left':['right','rail-right'].includes(placement)?'right':'top'} aria-label="Report filters"
-        onSubmit={event => {event.preventDefault(); apply();}} {...typographyProps('body')}>
-        {controls.map(control => {
+    const apply=()=>{if(!busy&&!applyDisabled){onApply?.();if(drawer)setDrawerOpen(false);}};
+    const controlFields = controls.map(control => {
             if (control.kind === 'lookup') return <ReportLookup key={JSON.stringify([scopeKey,control.id])} {...{control,values,onChange,loadLookupRows,context,busy}}/>;
             if (control.kind === 'choice') return <Choice key={control.id} {...{control, values, onChange, loadChoices, scopeKey, onChoices, context, busy}}/>;
             if (control.kind === 'dateRange') return <fieldset key={control.id} className="forge-report-filter-date-range"><legend>{control.label}</legend>
@@ -180,9 +205,26 @@ export default function ReportFilterBar({controls = [], values = {}, onChange, o
             return <FilterControl key={control.id} context={context} controlId={control.id} type={control.kind==='number'?'number':'text'} value={values[control.id]??''} disabled={busy} required={control.required} change={value=>onChange(control.id,value)}><label>{control.label}{control.required ? ' (required)' : ''}
                 <input aria-label={control.label} type={control.kind === 'number' ? 'number' : 'text'} required={control.required} value={values[control.id] ?? ''}
                     onChange={event => onChange(control.id, control.kind === 'number' && event.target.value !== '' ? Number(event.target.value) : event.target.value)}/></label></FilterControl>;
-        })}
-        <div className="forge-report-filter-actions"><FilterControl context={context} controlId="report-filter:apply" type="button" disabled={busy||applyDisabled} click={apply}><Button type="submit" variant="primary" disabled={busy || applyDisabled}>Apply filters</Button></FilterControl>
-            <FilterControl context={context} controlId="report-filter:reset" type="button" disabled={busy} click={onReset}><Button variant="secondary" disabled={busy} onClick={onReset}>Reset filters</Button></FilterControl></div>
-        {error && <span role="alert">{error}</span>}
+        });
+    const applyAction=<FilterControl context={context} controlId="report-filter:apply" type="button" disabled={busy||applyDisabled} click={apply}><Button type="submit" variant="primary" disabled={busy||applyDisabled}>{drawer?'Apply':'Apply filters'}</Button></FilterControl>;
+    const resetAction=<FilterControl context={context} controlId="report-filter:reset" type="button" disabled={busy} click={onReset}><Button variant="secondary" disabled={busy} onClick={onReset}>{drawer?'Reset':'Reset filters'}</Button></FilterControl>;
+    const form=<form className={`forge-report-filter-bar ${className}`.trim()} data-filter-placement={drawer?'drawer':['left','rail-left'].includes(placement)?'left':['right','rail-right'].includes(placement)?'right':'top'} aria-label="Report filters"
+        onSubmit={event=>{event.preventDefault();apply();}} {...typographyProps('body')}>
+        {drawer?<div className="forge-drawer-body forge-report-filter-drawer__fields">{controlFields}{error&&<span role="alert">{error}</span>}</div>:controlFields}
+        <div className={drawer?'forge-drawer-actions forge-report-filter-actions':'forge-report-filter-actions'}>{drawer?<>{resetAction}{applyAction}</>:<>{applyAction}{resetAction}</>}</div>
+        {!drawer&&error&&<span role="alert">{error}</span>}
     </form>;
+    if(!drawer)return form;
+    return <>
+        <FilterControl context={context} controlId="report-filter:open" type="button" click={()=>setDrawerOpen(true)}>
+            <Tooltip content="Filter view" placement="bottom"><Button ref={drawerTrigger} variant="ghost" hideLabel icon="lucide:funnel" aria-label="Filters" aria-haspopup="dialog" aria-expanded={drawerOpen} onClick={()=>setDrawerOpen(true)}/></Tooltip>
+        </FilterControl>
+        <Drawer isOpen={drawerOpen} onClose={()=>setDrawerOpen(false)} onClosed={restoreDrawerFocus} position="right" size={360} transitionDuration={200} shouldReturnFocusOnClose
+            className="forge-drawer forge-report-filter-drawer">
+            <section className="forge-report-filter-dialog" role="dialog" aria-modal="true" aria-labelledby={drawerHeadingId}>
+                <header className="forge-report-filter-drawer__header"><Typography as="h2" typeRole="section" id={drawerHeadingId}>Filters</Typography><Button variant="ghost" hideLabel icon="lucide:x" aria-label="Close filters" onClick={()=>setDrawerOpen(false)}/></header>
+                {form}
+            </section>
+        </Drawer>
+    </>;
 }
