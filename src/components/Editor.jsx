@@ -36,15 +36,15 @@ const languages = {
     go: go(),
 };
 
-// CodeMirror's default light-theme string color falls below WCAG AA on white.
-// Use semantic highlighting so the accessible color remains stable even when
-// CodeMirror changes its generated class names.
-// Explicit base highlighting stays active alongside the accessible string override.
-const baseSyntax = syntaxHighlighting(defaultHighlightStyle);
-const darkSyntax = syntaxHighlighting(oneDarkHighlightStyle);
-const accessibleSyntax = syntaxHighlighting(HighlightStyle.define([
-    {tag: tags.string, color: "var(--forge-status-danger-foreground, #b42318)"},
-]));
+// Keep strings and the default bright literal/error tokens readable on the
+// current semantic surface, independent of CodeMirror's generated class names.
+// All other native syntax highlighting stays active.
+const accessibleTokens = [
+    {tag: [tags.string, tags.special(tags.string), tags.regexp, tags.escape, tags.invalid], color: "var(--forge-status-danger-foreground, #b42318)"},
+];
+// One native palette avoids competing generated classes for the same token.
+const baseSyntax = syntaxHighlighting(HighlightStyle.define([...defaultHighlightStyle.specs, ...accessibleTokens]));
+const darkSyntax = syntaxHighlighting(HighlightStyle.define([...oneDarkHighlightStyle.specs, ...accessibleTokens]));
 
 const BoundEditor = ({context, container}) => {
     const {editor} = container;
@@ -116,7 +116,6 @@ function ControlledEditor({value, onChange, language, height, width, readOnly = 
     const extensions = useMemo(() => [
         ...(languages[language ?? 'sql'] ? [languages[language ?? 'sql']] : []),
         theme?.mode === 'dark' ? darkSyntax : baseSyntax,
-        accessibleSyntax,
         ...(ariaLabel ? [EditorView.contentAttributes.of({'aria-label': ariaLabel})] : []),
     ], [language, ariaLabel, theme?.mode]);
     return <CodeMirror className="forge-editor" theme={theme?.mode === 'dark' ? 'dark' : 'light'} value={value || ''} height={height || '280px'} width={width} style={height==='100%'?{height:'100%',minHeight:0,width:'100%'}:undefined} extensions={extensions} onChange={onChange} readOnly={readOnly} />;

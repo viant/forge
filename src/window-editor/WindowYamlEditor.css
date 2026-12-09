@@ -1,6 +1,6 @@
 .fwe {
   --fwe-ink: var(--forge-text, #243349);
-  --fwe-muted: var(--forge-text-muted, #526277);
+  --fwe-muted: var(--forge-text-secondary, #526277);
   --fwe-line: var(--forge-border-color, #dce3eb);
   --fwe-accent: var(--forge-interaction-color, #125abd);
   font-family:var(--forge-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);

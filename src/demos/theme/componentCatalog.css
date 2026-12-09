@@ -170,3 +170,6 @@
 .catalog-ai-studio .catalog-preview--detail>.bp6-form-group{max-width:440px;margin:0}
 .catalog-ai-studio [aria-label="Sample footer actions"]{justify-content:flex-end}
 @media(max-width:640px){.catalog-ai-studio .catalog-preview--detail{padding:var(--forge-spacing-4,16px)}}
+
+/* Compare the native frame's intrinsic width with its existing full-width use. */
+.catalog-example-field > .catalog-native-select-hug {width:auto;max-width:100%;align-self:flex-start}

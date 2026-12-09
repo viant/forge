@@ -128,6 +128,7 @@ button.forge-dropdown-trigger.forge-button:not(.bp6-button):not([data-forge-vari
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
+    text-align: start;
     padding-inline-end: var(--forge-select-reserved-space);
 }
 :where(.forge-select-control) > select {
@@ -151,6 +152,13 @@ button.forge-dropdown-trigger.forge-button:not(.bp6-button):not([data-forge-vari
     transform: translateY(-50%);
 }
 .forge-select-control > select:disabled + .forge-icon { opacity: .5; }
+
+/* The native field owns room for its decorative indicator. Containing form
+ * recipes may set important padding, but must not consume that reserved space. */
+:is([data-forge-component-system="shared"], [data-agently-component-system="shared"])
+    .forge-select-control:has(> .forge-icon.lucide-chevron-down) > select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) {
+    padding-inline-end: var(--forge-select-reserved-space) !important;
+}
 @media(pointer:coarse) { .forge-select-control > select { min-height:44px; } }
 
 /* Keep native selects on their own browser-owned open state. */
