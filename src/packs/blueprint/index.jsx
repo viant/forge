@@ -68,6 +68,7 @@ import MarkdownEditor from '../../components/MarkdownEditor.jsx';
 import { formatDisplayValue, mapDisplayValue, resolveEmptyDisplayText } from '../../utils/formatValue.js';
 import { resolveLinkTarget } from '../../utils/linkTarget.js';
 import { permittedOptions } from './permittedOptions.js';
+import {normalizeMultiValues} from '../../runtime/optionFilter.js';
 import ChipList from '../../components/ChipList.jsx';
 import ContentCarousel from '../../components/content/ContentCarousel.jsx';
 import CardRail from '../../components/content/CardRail.jsx';
@@ -466,19 +467,6 @@ export function DateRangePresetInput({
         </div>
     );
 }
-
-const normalizeMultiValues = (value) => {
-    if (Array.isArray(value)) return value.map((v) => `${v}`);
-    if (typeof value === 'string') {
-        return value.split(',').map((v) => v.trim()).filter(Boolean);
-    }
-    if (value && typeof value === 'object') {
-        return Object.entries(value)
-            .filter(([, selected]) => !!selected)
-            .map(([key]) => `${key}`);
-    }
-    return [];
-};
 
 /* ------------------------------ Pack ---------------------------------- */
 

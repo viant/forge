@@ -220,6 +220,14 @@ Read-only/disabled controls do not request options. A change in bound lookup
 parameters defers fresh choices until the next focus/open instead of showing
 choices for the previous parameter scope.
 
+In a full-screen dialog, the shared submit check reads the same multi-select
+options as the widget, including authored options and datasource filtering.
+A required field needs a selection. A selected value must be available and
+enabled. If the options are still unresolved, the check reports that they are
+not loaded and leaves fetching to the widget's existing lifecycle. Single-select
+membership remains with the control and producer. The submit command still owns
+business validation and write authorization.
+
 The selected option label is retained when loaded; before options arrive the
 select shows its existing bound value rather than a blank placeholder. Supply a
 human-readable bound value when that is the required display; this mode does not

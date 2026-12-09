@@ -2,9 +2,12 @@ import {useControlEvents} from '../hooks/event.js';
 import {classify} from '../runtime/widgetClassifier.js';
 import {resolveStateAdapter, runDynamicEvaluators} from '../runtime/binding.js';
 import {resolveDynamicDataSourceRef} from '../runtime/dataSourceRef.js';
+import {normalizeMultiValues, resolveControlOptions} from '../runtime/optionFilter.js';
+import {lazyOptionsState} from '../runtime/optionsFetch.js';
 import {hasRequiredControlValue} from '../runtime/requiredControlState.js';
 import {validateWidgetControlValue} from '../core/ui/controlValueValidation.js';
 import {fieldValueError} from '../validation/fieldValue.js';
+import {permittedOptions} from '../packs/blueprint/permittedOptions.js';
 import {evaluatePlainVisibleWhen} from './visibleWhen.js';
 
 // Read the same adapters, declared constraints and synchronous authored validators
@@ -53,7 +56,17 @@ export function fullScreenFormErrors(container, context, errors = {}) {
             } else if (!['select', 'lookup', 'radio'].includes(kind)) {
                 // Select admission stays with its native option owner/producer;
                 // an unloaded list must not invent a stricter form rejection.
-                message = validateWidgetControlValue(value, {item: {...item, type: kind}, props});
+                let validationValue = value;
+                if (kind === 'multiSelect') {
+                    const options = Object.hasOwn(props, 'options') ? props.options
+                        : resolveControlOptions(item, target, adapter, lazyOptionsState(item, target), null);
+                    props.options = Array.isArray(options) ? permittedOptions(options, target).map(option => ({
+                        value: String(option?.value ?? option),
+                        disabled: option?.disabled === true,
+                    })) : options;
+                    if (Array.isArray(value)) validationValue = normalizeMultiValues(value);
+                }
+                message = validateWidgetControlValue(validationValue, {item: {...item, type: kind}, props});
             }
         }
         if (message) errors[item.id] = String(message);

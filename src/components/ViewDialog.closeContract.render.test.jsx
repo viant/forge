@@ -617,3 +617,105 @@ it('preserves the existing disabled state for a full screen command without perm
         await flush(() => root.unmount());host.remove();removeSignalsForKey(windowId);
     }
 });
+
+it('checks resolved multi-select choices before the full screen Create action', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    HTMLElement.prototype.scrollIntoView ||= function () {};
+    const windowId = 'full-screen-multi-select-validation', host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    let finishOptions, reads = 0;
+    const optionsResponse = new Promise(resolve => {finishOptions = resolve;});
+    const metadata = {
+        namespace: 'fixture',
+        dataSource: {
+            draft: {id: 'draft', cardinality: 'object', backend: {kind: 'inline', rows: []}},
+            choices: {id: 'choices', autoFetch: false, selectionMode: 'none',
+                backend: {kind: 'mcp_tool', method: 'fixture.choices'}, selectors: {data: 'data'}},
+        },
+        actions: {code: '({save: ({context}) => context.handlers.dataSource.setFormField({item:{dataField:"saved"},value:true})})'},
+        actionAliases: ['actions'],
+        view: {content: {id: 'root', dataSourceRef: 'draft', fetchData: false}},
+        dialogs: [{id: 'create', title: 'Create Record', className: 'forge-fullscreen-dialog',
+            dataSourceRef: 'draft', fetchOnOpen: false, content: {id: 'fixture-form', items: [
+                {id: 'categories', label: 'Categories', dataField: 'categories', type: 'multiSelect',
+                    optionsDataSourceRef: 'choices', optionsFetchMode: 'onFocus', optionValueField: 'key',
+                    optionLabelField: 'caption', optionDisabledField: 'blocked',
+                    optionFilter: {field: 'group', value: 'active'}, properties: {required: true}},
+                {id: 'channels', label: 'Channels', dataField: 'channels', type: 'multiSelect',
+                    options: [
+                        {value: 'public', label: 'Public'},
+                        {value: 'private', label: 'Private', disabled: true},
+                        {value: 'hidden', label: 'Hidden', visibleWhen: {source: 'form', field: 'showHidden', equals: true}},
+                    ],
+                    properties: {required: true, appearance: 'pills'}},
+                {id: 'mode', label: 'Mode', dataField: 'mode', type: 'select',
+                    options: [{value: 'normal', label: 'Normal'}], properties: {required: true}},
+            ]}, actions: [{id: 'create', label: 'Create Record', intent: 'primary', on: [{event: 'onClick', handler: 'actions.save'}]}]}],
+    };
+    const flush = callback => act(async () => {callback?.(); for (let i = 0; i < 30; i++) await Promise.resolve();});
+    try {
+        await flush(() => root.render(<SettingProvider endpoints={{}} services={{dataConnectorTransport: async request => {
+            if (request.dataSourceRef === 'choices') {reads++; return optionsResponse;}
+            return {data: []};
+        }}} connectorConfig={{window: {service: {uri: '/fixture'}}}}>
+            <WindowContent window={{windowId, windowKey: 'fixture'}} selectedMetadata={metadata}/>
+        </SettingProvider>));
+        const context = getWindowContext(windowId), draft = context.Context('draft').handlers.dataSource;
+        const seed = (categories, channels = ['public'], mode = 'producer-value') =>
+            draft.setFormData({values: {categories, channels, mode, saved: false}});
+        await flush(() => {seed(['1']); context.handlers.window.openDialog({execution: {args: ['create']}});});
+        const dialog = document.querySelector('.forge-fullscreen-dialog');
+        dialog.querySelector('.forge-fullscreen-body').scrollTo = () => {};
+        const create = [...dialog.querySelectorAll('.forge-fullscreen-actions button')].find(button => button.textContent === 'Create Record');
+        expect(reads).toBe(0);
+        await flush(() => dialog.querySelector('input[aria-label="Categories"]').focus());
+        expect(reads).toBe(1);
+
+        const submit = () => flush(() => create.click());
+        const feedback = () => [...dialog.querySelectorAll('[data-forge-part="validation-message"]')].map(node => node.textContent);
+        await submit();
+        expect(feedback()).toEqual(['options are not loaded']);
+        expect(draft.getFormData().saved).toBe(false);
+        expect(reads).toBe(1);
+        await flush(() => finishOptions({data: [
+            {key: 1, caption: 'Active', group: 'active'},
+            {key: 2, caption: 'Blocked', group: 'active', blocked: 1},
+            {key: 3, caption: 'Filtered out', group: 'other'},
+        ]}));
+
+        for (const [values, expected] of [
+            [[], 'This field is required.'],
+            [['2'], 'option is unavailable or disabled'],
+            [['3'], 'option is unavailable or disabled'],
+            [['9'], 'option is unavailable or disabled'],
+            [['1', 1], 'duplicate values are unavailable'],
+        ]) {
+            await flush(() => seed(values));
+            await submit();
+            expect(feedback()).toEqual([expected]);
+            expect(draft.getFormData().saved).toBe(false);
+        }
+        for (const channel of ['private', 'hidden']) {
+            await flush(() => seed(['1'], [channel]));
+            await submit();
+            expect(feedback()).toEqual(['option is unavailable or disabled']);
+            expect(draft.getFormData().saved).toBe(false);
+        }
+
+        await flush(() => seed(['1'], ['public'], ''));
+        await submit();
+        expect(feedback()).toEqual(['This field is required.']);
+        expect(draft.getFormData().saved).toBe(false);
+
+        await flush(() => seed(['1']));
+        await submit();
+        expect(feedback()).toEqual([]);
+        expect(draft.getFormData().saved).toBe(true);
+        expect(reads).toBe(1);
+    } finally {
+        await flush(() => root.unmount());
+        host.remove();
+        removeSignalsForKey(windowId);
+    }
+});
