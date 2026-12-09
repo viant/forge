@@ -6,43 +6,75 @@ import (
 	"strings"
 )
 
+func validatePrepareRead(window *Window, owner string, root *MutationCommand, checkSources bool) error {
+	read := root.PrepareRead
+	if read == nil {
+		return nil
+	}
+	if strings.TrimSpace(root.Prepare) == "" || strings.TrimSpace(root.DataSourceRef) == "" ||
+		root.Group != nil || len(root.Before) != 0 || root.Recovery != nil {
+		return fmt.Errorf("%s.prepareRead requires a named prepare hook and one writer", owner)
+	}
+	if read.Checks == nil {
+		return validatePrepareReadCheck(window, owner, root.DataSourceRef, read.DataSourceRef, read.Parameters, checkSources)
+	}
+	if read.DataSourceRef != "" || read.Parameters != nil || len(read.Checks) == 0 {
+		return fmt.Errorf("%s.prepareRead requires either one reader or a nonempty list of named checks", owner)
+	}
+	names := make(map[string]bool, len(read.Checks))
+	for _, check := range read.Checks {
+		if !validResourceSelector(check.Name) || strings.Contains(check.Name, ".") || names[check.Name] {
+			return fmt.Errorf("%s.prepareRead checks require distinct safe names", owner)
+		}
+		names[check.Name] = true
+		if err := validatePrepareReadCheck(window, owner, root.DataSourceRef, check.DataSourceRef, check.Parameters, checkSources); err != nil {
+			return fmt.Errorf("preparation check %s: %w", check.Name, err)
+		}
+	}
+	return nil
+}
+
+func validatePrepareReadCheck(window *Window, owner, writer, ref string, parameters []*Parameter, checkSources bool) error {
+	if strings.TrimSpace(ref) == "" || ref != strings.TrimSpace(ref) || ref == writer {
+		return fmt.Errorf("%s.prepareRead requires a distinct reader", owner)
+	}
+	names := make(map[string]bool, len(parameters))
+	for _, param := range parameters {
+		if param == nil || !validResourceSelector(param.Name) || names[param.Name] || (param.Direction != "" && param.Direction != "in") {
+			return fmt.Errorf("%s.prepareRead requires distinct input parameter names bound to its reader", owner)
+		}
+		target := param.To
+		if target == "" {
+			target = param.Kind
+		}
+		if target != "" && target != ref && target != ref+":parameters" {
+			return fmt.Errorf("%s.prepareRead requires distinct input parameter names bound to its reader", owner)
+		}
+		names[param.Name] = true
+	}
+	if !checkSources {
+		return nil
+	}
+	reader, ok := window.DataSource[ref]
+	if !ok {
+		return fmt.Errorf("%s.prepareRead references unknown reader %s", owner, ref)
+	}
+	if reader.Service != nil {
+		switch strings.ToUpper(strings.TrimSpace(reader.Service.Method)) {
+		case "", "GET", "POST":
+		default:
+			return fmt.Errorf("%s.prepareRead requires a reader transport for %s", owner, ref)
+		}
+	}
+	return nil
+}
+
 func validatePreparationSteps(window *Window, owner, fallbackID string, root *MutationCommand, checkSources bool) error {
 	if root == nil {
 		return nil
 	}
-	if read := root.PrepareRead; read != nil {
-		ref := read.DataSourceRef
-		if strings.TrimSpace(root.Prepare) == "" || root.Group != nil || len(root.Before) != 0 || root.Recovery != nil ||
-			strings.TrimSpace(root.DataSourceRef) == "" || strings.TrimSpace(ref) == "" || ref != strings.TrimSpace(ref) || ref == root.DataSourceRef {
-			return fmt.Errorf("%s.prepareRead requires a named prepare hook, one writer and a distinct reader", owner)
-		}
-		names := make(map[string]bool, len(read.Parameters))
-		for _, param := range read.Parameters {
-			if param == nil || !validResourceSelector(param.Name) || names[param.Name] || (param.Direction != "" && param.Direction != "in") {
-				return fmt.Errorf("%s.prepareRead requires distinct input parameter names bound to its reader", owner)
-			}
-			target := param.To
-			if target == "" {
-				target = param.Kind
-			}
-			if target != "" && target != ref && target != ref+":parameters" {
-				return fmt.Errorf("%s.prepareRead requires distinct input parameter names bound to its reader", owner)
-			}
-			names[param.Name] = true
-		}
-		if checkSources {
-			reader, ok := window.DataSource[ref]
-			if !ok {
-				return fmt.Errorf("%s.prepareRead references unknown reader %s", owner, ref)
-			}
-			if reader.Service != nil {
-				switch strings.ToUpper(strings.TrimSpace(reader.Service.Method)) {
-				case "", "GET", "POST":
-				default:
-					return fmt.Errorf("%s.prepareRead requires a reader transport for %s", owner, ref)
-				}
-			}
-		}
+	if err := validatePrepareRead(window, owner, root, checkSources); err != nil {
+		return err
 	}
 	if err := validateWriterReceipt(root, owner); err != nil {
 		return err

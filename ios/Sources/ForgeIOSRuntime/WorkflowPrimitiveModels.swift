@@ -76,21 +76,62 @@ public struct MutationRecoveryDef: Codable, Sendable {
     }
 }
 
-public struct MutationPrepareReadDef: Codable, Sendable {
+public struct MutationPrepareReadCheckDef: Codable, Sendable {
+    public let name: String
     public let dataSourceRef: String
     public let parameters: [ParameterDef]
 
-    private enum CodingKeys: String, CodingKey { case dataSourceRef, parameters }
+    private enum CodingKeys: String, CodingKey { case name, dataSourceRef, parameters }
 
-    public init(dataSourceRef: String, parameters: [ParameterDef] = []) {
+    public init(name: String, dataSourceRef: String, parameters: [ParameterDef] = []) {
+        self.name = name
         self.dataSourceRef = dataSourceRef
         self.parameters = parameters
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        try self.init(dataSourceRef: values.decode(String.self, forKey: .dataSourceRef),
+        try self.init(name: values.decode(String.self, forKey: .name),
+                      dataSourceRef: values.decode(String.self, forKey: .dataSourceRef),
                       parameters: values.decodeIfPresent([ParameterDef].self, forKey: .parameters) ?? [])
+    }
+}
+
+public struct MutationPrepareReadDef: Codable, Sendable {
+    public let dataSourceRef: String
+    public let parameters: [ParameterDef]
+    public let checks: [MutationPrepareReadCheckDef]?
+
+    private enum CodingKeys: String, CodingKey { case dataSourceRef, parameters, checks }
+
+    public init(dataSourceRef: String, parameters: [ParameterDef] = []) {
+        self.dataSourceRef = dataSourceRef
+        self.parameters = parameters
+        checks = nil
+    }
+
+    public init(checks: [MutationPrepareReadCheckDef]) {
+        dataSourceRef = ""
+        parameters = []
+        self.checks = checks
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        dataSourceRef = try values.decodeIfPresent(String.self, forKey: .dataSourceRef) ?? ""
+        parameters = try values.decodeIfPresent([ParameterDef].self, forKey: .parameters) ?? []
+        checks = try values.decodeIfPresent([MutationPrepareReadCheckDef].self, forKey: .checks)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        if checks == nil || !dataSourceRef.isEmpty { try values.encode(dataSourceRef, forKey: .dataSourceRef) }
+        if checks == nil || !parameters.isEmpty { try values.encode(parameters, forKey: .parameters) }
+        try values.encodeIfPresent(checks, forKey: .checks)
+    }
+
+    var readers: [MutationPrepareReadCheckDef] {
+        checks ?? [.init(name: "", dataSourceRef: dataSourceRef, parameters: parameters)]
     }
 }
 
@@ -337,21 +378,34 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
 
     var prepareReadValidationError: String? {
         guard let prepareRead else { return nil }
-        let reader = prepareRead.dataSourceRef
         guard let prepare, !prepare.isEmpty, prepare == prepare.trimmingCharacters(in: .whitespacesAndNewlines),
-              !reader.isEmpty, reader == reader.trimmingCharacters(in: .whitespacesAndNewlines),
-              !dataSourceRef.isEmpty, reader != dataSourceRef.trimmingCharacters(in: .whitespacesAndNewlines),
-              before?.isEmpty != false, group == nil, recovery == nil else {
-            return "prepareRead requires a single root writer, a distinct reader, and a named prepare action."
+              !dataSourceRef.isEmpty, before?.isEmpty != false, group == nil, recovery == nil else {
+            return "prepareRead requires a single root writer and a named prepare action."
         }
-        var names = Set<String>()
-        for parameter in prepareRead.parameters {
-            let target = parameter.to ?? parameter.kind ?? ""
-            guard parameter.name.components(separatedBy: ".").allSatisfy(Self.isPlainID),
-                  names.insert(parameter.name).inserted, parameter.output != true,
-                  parameter.direction == nil || parameter.direction == "" || parameter.direction == "in",
-                  target.isEmpty || target == reader || target == reader + ":parameters" else {
-                return "prepareRead requires distinct input parameters bound to its reader."
+        if let checks = prepareRead.checks {
+            guard !checks.isEmpty, prepareRead.dataSourceRef.isEmpty, prepareRead.parameters.isEmpty else {
+                return "prepareRead requires either one reader or a nonempty list of named checks."
+            }
+            var names = Set<String>()
+            guard checks.allSatisfy({ Self.isPlainID($0.name) && names.insert($0.name).inserted }) else {
+                return "prepareRead checks require distinct safe names."
+            }
+        }
+        for reader in prepareRead.readers {
+            let ref = reader.dataSourceRef
+            guard !ref.isEmpty, ref == ref.trimmingCharacters(in: .whitespacesAndNewlines),
+                  ref != dataSourceRef.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                return "prepareRead requires a distinct reader for each check."
+            }
+            var names = Set<String>()
+            for parameter in reader.parameters {
+                let target = parameter.to ?? parameter.kind ?? ""
+                guard parameter.name.components(separatedBy: ".").allSatisfy(Self.isPlainID),
+                      names.insert(parameter.name).inserted, parameter.output != true,
+                      parameter.direction == nil || parameter.direction == "" || parameter.direction == "in",
+                      target.isEmpty || target == ref || target == ref + ":parameters" else {
+                    return "prepareRead requires distinct input parameters bound to its reader."
+                }
             }
         }
         return nil

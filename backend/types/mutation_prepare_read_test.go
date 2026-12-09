@@ -55,3 +55,49 @@ prepareRead:
 		})
 	}
 }
+
+func TestNamedMutationPrepareReadChecks(t *testing.T) {
+	const definition = `dataSourceRef: save
+prepare: Editor.prepare
+prepareRead:
+  checks:
+    - name: records
+      dataSourceRef: read
+      parameters:
+        - {name: Id, from: 'draft:form', location: ids, to: 'read:parameters'}
+    - name: policy
+      dataSourceRef: readPolicy
+`
+	window := &Window{DataSource: map[string]DataSource{"read": {}, "readPolicy": {}, "save": {}}}
+	for _, tc := range []struct {
+		name string
+		edit func(*MutationPrepareRead)
+		want bool
+	}{
+		{"valid", func(*MutationPrepareRead) {}, true},
+		{"empty", func(r *MutationPrepareRead) { r.Checks = []MutationPrepareReadCheck{} }, false},
+		{"duplicate name", func(r *MutationPrepareRead) { r.Checks[1].Name = r.Checks[0].Name }, false},
+		{"unsafe name", func(r *MutationPrepareRead) { r.Checks[0].Name = "__proto__" }, false},
+		{"nested name", func(r *MutationPrepareRead) { r.Checks[0].Name = "scope.records" }, false},
+		{"terminal target", func(r *MutationPrepareRead) { r.Checks[1].DataSourceRef = "save" }, false},
+		{"missing reader", func(r *MutationPrepareRead) { r.Checks[1].DataSourceRef = "other" }, false},
+		{"mixed forms", func(r *MutationPrepareRead) { r.DataSourceRef = "read" }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var command MutationCommand
+			if err := yaml.Unmarshal([]byte(definition), &command); err != nil {
+				t.Fatal(err)
+			}
+			tc.edit(command.PrepareRead)
+			if err := validatePreparationSteps(window, "dialog", "apply", &command, true); (err == nil) != tc.want {
+				t.Fatalf("valid=%v, error=%v", tc.want, err)
+			}
+			if tc.want {
+				wire, err := json.Marshal(command)
+				if err != nil || !strings.Contains(string(wire), `"prepareRead":{"checks":[{"name":"records","dataSourceRef":"read"`) {
+					t.Fatalf("prepareRead checks not encoded: %s, %v", wire, err)
+				}
+			}
+		})
+	}
+}

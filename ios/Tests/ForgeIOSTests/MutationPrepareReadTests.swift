@@ -24,6 +24,7 @@ private final class PrepareReadJournal: @unchecked Sendable {
 
 private final class PrepareReadHTTP: URLProtocol {
     static let readPath = "/v1/api/datasources/read/fetch"
+    static let policyPath = "/v1/api/datasources/policy/fetch"
     static let writePath = "/v1/api/datasources/save/fetch"
     private static let lock = NSLock()
     private static var fixtures: [String: PrepareReadJournal] = [:]
@@ -48,7 +49,8 @@ private final class PrepareReadHTTP: URLProtocol {
         let count = journal.record(request)
         let reader = url.path == Self.readPath
         let status = reader && count == 1 ? journal.firstReaderStatus : 200
-        let body = reader ? #"{"rows":[{"stamp":51}]}"# : #"{"rows":[{"accepted":true}]}"#
+        let body = reader ? #"{"rows":[{"stamp":51}]}"#
+            : url.path == Self.policyPath ? #"{"rows":[{"permitted":true}]}"# : #"{"rows":[{"accepted":true}]}"#
         if reader && count == 1, let hold = journal.holdFirstRead {
             _ = hold.wait(timeout: .now() + 5)
         }
@@ -63,7 +65,7 @@ private final class PrepareReadHTTP: URLProtocol {
 
 final class MutationPrepareReadTests: XCTestCase {
     private func fixture(method: String = "POST", firstReaderStatus: Int = 200, holdFirstRead: Bool = false,
-                         legacy: Bool = false, eligible: Bool = true, confirmation: Bool = false, timeoutMs: Int = 30_000) async throws
+                         legacy: Bool = false, eligible: Bool = true, confirmation: Bool = false, timeoutMs: Int = 30_000, named: Bool = false) async throws
         -> (ForgeRuntime, String, ActionDef, PrepareReadJournal, URLSession, String)
     {
         let host = "\(UUID().uuidString.lowercased()).test"
@@ -89,16 +91,21 @@ final class MutationPrepareReadTests: XCTestCase {
                 ["name": "active", "from": "draft:form", "to": "read:parameters", "location": "enabled"],
             ],
         ]
-        let definition = legacy ? command : command.merging(["prepareRead": read]) { _, value in value }
+        let checks: [String: Any] = ["checks": [read.merging(["name": "records"]) { _, new in new },
+            ["name": "access", "dataSourceRef": "policy"]]]
+        let definition = legacy ? command : command.merging(["prepareRead": named ? checks : read]) { _, value in value }
         let json: [String: Any] = [
             "namespace": "Items",
             "actions": ["code": #"""
                 ({
                   prepare: ({parameters, extras}) => {
-                    if (parameters.prepareRead || extras.prepareRead.rows[0].stamp !== 51 || parameters.original !== 7) {
+                    const proof = extras.prepareRead;
+                    const stamp = (proof.rows || proof.checks.records.rows)[0].stamp;
+                    if (parameters.prepareRead || stamp !== 51 || parameters.original !== 7
+                        || (proof.checks && proof.checks.access.rows[0].permitted !== true)) {
                       throw new Error('unexpected preparation inputs');
                     }
-                    return {stamp: extras.prepareRead.rows[0].stamp};
+                    return {stamp};
                   },
                   legacy: ({extras}) => {
                     if (extras.prepareRead) throw new Error('legacy command received a read');
@@ -111,6 +118,7 @@ final class MutationPrepareReadTests: XCTestCase {
                 "read": ["service": ["uri": PrepareReadHTTP.readPath, "method": method],
                          "params": ["projection": "stamp"],
                          "paging": ["size": 5]],
+                "policy": ["service": ["uri": PrepareReadHTTP.policyPath, "method": "POST"]],
                 "save": ["service": ["uri": PrepareReadHTTP.writePath, "method": "POST"],
                          "parameters": [["name": "stamp", "in": "input", "location": "save.parameters.stamp"]]],
             ],
@@ -124,6 +132,26 @@ final class MutationPrepareReadTests: XCTestCase {
         await runtime.setDataSourceCollection(windowID: id, dataSourceRef: "read", rows: [["stamp": .number(12)]])
         await runtime.setDataSourceInputParameters(windowID: id, dataSourceRef: "read", parameters: ["item": .number(8)])
         return (runtime, id, metadata.dialogs[0].actions[0], journal, session, host)
+    }
+
+    func testNamedChecksUseOneSubmissionAndSkipLaterChecksAfterFailure() async throws {
+        for status in [200, 503] {
+            let (runtime, id, action, journal, session, host) = try await fixture(firstReaderStatus: status, named: true)
+            defer { session.invalidateAndCancel(); PrepareReadHTTP.unregister(host: host) }
+            let outcome = await run(runtime, id, action)
+            if status == 200 {
+                XCTAssertEqual(outcome?.status, "succeeded", outcome?.error ?? "")
+                XCTAssertEqual(journal.paths, [PrepareReadHTTP.readPath, PrepareReadHTTP.policyPath, PrepareReadHTTP.writePath])
+                let requests = journal.requests
+                if requests.count == 3 {
+                    XCTAssertEqual(try requestBody(requests[1]).objectValue?["cache"], .object(["bypassCache": .bool(true)]))
+                    XCTAssertEqual(try requestBody(requests[2]).objectValue?["inputs"], .object(["stamp": .number(51)]))
+                }
+            } else {
+                XCTAssertEqual(outcome?.accepted, false)
+                XCTAssertEqual(journal.paths, [PrepareReadHTTP.readPath])
+            }
+        }
     }
 
     private func run(_ runtime: ForgeRuntime, _ id: String, _ action: ActionDef) async -> MutationCommandResult? {

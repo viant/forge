@@ -50,22 +50,16 @@ data class MutationCommandDef(
 ) {
     @kotlinx.serialization.Transient
     internal val prepareReadDefinitionError: String? = prepareRead?.let { read ->
-        val ref = read.dataSourceRef
-        val names = mutableSetOf<String>()
+        val checkNames = mutableSetOf<String>()
         when {
             prepare.isNullOrBlank() || prepare != prepare.trim() || dataSourceRef.isBlank() ||
-                ref.isBlank() || ref != ref.trim() || ref == dataSourceRef.trim() ||
                 group != null || before.isNotEmpty() || recovery != null ->
-                "prepareRead requires a single root writer, a distinct reader, and a named prepare action."
-            read.parameters.any { binding ->
-                val name = binding.name.orEmpty()
-                val target = binding.to ?: binding.kind.orEmpty()
-                !name.split('.').all(::safeFormField) || !names.add(name) || binding.output == true ||
-                    binding.direction.orEmpty() !in setOf("", "in") ||
-                    binding.from?.trim()?.endsWith(":output", ignoreCase = true) == true ||
-                    target !in setOf("", ref, "$ref:parameters")
-            } -> "prepareRead requires distinct input parameters bound to its reader."
-            else -> null
+                "prepareRead requires a single root writer and a named prepare action."
+            read.checks != null && (read.checks.isEmpty() || read.dataSourceRef.isNotEmpty() || read.parameters.isNotEmpty()) ->
+                "prepareRead requires either one reader or a nonempty list of named checks."
+            read.checks?.any { !safeFormField(it.name) || !checkNames.add(it.name) } == true ->
+                "prepareRead checks require distinct safe names."
+            else -> read.readers.firstNotNullOfOrNull { it.validationError(dataSourceRef.trim()) }
         }
     }
 
@@ -114,7 +108,21 @@ data class MutationCommandDef(
 }
 
 @Serializable
-data class MutationPrepareReadDef(val dataSourceRef: String, val parameters: List<ParameterDef> = emptyList()) {
+data class MutationPrepareReadDef(
+    val dataSourceRef: String = "",
+    val parameters: List<ParameterDef> = emptyList(),
+    val checks: List<MutationPrepareReadCheckDef>? = null,
+) {
+    @kotlinx.serialization.Transient
+    internal val readers = checks ?: listOf(MutationPrepareReadCheckDef("", dataSourceRef, parameters))
+}
+
+@Serializable
+data class MutationPrepareReadCheckDef(
+    val name: String,
+    val dataSourceRef: String,
+    val parameters: List<ParameterDef> = emptyList(),
+) {
     @kotlinx.serialization.Transient
     internal val parameterGroups: List<Pair<String, List<ParameterDef>>> = parameters
         .groupBy { it.to ?: it.kind.orEmpty() }
@@ -123,6 +131,21 @@ data class MutationPrepareReadDef(val dataSourceRef: String, val parameters: Lis
                 byTarget[target]?.let { target to it }
             }
         }
+
+    internal fun validationError(writer: String): String? {
+        val ref = dataSourceRef
+        if (ref.isBlank() || ref != ref.trim() || ref == writer) return "prepareRead requires a distinct reader for each check."
+        val names = mutableSetOf<String>()
+        val targets = setOf("", ref, "$ref:parameters")
+        if (parameters.any { binding ->
+            val name = binding.name.orEmpty()
+            !name.split('.').all(::safeFormField) || !names.add(name) || binding.output == true ||
+                binding.direction.orEmpty() !in setOf("", "in") ||
+                binding.from?.trim()?.endsWith(":output", ignoreCase = true) == true ||
+                (binding.to ?: binding.kind.orEmpty()) !in targets
+        }) return "prepareRead requires distinct input parameters bound to its reader."
+        return null
+    }
 }
 
 @Serializable

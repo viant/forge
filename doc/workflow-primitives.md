@@ -1240,3 +1240,30 @@ concurrent write between comparison and commit must be rejected atomically.
 Declare this binding on a single root writer with a named preparation hook.
 The compiler rejects combinations with command groups, ordered write steps
 or recovery.
+
+When the same submission needs several independent checks, declare their readers
+in `prepareRead.checks` with distinct names. Bind each reader's inputs to the
+same submitting context. The prepare hook receives each response in
+`extras.prepareRead.checks.<name>.rows`.
+
+```yaml
+mutationCommand:
+  commandId: saveReviewedItems
+  dataSourceRef: saveItems
+  prepare: Editor.compareAndPrepare
+  prepareRead:
+    checks:
+      - name: records
+        dataSourceRef: readItems
+        parameters:
+          - {name: ids, from: 'draft:form', location: reviewedIds, to: 'readItems:parameters'}
+      - name: policy
+        dataSourceRef: readPolicy
+```
+
+Named checks run in declaration order within one preparation read deadline. Each
+uses its own request bindings and bypasses cache. Read failure or a changed
+submission stops the remaining checks and leaves the writer uninvoked. A
+successful set of checks still goes through the writer's normal authorization
+and receipt handling. Existing single-reader commands continue to receive
+`extras.prepareRead.rows`.

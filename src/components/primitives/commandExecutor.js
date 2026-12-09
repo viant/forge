@@ -112,12 +112,51 @@ const invocationID = () => globalThis.crypto?.randomUUID?.() || `cmd-${Date.now(
 // the reader's parameters or a cached/previously displayed collection.
 function capturePrepareRead(context, command, writerRef) {
   const spec = command.prepareRead;
+  if (typeof command.prepare !== 'string' || !command.prepare.trim() || !writerRef
+      || command.group != null || command.before?.length || command.recovery) {
+    throw new Error('prepareRead requires a named prepare hook on a single writer.');
+  }
+  const named = Object.hasOwn(spec, 'checks');
+  if (named && (Object.hasOwn(spec, 'dataSourceRef') || Object.hasOwn(spec, 'parameters')
+      || !Array.isArray(spec.checks) || !spec.checks.length)) {
+    throw new Error('prepareRead requires either one reader or a nonempty list of named checks.');
+  }
+  const names = new Set();
+  const checks = (named ? spec.checks : [spec]).map(check => {
+    if (named) {
+      if (!validFormField(check?.name) || names.has(check.name)) throw new Error('prepareRead checks require distinct safe names.');
+      names.add(check.name);
+    }
+    return capturePreparationCheck(context, check, writerRef);
+  });
+
+  const form = () => context.signals?.form?.peek?.() ?? context.handlers?.dataSource?.peekFormData?.() ?? context.handlers?.dataSource?.getFormData?.() ?? {};
+  const submitted = snapshotFormValue(form());
+  const metadata = findMetadataSignal(context.identity?.windowId);
+  const revision = metadata?.peek() ?? context.metadata;
+  return {
+    current: () => (metadata?.peek() ?? context.metadata) === revision && equal(submitted, form()) && checks.every(check => check.current()),
+    bindings: checks.flatMap(check => check.bindings), metadata,
+    async evidence(signal, current) {
+      const receipts = [];
+      for (const check of checks) {
+        if (signal.aborted) throw signal.reason;
+        if (!current()) throw stepError('superseded', '', new Error('The selected form changed during the preparation read.'));
+        const rows = await check.rows(signal);
+        if (!current()) throw stepError('superseded', '', new Error('The selected form changed during the preparation read.'));
+        receipts.push([check.name, {rows}]);
+      }
+      return named ? {checks: Object.fromEntries(receipts)} : receipts[0][1];
+    },
+  };
+}
+
+function capturePreparationCheck(context, spec, writerRef) {
   const ref = spec?.dataSourceRef;
   const schema = context.metadata?.dataSource?.[ref];
   const reader = context.Context?.(ref)?.handlers?.dataSource;
-  if (typeof command.prepare !== 'string' || !command.prepare.trim() || !writerRef || command.group != null || command.before?.length || command.recovery ||
-      !ref || ref === writerRef || !schema || typeof reader?.fetchRecords !== 'function') {
-    throw new Error('prepareRead requires a distinct reader and a named prepare hook on a single writer.');
+  if (typeof ref !== 'string' || !ref || ref.trim() !== ref || ref === writerRef || !schema || typeof reader?.fetchRecords !== 'function') {
+    throw new Error('prepareRead requires a distinct reader for each check.');
   }
   const method = String(schema.service?.method || schema.method || 'GET').trim().toUpperCase();
   if (!['GET', 'POST'].includes(method)) throw new Error('Command preparation requires a read transport.');
@@ -144,14 +183,11 @@ function capturePrepareRead(context, command, writerRef) {
     }
     return parameters;
   };
-  const form = () => context.signals?.form?.peek?.() ?? context.handlers?.dataSource?.peekFormData?.() ?? context.handlers?.dataSource?.getFormData?.() ?? {};
-  const submitted = snapshotFormValue(form());
   const parameters = parameterSnapshot(resolve());
-  const metadata = findMetadataSignal(context.identity?.windowId);
-  const revision = metadata?.peek() ?? context.metadata;
   return {
-    current: () => (metadata?.peek() ?? context.metadata) === revision && equal(submitted, form()) && equal(parameters, resolve()),
-    bindings, metadata,
+    name: spec.name,
+    current: () => equal(parameters, resolve()),
+    bindings,
     async rows(signal) {
       const payload = await reader.fetchRecords({parameters: parameterSnapshot(parameters), invocationId: invocationID(),
         cache: {bypassCache: true}, pageSize: null, signal});
@@ -177,9 +213,9 @@ async function prepareCommandParameters(context, command, parameters, extras, re
         const invoke = preparedExtras => prepare({context, parameters: parameterSnapshot(parameters),
           extras: preparedExtras, signal: controller.signal});
         if (!read) return invoke(extras);
-        return read.rows(controller.signal).then(rows => {
+        return read.evidence(controller.signal, current).then(evidence => {
           if (!current()) throw stepError('superseded', '', new Error('The selected form changed during the preparation read.'));
-          return invoke({...extras, prepareRead: {rows}});
+          return invoke({...extras, prepareRead: evidence});
         });
       }),
       new Promise((_, reject) => { timer = setTimeout(() => {

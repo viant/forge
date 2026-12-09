@@ -46,7 +46,10 @@ class MutationPrepareReadTest {
             authorizationSnapshot = mapOf("principal" to JsonObject(mapOf("subject" to JsonPrimitive("owner")))),
             actions = ActionsDef("""({prepare: ({parameters, extras}) => {
                 if ('prepareRead' in parameters) throw new Error('rows leaked into writer inputs');
-                return {...parameters, selected: extras.prepareRead.rows.map(row => row.id)};
+                const proof = extras.prepareRead;
+                const records = proof.rows || proof.checks.records.rows;
+                if (proof.checks && proof.checks.access.rows[0].id !== 9) throw new Error('Wrong access result');
+                return {...parameters, selected: records.map(row => row.id)};
             }})"""),
             dataSources = mapOf(
                 "draft" to DataSourceDef(autoFetch = false),
@@ -120,6 +123,27 @@ class MutationPrepareReadTest {
         assertSame(originalRows, reader.collection.peek())
         assertSame(originalSelection, reader.selection.peek())
         assertSame(originalControl, reader.control.peek())
+    } }
+
+    @Test fun namedChecksKeepSeparateInputsAndAuthorizeOneWriter() = runBlocking { withFixture {
+        val reads = checkNotNull(command.prepareRead)
+        val named = command.copy(prepareRead = MutationPrepareReadDef(checks = listOf(
+            MutationPrepareReadCheckDef("records", reads.dataSourceRef, reads.parameters),
+            MutationPrepareReadCheckDef("access", reads.dataSourceRef,
+                listOf(ParameterDef(name = "kind", input = "const", location = "access"))),
+        )))
+        val calls = mutableListOf<ForgeRuntime.DataSourceFetchRequest>()
+        runtime.registerDataSourceLoader {
+            calls += it
+            if (it.dataSourceRef != "reader") ForgeRuntime.DataSourceFetchResult(emptyList())
+            else ForgeRuntime.DataSourceFetchResult(if (it.resolvedInputs["kind"] == "access") listOf(mapOf("id" to 9)) else response)
+        }
+        assertEquals("succeeded", execute(named).status)
+        assertEquals(listOf("reader", "reader", "writer"), calls.map { it.dataSourceRef })
+        assertEquals("sample", calls[0].resolvedInputs["kind"])
+        assertEquals(mapOf("kind" to "access"), calls[1].resolvedInputs)
+        assertTrue(calls.take(2).all { it.bypassCache })
+        assertEquals(JsonUtil.anyToElement(mapOf("selected" to listOf(8))), JsonUtil.anyToElement(calls.last().input.parameters))
     } }
 
     @Test fun changedDraftActorSelectionBindingsOrTransportSuppressWriteAndAllowRetry() = runBlocking {

@@ -16,13 +16,17 @@ let sequence = 0;
 function fixture() {
   const identity = {windowId: 'prepare-read-' + (++sequence), dataSourceRef: 'draft'};
   const form = signal({ids: [8], expected: 'A', title: 'edited'}), actor = signal({subject: 'editor'});
-  const metadata = {dataSource: {items: {service: {method: 'POST'}, selectors: {data: 'data'}}}};
+  const metadata = {dataSource: {
+    items: {service: {method: 'POST'}, selectors: {data: 'data'}},
+    policy: {service: {method: 'GET'}, selectors: {data: 'data'}},
+  }};
   const revision = getMetadataSignal(identity.windowId);
   revision.value = metadata;
   const dialog = getDialogSignal(identity.windowId + 'Dialogedit');
-  const reads = [], writes = [];
+  const reads = [], policyReads = [], writes = [];
   const f = {
     read: async () => ({data: [{id: 8, title: 'A'}]}),
+    readPolicy: async () => ({data: [{permitted: true}]}),
     dispatch: async () => {},
     prepare: ({parameters, extras}) => {
       const [row] = extras.prepareRead.rows;
@@ -43,13 +47,17 @@ function fixture() {
     reads.push(options);
     return f.read(options);
   }});
+  const policy = source({fetchRecords: async options => {
+    policyReads.push(options);
+    return f.readPolicy(options);
+  }});
   const save = source({setInputParameters() { assert.fail('writer parameters must be scoped'); }, fetchCollection: writer});
   const selection = signal({selection: [{id: 8}]});
   const context = {...draft, metadata, identity, signals: {form, authorization: actor, selection, windowForm: signal({})},
-    Context: ref => ({draft, items, save})[ref], lookupHandler: () => f.prepare};
+    Context: ref => ({draft, items, policy, save})[ref], lookupHandler: () => f.prepare};
   dialog.value = {open: true, props: {context}};
   const run = (overrides = {}, lifecycle = {}, extras = {}) => executeCommand(context, {...command, ...overrides}, extras, {dialogId: 'edit', ...lifecycle});
-  return {f, metadata, form, actor, dialog, revision, selection, reads, writes, context, run};
+  return {f, metadata, form, actor, dialog, revision, selection, reads, policyReads, writes, context, run};
 }
 test('a confirmed single writer uses the scoped fresh rows exactly once', async () => {
   const x = fixture();
@@ -122,4 +130,65 @@ test('an admitted writer can update its selection without losing the acknowledge
   x.f.afterWrite = () => { x.selection.value = {selection: []}; };
   assert.equal((await x.run()).status, 'succeeded');
   assert.equal(x.writes.length, 1);
+});
+
+const prepareRead = {checks: [
+  {name: 'records', ...command.prepareRead},
+  {name: 'access', dataSourceRef: 'policy', parameters: [
+    {name: 'Id', from: 'draft:form', location: 'ids', to: 'policy:parameters'},
+  ]},
+]};
+
+test('named checks keep their evidence and inputs distinct through a single writer', async () => {
+  const x = fixture();
+  x.f.prepare = ({extras}) => {
+    assert.deepEqual(extras.prepareRead, {checks: {
+      records: {rows: [{id: 8, title: 'A'}]},
+      access: {rows: [{permitted: true}]},
+    }});
+    return {items: [{id: 8, title: 'edited'}]};
+  };
+  const result = await x.run({prepareRead}, {}, {prepareRead: {checks: {access: {rows: []}}}});
+  assert.equal(result.status, 'succeeded');
+  assert.deepEqual(x.reads.map(o => o.parameters), [{Id: [8], scope: 'original', active: true}]);
+  assert.deepEqual(x.policyReads.map(o => o.parameters), [{Id: [8]}]);
+  for (const options of [...x.reads, ...x.policyReads]) assert.deepEqual(options.cache, {bypassCache: true});
+  assert.deepEqual(x.writes, [{items: [{id: 8, title: 'edited'}]}]);
+});
+
+test('failure or scope changes during either check prevent writer dispatch', async () => {
+  for (const scenario of ['first read', 'last read', 'between checks', 'last read selection']) {
+    const x = fixture();
+    const first = x.f.read;
+    const second = x.f.readPolicy;
+    x.f.prepare = () => assert.fail('failed reads must not invoke preparation');
+    const failure = new Error('Reader unavailable.');
+    x.f.read = async () => {
+      if (scenario === 'first read') throw failure;
+      if (scenario === 'between checks') x.actor.value = {subject: 'changed'};
+      return first();
+    };
+    x.f.readPolicy = async () => {
+      if (scenario === 'last read') throw failure;
+      if (scenario === 'last read selection') x.selection.value = {selection: []};
+      return second();
+    };
+    const result = await x.run({prepareRead});
+    assert.equal(result.accepted, false, scenario);
+    if (scenario.endsWith('read')) assert.equal(result.error, failure, scenario);
+    assert.equal(x.reads.length, 1, scenario);
+    assert.equal(x.policyReads.length, ['last read', 'last read selection'].includes(scenario) ? 1 : 0, scenario);
+    assert.equal(x.writes.length, 0, scenario);
+    assert.equal(getCommandState(x.context, command).writerStatus, 'not_invoked', scenario);
+  }
+});
+
+test('named checks require safe unique names and an unmixed declaration', async () => {
+  const [first, second] = prepareRead.checks;
+  for (const invalid of [{checks: []}, {checks: [first, {...second, name: first.name}]},
+    {checks: [{...first, name: '__proto__'}]}, {...prepareRead, dataSourceRef: 'items'}]) {
+    const x = fixture();
+    assert.equal((await x.run({prepareRead: invalid})).accepted, false);
+    assert.equal(x.reads.length + x.policyReads.length, 0);
+  }
 });

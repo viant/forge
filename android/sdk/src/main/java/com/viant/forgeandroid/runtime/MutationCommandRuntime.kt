@@ -794,12 +794,12 @@ class MutationCommandRuntime {
     }
 
     private data class MutationReadAdmission(
-        val inputs: Map<String, Any?>,
+        val inputs: List<Map<String, Any?>>,
         val writerInputs: Map<String, Any?>,
         val current: () -> Boolean
     )
 
-    private fun prepareReadBindings(resolver: ParameterResolver, read: MutationPrepareReadDef,
+    private fun prepareReadBindings(resolver: ParameterResolver, read: MutationPrepareReadCheckDef,
         source: DataSourceContext): Map<String, Any?> {
         val ref = read.dataSourceRef
         return read.parameterGroups.fold(emptyMap()) { values, (destination, bindings) ->
@@ -856,15 +856,18 @@ class MutationCommandRuntime {
         val preparation = runCatching {
             prepareRead?.let { read ->
                 val metadata = checkNotNull(window.metadata.peek()) { "Window metadata is unavailable." }
-                val reader = checkNotNull(metadata.dataSources[read.dataSourceRef]) { "The command preparation reader is unavailable." }
-                require(requestMethod(reader) in setOf("GET", "POST")) { "The command preparation datasource must be a reader." }
+                for (check in read.readers) {
+                    val reader = checkNotNull(metadata.dataSources[check.dataSourceRef]) { "The command preparation reader is unavailable." }
+                    require(requestMethod(reader) in setOf("GET", "POST")) { "The command preparation datasource must be a reader." }
+                }
                 val transport = runtime.selectionReadTransport
                 val form = JsonUtil.anyToElement(source.form.peek())
                 val selection = JsonUtil.anyToElement(selectionSnapshot(source))
                 val preparedCaller = lease.origin?.verifiedSelection
                 val submitted = source.captureFormFields(source.form.peek().keys)
                 require(submitted.values.none { it.pending }) { "Wait for the selected file to finish loading." }
-                val readerBindings = prepareReadBindings(runtime.parameterResolver, read, source).mapValues { snapshotInputValue(it.value) }
+                fun readBindings() = read.readers.map { check -> prepareReadBindings(runtime.parameterResolver, check, source) }
+                val readerBindings = readBindings().map { inputs -> inputs.mapValues { snapshotInputValue(it.value) } }
                 val capturedReaderBindings = JsonUtil.anyToElement(readerBindings)
                 val writerInputs = writerBindings(runtime.parameterResolver, command, source).mapValues { snapshotInputValue(it.value) }
                 val capturedWriterBindings = JsonUtil.anyToElement(writerInputs)
@@ -874,7 +877,7 @@ class MutationCommandRuntime {
                         preparedCaller?.current() != false && JsonUtil.anyToElement(selectionSnapshot(source)) == selection &&
                         source.submittedFieldsCurrent(submitted) && try {
                             JsonUtil.anyToElement(writerBindings(runtime.parameterResolver, command, source)) == capturedWriterBindings &&
-                                JsonUtil.anyToElement(prepareReadBindings(runtime.parameterResolver, read, source)) == capturedReaderBindings
+                                JsonUtil.anyToElement(readBindings()) == capturedReaderBindings
                         } catch (_: IllegalArgumentException) {
                             // A changed typed binding may no longer decode.
                             false
@@ -905,14 +908,21 @@ class MutationCommandRuntime {
                     publish(MutationCommandState(phase = MutationCommandPhase.Preparing, guarded = true,
                         retryAllowed = false, message = "Preparing…", writerStatus = MutationWriterStatus.NotInvoked))
                     reading = true
-                    val rows = withTimeoutOrNull(timeout) {
-                        runtime.readMutationPreparationRows(window, prepareRead.dataSourceRef, checkNotNull(admission).inputs) {
-                            guardedPreparation?.current?.invoke() == true
+                    val evidence = withTimeoutOrNull(timeout) {
+                        val results = linkedMapOf<String, Map<String, Any?>>()
+                        for ((check, inputs) in prepareRead.readers.zip(checkNotNull(admission).inputs)) {
+                            requirePreparationCurrent()
+                            val rows = runtime.readMutationPreparationRows(window, check.dataSourceRef, inputs) {
+                                guardedPreparation?.current?.invoke() == true
+                            }
+                            requirePreparationCurrent()
+                            results[check.name] = mapOf("rows" to rows)
                         }
+                        if (prepareRead.checks == null) results.getValue("") else mapOf("checks" to results)
                     } ?: throw java.util.concurrent.TimeoutException("The command preparation reader timed out. Try again.")
                     reading = false
                     requirePreparationCurrent()
-                    baseExtras + ("prepareRead" to mapOf("rows" to rows))
+                    baseExtras + ("prepareRead" to evidence)
                 }
                 val input = prepareWithHook(window, source, command, hook, prepared, hookExtras,
                     if (prepareRead == null && confirmation.isBlank()) initialSources else capture())

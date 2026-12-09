@@ -210,20 +210,20 @@ private struct MutationPrepareReadScope: Sendable {
     let metadataRevision: UUID?
     let transportRevision: UUID
     let form: [String: JSONValue]?
-    let readParameters: [String: JSONValue]
+    let readParameters: [[String: JSONValue]]
     let writerParameters: [String: JSONValue]
 
     init(scope: MutationScope, read: MutationPrepareReadDef, writer: MutationCommandDef, transportRevision: UUID) {
         metadataRevision = scope.metadata.parentReaders?.revision
         self.transportRevision = transportRevision
         form = scope.snapshot(scope.source)?.form
-        readParameters = scope.resolvedPrepareReadParameters(read)
+        readParameters = read.readers.map(scope.resolvedPrepareReadParameters)
         writerParameters = scope.resolvedParameters(writer.parameters, target: writer.dataSourceRef)
     }
 
     func matches(_ scope: MutationScope, read: MutationPrepareReadDef, writer: MutationCommandDef) -> Bool {
         metadataRevision == scope.metadata.parentReaders?.revision && form == scope.snapshot(scope.source)?.form
-            && readParameters == scope.resolvedPrepareReadParameters(read)
+            && readParameters == read.readers.map(scope.resolvedPrepareReadParameters)
             && writerParameters == scope.resolvedParameters(writer.parameters, target: writer.dataSourceRef)
     }
 }
@@ -606,7 +606,7 @@ extension ForgeRuntime {
             guard let scope = await mutationScope(windowID: windowID, source: sourceDataSourceRef),
                   scope.metadata.parentReaders?.revision == admittedMetadata?.parentReaders?.revision,
                   scope.metadata.authorizationSnapshot == admitted,
-                  scope.metadata.dataSources[read.dataSourceRef] != nil else {
+                  read.readers.allSatisfy({ scope.metadata.dataSources[$0.dataSourceRef] != nil }) else {
                 let message = "The command preparation reader is unavailable."
                 guardedMutationCommands.remove(key)
                 await publishMutationState(key, .init(phase: .failed, retryAllowed: true, error: message, message: message, writerStatus: .notInvoked))
@@ -930,7 +930,8 @@ extension ForgeRuntime {
 
     private func readMutationRows(_ operation: MutationOperation, metadata: WindowMetadata,
                                           readerRef: String, parameters: [String: JSONValue], allowObjectResult: Bool = false,
-                                          mutationPreparation: Bool = false, current: @escaping @Sendable () async -> Bool) async throws -> [[String: JSONValue]] {
+                                          mutationPreparation: Bool = false, timeout: Duration? = nil,
+                                          current: @escaping @Sendable () async -> Bool) async throws -> [[String: JSONValue]] {
         let race = MutationRace<Result<[[String: JSONValue]], Error>>()
         let reader = Task {
             do {
@@ -942,7 +943,7 @@ extension ForgeRuntime {
             }
         }
         let timeout = Task {
-            try await Task.sleep(for: .milliseconds(max(1_000, operation.root.timeoutMs ?? 30_000)))
+            try await Task.sleep(for: timeout ?? .milliseconds(max(1_000, operation.root.timeoutMs ?? 30_000)))
             await race.resolve(.failure(URLError(.timedOut)))
         }
         defer {
@@ -1587,12 +1588,21 @@ extension ForgeRuntime {
         if let read = command.prepareRead {
             guard !child, !compensating, let prepareReadScope else { throw scopeFailure() }
             do {
-                try Task.checkCancellation()
-                let rows = try await readMutationRows(operation, metadata: scope.metadata, readerRef: read.dataSourceRef,
-                    parameters: prepareReadScope.readParameters, mutationPreparation: true, current: { await preparationIsCurrent() })
-                try Task.checkCancellation()
-                guard await preparationIsCurrent() else { throw ReviewedScopeChanged() }
-                preparedRead = .object(["rows": .array(rows.map(JSONValue.object))])
+                let clock = ContinuousClock()
+                let deadline = clock.now + .milliseconds(max(1_000, operation.root.timeoutMs ?? 30_000))
+                var results: [String: JSONValue] = [:]
+                for (reader, parameters) in zip(read.readers, prepareReadScope.readParameters) {
+                    try Task.checkCancellation()
+                    guard await preparationIsCurrent() else { throw ReviewedScopeChanged() }
+                    let remaining = clock.now.duration(to: deadline)
+                    guard remaining > .zero else { throw URLError(.timedOut) }
+                    let rows = try await readMutationRows(operation, metadata: scope.metadata, readerRef: reader.dataSourceRef,
+                        parameters: parameters, mutationPreparation: true, timeout: remaining, current: { await preparationIsCurrent() })
+                    try Task.checkCancellation()
+                    guard await preparationIsCurrent() else { throw ReviewedScopeChanged() }
+                    results[reader.name] = .object(["rows": .array(rows.map(JSONValue.object))])
+                }
+                preparedRead = read.checks == nil ? results[""] : .object(["checks": .object(results)])
             } catch is ReviewedScopeChanged {
                 throw scopeFailure()
             } catch {
@@ -2115,7 +2125,7 @@ struct MutationScope: Sendable {
         return Self.targetParameters(resolved[target]?.objectValue ?? resolved)
     }
 
-    func resolvedPrepareReadParameters(_ read: MutationPrepareReadDef) -> [String: JSONValue] {
+    func resolvedPrepareReadParameters(_ read: MutationPrepareReadCheckDef) -> [String: JSONValue] {
         let context = parameterContext(source: source)
         // Resolve each destination with the existing operation binder, then flatten its transport envelope.
         let groups = Dictionary(grouping: read.parameters) { $0.to ?? $0.kind ?? "" }
