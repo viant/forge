@@ -1,6 +1,6 @@
 import React, {act} from 'react';
 import {createRoot} from 'react-dom/client';
-import {afterEach, expect, it} from 'vitest';
+import {afterEach, expect, it, vi} from 'vitest';
 import {ForgeThemeProvider, ForgeThemeBoundary} from '../ThemeBoundary.jsx';
 import BasicTable from './Basic.jsx';
 import {Context} from '../../core/context/Context.jsx';
@@ -134,6 +134,65 @@ it.each([
             expect(source.getSelection().selected).toBeNull();
         }
     } finally {
+        owner.dispose();
+    }
+});
+
+it.each(['baseline', 'design-system-2'])('updates table height when its enclosing panel scrolls (%s)', async theme => {
+    const owner = Context(`table-scrolling-${theme}`, {
+        actions: {import: () => ({})},
+        dataSource: {records: {autoFetch: false, cardinality: 'collection'}},
+    }, 'records', {});
+    owner.init();
+    const context = owner.Context('records');
+    context.handlers.dataSource.setCollection([{id: 1}]);
+    context.signals.control.value = {loaded: true};
+    host = document.createElement('div');
+    host.style.overflowY = 'auto';
+    Object.defineProperty(host, 'clientHeight', {value: 600});
+    document.body.append(host);
+    root = createRoot(host);
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    try {
+        await act(async () => root.render(
+            <ForgeThemeProvider themeId={theme}>
+                <ForgeThemeBoundary>
+                    <BasicTable container={{id: 'records', fetchData: false, table: {}}} context={context}
+                        columns={[{id: 'id', name: 'ID'}]}/>
+                </ForgeThemeBoundary>
+            </ForgeThemeProvider>,
+        ));
+        const table = host.querySelector('.basic-table-wrapper');
+        const rows = host.querySelector('.basic-table-scroll');
+        const height = () => table.style.getPropertyValue('--forge-table-available-height');
+        const measure = vi.spyOn(host, 'getBoundingClientRect');
+        const tablePosition = vi.spyOn(table, 'getBoundingClientRect').mockReturnValue({top: 550});
+        await act(async () => {
+            window.dispatchEvent(new Event('resize'));
+            await nextFrame();
+        });
+        expect(height()).toBe('160px');
+
+        measure.mockClear();
+        tablePosition.mockReturnValue({top: 300});
+        await act(async () => {
+            host.dispatchEvent(new Event('scroll'));
+            host.dispatchEvent(new Event('scroll'));
+            await nextFrame();
+        });
+        expect(height()).toBe('300px');
+        expect(measure).toHaveBeenCalledTimes(1);
+
+        measure.mockClear();
+        await act(async () => {
+            rows.dispatchEvent(new Event('scroll'));
+            await nextFrame();
+        });
+        expect(measure).not.toHaveBeenCalled();
+        expect(height()).toBe('300px');
+    } finally {
+        await act(async () => root.unmount());
+        root = null;
         owner.dispose();
     }
 });

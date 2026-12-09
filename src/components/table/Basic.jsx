@@ -471,36 +471,56 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
 
         const parent = div.parentElement;
         const panel = div.closest('[role="tabpanel"]');
+        const ownerDocument = div.ownerDocument;
+        const viewport = window.visualViewport;
+        const heightAnchor = div.closest('.forge-list-page') || div;
         const measure = () => {
             setTableWidth(div.clientWidth);
             setAvailableWidth(parent?.clientWidth || 0);
             // Content-sized tab panels cannot define their own remaining height:
             // doing so feeds the table's previous cap back into its next measure.
-            const viewport = window.visualViewport;
             const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
             // Reserve the whole list composition, including its heading,
             // actions and summary; only its row viewport should grow/scroll.
-            setAvailableHeight(tableAvailableHeight(div.closest('.forge-list-page') || div, bottom));
+            setAvailableHeight(tableAvailableHeight(heightAnchor, bottom));
         };
-        const resizeObserver = new ResizeObserver(measure);
+        let frame = null;
+        const scheduleMeasure = () => {
+            if (frame !== null) return;
+            frame = requestAnimationFrame(() => {
+                frame = null;
+                measure();
+            });
+        };
+        const resizeObserver = new ResizeObserver(scheduleMeasure);
         resizeObserver.observe(div);
         if (parent) resizeObserver.observe(parent);
         if (panel) resizeObserver.observe(panel);
         // Header/toolbar reflow can move a table without resizing its own box.
         // Observe the surrounding layout branches so the viewport cap is updated.
+        const ancestors = [];
         for (let ancestor = parent; ancestor; ancestor = ancestor.parentElement) {
             resizeObserver.observe(ancestor);
             for (const child of ancestor.children) resizeObserver.observe(child);
+            // Listen on ancestors directly so scrolling the table rows does not
+            // trigger a layout measurement.
+            ancestor.addEventListener('scroll', scheduleMeasure, {passive: true});
+            ancestors.push(ancestor);
         }
-        const frame = requestAnimationFrame(measure);
         measure();
-        window.addEventListener('resize', measure);
-        window.visualViewport?.addEventListener('resize', measure);
+        scheduleMeasure();
+        ownerDocument.addEventListener('scroll', scheduleMeasure, {passive: true});
+        window.addEventListener('resize', scheduleMeasure);
+        viewport?.addEventListener('resize', scheduleMeasure);
+        viewport?.addEventListener('scroll', scheduleMeasure, {passive: true});
 
         return () => {
-            cancelAnimationFrame(frame);
-            window.removeEventListener('resize', measure);
-            window.visualViewport?.removeEventListener('resize', measure);
+            if (frame !== null) cancelAnimationFrame(frame);
+            for (const ancestor of ancestors) ancestor.removeEventListener('scroll', scheduleMeasure);
+            ownerDocument.removeEventListener('scroll', scheduleMeasure);
+            window.removeEventListener('resize', scheduleMeasure);
+            viewport?.removeEventListener('resize', scheduleMeasure);
+            viewport?.removeEventListener('scroll', scheduleMeasure);
             resizeObserver.disconnect();
         };
     }, [listPage]);
