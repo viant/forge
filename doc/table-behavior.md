@@ -121,6 +121,14 @@ uses the table datasource refresh behavior.
 ## Search request timing
 
 `quickSearch.properties.requestTrigger` accepts `blur` (default) or `change`.
+
+An opt-in Web table search can send displayed column IDs with the text. Set
+`quickSearch.properties.visibleFields` to
+`{queryParameter: Search, parameter: SearchFields, columns: [name, contact]}`.
+Bind those filter inputs to the datasource's search term and field list. Forge
+intersects the declared IDs with the displayed columns, refreshes the first
+page when that set changes during a search, and clears both values together.
+The producer owns matching and field admission.
 Enter commits immediately. Escape, or the magnifying-glass close action, clears
 and closes search. Committing resets pagination to page 1. `field` identifies the
 datasource filter key; the backend determines matching semantics such as contains.

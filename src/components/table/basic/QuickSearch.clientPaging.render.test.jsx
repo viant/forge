@@ -6,7 +6,8 @@ import WindowContent from'../../WindowContent.jsx';
 import{SettingProvider}from'../../../core/context/Setting.jsx';
 import{getWindowContext}from'../../../core/context/registry.js';
 import{removeSignalsForKey}from'../../../core/store/signals.js';
-import{updateQuickSearch}from'./QuickSearch.jsx';
+import{signal}from'@preact/signals-react';
+import QuickSearch,{updateQuickSearch}from'./QuickSearch.jsx';
 import'../../../packs/blueprint/index.jsx';
 
 it.each(['server','client'])('search and clear with %s filtering and client pagination retain the fetch decision',async filterMode=>{
@@ -33,4 +34,32 @@ it.each(['server','client'])('search and clear with %s filtering and client pagi
  expect(transport).toHaveBeenCalledTimes(filterMode==='server'?3:1);
  await settle();expect(transport).toHaveBeenCalledTimes(filterMode==='server'?3:1);
  }finally{await settle(()=>root.unmount());host.remove();removeSignalsForKey(windowId)}
+});
+
+it('refreshes an active producer search when its displayed fields change', async () => {
+ const host = document.createElement('div');
+ document.body.append(host);
+ const root = createRoot(host);
+ const input = signal({filter: {Search: '100% North', Status: 'Active'}, page: 3});
+ const setFilter = vi.fn(({filter}) => {
+  input.value = {...input.peek(), filter, page: 1};
+ });
+ const context = {signals: {input}, handlers: {dataSource: {setFilter}}};
+ const item = {id: 'search', properties: {field: 'Name', label: 'Search records', visibleFields: {
+  queryParameter: 'Search', parameter: 'SearchFields', columns: ['name', 'contact', 'city']
+ }}};
+ const render = columns => act(async () => root.render(<QuickSearch context={context} item={item} columns={columns}/>));
+ try {
+  await render([{id: 'name'}, {id: 'contact'}, {id: 'city', visible: false}]);
+  expect(input.peek()).toEqual({page: 1, filter: {Search: '100% North', Status: 'Active', SearchFields: ['name', 'contact']}});
+  await render([{id: 'name'}, {id: 'city'}]);
+  expect(input.peek().filter.SearchFields).toEqual(['name', 'city']);
+  expect(setFilter).toHaveBeenCalledTimes(2);
+  await act(async () => host.querySelector('[aria-label="Close quick search"]').click());
+  expect(input.peek().filter).toEqual({Status: 'Active'});
+  expect(setFilter).toHaveBeenCalledTimes(3);
+ } finally {
+  await act(async () => root.unmount());
+  host.remove();
+ }
 });

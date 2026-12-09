@@ -432,7 +432,7 @@ const Toolbar = ({
             tooltip: item.tooltip || 'This action is unavailable with your current access.'};
         const isReadonly = stateEvents?.onReadonly ? stateEvents.onReadonly() : false;
         if (item.type === 'quickSearch') {
-            return <QuickSearch key={item.id} context={context} item={item} disabled={queryDisabled || toolbarItemShouldDisable(item, context) || disabled} onCommit={events.onChange}/>;
+            return <QuickSearch key={item.id} context={context} item={item} columns={exportColumns} disabled={queryDisabled || toolbarItemShouldDisable(item, context) || disabled} onCommit={events.onChange}/>;
         }
         if (item.id === 'refresh' && !item.on?.length) {
             return <RefreshAction key={item.id} context={context} item={item} disabled={toolbarItemShouldDisable(item,context,isReadonly) || disabled}/>;
