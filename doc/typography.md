@@ -227,6 +227,23 @@ accessibility contract and semantic variable names. Agently composes these
 patterns into the application shell. Each workspace selects them in its own
 metadata and publishes its token values.
 
+### Native window selection in an embedded viewer
+
+`WindowManager.workspaceRuntime` forwards the existing runtime panel contract.
+An embedded host can provide `{selectedId, onSelect, tabVisibility: 'never'}` to
+retain its own selected native window without selecting a top-level application
+tab. Omit `selectedId` to retain the original global selection behavior.
+`tabVisibility` reuses the runtime's `always` (default), `auto` and `never`
+values; a hidden rail retains a named panel without a dangling tab reference.
+Admission, resource loading, dirty-close checks, native identity and retention
+remain with their existing owners. The host must call native recovery and keep
+its outer selection when explicitly opening a new embedded instance.
+
+This is a composition contract, independent of appearance. Use the same native
+panels and focus/typography roles across themes. The selection render regression
+checks controlled and default global behavior; the workspace runtime render
+suite checks hidden-rail accessibility and retained mounted content.
+
 The first public pattern is `SectionPattern`, which supports the semantic
 `primary` and `quiet` appearances plus the `flush` content inset. New pages
 should use that contract instead of adding page-specific panel CSS. A new

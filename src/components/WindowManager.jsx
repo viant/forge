@@ -39,7 +39,8 @@ const WindowManager = ({renderWindowContent, isTabVisible, includeHosted = false
         return ()=>window.removeEventListener('beforeunload',beforeUnload);
     },[]);
     const windows = (activeWindows.value || []).filter(win => typeof windowFilter !== "function" || windowFilter(win) !== false);
-    const tabId = selectedTabId.value || null;
+    const controlledSelection = Object.hasOwn(workspaceRuntime, 'selectedId');
+    const tabId = (controlledSelection ? workspaceRuntime.selectedId : selectedTabId.value) || null;
     const containerRef = useRef(null);
     const [contentHosts,setContentHosts] = useState({});
     const registerContentHost = useCallback((id,node)=>setContentHosts(previous=>previous[id]===node ? previous : {...previous,[id]:node}),[]);
@@ -116,6 +117,7 @@ const WindowManager = ({renderWindowContent, isTabVisible, includeHosted = false
     useEffect(()=>{for(const windowId of frameWindowIds.split('|').filter(Boolean))invalidateControlActionState(windowId);},[frameWindowIds,pendingClose?.windowId]);
 
     const handleTabChange = (newTabId) => {
+        if (controlledSelection) return workspaceRuntime.onSelect?.(newTabId || null);
         selectedTabId.value = newTabId || null;
         if (newTabId) {
             selectedWindowId.value = newTabId;
@@ -178,7 +180,7 @@ const WindowManager = ({renderWindowContent, isTabVisible, includeHosted = false
             {/* Tabs for windows in tabbed mode */}
             <WorkspaceRuntimeSurface tabMount={workspaceRuntime.tabMount} className="forge-window-manager-tabs" style={{flex:1,minHeight:0}}
                 tabProps={{id:'window-manager-tabs',tabIdFor:(id,windowId)=>`bp6-tab-title_${id}_${windowId}`,panelIdFor:(id,windowId)=>`bp6-tab-panel_${id}_${windowId}`,entries:tabWindows,selectedId:visibleTabId,onSelect:handleTabChange,onClose:closeWindow,
-                    onRuntimeEvent:workspaceRuntime.onRuntimeEvent,className:`forge-window-manager-tablist ${workspaceRuntime.tabListClassName || 'bp6-tab-list'}`,itemClassName:workspaceRuntime.tabItemClassName || 'forge-window-manager-tab',tabClassName:'bp6-tab',ariaLabel:'Open windows',
+                    visibility:workspaceRuntime.tabVisibility,onRuntimeEvent:workspaceRuntime.onRuntimeEvent,className:`forge-window-manager-tablist ${workspaceRuntime.tabListClassName || 'bp6-tab-list'}`,itemClassName:workspaceRuntime.tabItemClassName || 'forge-window-manager-tab',tabClassName:'bp6-tab',ariaLabel:'Open windows',
                     renderLabel:workspaceRuntime.renderTabLabel || resolveDisplayWindowTitle,
                     renderClose:(win,{close})=><button type="button" className="forge-window-tab-action" aria-label="Close window" title={`Close ${resolveDisplayWindowTitle(win)}`} onClick={close}><Icon name="lucide:x"/></button>,
                     renderTrailing:(win)=><button type="button" className="forge-window-tab-action forge-window-tab-undock" aria-label="Maximize window" title={`Open ${resolveDisplayWindowTitle(win)} in a floating window`} onClick={event=>{event.stopPropagation();undockWindow(win.windowId);}}><Icon name="lucide:maximize-2"/></button>}}
