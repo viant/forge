@@ -131,6 +131,13 @@
     box-shadow: none;
 }
 
+.forge-searchable-dropdown-input-panel.bp6-popover {
+    max-inline-size: calc(100dvw - 24px);
+}
+.forge-searchable-dropdown-input-panel > .bp6-popover-content {
+    overflow: auto;
+}
+
 .forge-searchable-dropdown-option {
     display: flex;
     flex-direction: column;

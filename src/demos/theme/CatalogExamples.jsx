@@ -187,7 +187,7 @@ function TokenizerExample({variant,state,inlineRemoval=false}) {
 }
 function SelectorExample({variant, disabled, readOnly, invalid, searchable=false}) {
     const items=searchable?[...options,...['Product','Operations','Marketing','Data','Finance','Legal','Support','People','Security'].map(label=>({value:label.toLowerCase(),label}))]:options;
-    const [selected,setSelected]=useState(['With placeholder','In a prompt'].includes(variant)?null:items[0]);
+    const [selected,setSelected]=useState(['With placeholder','In a prompt','Type to search'].includes(variant)?null:items[0]);
     const id=useId();
     const inline=variant==='In a prompt';
     const native=variant==='Native select'||variant==='Native select full width';
@@ -208,7 +208,13 @@ function SelectorExample({variant, disabled, readOnly, invalid, searchable=false
         aria-describedby={invalid?`${id}-error`:undefined}
         text={<span id={`${id}-value`}>{display || 'Choose a team'}</span>}
         rightIcon={<Icon name="lucide:chevron-down"/>}/>;
-    const dropdown=native
+    const dropdown=variant==='Type to search'
+        ? <SearchableDropdown variant="input" label="Team" items={choices} value={selected?.value}
+            onChange={setSelected} disabled={disabled} searchPlaceholder="Search teams"
+            inputProps={{id,'data-forge-widget':'text','data-forge-part':'input',
+                'aria-labelledby':`${id}-label`,'aria-invalid':invalid||undefined,
+                'aria-describedby':invalid?`${id}-error`:undefined}}/>
+        : native
         ? <SelectControl id={id} wrapperClassName={variant==='Native select full width'?'catalog-full':'catalog-native-select-hug'}
             {...typographyProps('body')} data-forge-part="input" value={selected?.value||''}
             aria-invalid={invalid||undefined} aria-describedby={invalid?`${id}-error`:undefined}
@@ -234,7 +240,7 @@ function SelectorExample({variant, disabled, readOnly, invalid, searchable=false
             {trigger}
         </Select>;
     return <div className="catalog-example-field catalog-field-label">
-        <FieldLabel id={`${id}-label`} htmlFor={readOnly||native?id:undefined}>Team</FieldLabel>
+        <FieldLabel id={`${id}-label`} htmlFor={readOnly||native||variant==='Type to search'?id:undefined}>Team</FieldLabel>
         {readOnly?<TextInput id={id} value={display || 'No team selected'} readOnly fill
             data-forge-widget="text" data-forge-part="input" {...typographyProps('body')}/>:dropdown}
         {invalid&&<span id={`${id}-error`} className="catalog-error">Choose an available team.</span>}

@@ -343,6 +343,17 @@ toggle and present a clear empty result when the search finds no matches. Queued
 requests open the shared Dialog from the composer. Edit, save and cancel keep
 using the host’s existing queued-turn callback.
 
+For a lookup that searches directly as the user types, set `type: lookup` and
+`variant: searchable-dropdown`. Supply the existing `lookup.dataSource` and
+`lookup.queryInput` for the producer's search parameter, plus
+`optionValueField` and `optionLabelField` for the returned ID and name.
+The shared dropdown opens below the field when the user enters a search term.
+Focusing the field or clearing the search leaves the menu closed. The field has
+no search icon. Keep `lookup.resolveInput`, `lookup.outputs` and authored validation.
+Search text stays a draft. A chosen row uses the existing lookup mapping,
+and leaving the field without selecting restores the committed display value.
+Existing lookup fields keep their picker presentation unless they opt in.
+
 An authored `validationError` marks its field `aria-invalid="true"` and links the
 visible error through `aria-errormessage`, including optional fields. The
 semantic error color and message recipe apply in both Light and Dark modes.

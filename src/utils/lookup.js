@@ -291,29 +291,39 @@ export function applyLookupSelection({ item, context, adapter, outputs = [], rec
     return applied;
 }
 
-export async function resolveLookupValue({ item, value }) {
+async function fetchLookupRows({ item, input, value, signal, operation }) {
     const dataSource = String(item?.lookup?.dataSource || '').trim();
-    const resolveInput = String(item?.lookup?.resolveInput || '').trim();
     const raw = value == null ? '' : String(value).trim();
-    if (!dataSource || !resolveInput || !raw) return null;
+    if (!dataSource || !input || !raw) return [];
 
     const res = await fetch(`/v1/api/datasources/${encodeURIComponent(dataSource)}/fetch`, {
         method: 'POST',
+        signal,
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             reference: item?.lookup?.dataSourceResource,
             providerIdentity: item?.lookup?.providerIdentity,
             inputs: {
-                [resolveInput]: raw,
+                [input]: raw,
             },
         }),
     });
     if (!res.ok) {
-        throw new Error(`lookup resolve failed: ${res.status} ${res.statusText}`);
+        throw new Error(`lookup ${operation} failed: ${res.status} ${res.statusText}`);
     }
     const body = await res.json();
-    const rows = Array.isArray(body?.rows) ? body.rows : [];
+    return Array.isArray(body?.rows) ? body.rows : [];
+}
+
+export function searchLookupRows({ item, query, signal }) {
+    const input = String(item?.lookup?.queryInput || '').trim();
+    return fetchLookupRows({ item, input, value: query, signal, operation: 'search' });
+}
+
+export async function resolveLookupValue({ item, value }) {
+    const input = String(item?.lookup?.resolveInput || '').trim();
+    const rows = await fetchLookupRows({ item, input, value, operation: 'resolve' });
     if (rows.length === 0) return null;
     if (rows.length > 1) {
         throw new Error(`lookup resolve expected 1 row, got ${rows.length}`);
