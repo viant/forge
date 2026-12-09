@@ -45,6 +45,14 @@ func TestMutationAuthoringSchema(t *testing.T) {
 	ref("MutationCommand")
 
 	command := generated["MutationCommand"].(S)["properties"].(S)
+	prepareRead := command["prepareRead"].(S)
+	if prepareRead["$ref"] != "#/$defs/MutationPrepareRead" {
+		t.Fatalf("missing mutation prepare-read schema: %#v", prepareRead)
+	}
+	checks := generated["MutationPrepareRead"].(S)["properties"].(S)["checks"].(S)
+	if checks["items"].(S)["$ref"] != "#/$defs/MutationPrepareReadCheck" {
+		t.Fatalf("missing named prepare-read check schema: %#v", checks)
+	}
 	reconcile := generated["ReconcileSpec"].(S)["properties"].(S)
 	verify := generated["ReadbackVerification"].(S)["properties"].(S)
 	scope := generated["ReadbackScope"].(S)["properties"].(S)
