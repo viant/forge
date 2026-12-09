@@ -5897,6 +5897,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         const currentValue = getScopeParamValue(state, filterKey);
         const issue = semanticParameterIssuesById[filterKey] || null;
         const providerDiagnostics = semanticProviderParameterDiagnosticsById[filterKey] || [];
+        const canBrowse = Boolean(filter.dialogId || filter.lookup?.dialogId);
         return (
             <StaticFilterSection
                 key={filterKey}
@@ -5907,6 +5908,17 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 providerDiagnostics={providerDiagnostics}
                 onToggle={(optionValue) => toggleStaticFilter(filter, optionValue)}
                 onDateRange={(edge, value) => setDateRangeValue(filter, edge, value)}
+                onLookupBrowse={canBrowse ? async () => (await openReportLookup(filter, resolveLookup({}, filter)))
+                    .map((selection) => selection.value) : undefined}
+                onLookupChange={(values, removeIndex) => updateStaticFilterValue(filter, (current) => {
+                    const selected = normalizeArray(current);
+                    const next = removeIndex !== undefined
+                        ? selected.filter((_, index) => index !== removeIndex)
+                        : filter.multiple
+                            ? [...new Set([...selected, ...values])]
+                            : values.slice(0, 1);
+                    return filter.multiple || filter.emitArray ? next : (next[0] ?? "");
+                })}
             />
         );
     };
@@ -12344,7 +12356,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     }, [builderContext, collectionInfo, currentRequest, currentRequestShouldFetch, loading, error,
         frozenRestore, restoreBlocked, state, semanticDisplayConfig, persistPassiveViewState, cursorPageSettlementSequence]);
 
-    const toggleStaticFilter = (filter, optionValue) => {
+    const updateStaticFilterValue = (filter, updateValue) => {
         const key = resolveScopeParamId(filter);
         if (!key) return;
         const normalizedDatasetRef = normalizeString(filter?.datasetRef || "primary") || "primary";
@@ -12357,39 +12369,28 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             const current = Object.prototype.hasOwnProperty.call(currentScopedValues, key)
                 ? currentScopedValues[key]
                 : null;
-            let nextValue;
-            if (filter.multiple) {
-                const list = Array.isArray(current) ? current : [];
-                nextValue = list.includes(optionValue)
-                    ? list.filter((entry) => entry !== optionValue)
-                    : [...list, optionValue];
-            } else {
-                nextValue = current === optionValue ? "" : optionValue;
-            }
             if (reportFilterRefreshMode === "apply") setReportFiltersNeedApply(true);
             runtimePreviewInteraction.setDatasetScopeParamValue({
                 datasetRef: normalizedDatasetRef,
                 paramId: key,
-                value: nextValue,
+                value: updateValue(current),
             });
             return;
         }
         const currentState = currentBuilderStateRef.current || state;
         const current = getScopeParamValue(currentState, key);
-        let nextValue;
-        if (filter.multiple) {
-            const list = Array.isArray(current) ? current : [];
-            nextValue = list.includes(optionValue)
-                ? list.filter((entry) => entry !== optionValue)
-                : [...list, optionValue];
-        } else {
-            nextValue = current === optionValue ? "" : optionValue;
-        }
         persistExplorationMutation({
-            ...setScopeParamValue(currentState, key, nextValue),
+            ...setScopeParamValue(currentState, key, updateValue(current)),
             page: 1,
         });
     };
+    const toggleStaticFilter = (filter, optionValue) => updateStaticFilterValue(filter, (current) => {
+        if (!filter.multiple) return current === optionValue ? "" : optionValue;
+        const list = Array.isArray(current) ? current : [];
+        return list.includes(optionValue)
+            ? list.filter((entry) => entry !== optionValue)
+            : [...list, optionValue];
+    });
     const setDateRangeValue = (filter, edge, value) => {
         const key = resolveScopeParamId(filter);
         if (!key) return;
@@ -20497,21 +20498,22 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         }, [group?.id]);
     };
 
-    const pickDynamicSelection = async (group, rowId, filterDef, lookup = null) => {
-        const descriptor = lookup || resolveLookup(group, filterDef, rowId);
+    const openReportLookup = async (filterDef, descriptor) => {
         const dialogId = descriptor?.dialogId || filterDef?.dialogId || filterDef?.lookup?.dialogId;
-        if (!dialogId) {
-            return;
-        }
+        if (!dialogId) return [];
+        const payload = await builderContext?.handlers?.window?.openDialog?.({
+            execution: {
+                args: [dialogId, { awaitResult: true, multiple: descriptor?.multiple ?? (filterDef?.multiple !== false) }],
+            },
+            parameters: descriptor?.parameters && typeof descriptor.parameters === "object" ? descriptor.parameters : undefined,
+            context: builderContext,
+        });
+        return projectLookupSelections(filterDef, payload);
+    };
+
+    const pickDynamicSelection = async (group, rowId, filterDef, lookup = null) => {
         try {
-            const payload = await builderContext?.handlers?.window?.openDialog?.({
-                execution: {
-                    args: [dialogId, { awaitResult: true, multiple: descriptor?.multiple ?? (filterDef?.multiple !== false) }],
-                },
-                parameters: descriptor?.parameters && typeof descriptor.parameters === "object" ? descriptor.parameters : undefined,
-                context: builderContext,
-            });
-            const selections = projectLookupSelections(filterDef, payload);
+            const selections = await openReportLookup(filterDef, lookup || resolveLookup(group, filterDef, rowId));
             if (selections.length === 0) return;
             const currentState = { ...(currentBuilderStateRef.current || filterEditorState), dynamicGroups: draftDynamicGroups || (currentBuilderStateRef.current || filterEditorState).dynamicGroups };
             const rows = (currentState?.dynamicGroups?.[group.id] || []).map((row) => {

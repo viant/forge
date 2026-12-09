@@ -186,7 +186,13 @@ export function normalizeReportBuilderPredicates(config = {}) {
             prefill: normalizePredicatePrefill(entry),
             directions: [],
         };
-        if (!pinned) {
+        if (pinned) {
+            for (const field of DIRECTION_FILTER_FIELDS) {
+                if (entry[field] !== undefined && predicate[field] === undefined) {
+                    predicate[field] = clone(entry[field]);
+                }
+            }
+        } else {
             const hasInclude = entry.include !== undefined && entry.include !== false;
             const hasExclude = entry.exclude !== undefined && entry.exclude !== false;
             if (hasInclude) {
@@ -284,6 +290,11 @@ function lowerPinnedPredicate(predicate) {
     }
     for (const field of ["optionsDataSourceRef", "optionsFetchMode", "optionValueField", "optionLabelField"]) {
         if (predicate[field]) filter[field] = predicate[field];
+    }
+    for (const field of DIRECTION_FILTER_FIELDS) {
+        if (predicate[field] !== undefined && filter[field] === undefined) {
+            filter[field] = predicate[field];
+        }
     }
     if (predicate.default !== undefined) {
         filter.default = clone(predicate.default);

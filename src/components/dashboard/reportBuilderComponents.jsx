@@ -5,6 +5,7 @@ import {Button, Icon, Menu, MenuDivider, MenuItem} from "@blueprintjs/core";
 import { useSignals } from "@preact/signals-react/runtime";
 
 import LookupSelectionInput from "../lookup/LookupSelectionInput.jsx";
+import { projectManualSelection } from "./reportBuilderDynamicRows.js";
 import { reportBuilderOptionValueKey } from "./reportBuilderOptions.js";
 import MarkdownEditor from "../MarkdownEditor.jsx";
 import { useDataSourceState } from "../../hooks/useDataSourceState.js";
@@ -5090,10 +5091,15 @@ export function StaticFilterSection({
     value,
     onToggle,
     onDateRange,
+    onLookupChange,
+    onLookupBrowse,
     issue = null,
     providerDiagnostics = [],
 }) {
     useSignals();
+    const [lookupDraft, setLookupDraft] = useState("");
+    const [lookupError, setLookupError] = useState("");
+    const [lookupBusy, setLookupBusy] = useState(false);
     const optionContext = filter.optionsDataSourceRef && typeof context?.Context === "function"
         ? context.Context(filter.optionsDataSourceRef)
         : null;
@@ -5172,7 +5178,44 @@ export function StaticFilterSection({
                     {semanticNotice}
                 </div>
             ) : null}
-            <div className={String(filter.presentation || "").trim() === "compactIconRow" ? "forge-report-builder-icon-row forge-report-builder-icon-row--compact" : "forge-report-builder-icon-row"}>
+            {onLookupChange && (filter.manualEntry === true || onLookupBrowse) ? (
+                <LookupSelectionInput
+                    aria-label={filter.label || filter.id}
+                    selections={(Array.isArray(value) ? value : [value])
+                        .filter((entry) => entry != null && entry !== "")
+                        .map((entry) => ({ value: entry }))}
+                    inputValue={lookupDraft}
+                    placeholder={filter.manualPlaceholder || filter.placeholder || `Select ${filter.label || filter.id}`}
+                    browseLabel={`Choose ${filter.label || filter.id}`}
+                    allowManualEntry={filter.manualEntry === true}
+                    error={lookupError}
+                    busy={lookupBusy}
+                    onInputChange={(draft) => { setLookupDraft(draft); setLookupError(""); }}
+                    onInputCommit={(draft) => {
+                        const selection = projectManualSelection(filter, draft);
+                        if (!selection) {
+                            setLookupError(`Enter a valid ${filter.label || filter.id} value.`);
+                            return;
+                        }
+                        onLookupChange([selection.value]);
+                        setLookupDraft("");
+                        setLookupError("");
+                    }}
+                    onBrowse={onLookupBrowse ? async () => {
+                        setLookupBusy(true);
+                        setLookupError("");
+                        try {
+                            const values = await onLookupBrowse();
+                            if (values.length > 0) onLookupChange(values);
+                        } catch {
+                            setLookupError(`Could not load ${filter.label || filter.id} choices. Try again.`);
+                        } finally {
+                            setLookupBusy(false);
+                        }
+                    } : undefined}
+                    onRemoveSelection={(index) => onLookupChange([], index)}
+                />
+            ) : <div className={String(filter.presentation || "").trim() === "compactIconRow" ? "forge-report-builder-icon-row forge-report-builder-icon-row--compact" : "forge-report-builder-icon-row"}>
                 {options.length === 0 && optionContext && filter.optionsFetchMode === "onFocus" ? (
                     <Button small outlined icon="search" className="forge-report-builder__load-filter-options" loading={optionControl.loading === true} onFocus={loadOptions} onClick={loadOptions}>
                         {optionControl.error ? "Retry choices" : requestedOptions.current ? "No choices available" : `Choose ${filter.label || "options"}`}
@@ -5199,7 +5242,7 @@ export function StaticFilterSection({
                         </button>
                     );
                 })}
-            </div>
+            </div>}
         </section>
     );
 }

@@ -27,6 +27,64 @@ it('loads report filter choices on focus and retains the selected value',async()
  expect(fetchCollection).toHaveBeenCalledTimes(1);
 });
 
+it('applies and clears a pinned lookup through the live report filter rail', async () => {
+    const { default: ReportBuilder } = await import('./ReportBuilder.jsx');
+    const { createSectionFilterBuilderFixture } = await import('../../demos/theme/reportSectionFiltersFixture.js');
+    const { container, context } = createSectionFilterBuilderFixture();
+    const builder = container.reportBuilder;
+    builder.showFilterCategoryBar = true;
+    builder.predicates = [{
+        id: 'site', label: 'Site', pinned: true, multiple: false,
+        dialogId: 'sitePicker', manualEntry: true, manualValueType: 'int',
+        manualPlaceholder: 'Enter site ID', valueSelector: 'siteId', paramPath: 'filters.siteId',
+    }];
+    const state = context.signals.windowForm.value.sectionFilters;
+    state.reportDocumentBlocks = state.reportDocumentBlocks.map((block) => block.id === 'modeBar'
+        ? { ...block, paramIds: [...block.paramIds, 'site'] }
+        : block);
+    const openDialog = vi.fn(async () => ({ siteId: '49' }));
+    context.handlers.window = { openDialog };
+    const fetch = vi.spyOn(context.handlers.dataSource, 'fetchRecords');
+    const storageKey = 'reportBuilder.workspaceMode.desktop.sectionFilters';
+    window.localStorage.setItem(storageKey, JSON.stringify('report'));
+    try {
+        await act(async () => root.render(<ReportBuilder container={container} context={context} />));
+        await act(async () => host.querySelector('[aria-label="Open report filters and options"]').click());
+        const category = host.querySelector('[aria-label="Site • available"]');
+        if (category) await act(async () => category.click());
+        const showBody = [...host.querySelectorAll('button')].find((button) => button.textContent.includes('Show Body'));
+        if (showBody) await act(async () => showBody.click());
+        const input = host.querySelector('input[aria-label="Site"]');
+        expect(input?.placeholder).toBe('Enter site ID');
+        expect(openDialog).not.toHaveBeenCalled();
+
+        const enter = async (value) => {
+            await act(async () => {
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+        };
+        const latestFilters = () => fetch.mock.lastCall?.[0].parameters.filters;
+        fetch.mockClear();
+        await enter('45.5');
+        expect(host.textContent).toContain('Enter a valid Site value.');
+        expect(fetch).not.toHaveBeenCalled();
+        await enter('45');
+        expect(latestFilters()).toMatchObject({ mode: 2, siteId: 45 });
+
+        await act(async () => host.querySelector('button[aria-label="Choose Site"]').click());
+        expect(openDialog).toHaveBeenCalledWith(expect.objectContaining({ execution: { args: ['sitePicker', { awaitResult: true, multiple: false }] } }));
+        expect(latestFilters()).toMatchObject({ siteId: 49 });
+
+        await act(async () => host.querySelector('button.forge-lookup-chip[title="49"]').click());
+        expect(latestFilters()).toMatchObject({ mode: 2 });
+        expect(latestFilters()).not.toHaveProperty('siteId');
+    } finally {
+        window.localStorage.removeItem(storageKey);
+    }
+});
+
 it('uses authored section ownership for the actual Builder sidebar without clearing values',async()=>{
  const {default:ReportBuilder}=await import('./ReportBuilder.jsx');
  const {createSectionFilterBuilderFixture}=await import('../../demos/theme/reportSectionFiltersFixture.js');
