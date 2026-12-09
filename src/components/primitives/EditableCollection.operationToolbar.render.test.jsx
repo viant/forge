@@ -17,7 +17,8 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
  const operations=[
   {id:'save',label:'Save names',handler:'example.save',disabledWhen:{any:[{source:'windowForm',field:'changes',equals:0},{source:'windowForm',field:'invalid',equals:true}]}},
   {id:'reset',label:'Reset names',dialogId:'resetDialog',disabledWhen:{source:'windowForm',field:'changes',equals:0}},
-  {id:'new',label:'New record',handler:'example.create',visibleWhen:{source:'windowForm',field:'canCreate',equals:true}},
+  {id:'new',label:'New record',handler:'example.create',visibleWhen:{source:'windowForm',field:'canCreate',equals:true},
+   disabledWhen:{source:'windowForm',field:'createPending',equals:true}},
   {id:'upload',label:'Upload entries',handler:'example.upload',requiresSelection:true,selection:{min:1,max:1,every:{source:'row',field:'writable',equals:true}}},
   {id:'archive',label:'Archive',dialogId:'archiveDialog',requiresSelection:true,selection:{min:1,max:100},visibleWhen:{source:'windowForm',field:'canArchive',equals:true}},
  ];
@@ -345,7 +346,7 @@ it('retains single-row writability, multi-selection limits and producer visibili
   await f.select(Array.from({length:101},(_,id)=>({id,writable:true})));
   expect(f.item('Archive').getAttribute('aria-disabled')).toBe('true');
   await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,canArchive:false,canCreate:false};});
-  expect(f.item('Archive')).toBeUndefined();expect(f.button('New record').disabled).toBe(true);
+  expect(f.item('Archive')).toBeUndefined();expect(f.button('New record')).toBeUndefined();
  }finally{await f.close();}
 });
 
@@ -493,8 +494,15 @@ it.each(['design-system-2','sample-brand'].flatMap(theme=>['light','dark'].map(m
 it.each(['design-system-2','sample-brand'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('preserves native primary creation before authored secondary and Actions (%s/%s)',async(theme,mode)=>{
  const f=await fixture(theme,mode,{withExport:true,commonDefinition:true,authoredSecondary:true});
  try{
-  const controls=[...f.host.querySelector('.forge-list-page__actions .toolbar-left').querySelectorAll('button')];
-  expect(controls.map(button=>button.textContent.trim())).toEqual(['New record','New grouped record','Actions']);
+  const labels=()=>[...f.host.querySelectorAll('.forge-list-page__actions .toolbar-left button')].map(button=>button.textContent.trim());
+  expect(labels()).toEqual(['New record','New grouped record','Actions']);
+  await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,createPending:true};});
+  expect(f.button('New record').disabled).toBe(true);
+  await f.click(f.button('New record'));expect(f.create).not.toHaveBeenCalled();
+  await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,canCreate:false,createPending:false};});
+  expect(labels()).toEqual(['New grouped record','Actions']);
+  await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,canCreate:true};});
+  expect(labels()).toEqual(['New record','New grouped record','Actions']);
   expect(f.button('New grouped record').disabled).toBe(true);
   await f.click(f.button('New record'));expect(f.create).toHaveBeenCalledTimes(1);
   await f.click(f.button('Actions'));expect(document.querySelector('.forge-toolbar-export-submenu')).toBeTruthy();

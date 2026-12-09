@@ -99,6 +99,7 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
     .filter(operation => operation && (operation.handler || operation.dialogId));
   const primaryCandidate = byId.get(operationToolbar?.primary);
   const primary = primaryCandidate && (primaryCandidate.handler || primaryCandidate.dialogId) ? primaryCandidate : null;
+  const primaryState = primary && operationState(primary);
   const drawer = useTableActionDrawer();
   const drawerFeedbackTarget = drawer?.feedbackTarget;
   const review = operationToolbar?.editReview;
@@ -116,8 +117,8 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
   const menuItems = operationToolbar?.menu?.menuItems;
   const hasMenuItems = Array.isArray(menuItems) && menuItems.length > 0;
   const operationMenuDisabled = !hasMenuItems && !menuOperations.some(operation => operationState(operation).visible);
-  const groupedActions = (exportState, renderItems) => operationToolbar && (primary || hasMenuItems || menuOperations.length > 0 || exportState) ? <div className="forge-editable-collection__operation-bar forge-editable-collection__operation-menu">
-    {primary && <Button intent="primary" className="forge-toolbar-action" disabled={operationState(primary).disabled} onClick={() => invoke(primary)}>{primary.label || primary.id}</Button>}
+  const groupedActions = (exportState, renderItems) => operationToolbar && (primaryState?.visible || hasMenuItems || menuOperations.length > 0 || exportState) ? <div className="forge-editable-collection__operation-bar forge-editable-collection__operation-menu">
+    {primaryState?.visible && <Button intent="primary" className="forge-toolbar-action" disabled={primaryState.disabled} onClick={() => invoke(primary)}>{primary.label || primary.id}</Button>}
     {renderItems?.()}
     {(hasMenuItems || !!menuOperations.length || !!exportState) && <RegisteredPopover
       context={dataContext} item={{id:`${container.id}-operations`,type:'menu',label:operationToolbar.menu.label || 'Actions'}}
