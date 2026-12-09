@@ -8,6 +8,7 @@ export default defineConfig({
       'src/components/reviewedScope.render.test.jsx',
       'src/packs/blueprint/fileReceiptSelection.render.test.jsx',
       'src/packs/blueprint/SearchableLookup.render.test.jsx',
+      'src/packs/blueprint/currencyMoneyEditing.render.test.jsx',
       'src/components/Chart.zeroCategories.render.test.jsx',
       'src/components/table/Basic.listPage.render.test.jsx',
       'src/components/table/TableThemeOverrides.render.test.jsx',
