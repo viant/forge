@@ -105,3 +105,28 @@ it.each(['legacy', 'document'])('renders authored sign colors in %s charts and r
         await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals();
     }
 });
+
+
+it.each(['bar','line','composed'])('binds existing annotations to the native %s axes',async type=>{
+    globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+    const previousResizeObserver=globalThis.ResizeObserver;
+    globalThis.ResizeObserver=class{observe(){}disconnect(){}};
+    vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({measureText:text=>({width:String(text).length*6})});
+    vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(640);
+    vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(320);
+    const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+    const horizontal=type==='horizontal_bar';
+    const context={signals:{collection:{value:[{category:'A',amount:5},{category:'B',amount:8}]},control:{value:{}},metrics:{value:{}},windowForm:{value:{}}}};
+    const chart={type,appearance:'document',animation:false,xAxis:{dataKey:'category'},
+        series:{values:[{value:'amount',name:'Amount',type:type==='line'?'line':'bar'}]},
+        annotations:{referenceLines:[{axis:horizontal?'x':'y',value:6,label:'Plan',lineStyle:'dashed'}],
+            bands:[{axis:horizontal?'x':'y',from:4,to:7,label:'Expected range'}],
+            notes:[{x:horizontal?5:'A',y:horizontal?'A':5,label:'Observation'}]}};
+    try{
+        await act(async()=>root.render(<Chart container={{id:`annotations-${type}`,chart}} context={context} embedded/>));
+        expect(host.querySelector('.recharts-reference-line-line')).toBeTruthy();
+        expect(host.querySelector('.recharts-reference-area-rect')).toBeTruthy();
+        expect(host.querySelector('.recharts-reference-dot-dot')).toBeTruthy();
+        expect(host.textContent).toContain('Plan');
+    }finally{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();globalThis.ResizeObserver=previousResizeObserver;}
+});

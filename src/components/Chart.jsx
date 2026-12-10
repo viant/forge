@@ -318,7 +318,7 @@ export function formatChartTableCell(value, meta = {}, resolvedTickFormat = '', 
     return formatValueByFormat(value, meta.format);
 }
 
-function DocumentChartTable({rows, columnMeta, widths, tickFormat, tickValueMode}) {
+function DocumentChartTable({rows, columnMeta, widths, tickFormat, tickValueMode, control}) {
     // Dashboard tables resolve dotted paths. Keep chart fields flat and stable across column changes.
     const fieldKeys = columnMeta.map(({key}) => key.replaceAll('%', '%25').replaceAll('.', '%2E'));
     const columns = columnMeta.map((meta, index) => {
@@ -342,7 +342,7 @@ function DocumentChartTable({rows, columnMeta, widths, tickFormat, tickValueMode
 
     return <DashboardTableContent
         container={{tablePresentation:{variant:'document'}, dashboard:{table:{columns, density:'compact'}}}}
-        context={{signals:{collection:{value:collection}}}}
+        context={{signals:{collection:{value:collection},control:{value:control}}}}
         formatValue={(value, format) => format === 'date' && tickFormat
             ? formatChartXAxisValue(value, tickFormat, tickValueMode)
             : formatChartDisplayValue(value, format)}
@@ -460,7 +460,7 @@ function buildAnnotationLabel(label = "", color = "", embedded = false, position
     };
 }
 
-function buildRuntimeChartAnnotationElements(annotations = [], { embedded = false } = {}) {
+function buildRuntimeChartAnnotationElements(annotations = [], { embedded = false, yAxisId = 0 } = {}) {
     const background = [];
     const foreground = [];
 
@@ -472,8 +472,8 @@ function buildRuntimeChartAnnotationElements(annotations = [], { embedded = fals
 
         if (annotation?.kind === "band") {
             const commonProps = {
-                key,
                 ifOverflow: "extendDomain",
+                yAxisId,
                 fill: color,
                 fillOpacity: annotation?.opacity ?? 0.12,
                 stroke: color,
@@ -482,8 +482,8 @@ function buildRuntimeChartAnnotationElements(annotations = [], { embedded = fals
             };
             background.push(
                 annotation?.axis === "y"
-                    ? <ReferenceArea {...commonProps} y1={annotation.from} y2={annotation.to} />
-                    : <ReferenceArea {...commonProps} x1={annotation.from} x2={annotation.to} />,
+                    ? <ReferenceArea key={key} {...commonProps} y1={annotation.from} y2={annotation.to} />
+                    : <ReferenceArea key={key} {...commonProps} x1={annotation.from} x2={annotation.to} />,
             );
             return;
         }
@@ -493,6 +493,7 @@ function buildRuntimeChartAnnotationElements(annotations = [], { embedded = fals
                 <ReferenceDot
                     key={key}
                     ifOverflow="extendDomain"
+                    yAxisId={yAxisId}
                     x={annotation.x}
                     y={annotation.y}
                     r={embedded ? 4 : 5}
@@ -507,8 +508,8 @@ function buildRuntimeChartAnnotationElements(annotations = [], { embedded = fals
 
         const label = buildAnnotationLabel(annotation?.label, color, embedded, annotation?.position || "end");
         const commonLineProps = {
-            key,
             ifOverflow: "extendDomain",
+            yAxisId,
             stroke: color,
             strokeWidth: embedded ? 1.5 : 2,
             strokeDasharray: dash || undefined,
@@ -516,11 +517,11 @@ function buildRuntimeChartAnnotationElements(annotations = [], { embedded = fals
             label,
         };
         if (annotation?.kind === "verticalMarker" || (annotation?.kind === "referenceLine" && annotation?.axis === "x")) {
-            foreground.push(<ReferenceLine {...commonLineProps} x={annotation?.value} />);
+            foreground.push(<ReferenceLine key={key} {...commonLineProps} x={annotation?.value} />);
             return;
         }
         if (annotation?.kind === "referenceLine" && annotation?.axis === "y") {
-            foreground.push(<ReferenceLine {...commonLineProps} y={annotation?.value} />);
+            foreground.push(<ReferenceLine key={key} {...commonLineProps} y={annotation?.value} />);
         }
     });
 
@@ -1112,8 +1113,8 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
     };
 
     const resolvedChartAnnotations = React.useMemo(() => (
-        buildRuntimeChartAnnotationElements(normalizeChartAnnotations(chart), { embedded })
-    ), [chart, embedded]);
+        buildRuntimeChartAnnotationElements(normalizeChartAnnotations(chart), { embedded, yAxisId: isHorizontalBar ? 0 : 'left' })
+    ), [chart, embedded, isHorizontalBar]);
 
     const configuredBarSize = documentAppearance ? (isHorizontalBar ? documentStyle.barSize : documentStyle.columnSize) : typeof chart?.barSize === "number" && Number.isFinite(chart.barSize) && chart.barSize > 0 ? chart.barSize : undefined;
     const chartPointIdentity = (seriesKey, row) => ({
@@ -1754,10 +1755,10 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
     // Specialized charts retain their own empty axes, controls and config errors.
     const hasSpecializedEmptyState = type === "heatmap" || type === "category-range"
         || type === "two-set-overlap" || isScenarioType(type);
-    const showEmptyChartState = viewMode === "chart" && showEmptyDataMessage
+    const showEmptyChartState = showEmptyDataMessage
         && !chartErrorMessage && !centerState.error && !centerState.resolved && !hasSpecializedEmptyState;
     const chartCanRenderViewport = chartSize.width > 0 && chartSize.height > 0;
-    const renderView = (panel) => viewSwitchEnabled && documentAppearance && showSeriesSelectionControls ? (
+    const renderView = (panel) => viewSwitchEnabled && (!embedded || documentAppearance) && showSeriesSelectionControls ? (
         <div role="group" aria-label="Chart view">
             <Tabs id={chartViewId} className="forge-segmented-tabs" animate={false}
                 selectedTabId={viewMode} onChange={setViewMode}>
@@ -1780,12 +1781,9 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
             aria-busy={effectiveLoading || undefined}
         >
             {sectionTitle && <Typography as="h2" typeRole="heading" className="forge-chart-document__section-title">{sectionTitle}</Typography>}
-            {sharedDocumentChart && showChartSkeleton && viewMode === "chart" && <ChartLegend pending entries={chartLegendPlaceholders(chart, seriesToggleOptions.map(option=>({...option,key:option.value})))}/>}
-            {documentAppearance && !smallMultiples && !showEmptyChartState && chart.showLegend !== false && availableDataKeys.length > 1 && <div className="forge-chart-document-legend" aria-label="Chart series">
-                {seriesToggleOptions.map(option => <button key={option.value} type="button" aria-pressed={selectedDataKeys.includes(option.value)} onClick={() => interactiveLegendSelection ? emitLegendSelection({dataKey:option.value,value:option.label}) : handleDataKeySelect(option.value)}>
-                    <span aria-hidden="true" style={{background:option.color}}/>{option.label}
-                </button>)}
-            </div>}
+            {sharedDocumentChart && showChartSkeleton && <ChartLegend pending entries={chartLegendPlaceholders(chart, seriesToggleOptions.map(option=>({...option,key:option.value})))}/>}
+            {showDocumentSeriesLegend && !showEmptyDataMessage && !chartErrorMessage && !centerState.error && !showChartSkeleton && <ChartLegend label="Chart series"
+                entries={seriesToggleOptions.filter(option => selectedDataKeys.includes(option.value)).map(option => ({...option,key:option.value}))}/>}
             {(!embedded || documentAppearance) && chart.metricSelection ? (
                 <div className="forge-chart-metric-selectors" role="group" aria-label="Trend metrics">
                     {(chart.type === "horizontal_bar" ? [["primaryField", "Primary metric"]] : [["primaryField", "Primary metric"], ["secondaryField", "Secondary metric"]]).map(([field, label]) => {
@@ -1872,23 +1870,18 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                             ))}
                         </RadioGroup>
                     ) : null}
-                    {(controlsVisible || !documentAppearance) && <div className={documentAppearance ? 'forge-chart-document-toolbar' : undefined} style={documentAppearance ? undefined : {display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8, flexWrap: "wrap"}}>
-                        {viewSwitchEnabled && !documentAppearance && <div style={{display: "flex", gap: 6}}>
-                            <ChartActionButton active={viewMode === "chart"} onClick={() => setViewMode("chart")}>
-                                Chart
-                            </ChartActionButton>
-                            <ChartActionButton active={viewMode === "table"} onClick={() => setViewMode("table")}>
-                                Table
-                            </ChartActionButton>
+                    {controlsVisible && <div className={documentAppearance ? 'forge-chart-document-toolbar' : undefined} style={documentAppearance ? undefined : {display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, marginTop: 8, flexWrap: "wrap"}}>
+                        {controlsVisible && <div className="forge-chart-view-controls" data-forge-chart-view={viewMode}>
+                            <div data-forge-chart-control-view="chart" aria-hidden={viewMode !== 'chart' || undefined}
+                                inert={viewMode !== 'chart' ? '' : undefined}>
+                                {renderSeriesSelectionControls({compact: true})}
+                            </div>
+                            <div data-forge-chart-control-view="table" aria-hidden={viewMode !== 'table' || undefined}
+                                inert={viewMode !== 'table' ? '' : undefined} style={{display: "flex", gap: 6}}>
+                                <ChartActionButton documentAppearance={documentAppearance} onClick={() => setShowColumnDialog(true)}>Columns</ChartActionButton>
+                                <ChartActionButton documentAppearance={documentAppearance} onClick={downloadCsv}>CSV</ChartActionButton>
+                            </div>
                         </div>}
-                        {controlsVisible && (viewMode === "chart"
-                            ? renderSeriesSelectionControls({compact: true})
-                            : (
-                                <div style={{display: "flex", gap: 6}}>
-                                    <ChartActionButton documentAppearance={documentAppearance} onClick={() => setShowColumnDialog(true)}>Columns</ChartActionButton>
-                                    <ChartActionButton documentAppearance={documentAppearance} onClick={downloadCsv}>CSV</ChartActionButton>
-                                </div>
-                            ))}
                     </div>}
                 </>
             ) : null}
@@ -1899,8 +1892,10 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
             {renderView(showEmptyChartState ? (
                 <ChartEmptyState chart={chart} description={emptyChartMessage}
                     minHeight={normalizeChartExtent(chart.emptyHeight, undefined)} />
-            ) : viewMode === "chart" ? (
-                <div ref={setChartViewport} data-forge-part="chart-viewport" style={chartViewportStyle}>
+            ) : (
+                <div className="forge-chart-view" data-forge-chart-view={viewMode}>
+                <div ref={setChartViewport} data-forge-part="chart-viewport" style={chartViewportStyle}
+                    aria-hidden={viewMode === 'table' || undefined} inert={viewMode === 'table' ? '' : undefined}>
                     {effectiveLoading && !staleWhileLoading && !showResolvedEmptyStateWhileLoading && !error ? (sharedDocumentChart ? <ChartSkeleton chart={chart} height={resolvedMinHeight || resolvedHeight}/> : (
                         <div
                             style={{
@@ -2023,10 +2018,12 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                         </ResponsiveContainer>
                     ) : null}
                 </div>
-            ) : documentAppearance ? (
-                <DocumentChartTable rows={chartData} columnMeta={tableColumnMeta} widths={columnWidths}
-                    tickFormat={resolvedTickFormat} tickValueMode={resolvedTickValueMode}/>
-            ) : (
+                {viewMode === 'table' && !chartErrorMessage && <div className="forge-chart-table-viewport">
+                {documentAppearance ? (
+                    <DocumentChartTable rows={chartData} columnMeta={tableColumnMeta}
+                        widths={Object.fromEntries(visibleColumns.map((key,index) => [key,tableColumnWidths[index]]))}
+                        control={{loading:showChartSkeleton,error}} tickFormat={resolvedTickFormat} tickValueMode={resolvedTickValueMode}/>
+                ) : (
                 <div className="forge-chart-table-scroll">
                     <table className="forge-chart-table" style={{minWidth: resolveChartTableMinWidth(tableColumnWidths)}}>
                         <colgroup>
@@ -2054,6 +2051,9 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                             ))}
                         </tbody>
                     </table>
+                </div>
+                )}
+                </div>}
                 </div>
             ))}
 

@@ -80,7 +80,7 @@ Keep host token exports and font assets with their owner.
 ## Local component documentation
 
 `design-system-2-library.html` is the shared library entry point. It contains
-105 examples across the retained reference components and Forge-specific
+106 examples across the retained reference components and Forge-specific
 components and patterns. Open Searchable Dropdown as a field or choose In a
 prompt to review the inline trigger. This is a
 local review website; building it does not publish a site, a package, or a theme.
@@ -91,7 +91,11 @@ owner, documented variants and states, anatomy, usage, practices to avoid,
 interaction behavior, keyboard behavior, responsive behavior and semantic roles.
 `CatalogExamples.jsx` uses the actual existing Forge/Blueprint components or
 explicitly identified semantic HTML compositions. Compositions are not new
-public component exports. The component page includes a live playground,
+public component exports. Dashboard composes the native sections, KPI metrics,
+mixed-series Chart with its spend bars, plan line and Chart/Table access, sortable Report
+Table, date range control, progress, statuses, Banner and review actions. Its
+responsive layout and illustrative local callbacks do not branch on a theme.
+The component page includes a live playground,
 variant and state examples, source, documentation and resolved theme values.
 Chat Layout links to the composer, messages, report and form examples, and
 to the list, tabs and count badge used by the starter browser. Chat Composer

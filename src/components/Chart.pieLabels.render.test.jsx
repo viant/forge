@@ -30,7 +30,7 @@ it.each(['pie', 'donut'])('omits rounded-zero %s labels and leaders while preser
         expect(host.querySelectorAll('.recharts-pie-label-line')).toHaveLength(2);
         expect(host.textContent).toContain('Small A');
         expect(host.textContent).toContain('Small B');
-        const table = [...host.querySelectorAll('button')].find(button => button.textContent === 'Table');
+        const table = [...host.querySelectorAll('[role="tab"]')].find(button => button.textContent === 'Table');
         await act(async () => table.click());
         const tableRows = [...host.querySelectorAll('.forge-chart-table tbody tr')];
         expect(tableRows).toHaveLength(4);

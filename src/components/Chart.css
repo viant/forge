@@ -113,6 +113,34 @@
     gap:var(--forge-spacing-2,8px);
 }
 .forge-chart-document .forge-document-table-wrap { max-block-size:300px; }
+/* Both views share the live plot's layout, including content-sized charts.
+   Its existing ResizeObserver still measures the plot while the table is shown;
+   native table wrappers own scrolling without a second viewport height. */
+.forge-chart-view-controls { display:grid; min-inline-size:0; }
+.forge-chart-view-controls > [data-forge-chart-control-view] { grid-area:1/1; }
+.forge-chart-view-controls[data-forge-chart-view="chart"] > [data-forge-chart-control-view="table"],
+.forge-chart-view-controls[data-forge-chart-view="table"] > [data-forge-chart-control-view="chart"] { visibility:hidden; pointer-events:none; }
+.forge-chart-view { position:relative; min-inline-size:0; }
+.forge-chart-view[data-forge-chart-view="table"] > [data-forge-part="chart-viewport"] {
+    opacity:0;
+    pointer-events:none;
+}
+.forge-chart-table-viewport { position:absolute; inset:0; display:flex; flex-direction:column; min-block-size:0; }
+.forge-chart-table-viewport > :is(.forge-chart-table-scroll,.forge-dashboard-table-wrap.forge-document-table-wrap) {
+    box-sizing:border-box;
+    flex:1 1 auto;
+    min-block-size:0;
+    block-size:100%;
+    max-block-size:100%;
+    margin:0;
+}
+@media print {
+    .forge-chart-view[data-forge-chart-view="table"] > [data-forge-part="chart-viewport"] { display:none; }
+    .forge-chart-table-viewport { position:static; }
+    .forge-chart-table-viewport > :is(.forge-chart-table-scroll,.forge-dashboard-table-wrap.forge-document-table-wrap) {
+        flex:none; block-size:auto; max-block-size:none; overflow:visible;
+    }
+}
 .forge-chart-document .forge-document-table-wrap .forge-document-table th { position:sticky; inset-block-start:0; z-index:1; }
 .forge-chart-document .recharts-cartesian-axis-tick text { line-height:var(--forge-chart-axis-line-height,var(--forge-type-small-line-height,18px)); }
 .forge-chart-document .recharts-default-tooltip {
@@ -123,9 +151,6 @@
     letter-spacing:var(--forge-type-caption-letter-spacing,0em);
 }
 .forge-chart-document-legend { display:flex; flex-wrap:wrap; gap:var(--forge-spacing-2,8px) var(--forge-chart-legend-gap,20px); order:2; margin-top:var(--forge-chart-legend-inset,10px); }
-.forge-chart-document-legend button { display:inline-flex; align-items:center; gap:var(--forge-chart-legend-marker-gap,7px); border:0; padding:var(--forge-spacing-1,4px) 0; background:transparent; color:var(--forge-chart-text-muted,var(--forge-text-muted)); font-family:var(--forge-type-caption-family,var(--forge-font-family)); font-size:var(--forge-type-caption-size,11px); font-weight:var(--forge-type-caption-weight,400); line-height:var(--forge-type-caption-line-height,16px); letter-spacing:var(--forge-type-caption-letter-spacing,0em); cursor:pointer; }
-.forge-chart-document-legend button[aria-pressed=false] { opacity:var(--forge-disabled-opacity,.5); }
-.forge-chart-document-legend button > span { width:var(--forge-chart-legend-marker-size,9px); height:var(--forge-chart-legend-marker-size,9px); border-radius:var(--forge-chart-legend-marker-radius,2px); flex-shrink:0; }
 .forge-chart-document :is(button,.recharts-wrapper):focus-visible { outline:var(--forge-focus-width,2px) solid var(--forge-focus-color,currentColor); outline-offset:var(--forge-focus-offset,2px); }
 .forge-chart-document [data-forge-chart-point] { cursor:pointer; }
 .forge-chart-document [data-forge-chart-point]:focus-visible { outline:var(--forge-focus-width,2px) solid var(--forge-focus-color,currentColor); outline-offset:var(--forge-focus-offset,2px); }
@@ -165,12 +190,11 @@
     .forge-chart-comparisons li > :is(div,button) { grid-template-columns:minmax(0,1fr) fit-content(50%); gap:var(--forge-spacing-2,8px) var(--forge-spacing-3,12px); }
     .forge-chart-comparison-track { grid-column:1/-1; grid-row:2; }
 }
-@media(pointer:coarse) { .forge-chart-document-legend button,.forge-chart-comparisons button { min-height:44px; } }
+@media(pointer:coarse) { .forge-chart-comparisons button { min-height:44px; } }
 
 /* Design System 2.0 appearance is opt-in; other profiles retain their recipes. */
 :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) [data-dashboard-chart-id] :is(.recharts-legend-item-text,.recharts-tooltip-item){color:var(--forge-chart-text,var(--forge-text))!important}
 :is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) [data-dashboard-chart-id] .recharts-pie-label-text{fill:var(--forge-chart-text,var(--forge-text))}
-:is(.agently-workspace[data-forge-component-system="shared"],.agently-application[data-agently-component-system="shared"]) .forge-chart-document-legend button{font-family:var(--forge-type-small-family,var(--forge-font-family));font-size:var(--forge-type-small-size,12px);font-weight:var(--forge-type-small-weight,400);line-height:var(--forge-type-small-line-height,18px);letter-spacing:var(--forge-type-small-letter-spacing,0em)}
 
 /* Report sections reuse the native Chart/Table tabs and its existing state.
    Grid aligns the native tab list with the section title; panels stay native. */

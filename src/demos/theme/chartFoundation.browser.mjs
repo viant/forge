@@ -18,12 +18,11 @@ export async function verifyChartFoundation(page,{expectedFont}={}) {
     for (const id of ['horizontal_bar','funnel_bar']) assert.equal(await example(id).locator('.forge-chart-comparisons li').count(),3);
     const comparison=example('horizontal_bar');
     assert.match(await comparison.textContent(),/22,000\.75/,'Comparison values retain cents');
-    const legend=line.getByRole('button',{name:'Primary',exact:true});
-    await legend.press('Space');
-    assert.equal(await legend.getAttribute('aria-pressed'),'false');
-    await page.waitForFunction(()=>document.querySelectorAll('[data-chart-example="line"] .recharts-line-curve').length===1);
-    await legend.press('Space');
-    assert.equal(await legend.getAttribute('aria-pressed'),'true');
+    const legend=line.getByRole('group',{name:'Chart series',exact:true});
+    assert.equal(await legend.locator('button,input,a,[tabindex],[aria-pressed]').count(),0,'Document legends are read-only');
+    assert.deepEqual(await legend.locator('.forge-chart-legend-text').allTextContents(),['Primary','Secondary']);
+    await legend.locator('.forge-chart-legend-label').first().click();
+    assert.equal(await line.locator('.recharts-line-curve').count(),2,'Reading a legend does not hide a series');
     const row=comparison.locator('li button').first();
     await row.focus();
     assert.equal(await row.evaluate(node=>getComputedStyle(node).outlineStyle),'solid');
