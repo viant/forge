@@ -714,6 +714,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         </TableActionDrawerEditor>;
         return <ListPageDrawer isOpen onClose={() => handleClose()} title={title} accessibleTitle={title}
             isCloseButtonShown={!closeDisabled} canEscapeKeyClose={!closeDisabled} canOutsideClickClose={!closeDisabled}
+            {...(dialog.properties?.drawerSize === 'wide' ? {size: 'min(560px, 100vw)'} : {})}
             className={focusClassName} portalClassName={dialog.properties?.portalClassName}>
             {drawerContent}
         </ListPageDrawer>;

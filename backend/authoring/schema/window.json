@@ -2617,6 +2617,15 @@
           "additionalProperties": {},
           "type": "object"
         },
+        "drawerSize": {
+          "type": "string"
+        },
+        "portalClassName": {
+          "type": "string"
+        },
+        "presentation": {
+          "type": "string"
+        },
         "quickFilter": {
           "$ref": "#/$defs/QuickFilterSpec"
         },
@@ -8115,7 +8124,7 @@
       "host_content.go": "f9f870afe88756eb3abd04b79cc717f60a696a5dc2501dec11ffba0f87dbc0fd",
       "json_metadata_clone.go": "baa9bde7e567774737f28b87c45a2bb145d9c5b2fadc81da3024578b17c6c09c",
       "local_state_owner.go": "987402ce2487f4b7714a3991c405aab0dda74a573d8690f8f6561d4ce020ab8f",
-      "model.go": "b7bcc089afa678ff472becdb5b6266f094da45e652e83bf73ce41bfda88aebd7",
+      "model.go": "a3035e6afafc229b81e0a3235970770b27466d0fccf7eed6eaf3b302c1c5d616",
       "mutation_preparation.go": "9f86ffd47e15ea7b0fb85fde00ec0e13e25720fa278501bf45bfd6d4e6ef5a9f",
       "mutation_readback.go": "947e63e5bb42d63420a5dbe5d0309d0b88d2722b1149565ed95a409f4e68e0b0",
       "parameter_editor.go": "a176f3b63d74714d216daf57ba5c3c3ee8e12aaf8ccf2c0ee1b663c95a657bf6",
