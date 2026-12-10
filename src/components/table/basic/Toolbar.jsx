@@ -310,6 +310,13 @@ export function DrawerFieldMenu({query, ...props}) {
     </Menu>;
 }
 
+function exportSubmenuAppearance(className) {
+    return {
+        className: ['forge-toolbar-export-submenu', className].filter(Boolean).join(' '),
+        labelElement: <UnifiedIcon name="lucide:chevron-right"/>,
+    };
+}
+
 export function ToolbarMenuItems({context, items, owner, close, hasSelection, enforceGuards, disabled,
     textOnly, choose, requireSelection, returnFocus, searchTerm, invokeField}) {
     useSignals();
@@ -344,7 +351,8 @@ export function ToolbarMenuItems({context, items, owner, close, hasSelection, en
         if (hasChildren) {
             const popoverProps = toolbarSubmenuPopover();
             if (events?.onOpen) popoverProps.onOpening = events.onOpen;
-            return <AnchoredSubmenu key={id} text={label} icon={icon} className={item.className} title={item.tooltip || label}
+            const appearance = item.appearance === 'export' ? exportSubmenuAppearance(item.className) : {className: item.className};
+            return <AnchoredSubmenu key={id} text={label} icon={icon} {...appearance} title={item.tooltip || label}
                 openOnClick disabled={unavailable} popoverProps={popoverProps}
                 submenuProps={{className: 'forge-toolbar-select-menu', 'aria-label': `${label} menu`}}>
                 <ToolbarMenuItems context={context} items={item.menuItems} owner={id} close={close}
@@ -376,8 +384,8 @@ export function ToolbarMenuItems({context, items, owner, close, hasSelection, en
 // Both authored Actions menus and editable operation menus use the same exporter.
 export function TableExportSubmenu({context, exportState, close}) {
     const popoverProps = toolbarSubmenuPopover();
-    return <MenuItem className="forge-toolbar-export-submenu" text={exportState.item.label || 'Export'}
-        labelElement={<UnifiedIcon name="lucide:chevron-right"/>} disabled={exportState.exportDisabled}
+    return <MenuItem {...exportSubmenuAppearance()} text={exportState.item.label || 'Export'}
+        disabled={exportState.exportDisabled}
         popoverProps={{...popoverProps,
             targetProps:{role:'menuitem',tabIndex:0,'aria-disabled':exportState.exportDisabled || undefined}}}
         submenuProps={{className:'forge-toolbar-select-menu','aria-label':`${exportState.item.label || 'Export'} formats`}}>

@@ -97,6 +97,30 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
  return {host,context,create,upload,save,prepare,writes,reads,dialog,button,item,click,select,settle,close:async()=>{await settle(()=>root.unmount());host.remove();removeSignalsForKey(windowId);}};
 }
 
+it.each([['design-system-2', 'light'], ['design-system-2', 'dark'], ['sample-brand', 'dark']])(
+ 'uses the native Export chevron for a producer-owned task (%s, %s)', async (theme, mode) => {
+  const f = await fixture(theme, mode, {withExport: true, commonDefinition: true, authoredSecondary: true, menuItems: [{
+   id: 'scheduledExport', label: 'Scheduled export', appearance: 'export',
+   menuItems: [{id: 'scheduledCsv', label: 'Schedule CSV', on: [{event: 'onClick', handler: 'example.save'}]}],
+  }]});
+  try {
+   await f.click(f.button('Actions'));
+   const authored = document.querySelector('[role="menuitem"][aria-label="Scheduled export"]');
+   expect(authored).toBeTruthy();
+   const authoredChevron = authored.querySelector('.bp6-menu-item-label svg');
+   const nativeChevron = [...document.querySelectorAll('.forge-toolbar-export-submenu .bp6-menu-item-label svg')]
+    .find(chevron => chevron !== authoredChevron);
+   expect(authoredChevron.closest('.forge-toolbar-export-submenu')).toBeTruthy();
+   expect(nativeChevron).toBeTruthy();
+   expect(authoredChevron.outerHTML).toBe(nativeChevron.outerHTML);
+   await f.settle(() => authored.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true})));
+   await f.click(f.item('Schedule CSV'));
+   expect(f.save).toHaveBeenCalledTimes(1);
+  } finally {
+   await f.close();
+  }
+ });
+
 it.each([['baseline','light'],['sample-brand','dark']])('shares nested menu actions with operations and export (%s, %s)', async (theme, mode) => {
  const menuItems = [{
   id: 'bulk', label: 'Edit fields', className: 'forge-toolbar-submenu--text-only', icon: 'edit', requiresSelection: true,

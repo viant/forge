@@ -350,6 +350,9 @@ exporter, which remains mounted when the menus close. The producer-bound
 heading period updates its original field and invokes its change callback once.
 Editable collection Actions use the same exporter and preserve native
 permissions, selection limits, row-writability checks and pending edit review.
+For an authored Export submenu with producer-owned commands, set
+`appearance: export` on its parent menu item. It shares the native Export
+chevron. Its nested commands continue to run their declared handlers.
 
 DS2 row-mutation buttons use the shared Icon renderer, including pressed and
 unpressed watch icons. Native `aria-pressed`, disabled and pending state remain
