@@ -69,7 +69,7 @@ it('switches horizontal primary metrics, formats its value axis and preserves ta
    if(field==='rate')expect(labels.every(label=>label.endsWith('%'))).toBe(true);
    if(field==='amount')expect(labels.some(label=>label.includes('$'))).toBe(true);
   }
-  await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Table').click());
+  await act(async()=>[...host.querySelectorAll('[role="tab"]')].find(button=>button.textContent==='Table').click());
   expect([...host.querySelectorAll('th')].map(node=>node.textContent)).toEqual(['Date','Amount']);
   expect(host.querySelector('table').textContent).toContain('$10.00');
  }finally{await act(async()=>root.unmount());host.remove();width.mockRestore();height.mockRestore();}
@@ -82,15 +82,18 @@ it('gates chart/table switching independently and returns to chart when disabled
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  const container={id:'switch-gate',dataSourceRef:'daily',chart:{type:'line',xAxis:{dataKey:'day'},series:{values:[{value:'count',label:'Count'}]}}};
  const context={identity:{dataSourceRef:'daily'},signals:{collection:{value:[{day:12345,count:12000},{day:'two',count:2000}]},control:{value:{}},metrics:{value:{}},windowForm:{value:{}}}};
- const render=async(allowTableSwitch,showControls=true,appearance)=>act(async()=>root.render(<Chart
-  container={{...container,chart:{...container.chart,appearance}}} context={context} allowTableSwitch={allowTableSwitch} showControls={showControls}/>));
- const button=name=>[...host.querySelectorAll('button')].find(b=>b.textContent===name);
+ const render=async(allowTableSwitch,showControls=true,appearance,embedded=false)=>act(async()=>root.render(<Chart
+  container={{...container,chart:{...container.chart,appearance}}} context={context} embedded={embedded} allowTableSwitch={allowTableSwitch} showControls={showControls}/>));
+ const viewTab=name=>[...host.querySelectorAll('[role="tab"]')].find(b=>b.textContent===name);
  try{
-  await render(false);expect(button('Table')).toBeUndefined();
-  await render(true,false);expect(button('Table')).toBeTruthy();
-  await act(async()=>button('Table').click());expect(host.querySelector('.forge-chart-table')).toBeTruthy();
-  await render(false,false);expect(button('Table')).toBeUndefined();expect(host.querySelector('table')).toBeNull();
-  await render(true,false,'document');
+  await render(false);expect(viewTab('Table')).toBeUndefined();
+  await render(true,false);expect(viewTab('Table')).toBeTruthy();
+  await act(async()=>viewTab('Table').click());expect(host.querySelector('.forge-chart-table')).toBeTruthy();
+  expect(host.querySelector('[data-forge-part="chart-viewport"]').getAttribute('aria-hidden')).toBe('true');
+  expect(host.querySelector('[data-forge-part="chart-viewport"]').hasAttribute('inert')).toBe(true);
+  await render(false,false);expect(viewTab('Table')).toBeUndefined();expect(host.querySelector('table')).toBeNull();
+  await render(true,false,undefined,true);expect(viewTab('Table')).toBeUndefined();
+  await render(true,false,'document',true);
   const tab = name => [...host.querySelectorAll('[role="tab"]')].find(node => node.textContent === name);
   const currentPanel = () => host.querySelector('[role="tabpanel"][aria-hidden="false"]');
   expect(tab('Chart').getAttribute('aria-selected')).toBe('true');

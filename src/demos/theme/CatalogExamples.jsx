@@ -47,6 +47,7 @@ import {DashboardEditableTable} from '../../components/dashboard/DashboardBlocks
 import {ChartExample,chartExamples} from './ChartSpecimen.jsx';
 import MetricsSpecimen from './MetricsSpecimen.jsx';
 import {DocumentFormExample, AnalyticalReportExample, ComparisonLayoutExample} from './PatternExamples.jsx';
+import DashboardExample from './DashboardExample.jsx';
 import FullScreenExample from './FullScreenExample.jsx';
 import ListPageSpecimen from './ListPageSpecimen.jsx';
 import BasicTableSpecimen,{tableEditorStates} from './BasicTableSpecimen.jsx';
@@ -856,6 +857,7 @@ export default function CatalogExample({spec,variant=spec.variants[0],state='Def
     }
     if(id==='metrics')return <MetricsSpecimen variant={variant} state={state}/>;
     if(id==='full-screen')return <FullScreenExample variant={variant} state={state} thumbnail={thumbnail}/>;
+    if(id==='dashboard')return <DashboardExample thumbnail={thumbnail} state={state}/>;
     if(id==='document-form')return <DocumentFormExample variant={variant} thumbnail={thumbnail}/>;
     if(id==='analytical-report')return <AnalyticalReportExample variant={variant} thumbnail={thumbnail}/>;
     if(id==='comparison-layout')return <ComparisonLayoutExample variant={variant} thumbnail={thumbnail}/>;

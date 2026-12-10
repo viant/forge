@@ -54,7 +54,7 @@ it.each([
             expect(rows.map(row => row.spend)).toEqual([5, 7, 9]);
             expect(host.textContent).not.toContain('Beacon');
         }
-        const tableButton = [...host.querySelectorAll('button')].find(button => button.textContent === 'Table');
+        const tableButton = [...host.querySelectorAll('[role="tab"]')].find(button => button.textContent === 'Table');
         await act(async () => tableButton.click());
         const tableRows = [...host.querySelectorAll('.forge-chart-table tbody tr')];
         expect(tableRows).toHaveLength(1);

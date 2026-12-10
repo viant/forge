@@ -255,6 +255,68 @@ phone/tablet/desktop form-factor contract and the shared roles for touch
 targets, page gutters, section gaps and content width. Components use those
 roles with container-aware CSS. Hosts can use the same roles in their own
 responsive compositions.
+### Dashboard composition pattern
+
+`SampleDashboard` is exported from `forge/patterns` for explicitly illustrative
+application overviews. The catalog forwards to this same implementation; never
+copy its component tree into a host. Its invented portfolio, sample actions and
+visible sample disclosure are intentional. It does not read account data,
+authorize records or represent live performance. Consumers needing real metrics
+must supply their producer-owned data through the existing native components;
+do not infer business data in the host or remove the sample disclosure.
+
+The catalog’s **Patterns / Dashboard** is a composition recipe using the existing
+`AccessibleSection`, `ReportRuntime` KPI, `Chart`, `DashboardTableContent`,
+`ProgressBar` inline appearance, `StatusChip`, `Button`, `SelectControl` and
+`DateRangePresetInput`. It introduces no alternate renderer or theme behavior
+switch. Start with the reporting period and priority, then summary metrics;
+pair the spend trend with pacing, actionable records with goals, and finish
+with follow-up cards and supporting signals. The consumer owns records,
+authorization and actual destinations.
+
+Use Display for the overview, Title for the priority, Heading for analytical
+section titles, Body for explanations and Small for supporting context. Retain
+native KPI formatting and adaptive Metric values. Group summary KPI cards
+without nesting them in another card; related follow-up actions share one
+section. Use the existing DocumentPresentationContext for the standalone Chart
+so its native heading and trailing Chart/Table control keep their common layout.
+The recipe owns page rhythm and column placement, not component paint or fonts.
+Behind Plan and Critical reuse native Segmented Tabs and the existing scope;
+the native table panels stay mounted so each retains its own presentation state.
+The portfolio grid absorbs the native metric card inset using that same spacing
+role, aligning its labels with the section heading without repainting the cards.
+KPI changes use the existing secondaryTrend contract and explicit units: positive
+values consume success text, negative values consume danger text. Goal comparisons
+and gaps use those same semantic text roles without adding a badge background.
+Headerless AccessibleSection content retains its native spacing-4 top inset,
+including a Chart with its own heading and view switch. Shared Link Button has no
+inline padding or inline border width, so its text aligns with adjacent content
+in section actions, cards and table cells while retaining its vertical target.
+
+The native Chart supplies inspection, Chart/Table access, semantic series and
+a composed daily-spend bar series and planned-spend line with a named legend.
+The date control uses the library specimen’s standard presets and field width.
+Date edits stay uncommitted until the existing
+Apply action; a committed range updates observations and their aggregates
+together. Chart and Table use the same native Segmented Tabs, associated panels and
+keyboard behavior in both document and legacy presentation. Both views share the
+live plot's layout extent. The same plot stays in the layout while Table is selected,
+hidden from assistive technology and made inert; the existing size observer still
+responds to the container. This preserves fixed and content-sized chart geometry
+on resize without storing another height. The native table's existing scroll
+region keeps rows scrollable and headings visible. Printing expands its rows.
+Completed empty results reuse ChartEmptyState in either view. Live series legends
+are absent for empty results and failed reads. Loading reuses the decorative
+pending legend and native table skeleton; genuine zero values remain real data.
+The older non-document cell and dialog presentation remains compatibility scope;
+its admitted view switch now shares the same Segmented Tabs.
+The native table retains sortable headers, numeric formatting and
+its own horizontal scroll on narrow screens. Collapse the surrounding grid
+without hiding columns or changing callbacks. Shared loading, empty and error
+primitives handle asynchronous states. The example’s figures and names are
+independently invented, and review actions remain local. Source and appearance
+contracts are documented in the catalog; brand IDs never choose functionality.
+
 ### Guided results
 
 Use `GuidedResult` for an authored finding that needs structured checks and a
@@ -585,8 +647,12 @@ is capped by the theme and adapts to its category band at narrow widths.
 ChartPoint keeps one keyboard stop per series. Arrow keys/Home/End move among
 available observations; Enter/Space select. Its transparent pointer target is
 44px. Small plots translate selection back through the original parent rows,
-preserving business field bindings. Legends retain named selection/toggle
-behavior and chart data can be read with the existing Table switch. Existing
+preserving business field bindings. Document chart legends reuse ChartLegend's
+read-only named labels and swatches in both Chart and Table views. They are not
+buttons, do not toggle series or dispatch selection, and add no keyboard stops.
+Existing dedicated series controls retain selection; legends describe only the
+visible series. Unmarked non-document selection callbacks remain compatibility
+scope. Chart data can be read with the existing Table switch. Existing
 CSV and print payload behavior is retained; export styling is separate from the
 browser recipe and needs release-specific verification.
 

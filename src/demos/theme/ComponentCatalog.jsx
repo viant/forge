@@ -16,12 +16,14 @@ import tableSource from './BasicTableSpecimen.jsx?raw';
 import editReviewSource from './TableEditReviewSpecimen.jsx?raw';
 import {tableEditorStates} from './BasicTableSpecimen.jsx';
 import patternSource from './PatternExamples.jsx?raw';
+import dashboardSource from './DashboardExample.jsx?raw';
 import fullScreenSource from './FullScreenExample.jsx?raw';
 import discoverySource from './DiscoveryExamples.jsx?raw';
 import './componentCatalog.css';
 
 const kindLabel={pattern:'Pattern',component:'Existing component',recipe:'Composition recipe',gap:'Implementation gap'};
 const relatedExamplesByComponent = {
+ 'dashboard': ['metrics','charts','report-table','progress-bar','status-chip','date-range-input'],
  'chat-layout': ['chat-composer', 'chat-message', 'chat-system-message', 'analytical-report', 'document-form', 'list', 'tab-list', 'badge'],
  'chat-composer': ['chat-layout', 'searchable-dropdown', 'dropdown-menu-option', 'power-search'],
  'chat-message': ['chat-layout', 'chat-system-message', 'analytical-report'],
@@ -38,6 +40,14 @@ const relatedExamplesByComponent = {
 };
 
 const usageExamples={
+ 'dashboard':`// A composition recipe, using existing shared components.
+// See Complete source for the working local data and callbacks.
+import {AccessibleSection, Chart, Button, StatusChip, Typography} from 'forge/components';
+import {DateRangePresetInput} from 'forge/packs/blueprint';
+
+// Header and priority → summary metrics → trend/pacing →
+// actionable records/goals → follow-up cards → portfolio signals.
+// Keep business data, permissions and destinations in the consumer.`,
  'table-edit-review-bar':`import {TableEditReview} from 'forge/components';\n\n<div className="forge-list-page-review">\n  {/* Existing table content */}\n  <TableEditReview changeCount={pendingCellCount} phase={savePhase}\n    onRevert={revertEdits} onApply={applyEdits}\n    revertDisabled={revertUnavailable} applyDisabled={applyUnavailable}\n    validationMessage={validationMessage}/>\n</div>`,
  'card-rail':`import {CardRail} from 'forge/components';\n\n<CardRail heading="Resources" value={cards} totalCount={total}\n  onClick={openResource} onTagClick={applyTag} onCountClick={showAll}/>`,
  'card-rail-group':`import {CardRailGroup, FilterChips} from 'forge/components';\n\n<FilterChips aria-label="Topics" value={selected} options={topics} onChange={setSelected}/>\n<CardRailGroup value={sections} onClick={openResource}\n  onTagClick={applyTag} onCountClick={showAll}/>`,
@@ -393,10 +403,10 @@ function ComponentPage({spec,mode,initialVariant=spec.variants[0]}){
  const [tokenRef,values,bindings]=useResolvedTokens(previewTokens,mode,['button','icon-button','button-group','more-menu','toggle-button','table','table-edit-review-bar','list-page','toast','filter-chips','card-rail','card-rail-group','carousel'].includes(spec.id)?`${variant}:${state}:${iconSize}`:'');
  const source=usageExamples[spec.id];
  const relatedExamples=relatedExamplesByComponent[spec.id]?.map(findComponent) || [];
- const isDocumentPattern=['document-form','analytical-report','comparison-layout'].includes(spec.id);
+ const isDocumentPattern=['dashboard','document-form','analytical-report','comparison-layout'].includes(spec.id);
  const isDiscoveryExample=['carousel','card-rail','card-rail-group','data-state'].includes(spec.id);
  const hasWidthPreview=isDocumentPattern||isDiscoveryExample||['charts','metrics','table','table-edit-review-bar'].includes(spec.id);
- const completeSource=spec.id==='table-edit-review-bar'?editReviewSource:spec.id==='full-screen'?fullScreenSource:spec.id==='table'?tableSource:spec.id==='list-page'?listPageSource:isDiscoveryExample?discoverySource:isDocumentPattern?patternSource:exampleSource;
+ const completeSource=spec.id==='dashboard'?dashboardSource:spec.id==='table-edit-review-bar'?editReviewSource:spec.id==='full-screen'?fullScreenSource:spec.id==='table'?tableSource:spec.id==='list-page'?listPageSource:isDiscoveryExample?discoverySource:isDocumentPattern?patternSource:exampleSource;
  const previewExample=<CatalogExample key={`${spec.id}:${variant}:${state}:${iconSize}`} spec={spec} variant={variant} state={state} iconSize={iconSize}/>;
  useEffect(()=>{setVariant(initialVariant);setState('Default');setIconSize('default');setActiveTab('overview');setPreviewWidth('full');},[spec.id,initialVariant]);
  const examples=spec.variants;
