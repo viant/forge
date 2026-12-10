@@ -26,6 +26,8 @@
     position: static;
 }
 @media print {
+    .forge-scroll-area:has(> .forge-dashboard-table-wrap.forge-document-table-wrap) { overflow:visible; }
+    .forge-scroll-area:has(> .forge-dashboard-table-wrap.forge-document-table-wrap) > .forge-scroll-area__track { display:none; }
     .forge-dashboard-table-wrap.forge-document-table-wrap {
         max-block-size: none;
         overflow: visible;

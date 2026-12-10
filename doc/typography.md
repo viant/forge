@@ -274,13 +274,21 @@ pair the spend trend with pacing, actionable records with goals, and finish
 with follow-up cards and supporting signals. The consumer owns records,
 authorization and actual destinations.
 
-Use Display for the overview, Title for the priority, Heading for analytical
-section titles, Body for explanations and Small for supporting context. Retain
+Use Display for the main Today at a glance heading, Heading for analytical
+section titles, Body for explanations and Small for supporting context. Keep
+the priority description below the main heading without repeating its title. Retain
 native KPI formatting and adaptive Metric values. Group summary KPI cards
 without nesting them in another card; related follow-up actions share one
 section. Use the existing DocumentPresentationContext for the standalone Chart
 so its native heading and trailing Chart/Table control keep their common layout.
-The recipe owns page rhythm and column placement, not component paint or fonts.
+The recipe owns page rhythm, column placement and borderless section frames.
+Dashboard cards keep the shared semantic surface, radius and spacing in every
+theme; field, table and keyboard-focus borders retain their native treatment.
+The two analytical columns stretch each row to its tallest card, including the
+campaign table’s existing anchor wrapper. Chart/Table and campaign scope changes
+use the same grid flow. Stacked cards retain their natural content height; do
+not add fixed card heights or duplicate measurement state.
+All other component paint and fonts remain with the shared components.
 Behind Plan and Critical reuse native Segmented Tabs and the existing scope;
 the native table panels stay mounted so each retains its own presentation state.
 The portfolio grid absorbs the native metric card inset using that same spacing
@@ -296,6 +304,9 @@ in section actions, cards and table cells while retaining its vertical target.
 The native Chart supplies inspection, Chart/Table access, semantic series and
 a composed daily-spend bar series and planned-spend line with a named legend.
 The date control uses the library specimen’s standard presets and field width.
+The illustrative snapshot defaults to January 1–27, 2027, using the existing
+Month to date preset. The control supplies the visible period; the summary
+metrics keep their accessible region name without repeating a period heading.
 Date edits stay uncommitted until the existing
 Apply action; a committed range updates observations and their aggregates
 together. Chart and Table use the same native Segmented Tabs, associated panels and
@@ -1988,7 +1999,11 @@ shared state treatment applies to every radio widget without page-specific CSS.
 ## Overlay scroll areas in Design System 2.0
 
 Use the shared `ScrollArea` for a named region that needs draggable scrollbars
-without a reserved gutter. List Pages use this same component.
+without a reserved gutter. List Pages use this same component. Document report
+tables reuse it too, including the native Chart Table view and loading rows.
+Keep the existing viewport classes, region name, focus, row state and sticky
+headers. Chart layout still bounds the viewport to the live plot; the scrollbar
+must not reserve another row or column or change the card footprint.
 
 ```jsx
 <ScrollArea className="records-viewport" tabIndex={0} aria-label="Records">

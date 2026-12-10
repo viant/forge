@@ -4,6 +4,7 @@ import {createRoot} from 'react-dom/client';
 import {expect,it} from 'vitest';
 import {signal} from '@preact/signals-react';
 import DashboardTableContent from './DashboardTableContent.jsx';
+import {ForgeThemeProvider, ForgeThemeBoundary} from '../ThemeBoundary.jsx';
 
 it('keeps compound identity columns in source order through sorting with one frozen leading column',async()=>{
  const host=document.createElement('div');document.body.append(host);
@@ -122,7 +123,7 @@ it('shows document table loading, error and empty states without cached rows or 
   columns:[{key:'name',label:'Name'},{key:'count',label:'Count'}],quickFilter:true};
  const context={dataSource:{selectionMode:'multi'},signals:{collection,control,selection:signal({selection:[]})}};
  try {
-  await act(async()=>root.render(<DashboardTableContent container={container} context={context}/>));
+  await act(async()=>root.render(<ForgeThemeProvider themeId="example-brand" componentSystem="shared"><ForgeThemeBoundary><DashboardTableContent container={container} context={context}/></ForgeThemeBoundary></ForgeThemeProvider>));
   expect(host.querySelector('[role=status]').textContent).toBe('Loading table…');
   expect(host.querySelectorAll('tbody .table-skeleton-row')).toHaveLength(4);
   expect(host.querySelectorAll('thead th')).toHaveLength(3);
@@ -141,6 +142,12 @@ it('shows document table loading, error and empty states without cached rows or 
   await act(async()=>{collection.value=[{name:'Fresh row',count:5}];});
   expect(host.querySelector('tbody').textContent).toContain('Fresh row');
   expect(host.querySelector('tbody input[type=checkbox]')).not.toBeNull();
+  const viewport=host.querySelector('.forge-scroll-area__viewport');
+  expect(viewport.querySelector('tbody').textContent).toContain('Fresh row');
+  expect(viewport.parentElement.querySelectorAll('[data-forge-scrollbar]')).toHaveLength(2);
+  await act(async()=>root.render(<DashboardTableContent container={container} context={context}/>));
+  expect(host.querySelector('.forge-scroll-area')).toBeNull();
+  expect(host.querySelector('tbody').textContent).toContain('Fresh row');
  } finally {
   await act(async()=>root.unmount());
   host.remove();

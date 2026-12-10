@@ -21,15 +21,15 @@ import './sampleDashboard.css';
 // Independently invented catalog data. No product reader, customer record,
 // account permission or live save is used by this composition example.
 const dailyPlan = 160000;
-const snapshotDate = new Date('2026-11-30T12:00:00Z');
-const dailyAmounts = [151, 158, 163, 154, 123, 118, 159, 166, 169, 171, 155, 130, 125, 160, 172, 176, 113, 141, 132, 138, 189, 174, 170, 168, 152, 135, 129, 162, 170, 98];
+const snapshotDate = new Date('2027-01-27T12:00:00Z');
+const dailyAmounts = [151, 158, 163, 154, 123, 118, 159, 166, 169, 171, 155, 130, 125, 160, 172, 176, 113, 141, 132, 138, 189, 174, 170, 168, 152, 135, 129];
 export const dashboardDays = dailyAmounts.map((amount, index) => ({
-    date: `2026-11-${String(index + 1).padStart(2, '0')}`,
+    date: `2027-01-${String(index + 1).padStart(2, '0')}`,
     spend: amount * 1000,
     total: amount * 1000,
     plan: dailyPlan,
 }));
-const initialRange = {start: '2026-11-01', end: '2026-11-30'};
+const initialRange = {start: '2027-01-01', end: '2027-01-27'};
 // The same admitted preset configuration as the Date Range Input specimen.
 // This snapshot stays deterministic; a product supplies its own source date.
 const presets = [
@@ -97,7 +97,7 @@ function Panel({title, subtitle, children, actions, rightElement, className = ''
 export default function SampleDashboard({thumbnail = false, state = 'Default'}) {
     const id = useId();
     const [range, setRange] = useState(initialRange);
-    const [preset, setPreset] = useState('current_month');
+    const [preset, setPreset] = useState('month_to_date');
     const [scope, setScope] = useState('attention');
     const [notice, setNotice] = useState('');
     const [recovered, setRecovered] = useState(false);
@@ -152,16 +152,15 @@ export default function SampleDashboard({thumbnail = false, state = 'Default'}) 
     return <div className="catalog-dashboard-example" data-dashboard-state={effectiveState}>
         <section className="catalog-dashboard-pattern" aria-label="Dashboard pattern example">
             <header className="catalog-dashboard-header">
-                <div><Typography as="h2" typeRole="display">Overview</Typography>
-                    <Typography as="p" typeRole="small" className="catalog-dashboard-muted">Sample campaign portfolio · November 2026</Typography></div>
+                <div><Typography as="h2" typeRole="display" id={`${id}-glance`}>Today at a glance</Typography>
+                    <Typography as="p" typeRole="small" className="catalog-dashboard-muted">Sample campaign portfolio · January 2027</Typography></div>
                 <div className="catalog-dashboard-period"><DateRangePresetInput item={{id: `${id}-period`, label: 'Reporting period'}} value={preset} range={range}
                     options={presets} customApplyEnabled
                     onPresetRequest={option => {const next = resolveDateRangePreset(option.value, snapshotDate, initialRange.start); setPreset(option.value); if (next) setRange({start: next.start, end: next.end}); return true;}}
                     onRangeChange={next => {setPreset('custom'); setRange(next);}}/></div>
             </header>
             <section className="catalog-dashboard-intro" aria-labelledby={`${id}-glance`}>
-                <div><Typography as="h3" typeRole="title" id={`${id}-glance`}>Today at a glance</Typography>
-                    <Typography as="p" typeRole="body" className="catalog-dashboard-muted">
+                <div><Typography as="p" typeRole="body" className="catalog-dashboard-muted">
                         {ready ? `9 campaigns are critically behind plan. Spend is ${money(Math.max(0, plan - spend))} under plan for the selected period.` : 'Review spend, pacing and the campaigns that need attention.'}
                     </Typography></div>
                 <Button variant="primary" disabled={!ready} onClick={() => focusCampaigns('critical')}>Review critical campaigns</Button>
@@ -169,10 +168,9 @@ export default function SampleDashboard({thumbnail = false, state = 'Default'}) 
             {!ready && !loading && <EmptyState icon={unavailable ? 'lucide:circle-alert' : 'lucide:chart-no-axes-combined'}
                 title={unavailable ? 'Dashboard could not load' : 'No activity for this period'}
                 description={unavailable ? 'Try again to load the overview and campaign details.' : 'Choose another reporting period to see activity.'}
-                actionLabel={unavailable ? 'Try again' : 'Show sample activity'} onAction={() => {setRecovered(true); if (!unavailable) {setRange(initialRange); setPreset('current_month');}}}/>}
+                actionLabel={unavailable ? 'Try again' : 'Show sample activity'} onAction={() => {setRecovered(true); if (!unavailable) {setRange(initialRange); setPreset('month_to_date');}}}/>}
             {ready || loading ? <>
-                <section className="catalog-dashboard-summary" aria-labelledby={`${id}-summary-title`}>
-                    <Typography as="h3" typeRole="section" id={`${id}-summary-title`}>{presets.find(option => option.value === preset)?.label || 'Selected dates'} · all campaigns</Typography>
+                <section className="catalog-dashboard-summary" aria-label="Portfolio metrics">
                     <div className="catalog-dashboard-metrics" aria-busy={loading}>
                         {[
                             ['spend', 'Spend', money(spend)], ['pacing', 'Pacing to plan', percent(pacing)],
@@ -247,7 +245,7 @@ export default function SampleDashboard({thumbnail = false, state = 'Default'}) 
                 </Panel>
             </> : null}
             {notice && <Callout {...typographyProps('body')} data-forge-status="info" icon={<Icon name="lucide:info" className="bp6-icon"/>} className="catalog-dashboard-notice" role="status" aria-live="polite">{notice}</Callout>}
-            <Typography as="p" typeRole="small" className="catalog-dashboard-muted">Illustrative November 2026 data for design review. Campaign names, advertisers and figures are invented. Actions stay within this example.</Typography>
+            <Typography as="p" typeRole="small" className="catalog-dashboard-muted">Illustrative January 2027 data for design review. Campaign names, advertisers and figures are invented. Actions stay within this example.</Typography>
         </section>
     </div>;
 }

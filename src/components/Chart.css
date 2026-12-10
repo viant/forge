@@ -126,7 +126,8 @@
     pointer-events:none;
 }
 .forge-chart-table-viewport { position:absolute; inset:0; display:flex; flex-direction:column; min-block-size:0; }
-.forge-chart-table-viewport > :is(.forge-chart-table-scroll,.forge-dashboard-table-wrap.forge-document-table-wrap) {
+.forge-chart-table-viewport > :is(.forge-chart-table-scroll,.forge-dashboard-table-wrap.forge-document-table-wrap,.forge-scroll-area),
+.forge-chart-table-viewport > .forge-scroll-area > .forge-dashboard-table-wrap.forge-document-table-wrap {
     box-sizing:border-box;
     flex:1 1 auto;
     min-block-size:0;
@@ -137,7 +138,8 @@
 @media print {
     .forge-chart-view[data-forge-chart-view="table"] > [data-forge-part="chart-viewport"] { display:none; }
     .forge-chart-table-viewport { position:static; }
-    .forge-chart-table-viewport > :is(.forge-chart-table-scroll,.forge-dashboard-table-wrap.forge-document-table-wrap) {
+    .forge-chart-table-viewport > :is(.forge-chart-table-scroll,.forge-dashboard-table-wrap.forge-document-table-wrap,.forge-scroll-area),
+    .forge-chart-table-viewport > .forge-scroll-area > .forge-dashboard-table-wrap.forge-document-table-wrap {
         flex:none; block-size:auto; max-block-size:none; overflow:visible;
     }
 }
