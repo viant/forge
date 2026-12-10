@@ -316,8 +316,11 @@ option. Open the editor after the user selects that option, using its existing
 dialog-opening handler and validation. Record editors opened by these fields use the right
 drawer; Back and a successful close return to the field list. Existing editor
 dialogs that already contain the fields use `properties.presentation:
-action-drawer`. Filter, Customize and Bulk Edit use the same list drawer
-frame, body and footer. The field chooser uses the same search control as Filter.
+action-drawer`. Add `properties.drawerSize: wide` for a standalone 560px
+drawer that fits narrower viewports. Omitting the size uses the 360px default.
+`properties.portalClassName` sets a class on the existing portal. Filter,
+Customize and Bulk Edit keep their existing list drawer frame, body and footer.
+The field chooser uses the same search control as Filter.
 Keep search above the scroll area so the full list below it scrolls as one
 region. For single-field updates, use the shared Field Label with the caption
 Value, the field’s native control, and the shared Apply action. Give a scalar

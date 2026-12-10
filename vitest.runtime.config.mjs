@@ -105,6 +105,7 @@ export default defineConfig({
       'src/packs/blueprint/selectionDisabled.render.test.jsx',
       'src/components/primitives/ResultPreview.render.test.jsx',
       'src/components/ViewDialog.closeContract.render.test.jsx',
+      'src/components/ViewDialog.drawer.render.test.jsx',
       'src/components/primitives/WorkspaceSummary.render.test.jsx',
       'src/components/primitives/DataStateBoundary.runtime.test.jsx',
       'src/components/primitives/DataStateBoundary.idleDependencies.render.test.jsx',
