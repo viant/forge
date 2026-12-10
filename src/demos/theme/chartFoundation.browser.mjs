@@ -25,6 +25,9 @@ export async function verifyChartFoundation(page,{expectedFont}={}) {
     assert.equal(await line.locator('.recharts-line-curve').count(),2,'Reading a legend does not hide a series');
     const row=comparison.locator('li button').first();
     await row.focus();
+    // The preceding legend click is a pointer action; enter the real keyboard path.
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
     assert.equal(await row.evaluate(node=>getComputedStyle(node).outlineStyle),'solid');
     await row.press('Enter');
     assert.match(await specimen.locator(':scope > [role="status"]').textContent(),/selections recorded: 1/);
