@@ -28,6 +28,7 @@ export default defineConfig({
       'src/components/WindowContent.placement.test.jsx',
       'src/components/WindowLayout.test.jsx',
       'src/components/patterns/FullScreenPattern.render.test.jsx',
+      'src/components/patterns/details/AuthoredDetailsPage.render.test.jsx',
       'src/components/SectionTabRail.test.js',
       'src/components/dashboard/KpiSparkline.details.render.test.jsx',
       'src/components/chat/DocumentChat.render.test.jsx',
