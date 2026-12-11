@@ -180,6 +180,12 @@ type ListArgument struct {
 	Fields map[string]string `json:"fields,omitempty" yaml:"fields,omitempty"`
 }
 
+// SeedStringMatch matches a nonempty string at Selector in the seed response.
+type SeedStringMatch struct {
+	Selector string `json:"selector" yaml:"selector"`
+	Equals   string `json:"equals" yaml:"equals"`
+}
+
 // MCPFanout runs Seed once, expands ValueSets from ItemsSelector, and invokes
 // Call once per seed item. Selector prefixes are inputs, item, selection, and result.
 type MCPFanout struct {
@@ -193,6 +199,9 @@ type MCPFanout struct {
 	IncludeUnresolved    bool              `json:"includeUnresolved,omitempty" yaml:"includeUnresolved,omitempty"`
 	UnmappedAsUnresolved bool              `json:"unmappedAsUnresolved,omitempty" yaml:"unmappedAsUnresolved,omitempty"`
 	FieldMap             map[string]string `json:"fieldMap,omitempty" yaml:"fieldMap,omitempty"`
+	// EmptyItemsWhen accepts null or absent items on an explicitly matched seed
+	// response. With this option, present items must be an array of objects.
+	EmptyItemsWhen *SeedStringMatch `json:"emptyItemsWhen,omitempty" yaml:"emptyItemsWhen,omitempty"`
 	// ResultLookups adds display fields to returned rows after paging and cache access.
 	// Each lookup reads the original returned row by literal key.
 	ResultLookups map[string]ResultLookup `json:"resultLookups,omitempty" yaml:"resultLookups,omitempty"`

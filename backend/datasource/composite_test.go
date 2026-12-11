@@ -5,7 +5,9 @@ package datasource_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -150,6 +152,97 @@ func TestFetchMCPFanoutPreservesCompletedEmptyCollection(t *testing.T) {
 	}
 }
 
+type fanoutSeedExecutor func(context.Context, string, map[string]interface{}) (string, error)
+
+func (execute fanoutSeedExecutor) Execute(ctx context.Context, name string, args map[string]interface{}) (string, error) {
+	return execute(ctx, name, args)
+}
+
+func TestFetchMCPFanoutEmptyItemsWhen(t *testing.T) {
+	unavailable := errors.New("upstream unavailable")
+	for _, tc := range []struct {
+		name, payload, errorText string
+		upstream, wantError      error
+		legacy, abort            bool
+		wantRow                  bool
+	}{
+		{name: "explicit null", payload: `{"data":[{"type":"custom","items":null}]}`},
+		{name: "omitted", payload: `{"data":[{"type":"custom"}]}`},
+		{name: "ordinary empty", payload: `{"data":[{"type":"standard","items":[]}]}`},
+		{name: "present items still resolve", payload: `{"data":[{"type":"custom","items":[{"id":"7"}]}]}`, wantRow: true},
+		{name: "standard missing", payload: `{"data":[{"type":"standard"}]}`, errorText: "did not resolve"},
+		{name: "missing seed row", payload: `{"data":[]}`, errorText: "did not resolve"},
+		{name: "missing discriminator", payload: `{"data":[{"items":null}]}`, errorText: "did not resolve"},
+		{name: "wrong discriminator type", payload: `{"data":[{"type":["custom"]}]}`, errorText: "did not resolve"},
+		{name: "scalar items", payload: `{"data":[{"type":"custom","items":false}]}`, errorText: "array of objects"},
+		{name: "mixed items", payload: `{"data":[{"type":"custom","items":[{},null]}]}`, errorText: "array of objects"},
+		{name: "invalid JSON", payload: `{"data":[`, errorText: "decode result"},
+		{name: "denied", upstream: &dsproto.UpstreamAuthorizationError{Status: 403}, wantError: dsproto.ErrDatasourceDenied},
+		{name: "unavailable", upstream: unavailable, wantError: unavailable},
+		{name: "canceled during seed", payload: `{"data":[{"type":"custom"}]}`, abort: true, wantError: context.Canceled},
+		{name: "default retains missing error", payload: `{"data":[{"type":"custom"}]}`, legacy: true, errorText: "did not resolve"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(aliceCtx())
+			defer cancel()
+			fanout := &dsproto.MCPFanout{
+				Seed:           dsproto.MCPCall{Service: "platform", Method: "seed"},
+				ItemsSelector:  "data.0.items",
+				Call:           dsproto.MCPCall{Service: "platform", Method: "resolve"},
+				EmptyItemsWhen: &dsproto.SeedStringMatch{Selector: "data[0].type", Equals: "custom"},
+				ResultMap:      "data",
+				ResultKey:      "item.id",
+				FieldMap:       map[string]string{"label": "result.label"},
+			}
+			if tc.legacy {
+				fanout.EmptyItemsWhen = nil
+			}
+			store := datasource.NewMemoryStore()
+			store.Put(&dsproto.DataSource{ID: "fanout", Backend: &dsproto.Backend{Kind: dsproto.BackendMCPFanout, Fanout: fanout}})
+			var calls []string
+			executor := fanoutSeedExecutor(func(_ context.Context, name string, _ map[string]interface{}) (string, error) {
+				calls = append(calls, name)
+				if name == "platform:resolve" {
+					return `{"data":{"7":{"label":"Seven"}}}`, nil
+				}
+				if tc.abort {
+					cancel()
+				}
+				return tc.payload, tc.upstream
+			})
+			service := datasource.New(datasource.Options{Store: store, Executor: executor})
+			if tc.wantError != nil || tc.errorText != "" {
+				got, err := service.Fetch(ctx, "fanout", nil, datasource.FetchOptions{})
+				if got != nil || err == nil || (tc.wantError != nil && !errors.Is(err, tc.wantError)) || !strings.Contains(err.Error(), tc.errorText) {
+					t.Fatalf("got result %#v, error %v, want %v %q", got, err, tc.wantError, tc.errorText)
+				}
+			} else {
+				wantRows := "[]"
+				if tc.wantRow {
+					wantRows = `[{"label":"Seven"}]`
+				}
+				for _, hit := range []bool{false, true} {
+					got, err := service.Fetch(ctx, "fanout", nil, datasource.FetchOptions{})
+					if err != nil {
+						t.Fatal(err)
+					}
+					encoded, err := json.Marshal(got.Rows)
+					if err != nil || string(encoded) != wantRows || got.Cache == nil || got.Cache.Hit != hit {
+						t.Fatalf("want %s and cache hit=%t, got %s (%v), cache %#v", wantRows, hit, encoded, err, got.Cache)
+					}
+				}
+			}
+			wantCalls := "platform:seed"
+			if tc.wantRow {
+				wantCalls += ",platform:resolve"
+			}
+			if strings.Join(calls, ",") != wantCalls {
+				t.Fatalf("want cold calls %s, got %v", wantCalls, calls)
+			}
+		})
+	}
+}
+
 func TestBackendCompositeYAMLRoundTrip(t *testing.T) {
 	raw := []byte(`
 kind: mcp_fanout
@@ -157,6 +250,7 @@ sort: [{field: namespace, direction: asc}]
 fanout:
   seed: {service: platform, method: seed}
   itemsSelector: data.0.dimensions
+  emptyItemsWhen: {selector: data.0.type, equals: custom}
   call:
     service: platform
     method: resolve
@@ -179,6 +273,9 @@ fanout:
 	}
 	if backend.Kind != dsproto.BackendMCPFanout || backend.Fanout == nil || backend.Fanout.Seed.Method != "seed" || len(backend.Fanout.ValueSets) != 1 || !backend.Fanout.IncludeUnresolved || !backend.Fanout.UnmappedAsUnresolved {
 		t.Fatalf("composite metadata was not retained: %s", encoded)
+	}
+	if !strings.Contains(string(encoded), `"emptyItemsWhen":{"selector":"data.0.type","equals":"custom"}`) {
+		t.Fatalf("seed discriminator was not retained: %s", encoded)
 	}
 }
 

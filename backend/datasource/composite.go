@@ -88,11 +88,23 @@ func (s *Service) runMCPFanout(ctx context.Context, backend *dsproto.Backend, in
 	if err != nil {
 		return nil, fmt.Errorf("seed %q: %w", fanout.Seed.Method, err)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("seed %q: %w", fanout.Seed.Method, err)
+	}
 	selectedItems := selectPath(fanout.ItemsSelector, seedPayload)
-	if selectedItems == nil && strings.TrimSpace(fanout.ItemsSelector) != "" {
-		return nil, fmt.Errorf("seed items selector %q did not resolve", fanout.ItemsSelector)
+	if selectedItems == nil && (strings.TrimSpace(fanout.ItemsSelector) != "" || fanout.EmptyItemsWhen != nil) {
+		match := fanout.EmptyItemsWhen
+		if match == nil || strings.TrimSpace(match.Selector) == "" || match.Equals == "" || selectPath(match.Selector, seedPayload) != match.Equals {
+			return nil, fmt.Errorf("seed items selector %q did not resolve", fanout.ItemsSelector)
+		}
 	}
 	items := coerceRows(selectedItems)
+	if fanout.EmptyItemsWhen != nil && selectedItems != nil {
+		array, ok := selectedItems.([]interface{})
+		if !ok || len(array) != len(items) {
+			return nil, fmt.Errorf("seed items selector %q must resolve to an array of objects", fanout.ItemsSelector)
+		}
+	}
 	results := make([][]map[string]interface{}, len(items))
 	errs := make([]error, len(items))
 	var wg sync.WaitGroup
