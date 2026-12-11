@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import {isDataSourceLocalDenial} from '../dataSourceAuthorization.js';
 import {formatDataSourceError} from '../../utils/dataSourceError.js';
 import {containerSizingStyle} from '../containerSizing.js';
@@ -50,14 +51,14 @@ export default function DataStateBoundary({sizingMode = 'fill', container, conte
   if (state.kind === 'error' && spec.suppressErrorWhen && evaluatePlainVisibleWhen(spec.suppressErrorWhen, context)) return <>{children}</>;
   if (state.kind === 'error') {
     const errorContent=<div className="forge-data-error" role="alert" data-forge-primitive="dataStateBoundary" {...observedState}>
-    <Icon icon="error" aria-hidden="true"/>
+    <Icon icon={<StudioIcon name={"error"} className="bp6-icon"/>} aria-hidden="true"/>
     <div><strong>Unable to load data</strong><div>{String(spec.errorMessage || '').trim() || formatDataSourceError(state.errors[0]) || 'Please retry. If the problem continues, check the connection.'}</div></div>
-    {errorAction ? <Button minimal icon={errorAction.icon || 'refresh'} onClick={retryError} aria-label={errorAction.label || 'Retry'} title={errorAction.label || 'Retry'}/> : null}
+    {errorAction ? <Button minimal icon={typeof (errorAction.icon || 'refresh') === "string" && (errorAction.icon || 'refresh') ? <StudioIcon name={errorAction.icon || 'refresh'} className="bp6-icon"/> : (errorAction.icon || 'refresh')} onClick={retryError} aria-label={errorAction.label || 'Retry'} title={errorAction.label || 'Retry'}/> : null}
     </div>;
     // Preserve filters, tabs and sibling loaders when one datasource fails.
     return <div style={containerSizingStyle(container,sizingMode,{chrome:true})} data-forge-primitive="dataStateBoundary" {...observedState}>{errorContent}{children}</div>;
   }
   if (state.kind === 'empty' && !renderEmptyContent) return <EmptyState icon="lucide:search" title={spec.emptyMessage || 'No data'}/>;
-  if (state.kind === 'stale_empty' && !renderEmptyContent) return <div style={containerSizingStyle(container,sizingMode,{chrome:true})} data-forge-primitive="dataStateBoundary" {...observedState}><Callout intent="warning">{spec.staleMessage || 'Cached data may be stale.'}</Callout><EmptyState icon="lucide:search" title={spec.emptyMessage || 'No data'}/></div>;
-  return <div style={containerSizingStyle(container,sizingMode,{chrome:true})} data-forge-primitive="dataStateBoundary" {...observedState} aria-busy={tableOwnsLoading || undefined}>{(state.kind === 'partial' || state.kind === 'stale' || state.kind === 'stale_empty') ? <Callout intent="warning">{(state.kind === 'stale' || state.kind === 'stale_empty') ? spec.staleMessage || 'Showing cached data.' : 'Some data is unavailable.'}</Callout> : null}{children}</div>;
+  if (state.kind === 'stale_empty' && !renderEmptyContent) return <div style={containerSizingStyle(container,sizingMode,{chrome:true})} data-forge-primitive="dataStateBoundary" {...observedState}><Callout intent="warning" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>{spec.staleMessage || 'Cached data may be stale.'}</Callout><EmptyState icon="lucide:search" title={spec.emptyMessage || 'No data'}/></div>;
+  return <div style={containerSizingStyle(container,sizingMode,{chrome:true})} data-forge-primitive="dataStateBoundary" {...observedState} aria-busy={tableOwnsLoading || undefined}>{(state.kind === 'partial' || state.kind === 'stale' || state.kind === 'stale_empty') ? <Callout intent="warning" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>{(state.kind === 'stale' || state.kind === 'stale_empty') ? spec.staleMessage || 'Showing cached data.' : 'Some data is unavailable.'}</Callout> : null}{children}</div>;
 }

@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React from 'react';
 import {Button} from '@blueprintjs/core';
 import {resolveSelector} from '../../utils/selector.js';
@@ -44,7 +45,7 @@ function DetailField({field, record, context, emptyText, columns}) {
   };
   return <div className="forge-detail-view__field" data-detail-field-id={field.id} style={{'--forge-detail-span': Math.min(Math.max(1, Number(field.span) || 1), Math.max(1, columns))}}>
     <dt>{field.label}</dt>
-    <dd>{target ? <button type="button" className="forge-detail-view__link" onClick={() => openTarget(target, context)}>{display}</button> : display}{field.copyable && value != null ? <Button minimal small icon="duplicate" aria-label={`Copy ${field.label}`} onClick={copy}/> : null}<span className="forge-detail-view__copy-status" aria-live="polite">{copyStatus}</span></dd>
+    <dd>{target ? <button type="button" className="forge-detail-view__link" onClick={() => openTarget(target, context)}>{display}</button> : display}{field.copyable && value != null ? <Button minimal small icon={<StudioIcon name={"duplicate"} className="bp6-icon"/>} aria-label={`Copy ${field.label}`} onClick={copy}/> : null}<span className="forge-detail-view__copy-status" aria-live="polite">{copyStatus}</span></dd>
   </div>;
 }
 

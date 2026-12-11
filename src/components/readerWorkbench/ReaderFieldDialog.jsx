@@ -90,10 +90,10 @@ export function ReaderFieldDialog({ isOpen, node, columnContracts = [], onClose,
   return <Dialog portalClassName="forge-reader-workbench-dialog" className="studio-connector-dialog studio-column-dialog" isOpen={isOpen} onClose={onClose} title={`Column contracts · ${node?.label || ''}`} icon="properties" canOutsideClickClose={!saving}>
     <DialogBody>
       <p className="studio-dialog-lead">Edit this field’s compiled Datly contract. SQL stays in the view; casts and tags stay in the outer projection.</p>
-      {error && <Callout intent="danger" role="alert">{error}</Callout>}
+      {error && <Callout intent="danger" role="alert" icon={<Icon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error}</Callout>}
       {columns.length > 0 && <div className="studio-inspector-actions"><SharedDialogButton variant="ghost"   icon={newColumn?'list':'add'} disabled={saving} onClick={()=>{setError('');setNewColumn(!newColumn);setColumnName(newColumn?columnIdentity(columns[0]):'');}}>{newColumn?'Choose existing column':'Declare SQL output'}</SharedDialogButton></div>}
       {declaring ? <>
-        <Callout intent="primary" title="Declare SQL output">Enter an alias from this view’s SQL and its Go type. Datly validates the declaration and refreshes the columns when you save.</Callout>
+        <Callout intent="primary" title="Declare SQL output" icon={<Icon name={"lucide:info"} className="bp6-icon"/>}>Enter an alias from this view’s SQL and its Go type. Datly validates the declaration and refreshes the columns when you save.</Callout>
         <FormGroup label="SQL output alias" labelFor="column-unresolved-alias"><TextInput {...typographyProps('body')} data-forge-part="input" id="column-unresolved-alias" value={columnName} onChange={value =>setColumnName(value.trim())} placeholder="total" disabled={saving}/></FormGroup>
         <FormGroup label="Go cast" labelFor="column-cast"><TextInput {...typographyProps('body')} data-forge-part="input" id="column-cast" value={castType} onChange={value =>setCastType(value)} placeholder="int64" disabled={saving}/></FormGroup>
       </> : <>

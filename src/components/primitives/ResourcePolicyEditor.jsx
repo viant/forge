@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import Button from "../Button.jsx";import SelectControl from "../SelectControl.jsx";import { TextInput } from "../../packs/blueprint/index.jsx";import FormGroup from "../../packs/blueprint/ForgeFormGroup.jsx";import SharedDialogButton from '../Button.jsx';
 import Dialog from '../Dialog.jsx';
 import { useSignals } from '@preact/signals-react/runtime';
@@ -107,7 +108,7 @@ export function ResourceAccessEditor({ api, resource, actions = [], choices = {}
       <div><h2>{displayName ? `${displayName} permissions` : 'Access permissions'}</h2><p>{resource.kind} · <strong>{resource.id}</strong> · {resource.tenant} · version {resource.version}</p></div>
       {document && <Tag minimal>Policy revision {document.revision}</Tag>}
     </header>
-    {error && <Callout intent={conflict ? 'warning' : 'danger'} role="alert" title={conflict ? 'Permissions changed elsewhere' : 'Access request failed'}>
+    {error && <Callout intent={conflict ? 'warning' : 'danger'} role="alert" title={conflict ? 'Permissions changed elsewhere' : 'Access request failed'} icon={typeof (({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[conflict ? 'warning' : 'danger']) === "string" && (({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[conflict ? 'warning' : 'danger']) ? <StudioIcon name={({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[conflict ? 'warning' : 'danger']} className="bp6-icon"/> : (({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[conflict ? 'warning' : 'danger'])}>
       {conflict ? 'Your edits are preserved. Reload the saved policy to review the latest permissions before making changes again.' : error.message}
       <Button onClick={load} disabled={saving} variant="ghost">{dirty ? 'Discard edits and reload' : 'Retry'}</Button>
     </Callout>}
@@ -137,7 +138,7 @@ export function ResourceAccessEditor({ api, resource, actions = [], choices = {}
           setDraft((current) => ({ ...current, policies: { ...current.policies, ...Object.fromEntries(relatedActions.map((name) => [name, clone(policy)])) } }));
           setSaved(false);clearPreview();
         }} variant="secondary">{applyGroupLabel}</Button>}
-        {policy?.mode === 'public' && <Callout icon="globe">No identity rule is required for this action. Dependencies can still restrict access.</Callout>}
+        {policy?.mode === 'public' && <Callout icon={<StudioIcon name={"globe"} className="bp6-icon"/>}>No identity rule is required for this action. Dependencies can still restrict access.</Callout>}
         {policy?.mode === 'named' && <>
           <FormGroup label="Named policy" labelFor="resource-access-named" helperText="Assignments follow the current policy. Changes to the named policy apply to every assigned resource.">
             <SelectControl id="resource-access-named" disabled={disabled || !namedPolicies.length} value={policy.named ? namedKey(policy.named) : ''} onChange={(event) => {
@@ -170,15 +171,15 @@ export function ResourceAccessEditor({ api, resource, actions = [], choices = {}
       <div className="forge-resource-access-actions">{typeof api.checkCurrentAccess === 'function' && <Button loading={previewing} disabled={loading || saving} onClick={checkCurrentAccess} variant="ghost">Check my current access</Button>}{!cannotManage && <Button icon="lucide:eye" disabled={disabled || !dirty || conflict || incompleteRules} onClick={() => setReviewOpen(true)} variant="primary">Review changes</Button>}</div>
     </footer>}
     {document && typeof api.checkCurrentAccess === 'function' && <p>This check uses the saved policy and your current verified identity{dirty ? ', not your unsaved draft' : ''}.</p>}
-    {preview && <Callout role="status" intent={preview.decision.effect === 'allow' ? 'success' : 'warning'} title={preview.decision.effect === 'allow' ? 'Allowed at last check' : 'Denied at last check'}>{preview.decision.effect === 'allow' ? preview.decision.bounded ? 'Access is limited to your currently allowed entities.' : 'The saved policy allowed this action.' : 'The saved policy denied this action.'} Checked at {preview.checkedAt}.</Callout>}
-    {previewError && <Callout role="alert" intent="danger">Current access could not be checked. Reload and try again.</Callout>}
+    {preview && <Callout role="status" intent={preview.decision.effect === 'allow' ? 'success' : 'warning'} title={preview.decision.effect === 'allow' ? 'Allowed at last check' : 'Denied at last check'} icon={typeof (({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[preview.decision.effect === 'allow' ? 'success' : 'warning']) === "string" && (({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[preview.decision.effect === 'allow' ? 'success' : 'warning']) ? <StudioIcon name={({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[preview.decision.effect === 'allow' ? 'success' : 'warning']} className="bp6-icon"/> : (({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[preview.decision.effect === 'allow' ? 'success' : 'warning'])}>{preview.decision.effect === 'allow' ? preview.decision.bounded ? 'Access is limited to your currently allowed entities.' : 'The saved policy allowed this action.' : 'The saved policy denied this action.'} Checked at {preview.checkedAt}.</Callout>}
+    {previewError && <Callout role="alert" intent="danger" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>Current access could not be checked. Reload and try again.</Callout>}
     <Dialog className="forge-resource-review-dialog" isOpen={reviewOpen && dirty} title="Review permission changes" icon="eye-open" onClose={() => !saving && setReviewOpen(false)} canEscapeKeyClose={!saving} canOutsideClickClose={!saving}>
       <DialogBody>
         <p>Review {resource.kind} <strong>{displayName || resource.id}</strong> ({resource.id}) at policy revision {document?.revision}. Saving asks the server to compare and replace this exact revision.</p>
         <div className="forge-resource-review-changes">{changes.map((change) => <section key={change.action} aria-label={`${change.action} change`}>
           <h3>{change.action}</h3><dl><div><dt>Current</dt><dd>{describePolicy(change.before)}</dd></div><div><dt>Proposed</dt><dd>{describePolicy(change.after)}</dd></div></dl>
         </section>)}</div>
-        <Callout intent="primary">This is a policy-configuration review, not an effective-access decision. The server rechecks your identity and current revision when saving.</Callout>
+        <Callout intent="primary" icon={<StudioIcon name={"lucide:info"} className="bp6-icon"/>}>This is a policy-configuration review, not an effective-access decision. The server rechecks your identity and current revision when saving.</Callout>
         <details className="forge-resource-review-raw"><summary>Exact proposed policy JSON</summary><pre>{JSON.stringify(draft?.policies || {}, null, 2)}</pre></details>
       </DialogBody>
       <DialogFooter actions={<><SharedDialogButton variant="ghost" disabled={saving} onClick={() => setReviewOpen(false)}>Back to editor</SharedDialogButton><SharedDialogButton variant="primary" icon="floppy-disk" loading={saving} disabled={saving || conflict || cannotManage || incompleteRules} onClick={save}>Save permissions</SharedDialogButton></>} />
@@ -267,7 +268,7 @@ export default function ResourcePolicyEditorPanel({ container, context }) {
   const choices = (spec.choicesField ? resolveSelector(form, spec.choicesField) : null) ?? spec.choices;
   const actions = spec.actions || contracts?.[resource?.kind] || [];
   if (!resource) return null;
-  if (!actions.length) return <Callout intent="warning">Configure the permission actions for this resource type.</Callout>;
+  if (!actions.length) return <Callout intent="warning" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>Configure the permission actions for this resource type.</Callout>;
   return <>{spec.operations?.named && spec.readOnly !== true && <NamedPolicyManager api={api} disabled={form.readOnly === true || editorState.dirty || editorState.saving} onChange={() => setNamedGeneration((value) => value + 1)} />}<ResourceAccessEditor key={JSON.stringify(resource)} api={api} resource={resource} actions={actions} choices={choices} readOnly={spec.readOnly === true || form.readOnly === true} displayName={resolveSelector(form, spec.displayNameField || 'displayName')} onStateChange={changed} publicActionNames={spec.publicActions} relatedActions={spec.relatedActions} applyGroupLabel={spec.applyGroupLabel} /></>;
 }
 

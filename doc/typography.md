@@ -2462,3 +2462,12 @@ Specialized heatmaps, category ranges, overlaps and scenarios keep their native
 empty axes/cells, configuration errors and controls; conditional donut centers
 keep their existing summary representation. Legacy loading/populated-presentation
 gates remain outside this completed-empty change.
+
+
+### WorkspaceSummary responsive action groups
+
+WorkspaceSummary keeps its native title/body roles, full action labels, semantic
+button variants and callbacks. Its action group wraps within the available host
+width rather than forcing horizontal page overflow. The heading can wrap long
+text independently. Pointer, keyboard focus and disabled state retain the
+owning Button contract; no theme chooses different available actions.

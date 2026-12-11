@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import {typographyProps} from '../Typography.jsx';
 import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
 import {TextInput} from '../../packs/blueprint/index.jsx';
@@ -134,7 +135,7 @@ export function ReaderWarmupSchedule({model,versionNo,disabled}) {
     <p>Recurring warmup applies to saved version {versionNo} and all its effective root and child plans. Unsaved reader edits are excluded.</p>
     {state.status==='forbidden'?<p>Publish-level warmup permission is required to manage this schedule.</p>:state.status==='unconfigured'?<p>Schedule operations are not configured by this host.</p>:<>
       {state.status==='loading'&&<p role="status">Loading schedule…</p>}
-      {error&&<Callout intent="danger" role="alert" title={error.code==='conflict'?'Schedule revision conflict':undefined}>{error.message}</Callout>}
+      {error&&<Callout intent="danger" role="alert" title={error.code==='conflict'?'Schedule revision conflict':undefined} icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error.message}</Callout>}
       {state.status==='error'&&<Button disabled={disabled||busy} onClick={()=>dirty?setConfirmation('reload'):load()}>Retry schedule load</Button>}
       {state.status==='ready'&&!schedule&&<p>No schedule for this saved version.</p>}
       {schedule&&<><Tag minimal>{schedule.enabled?'Schedule enabled':'Schedule disabled'}</Tag><dl><dt>Schedule revision</dt><dd>{schedule.revision}</dd><dt>Saved first run ({timeZone})</dt><dd><time dateTime={schedule.firstRunAt}>{localDisplay(schedule.firstRunAt,timeZone)}</time></dd><dt>Next due ({timeZone})</dt><dd><time dateTime={schedule.nextDueAt}>{localDisplay(schedule.nextDueAt,timeZone)}</time></dd></dl></>}
@@ -144,8 +145,8 @@ export function ReaderWarmupSchedule({model,versionNo,disabled}) {
         <FormGroup label="Interval (seconds)" labelFor="warmup-schedule-interval"><TextInput {...typographyProps('body')} data-forge-part="input" id="warmup-schedule-interval" inputMode="numeric" value={draft.intervalSeconds} disabled={!ready||blocked} onChange={value =>setDraft(current=>({...current,intervalSeconds:value}))}/></FormGroup>
       </div>
       {firstRun.ambiguous&&<FormGroup label="Repeated local time" labelFor="warmup-schedule-occurrence"><SelectControl data-forge-part="input" data-forge-type="body" id="warmup-schedule-occurrence" value={draft.occurrence} disabled={!ready||blocked} onChange={event=>setDraft(current=>({...current,occurrence:event.target.value}))}><option value="">Choose an occurrence</option><option value="earlier">Earlier — {firstRun.earlier}</option><option value="later">Later — {firstRun.later}</option></SelectControl></FormGroup>}
-      {timeError&&<Callout intent="danger" role="alert" id="warmup-schedule-time-error">{timeError}</Callout>}
-      {firstRun.instant&&Date.parse(firstRun.instant)<Date.now()&&<Callout intent="warning">The selected first-run time is in the past. The server determines missed occurrences using the saved cadence. Saving does not run warmup immediately.</Callout>}
+      {timeError&&<Callout intent="danger" role="alert" id="warmup-schedule-time-error" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{timeError}</Callout>}
+      {firstRun.instant&&Date.parse(firstRun.instant)<Date.now()&&<Callout intent="warning" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>The selected first-run time is in the past. The server determines missed occurrences using the saved cadence. Saving does not run warmup immediately.</Callout>}
       <Checkbox label="Schedule enabled" checked={draft.enabled} disabled={!ready||blocked} onChange={event=>setDraft(current=>({...current,enabled:event.target.checked}))}/>
       <p>Enabled records the schedule preference; it does not indicate host scheduler health. Saving does not run warmup immediately. Disabling or removing a schedule does not cancel accepted work.</p>
       <div className="studio-warmup-actions">
@@ -155,7 +156,7 @@ export function ReaderWarmupSchedule({model,versionNo,disabled}) {
       </div>
       {lastRunId&&<div aria-label="Latest scheduled run"><h4>Latest linked run</h4><code>{lastRunId}</code>
         {linked.id===lastRunId&&linked.status==='loading'&&<p role="status">Loading linked run…</p>}
-        {linked.id===lastRunId&&linked.status==='error'&&<Callout intent="warning" role="alert">Linked run is unavailable: {linked.message}</Callout>}
+        {linked.id===lastRunId&&linked.status==='error'&&<Callout intent="warning" role="alert" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>Linked run is unavailable: {linked.message}</Callout>}
         {run&&<p>Status: {run.status}</p>}
         <div className="studio-warmup-actions"><Button disabled={!run} onClick={()=>callbacks.current.onSelectRun(lastRunId)}>View linked run</Button><Button disabled={linked.id===lastRunId&&linked.status==='loading'} onClick={readRun}>Refresh linked run</Button></div>
       </div>}

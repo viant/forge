@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React, {useState} from 'react';
 import {Button, Callout, Checkbox, FormGroup, HTMLSelect, InputGroup} from '@blueprintjs/core';
 import {LazyEditor} from './LazyEditor.jsx';
@@ -21,8 +22,8 @@ export function ReaderPreviewParameters({metadata, diagnostics = [], status = me
     if (Object.keys(result.errors).length === 0) onRun(result.input);
   };
   return <section aria-label="Preview parameters" className="studio-card studio-preview-parameters">
-    <div className="studio-panel-heading"><h2>Preview parameters</h2><Button minimal icon="cross" aria-label="Close preview parameters" disabled={pending} onClick={onClose}/></div>
-    {status==='loading' ? <p role="status">Loading preview parameter metadata…</p> : status==='notRequested' ? <p>Preview parameter metadata has not been requested. <Button onClick={onRefresh} disabled={pending}>Load parameters</Button></p> : !available ? <Callout intent="warning" role="alert">
+    <div className="studio-panel-heading"><h2>Preview parameters</h2><Button minimal icon={<StudioIcon name={"cross"} className="bp6-icon"/>} aria-label="Close preview parameters" disabled={pending} onClick={onClose}/></div>
+    {status==='loading' ? <p role="status">Loading preview parameter metadata…</p> : status==='notRequested' ? <p>Preview parameter metadata has not been requested. <Button onClick={onRefresh} disabled={pending}>Load parameters</Button></p> : !available ? <Callout intent="warning" role="alert" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>
       {diagnostics.find(item => item.code === 'preview_input_unavailable')?.message || 'Preview parameter metadata is unavailable. Refresh the reader to try again.'}
       <Button onClick={onRefresh} disabled={pending}>Refresh parameters</Button>
     </Callout> : <form onSubmit={run} noValidate className="studio-preview-parameters-form">
@@ -46,8 +47,8 @@ export function ReaderPreviewParameters({metadata, diagnostics = [], status = me
       })}
       </div>
       <div className="studio-preview-parameters-actions">
-      {Object.values(errors).some(Boolean) && <Callout role="alert" intent="danger">Correct the values that cannot be serialized before running.</Callout>}
-      <Button type="submit" intent="primary" icon="play" disabled={pending} loading={pending}>{runLabel}</Button>
+      {Object.values(errors).some(Boolean) && <Callout role="alert" intent="danger" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>Correct the values that cannot be serialized before running.</Callout>}
+      <Button type="submit" intent="primary" icon={<StudioIcon name={"play"} className="bp6-icon"/>} disabled={pending} loading={pending}>{runLabel}</Button>
       </div>
     </form>}
   </section>;

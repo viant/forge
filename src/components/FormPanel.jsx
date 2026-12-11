@@ -1,3 +1,4 @@
+import StudioIcon from './Icon.jsx';
 import {useRegisteredControlActions} from '../runtime/useRegisteredControlActions.js';
 import {isLiveControlVisible} from '../core/ui/controlActions.js';
 import {useWorkspacePresentation} from '../core/context/WorkspacePresentation.jsx';
@@ -187,7 +188,7 @@ const FormPanel = ({context, container, children, sizingMode = 'fill', dataSourc
                         id={tab.id}
                         disabled={tabDisabled(tab)}
                         panelClassName="forge-form-panel-tabs__panel"
-                        title={tab.icon ? <span className="forge-form-panel-tab-title"><Icon icon={tab.icon} size={14}/><span>{tab.title}</span></span> : tab.title}
+                        title={tab.icon ? <span className="forge-form-panel-tab-title"><Icon icon={<StudioIcon name={tab.icon} className="bp6-icon" size={14}/>} size={14}/><span>{tab.title}</span></span> : tab.title}
                         panel={shouldRenderTabPanel(tab.id) ? (
                             <Container
                                 context={context}

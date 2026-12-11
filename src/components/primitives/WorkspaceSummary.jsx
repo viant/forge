@@ -19,7 +19,7 @@ export default function WorkspaceSummary({container, context}) {
   const description=spec.descriptionField?resolveSelector(state,spec.descriptionField)||spec.description:spec.description;
   return <section className={`forge-workspace-summary${spec.appearance==='empty'?' is-empty':''}`} data-forge-primitive="workspaceSummary" aria-label={title || container.title || undefined}>
     {(title || description || spec.actions?.length > 0) && <header className="forge-workspace-summary__header"><div>{title && <Typography as="h1" typeRole="title">{title}</Typography>}{description && <Typography as="p" typeRole="body">{description}</Typography>}</div><div className="forge-workspace-summary__actions">{(spec.actions || []).map(actionButton)}</div></header>}
-    {state[spec.errorField] && <Callout intent="warning" role="alert">{state[spec.errorField]}</Callout>}
+    {state[spec.errorField] && <Callout intent="warning" role="alert" icon={<Icon name={"lucide:triangle-alert"} className="bp6-icon"/>}>{state[spec.errorField]}</Callout>}
     <div className="forge-workspace-summary__sections">{(spec.sections || []).map(section => {
       const rows = scoped(section.dataSourceRef)?.signals?.collection?.value || [];
       return <section key={section.id} className={`forge-workspace-summary__section${section.fullWidth ? ' is-full-width' : ''}`} aria-labelledby={`${container.id}-${section.id}`}>

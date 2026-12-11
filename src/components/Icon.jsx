@@ -1,4 +1,5 @@
 import React from 'react';
+import {ArrowLeftRight, ChevronsDown, ChevronsDownUp, Component, FilePlus2, FolderPlus, GitBranch, GitFork, GraduationCap, Grid3X3, Move, Printer, SquareMousePointer} from 'lucide-react';
 import {LayoutPanelLeft, Lock, MessagesSquare, RotateCwFadingClock} from 'lucide-react';
 import {Icon as BlueprintIcon} from '@blueprintjs/core';
 import {CirclePlay, Headphones, MapPin, Megaphone, Moon, Monitor, Radio, Share2, Smartphone, Sun, SunMoon, Tv} from 'lucide-react';
@@ -60,6 +61,22 @@ const icons = {
     feed: Activity, tint: Palette, 'predictive-analysis': Brain,
     'flow-linear': Route, book: FileText, manual: Wrench, endorsed: FlaskConical,
     projects: Rocket, 'diagram-tree': Network,
+    // Built-in authoring/editor actions use this same registry across themes.
+    // Keep unknown producer names on the existing compatibility path below.
+    share: Share2, 'new-object': FilePlus2, properties: Columns3,
+    'git-branch': GitBranch, 'collapse-all': ChevronsDownUp,
+    'expand-all': ChevronsUpDown, 'double-chevron-down': ChevronsDown,
+    'drag-handle-vertical': GripVertical, flows: GitFork,
+    'folder-new': FolderPlus, heatmap: Grid3X3, learning: GraduationCap,
+    move: Move, print: Printer, ring: Circle, 'rocket-slant': Rocket,
+    'swap-horizontal': ArrowLeftRight, 'timeline-line-chart': ChartNoAxesCombined,
+    widget: Component, 'widget-button': SquareMousePointer, style: Palette,
+    'tick-circle': CircleCheck,
+    'arrow-left-right': ArrowLeftRight, 'chevrons-down': ChevronsDown,
+    'chevrons-down-up': ChevronsDownUp, component: Component,
+    'file-plus-2': FilePlus2, 'folder-plus': FolderPlus, 'git-fork': GitFork,
+    'graduation-cap': GraduationCap, 'grid-3x3': Grid3X3,
+    printer: Printer, 'square-mouse-pointer': SquareMousePointer,
     // Explicit Lucide names and established action names share one stroke family.
     'arrow-down': ArrowDown,
     'chevron-left': ChevronLeft,
@@ -181,7 +198,7 @@ const icons = {
 export const iconNames = Object.freeze(Object.keys(icons).map(name => `lucide:${name}`));
 
 // Portable drawing metadata only: never forward markup, URLs or arbitrary SVG attributes.
-function DrawingIcon({icon, accessibility, className}) {
+function DrawingIcon({icon, accessibility, className, size, style}) {
     if (!icon || typeof icon !== 'object' || Array.isArray(icon)) return null;
     const finite = value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 4096;
     if (!Array.isArray(icon.viewBox) || icon.viewBox.length !== 4 || !icon.viewBox.every(finite)
@@ -195,7 +212,7 @@ function DrawingIcon({icon, accessibility, className}) {
         || rect.width <= 0 || rect.height <= 0 || (rect.rx !== undefined && (!finite(rect.rx) || rect.rx < 0)))) return null;
     if ((icon.fill !== undefined && !['none', 'currentColor'].includes(icon.fill))
         || (icon.stroke !== undefined && !['none', 'currentColor'].includes(icon.stroke))) return null;
-    return <svg {...accessibility} focusable="false" className={`forge-icon ${className}`.trim()}
+    return <svg {...accessibility} focusable="false" width={size} height={size} style={style} className={`forge-icon ${className}`.trim()}
         viewBox={icon.viewBox.join(' ')} fill={icon.fill ?? 'none'} stroke={icon.stroke ?? 'currentColor'}
         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         {paths.map((d, index) => <path key={`p${index}`} d={d}/>)}
@@ -205,14 +222,15 @@ function DrawingIcon({icon, accessibility, className}) {
 
 // Known action names retain their meaning with Lucide geometry. Unmapped legacy
 // producer names retain Blueprint compatibility until an explicit match is reviewed.
-export default function Icon({name, iconSvg, label, className = ''}) {
+export default function Icon({name, iconSvg, label, className = '', size}) {
+    const style = size == null ? undefined : {'--forge-icon-size': typeof size === 'number' ? `${size}px` : size};
     const accessibility = label ? {role: 'img', 'aria-label': label} : {'aria-hidden': true};
-    if (!name && iconSvg !== undefined) return <DrawingIcon icon={iconSvg} accessibility={accessibility} className={className}/>;
+    if (!name && iconSvg !== undefined) return <DrawingIcon icon={iconSvg} accessibility={accessibility} className={className} size={size} style={style}/>;
     const key = typeof name === 'string' ? name.replace(/^lucide:/, '') : '';
     const Glyph = Object.hasOwn(icons, key) ? icons[key] : null;
     if (!Glyph) {
         if (typeof name === 'string' && name.startsWith('lucide:')) throw new Error(`Unsupported icon: ${name}`);
-        return <BlueprintIcon icon={name} size={16} {...accessibility} className={className}/>;
+        return <BlueprintIcon icon={name} size={size ?? 16} {...accessibility} className={className} style={style}/>;
     }
-    return <Glyph {...accessibility} focusable="false" className={`forge-icon ${className}`.trim()}/>;
+    return <Glyph {...accessibility} focusable="false" size={size} style={style} className={`forge-icon ${className}`.trim()}/>;
 }

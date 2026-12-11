@@ -153,7 +153,7 @@ export function TextInput({ value = '', onChange, readOnly, fill, leftIcon, inpu
     const changeValue = next => {
         onChange?.(protocol && next.trim() && !URL_SCHEME.test(next.trim()) ? protocol + next.trimStart() : next);
     };
-    const resolvedLeftIcon = themed && typeof leftIcon === 'string' && leftIcon
+    const resolvedLeftIcon = typeof leftIcon === 'string' && leftIcon
         ? <SharedIcon name={leftIcon} className="bp6-icon"/> : leftIcon;
     const fieldRef = React.useRef(null);
     const mergedInputRef = React.useMemo(() => mergeRefs(inputRef, fieldRef), [inputRef]);
@@ -480,7 +480,7 @@ export function DateRangePresetInput({
                     aria-haspopup="dialog" aria-expanded={open} disabled={readOnly || disabled} title={triggerLabel}
                     style={{width:'100%',justifyContent:'space-between'}}>{triggerLabel}</Button>
             </Popover> : <>
-                <Button ref={triggerRef} type="button" rightIcon={open ? 'chevron-up' : 'chevron-down'} aria-haspopup="dialog" aria-expanded={open} disabled={readOnly || disabled} title={triggerLabel} onClick={toggleOpen} style={{width:'100%',justifyContent:'space-between'}}>{triggerLabel}</Button>
+                <Button ref={triggerRef} type="button" rightIcon={typeof (open ? 'chevron-up' : 'chevron-down') === "string" && (open ? 'chevron-up' : 'chevron-down') ? <SharedIcon name={open ? 'chevron-up' : 'chevron-down'} className="bp6-icon"/> : (open ? 'chevron-up' : 'chevron-down')} aria-haspopup="dialog" aria-expanded={open} disabled={readOnly || disabled} title={triggerLabel} onClick={toggleOpen} style={{width:'100%',justifyContent:'space-between'}}>{triggerLabel}</Button>
                 {open && typeof document !== 'undefined' ? createPortal(panel,theme?.portalContainer || document.body) : null}
             </>}
             {controlled && presetPending && <span role="status">Resolving date preset…</span>}
@@ -1670,7 +1670,7 @@ export function registerPack() {
                     </div>
                 ))}
                 {!readOnly && (
-                    <Button icon="add" minimal onClick={handleAdd} />
+                    <Button icon={<SharedIcon name={"add"} className="bp6-icon"/>} minimal onClick={handleAdd} />
                 )}
             </div>
         );

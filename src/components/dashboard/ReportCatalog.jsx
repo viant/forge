@@ -1,3 +1,5 @@
+import {Classes as IconClasses} from '@blueprintjs/core';
+import StudioIcon from '../Icon.jsx';
 import SharedDialogButton from '../Button.jsx';
 import Dialog from '../Dialog.jsx';
 import Popover from '../Popover.jsx';
@@ -98,7 +100,7 @@ export function ReportCard({
             <div className="forge-report-catalog-card__accent" />
             <div className="forge-report-catalog-card__header">
                 <div className="forge-report-catalog-card__icon">
-                    <Icon icon="document" size={20} />
+                    <Icon icon={<StudioIcon name={"document"} className="bp6-icon" size={20}/>} size={20} />
                 </div>
                 <div className="forge-report-catalog-card__identity">
                     <h3>{report.title}</h3>
@@ -114,15 +116,15 @@ export function ReportCard({
                     placement="bottom-end"
                     content={(
                         <Menu>
-                            {capabilities.rename ? <MenuItem icon="edit" text="Rename" onClick={() => onRename(report)} /> : null}
-                            {capabilities.duplicate ? <MenuItem icon="duplicate" text="Duplicate" onClick={() => onDuplicate(report)} /> : null}
-                            {capabilities.runRange ? <MenuItem icon="calendar" text="Run for another date range" onClick={() => onRunRange(report)} /> : null}
-                            {capabilities.export ? <MenuItem icon="download" text="Export PDF" onClick={() => onExport(report)} /> : null}
-                            {capabilities.delete ? <MenuItem intent="danger" icon="trash" text="Delete report" onClick={() => onDelete(report)} /> : null}
+                            {capabilities.rename ? <MenuItem icon={<StudioIcon name={"edit"} className="bp6-icon"/>} text="Rename" onClick={() => onRename(report)} /> : null}
+                            {capabilities.duplicate ? <MenuItem icon={<StudioIcon name={"duplicate"} className="bp6-icon"/>} text="Duplicate" onClick={() => onDuplicate(report)} /> : null}
+                            {capabilities.runRange ? <MenuItem icon={<StudioIcon name={"calendar"} className="bp6-icon"/>} text="Run for another date range" onClick={() => onRunRange(report)} /> : null}
+                            {capabilities.export ? <MenuItem icon={<StudioIcon name={"download"} className="bp6-icon"/>} text="Export PDF" onClick={() => onExport(report)} /> : null}
+                            {capabilities.delete ? <MenuItem intent="danger" icon={<StudioIcon name={"trash"} className="bp6-icon"/>} text="Delete report" onClick={() => onDelete(report)} /> : null}
                         </Menu>
                     )}
                 >
-                    <Button minimal icon="more" aria-label={`More actions for ${report.title}`} />
+                    <Button minimal icon={<StudioIcon name={"more"} className="bp6-icon"/>} aria-label={`More actions for ${report.title}`} />
                 </Popover> : null}
             </div>
 
@@ -150,17 +152,17 @@ export function ReportCard({
             <div className="forge-report-catalog-card__actions">
                 <Button
                     intent="primary"
-                    icon="play"
+                    icon={<StudioIcon name={"play"} className="bp6-icon"/>}
                     loading={busyAction === `${reportEntryKey(report)}:run`}
                     disabled={!capabilities.run}
                     onClick={() => onRun(report)}
                 >
                     Run
                 </Button>
-                <Button icon="folder-open" disabled={!capabilities.open} onClick={() => onOpen(report)}>
+                <Button icon={<StudioIcon name={"folder-open"} className="bp6-icon"/>} disabled={!capabilities.open} onClick={() => onOpen(report)}>
                     Open
                 </Button>
-                <Button minimal icon="edit" disabled={!capabilities.edit || !canEdit} onClick={() => onEdit(report)}>
+                <Button minimal icon={<StudioIcon name={"edit"} className="bp6-icon"/>} disabled={!capabilities.edit || !canEdit} onClick={() => onEdit(report)}>
                     Edit
                 </Button>
             </div>
@@ -471,7 +473,7 @@ export default function ReportCatalog({container, context}) {
     return (
         <section className="forge-report-catalog" ref={catalogRef}>
             <header className="forge-report-catalog__hero">
-                <div className="forge-report-catalog__hero-icon"><Icon icon="projects" size={24} /></div>
+                <div className="forge-report-catalog__hero-icon"><Icon icon={<StudioIcon name={"projects"} className="bp6-icon" size={24}/>} size={24} /></div>
                 <div>
                     <h2>Reports</h2>
                     <p>Open, rerun, edit, export, and organize reusable reports in your workspace.</p>
@@ -493,13 +495,13 @@ export default function ReportCatalog({container, context}) {
                             className={scope === entry.id ? "is-active" : ""}
                             onClick={() => setScope(entry.id)}
                         >
-                            <Icon icon={entry.icon} size={15} />
+                            <Icon icon={<StudioIcon name={entry.icon} className="bp6-icon" size={15}/>} size={15} />
                             <span>{entry.label}</span>
                         </button>
                     ))}
                 </div>
                 <label className="forge-report-catalog__search">
-                    <Icon icon="search" size={16} />
+                    <Icon icon={<StudioIcon name={"search"} className="bp6-icon" size={16}/>} size={16} />
                     <input
                         type="search"
                         value={query}
@@ -508,24 +510,24 @@ export default function ReportCatalog({container, context}) {
                         aria-label="Search reports"
                     />
                 </label>
-                <Button icon="refresh" minimal onClick={() => loadReports()} loading={loading}>Refresh</Button>
+                <Button icon={<StudioIcon name={"refresh"} className="bp6-icon"/>} minimal onClick={() => loadReports()} loading={loading}>Refresh</Button>
             </div>
 
             {feedback ? (
                 <div className={`forge-report-catalog__feedback is-${feedback.intent || "primary"}`}>
-                    <Icon icon={feedback.intent === "danger" ? "error" : "tick-circle"} size={16} />
+                    <Icon icon={<StudioIcon name={feedback.intent === "danger" ? "error" : "tick-circle"} className="bp6-icon" size={16}/>} size={16} />
                     <span>{feedback.message}</span>
-                    <Button minimal small icon="cross" aria-label="Dismiss" onClick={() => setFeedback(null)} />
+                    <Button minimal small icon={<StudioIcon name={"cross"} className="bp6-icon"/>} aria-label="Dismiss" onClick={() => setFeedback(null)} />
                 </div>
             ) : null}
 
-            {error ? <div className="forge-report-catalog__error"><Icon icon="error" />{error}</div> : null}
+            {error ? <div className="forge-report-catalog__error"><Icon icon={<StudioIcon name={"error"} className="bp6-icon"/>} />{error}</div> : null}
 
             {loading && reports.length === 0 ? (
                 <div className="forge-report-catalog__loading"><Spinner size={28} /><span>Loading report library…</span></div>
             ) : entries.length === 0 ? (
                 <div className="forge-report-catalog__empty">
-                    <div className="forge-report-catalog__empty-icon"><Icon icon="folder-new" size={26} /></div>
+                    <div className="forge-report-catalog__empty-icon"><Icon icon={<StudioIcon name={"folder-new"} className="bp6-icon" size={26}/>} size={26} /></div>
                     <h3>{emptyTitle}</h3>
                     <p>{nextCursor ? "More reports are available to check." : "Adjust the scope or search."}</p>
 
@@ -573,7 +575,7 @@ export default function ReportCatalog({container, context}) {
                         <div className="forge-report-catalog__page-buttons">
                             <Button
                                 minimal
-                                icon="chevron-left"
+                                icon={<StudioIcon name={"chevron-left"} className="bp6-icon"/>}
                                 aria-label="Previous reports page"
                                 disabled={pagination.currentPage <= 1}
                                 onClick={() => selectPage(pagination.currentPage - 1)}
@@ -594,7 +596,7 @@ export default function ReportCatalog({container, context}) {
                             ))}
                             <Button
                                 minimal
-                                icon="chevron-right"
+                                icon={<StudioIcon name={"chevron-right"} className="bp6-icon"/>}
                                 aria-label="Next reports page"
                                 disabled={pagination.currentPage >= pagination.totalPages}
                                 onClick={() => selectPage(pagination.currentPage + 1)}
@@ -645,7 +647,7 @@ export default function ReportCatalog({container, context}) {
             <Dialog isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} title="Delete report?" icon="trash">
                 <DialogBody>
                     <div className="forge-report-catalog__delete-warning">
-                        <Icon icon="warning-sign" intent="danger" size={22} />
+                        <Icon icon={<StudioIcon name={"warning-sign"} className={["bp6-icon",IconClasses.intentClass("danger")].filter(Boolean).join(" ")} size={22}/>} intent="danger" size={22} />
                         <div>
                             <strong>{deleteTarget?.title}</strong>
                             <p>This permanently removes this report.</p>

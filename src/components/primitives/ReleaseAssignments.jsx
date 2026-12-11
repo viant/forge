@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {Button,Callout,FormGroup,HTMLSelect,InputGroup,Spinner} from '@blueprintjs/core';
 import {assignmentPlan,releaseRootID,releaseArtifactID,releaseName} from './releaseAssignments.js';
@@ -33,15 +34,15 @@ export default function ReleaseAssignments({api,roots,disabled=false,onDirtyChan
  return <section className="forge-release-manager" aria-label="Named release assignments">
   <h2>Named release assignments</h2><p>Choose an exact linked artifact revision, then select the named releases that should include it. Other artifacts, connection roots and existing audience policies are preserved.</p>
   {loading&&<div role="status"><Spinner size={16}/> Loading named releases…</div>}
-  {error&&<Callout intent="danger" role="alert">{error}</Callout>}{notice&&<Callout intent="success" role="status">{notice}</Callout>}
+  {error&&<Callout intent="danger" role="alert" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error}</Callout>}{notice&&<Callout intent="success" role="status" icon={<StudioIcon name={"lucide:circle-check"} className="bp6-icon"/>}>{notice}</Callout>}
   <fieldset disabled={disabled||loading||pending}><FormGroup label="Linked artifact revision" labelFor="assignment-root"><HTMLSelect id="assignment-root" value={rootID} onChange={event=>choose(event.target.value)}><option value="">Choose an artifact revision</option>{(roots||[]).map(item=><option key={releaseRootID(item)} value={releaseRootID(item)}>{item.title||item.uri} · revision {item.version}</option>)}</HTMLSelect></FormGroup>
   {root&&<p>Artifact: <code>{root.uri}</code> · revision {root.version}</p>}
   <FormGroup label="Find named releases" labelFor="assignment-search"><InputGroup id="assignment-search" type="search" value={query} onChange={event=>setQuery(event.target.value)}/></FormGroup>
   {channels.filter(channel=>`${releaseName(channel)} ${channel.description||''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).map(channel=>{const name=releaseName(channel),prior=channel.bundle?.roots?.find(item=>root&&releaseArtifactID(item)===releaseArtifactID(root));return <label key={name} className="forge-release-manager-choice"><input type="checkbox" aria-label={`Include in ${name}`} checked={selected.includes(name)} disabled={!root||!Array.isArray(channel.bundle?.roots)||channel.releaseStatus!=='active'||channel.activated!==true} onChange={event=>{setSelected(previous=>event.target.checked?[...previous,name]:previous.filter(item=>item!==name));setReview(null);}}/><span>{name} · channel revision {channel.revision}{prior?` · ${releaseRootID(prior)===releaseRootID(root)?'includes':'contains another'} artifact revision ${prior.version}`:''}</span></label>;})}
   {!channels.length&&!loading&&<p>No named releases are available. Create a release and its audience in Releases first.</p>}
-  {planError&&<Callout intent="warning">{planError}</Callout>}
+  {planError&&<Callout intent="warning" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>{planError}</Callout>}
   <Button intent="primary" disabled={!valid||!plan.length||Boolean(planError)} onClick={()=>setReview(plan)}>Review assignments</Button><Button disabled={!root||!plan.length} onClick={()=>choose('')}>Discard assignment edits</Button><Button onClick={load}>Reload assignments</Button>
   </fieldset>
-  {review&&<Callout intent="warning" title="Publish release assignment changes"><p>This immediately publishes new revisions of {review.map(item=>item.key.name).join(', ')} with their current audiences. It does not publish component source. Each release uses its reviewed revision; concurrent edits are rejected. Releases are applied separately, so a later failure may leave earlier releases updated.</p><Button intent="primary" loading={pending} disabled={disabled||pending} onClick={publish}>Apply and publish release assignments</Button><Button disabled={pending} onClick={()=>setReview(null)}>Keep editing</Button></Callout>}
+  {review&&<Callout intent="warning" title="Publish release assignment changes" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}><p>This immediately publishes new revisions of {review.map(item=>item.key.name).join(', ')} with their current audiences. It does not publish component source. Each release uses its reviewed revision; concurrent edits are rejected. Releases are applied separately, so a later failure may leave earlier releases updated.</p><Button intent="primary" loading={pending} disabled={disabled||pending} onClick={publish}>Apply and publish release assignments</Button><Button disabled={pending} onClick={()=>setReview(null)}>Keep editing</Button></Callout>}
  </section>;
 }

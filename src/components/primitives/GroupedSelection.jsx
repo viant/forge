@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React from 'react';
 import {Button} from '@blueprintjs/core';
 import {resolveSelector} from '../../utils/selector.js';
@@ -45,7 +46,7 @@ export default function GroupedSelection({container,context}) {
     {sections.map(section=><section key={section.id} className="forge-grouped-selection__section" aria-label={section.label||section.id}>
       <header className="forge-grouped-selection__section-header">
         <h3>{section.label||section.id}</h3>
-        <Button small minimal icon="add" disabled={disabled} aria-label={`Add group to ${section.label||section.id}`} onClick={()=>invoke('addGroup',{sectionId:section.id})}>{section.addLabel||spec.addGroupLabel||'Add group'}</Button>
+        <Button small minimal icon={<StudioIcon name={"add"} className="bp6-icon"/>} disabled={disabled} aria-label={`Add group to ${section.label||section.id}`} onClick={()=>invoke('addGroup',{sectionId:section.id})}>{section.addLabel||spec.addGroupLabel||'Add group'}</Button>
       </header>
       {section.groups.map((group,groupIndex)=>{
         const id=groupID(group),label=display(resolveSelector(group,spec.groupLabelField||'label'))||`Group ${groupIndex+1}`;
@@ -57,8 +58,8 @@ export default function GroupedSelection({container,context}) {
           <header className="forge-grouped-selection__group-header">
             <button type="button" className="forge-grouped-selection__activate" aria-pressed={selected} disabled={!valid||typeof handler!=='function'} onClick={()=>invoke('activateGroup',{sectionId:section.id,groupId:id},false)}>{label}</button>
             <span className="forge-grouped-selection__count">{rows.length}</span>
-            <Button small minimal icon={collapsed?'chevron-down':'chevron-up'} aria-label={`${collapsed?'Expand':'Collapse'} ${label}`} aria-expanded={!collapsed} disabled={!valid||typeof handler!=='function'} onClick={()=>invoke('collapseGroup',{sectionId:section.id,groupId:id,collapsed:!collapsed},false)}/>
-            {spec.allowRemoveGroups!==false?<Button small minimal icon="cross" aria-label={`Remove ${label}`} disabled={disabled||!valid} onClick={()=>invoke('removeGroup',{sectionId:section.id,groupId:id})}/>:null}
+            <Button small minimal icon={typeof (collapsed?'chevron-down':'chevron-up') === "string" && (collapsed?'chevron-down':'chevron-up') ? <StudioIcon name={collapsed?'chevron-down':'chevron-up'} className="bp6-icon"/> : (collapsed?'chevron-down':'chevron-up')} aria-label={`${collapsed?'Expand':'Collapse'} ${label}`} aria-expanded={!collapsed} disabled={!valid||typeof handler!=='function'} onClick={()=>invoke('collapseGroup',{sectionId:section.id,groupId:id,collapsed:!collapsed},false)}/>
+            {spec.allowRemoveGroups!==false?<Button small minimal icon={<StudioIcon name={"cross"} className="bp6-icon"/>} aria-label={`Remove ${label}`} disabled={disabled||!valid} onClick={()=>invoke('removeGroup',{sectionId:section.id,groupId:id})}/>:null}
           </header>
           <div className="forge-grouped-selection__items" hidden={collapsed}>
             {!rows.length?<p className="forge-grouped-selection__empty">{spec.emptyMessage||'Select items to add to this group.'}</p>:null}
@@ -78,9 +79,9 @@ export default function GroupedSelection({container,context}) {
                       if(target)invoke('moveItem',{sectionId:section.id,groupId:id,itemId:key,toSectionId,toGroupId,index:items(target).length});
                     }}>{sections.flatMap(targetSection=>targetSection.groups.map((target,targetIndex)=><option key={JSON.stringify([targetSection.id,groupID(target)])} value={JSON.stringify([targetSection.id,groupID(target)])}>{targetSection.label||targetSection.id} — {display(resolveSelector(target,spec.groupLabelField||'label'))||`Group ${targetIndex+1}`}</option>))}</select>
                   </label>
-                  <Button small minimal icon="arrow-up" aria-label={`Move ${name} up`} disabled={disabled||!valid||!validItem||index===0} onClick={()=>invoke('moveItem',{sectionId:section.id,groupId:id,itemId:key,toSectionId:section.id,toGroupId:id,index:index-1})}/>
-                  <Button small minimal icon="arrow-down" aria-label={`Move ${name} down`} disabled={disabled||!valid||!validItem||index===rows.length-1} onClick={()=>invoke('moveItem',{sectionId:section.id,groupId:id,itemId:key,toSectionId:section.id,toGroupId:id,index:index+1})}/>
-                  <Button small minimal icon="cross" aria-label={`Remove ${name}`} disabled={disabled||!valid||!validItem} onClick={()=>invoke('removeItem',{sectionId:section.id,groupId:id,itemId:key})}/>
+                  <Button small minimal icon={<StudioIcon name={"arrow-up"} className="bp6-icon"/>} aria-label={`Move ${name} up`} disabled={disabled||!valid||!validItem||index===0} onClick={()=>invoke('moveItem',{sectionId:section.id,groupId:id,itemId:key,toSectionId:section.id,toGroupId:id,index:index-1})}/>
+                  <Button small minimal icon={<StudioIcon name={"arrow-down"} className="bp6-icon"/>} aria-label={`Move ${name} down`} disabled={disabled||!valid||!validItem||index===rows.length-1} onClick={()=>invoke('moveItem',{sectionId:section.id,groupId:id,itemId:key,toSectionId:section.id,toGroupId:id,index:index+1})}/>
+                  <Button small minimal icon={<StudioIcon name={"cross"} className="bp6-icon"/>} aria-label={`Remove ${name}`} disabled={disabled||!valid||!validItem} onClick={()=>invoke('removeItem',{sectionId:section.id,groupId:id,itemId:key})}/>
                 </div>
               </div>;
             })}

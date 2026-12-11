@@ -1,3 +1,4 @@
+import StudioIcon from './Icon.jsx';
 import {formatEditorValue, parseEditorValue} from './editorValue.js';
 import {resolveSelector} from '../utils/selector.js';
 import {evaluatePlainVisibleWhen} from './visibleWhen.js';
@@ -101,7 +102,7 @@ const BoundEditor = ({context, container}) => {
         <>
             <ControlledEditor value={source} language={language} readOnly={readOnly}
                 height={height} width={width} onChange={handleChange} ariaLabel={editor.title}/>
-            {parseError && <Callout intent="warning" role="alert">{parseError}</Callout>}
+            {parseError && <Callout intent="warning" role="alert" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>{parseError}</Callout>}
 
         </>
     );

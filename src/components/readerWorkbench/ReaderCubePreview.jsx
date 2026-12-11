@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Callout, Checkbox, FormGroup, InputGroup } from '@blueprintjs/core';
 import { parseEditorValue } from '../editorValue.js';
@@ -69,14 +70,14 @@ export function ReaderCubePreview({ structure, pending, onRun, onClose }) {
     } catch (cause) {setError(cause.message);}
   };
   return <section className="studio-cube-preview" aria-label="Cube preview selection">
-    <div className="studio-panel-heading"><h2 ref={heading} tabIndex={-1}>Cube preview</h2><Button minimal icon="cross" aria-label="Close cube preview selection" disabled={pending} onClick={onClose}/></div>
-    {missingMeasures && <Callout intent="warning">No measures are available in the resolved cube contract. Configure measure roles before running the preview.</Callout>}
-    {error && <Callout intent="danger" role="alert">{error}</Callout>}
+    <div className="studio-panel-heading"><h2 ref={heading} tabIndex={-1}>Cube preview</h2><Button minimal icon={<StudioIcon name={"cross"} className="bp6-icon"/>} aria-label="Close cube preview selection" disabled={pending} onClick={onClose}/></div>
+    {missingMeasures && <Callout intent="warning" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>No measures are available in the resolved cube contract. Configure measure roles before running the preview.</Callout>}
+    {error && <Callout intent="danger" role="alert" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error}</Callout>}
     {unresolved>0&&<p className="studio-muted">{unresolved} fields need a dimension or measure role.</p>}
-    <InputGroup leftIcon="search" aria-label="Find cube fields" placeholder="Find a dimension or measure" value={query} onChange={(event)=>setQuery(event.target.value)}/>
+    <InputGroup leftIcon={<StudioIcon name={"search"} className="bp6-icon"/>} aria-label="Find cube fields" placeholder="Find a dimension or measure" value={query} onChange={(event)=>setQuery(event.target.value)}/>
     <div className="studio-cube-field-groups">{['Dimensions','Measures'].map((role)=><fieldset key={role}><legend>{role}</legend><div className="studio-cube-field-list">{choices.filter((column)=>(column.groupable===true)===(role==='Dimensions')).map((column)=><Checkbox key={column.name} label={column.name} checked={Boolean(selected[column.name])} disabled={pending} onChange={(event)=>setSelected({...selected,[column.name]:event.target.checked})}/>)}{!choices.some((column)=>(column.groupable===true)===(role==='Dimensions'))&&<p className="studio-muted">No matching {role.toLowerCase()}.</p>}</div></fieldset>)}</div>
     {filters.length>0&&<details open={filtersOpen} onToggle={event=>setFiltersOpen(event.currentTarget.open)}><summary>Filters</summary><InputGroup aria-label="Find cube filters" placeholder="Find a filter" value={filterQuery} onChange={(event)=>setFilterQuery(event.target.value)}/><p className="studio-muted">Showing {Math.min(filterMatches.length,10)} of {filterMatches.length} filters{filterMatches.length>10?' · Refine search to find another filter':''}</p>{filterMatches.slice(0,10).map((parameter)=><FormGroup key={parameter.name} label={parameter.name+(parameter.required?' *':'')} labelFor={`cube-filter-${parameter.name}`} helperText={filterHint(parameter)}><InputGroup id={`cube-filter-${parameter.name}`} value={values[parameter.name]||''} disabled={pending||!supportsFilter(parameter)} onChange={(event)=>setValues({...values,[parameter.name]:event.target.value})}/></FormGroup>)}</details>}
-    <div className="studio-cube-preview-actions"><span aria-live="polite">{count} selected</span><Button intent="primary" icon="play" disabled={count===0||missingMeasures||pending} loading={pending} onClick={run}>Run cube preview</Button></div>
+    <div className="studio-cube-preview-actions"><span aria-live="polite">{count} selected</span><Button intent="primary" icon={<StudioIcon name={"play"} className="bp6-icon"/>} disabled={count===0||missingMeasures||pending} loading={pending} onClick={run}>Run cube preview</Button></div>
   </section>;
 }
 

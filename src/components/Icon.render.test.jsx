@@ -51,3 +51,13 @@ for (const name of ['star', 'star-empty', 'lucide:star']) {
   assert.match(render({name}), /class="lucide lucide-star forge-icon"/);
   assert.match(render({name}), /viewBox="0 0 24 24"/);
 }
+
+// An authored explicit size retains geometry; absent size keeps the theme role.
+for (const size of [0,10,12,13,14,20,22,24,26]) {
+    const markup=render({name:'lucide:search',size});
+    assert.match(markup,new RegExp('width="'+size+'"'));
+    assert.match(markup,new RegExp('height="'+size+'"'));
+    assert.match(markup,new RegExp('--forge-icon-size:'+size+'px'));
+}
+assert.doesNotMatch(render({name:'lucide:search'}),/style=/);
+assert.match(render({iconSvg:geometry,size:12}),/width="12" height="12" style="--forge-icon-size:12px"/);

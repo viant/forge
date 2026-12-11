@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import {typographyProps} from '../Typography.jsx';
 import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
 import {TextInput} from '../../packs/blueprint/index.jsx';
@@ -160,14 +161,14 @@ export function ReaderCacheDialog({ api, report, version, canWarmup, canSchedule
   return <Dialog portalClassName="forge-reader-workbench-dialog" className="studio-connector-dialog studio-cache-dialog" isOpen={isOpen} onClose={onClose} title="Cache & warmup" icon="database" canOutsideClickClose={!saving && !warming} canEscapeKeyClose={!saving && !warming} isCloseButtonShown={!saving && !warming}>
     <DialogBody className="studio-connector-dialog-body">
       <p className="studio-dialog-lead">Configure Datly’s prepared-view cache and inline warmup plans for root or child views. Browser values never contain cache credentials.</p>
-      {error && <Callout intent="danger" role="alert">{error}</Callout>}
-      {warmupInspectionError && <Callout intent="warning">Warmup inspection failed; authored definitions were retained. {warmupInspectionError}</Callout>}
+      {error && <Callout intent="danger" role="alert" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error}</Callout>}
+      {warmupInspectionError && <Callout intent="warning" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>Warmup inspection failed; authored definitions were retained. {warmupInspectionError}</Callout>}
       <div className="studio-cache-layout"><div className="studio-cache-configuration">
       <section className="studio-cache-section" aria-label="Effective warmup plans">
         <h3>Effective warmup plans</h3>
         <p>Resolved using current host configuration for the saved version. Host configuration may change before execution.</p>
-        {inspecting ? <p role="status">Loading effective warmup plans…</p> : effectiveResolved ? <EffectiveWarmupPlans targets={effectiveWarmup.targets}/> : <Callout intent="warning" role="status">Effective warmup plans are unavailable for this saved revision.</Callout>}
-        {(currentInspection.value?.diagnostics ?? []).map((item,index)=><Callout key={index} intent={item.severity==='error'?'danger':item.severity==='info'?'primary':'warning'} title={item.code}>{item.message}</Callout>)}
+        {inspecting ? <p role="status">Loading effective warmup plans…</p> : effectiveResolved ? <EffectiveWarmupPlans targets={effectiveWarmup.targets}/> : <Callout intent="warning" role="status" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>Effective warmup plans are unavailable for this saved revision.</Callout>}
+        {(currentInspection.value?.diagnostics ?? []).map((item,index)=><Callout key={index} intent={item.severity==='error'?'danger':item.severity==='info'?'primary':'warning'} title={item.code} icon={typeof (({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[item.severity==='error'?'danger':item.severity==='info'?'primary':'warning']) === "string" && (({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[item.severity==='error'?'danger':item.severity==='info'?'primary':'warning']) ? <StudioIcon name={({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[item.severity==='error'?'danger':item.severity==='info'?'primary':'warning']} className="bp6-icon"/> : (({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[item.severity==='error'?'danger':item.severity==='info'?'primary':'warning'])}>{item.message}</Callout>)}
         {!effectiveResolved && !inspecting && <SharedDialogButton variant="ghost" icon="lucide:refresh-cw" onClick={()=>setInspectionAttempt(attempt=>attempt+1)}>Try again</SharedDialogButton>}
         <p>Run all effective plans uses the saved version and excludes unsaved edits.</p>
         <div className="studio-warmup-actions"><SharedDialogButton variant="secondary" icon="play" loading={warming||activeRun} disabled={!canWarmup||saving||activeRun} title={!canWarmup?'Publish permission is required to run warmup':''} onClick={executeWarmup}>Run all effective plans</SharedDialogButton></div>
@@ -298,6 +299,6 @@ function WarmupEvidence({run}) {
       <div><dt>Index</dt><dd>{run.target.indexColumn||'Not supplied'}</dd></div>
       <div><dt>Index parameter</dt><dd>{run.target.indexParameter||'Not supplied'}</dd></div>
     </dl> : <p>Target metadata unavailable.</p>}
-    {(run.diagnostics??[]).map((item,index)=><Callout key={`${item.code}-${index}`} intent="danger" title={item.code}>{item.message}</Callout>)}
+    {(run.diagnostics??[]).map((item,index)=><Callout key={`${item.code}-${index}`} intent="danger" title={item.code} icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{item.message}</Callout>)}
   </div>;
 }

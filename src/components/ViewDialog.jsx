@@ -227,7 +227,7 @@ const DialogQuickSearch = ({ dsCtx, dialog, quickFilterSpecs }) => {
             {quickFilterSpecs.map((spec) => (
                 <InputGroup
                     key={spec.field}
-                    leftIcon={spec.icon || quickSearch.icon || "search"}
+                    leftIcon={typeof (spec.icon || quickSearch.icon || "search") === "string" && (spec.icon || quickSearch.icon || "search") ? <Icon name={spec.icon || quickSearch.icon || "search"} className="bp6-icon"/> : (spec.icon || quickSearch.icon || "search")}
                     placeholder={spec.placeholder}
                     value={values[spec.field] || ''}
                     onChange={(e) => updateQuickFilterValue(spec, e?.target?.value)}

@@ -30,7 +30,7 @@ export default function SearchableDropdown({
         noResults: <MenuItem disabled roleStructure="listoption" text={statusText || 'No matching options'}/>,
         itemRenderer: (option, {handleClick, handleFocus, id, modifiers, ref}) =>
             <MenuItem key={option.value} ref={ref} id={id} roleStructure="listoption"
-                icon={option.icon} label={option.detail}
+                icon={typeof (option.icon) === "string" && (option.icon) ? <Icon name={option.icon} className="bp6-icon"/> : (option.icon)} label={option.detail}
                 active={modifiers.active} disabled={modifiers.disabled} selected={option.value === value}
                 onClick={handleClick} onFocus={handleFocus}
                 text={option.description ? <span className="forge-searchable-dropdown-option">

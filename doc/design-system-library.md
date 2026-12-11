@@ -16,7 +16,7 @@ Foundations are semantic roles and cross-platform behavior contracts:
   page gutters, section gaps and content max width;
 - accessibility and motion: focus visibility, reduced motion, announced state,
   keyboard behavior and coarse-pointer targets;
-- iconography: the shared Lucide/currentColor contract.
+- iconography: the shared Lucide/currentColor contract. See [Icon](iconography.md) for native-control integration, states, accessibility and remaining legacy scope.
 
 The workspace authoring service owns the theme CSS, semantic values, profile
 catalog and fonts. Forge consumes the resulting `--forge-*` roles and supplies

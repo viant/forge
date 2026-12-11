@@ -1,8 +1,8 @@
 .forge-workspace-summary { width:100%; min-width:0; max-width:1500px; color:var(--forge-text, var(--forge-text-color, #344054)); }
-.forge-workspace-summary__header { display:flex; align-items:flex-start; justify-content:space-between; gap:24px; margin-bottom:26px; }
+.forge-workspace-summary__header { display:flex; align-items:flex-start; justify-content:space-between; gap:var(--forge-spacing-6,24px); margin-bottom:26px; }
 .forge-workspace-summary__header h1 { margin:0 0 8px; color:var(--forge-text, var(--forge-heading-color, #1d2939)); }
 .forge-workspace-summary__header p { margin:0; color:var(--forge-text-secondary, var(--forge-muted-color, #667085)); }
-.forge-workspace-summary__actions { display:flex; gap:8px; flex-shrink:0; }
+.forge-workspace-summary__actions { display:flex; gap:var(--forge-spacing-2,8px); flex-shrink:1; flex-wrap:wrap; max-width:100%; }
 .forge-workspace-summary.is-empty { display:flex; flex:1; flex-direction:column; justify-content:center; align-items:center; min-height:240px; padding:32px; text-align:center; }
 .forge-workspace-summary.is-empty .forge-workspace-summary__header { display:block; max-width:52ch; margin:0; }
 .forge-workspace-summary.is-empty .forge-workspace-summary__header h1 { font-size:20px; }
@@ -28,3 +28,6 @@
 /* Header-only summaries do not reserve space for absent actions or sections. */
 .forge-workspace-summary__actions:empty { display:none; }
 .forge-workspace-summary__header:has(+ .forge-workspace-summary__sections:empty) { margin-bottom:0; }
+
+/* Titles and complete actions stay within their host at narrow widths. */
+.forge-workspace-summary__header > div:first-child { min-width:0; overflow-wrap:anywhere; }

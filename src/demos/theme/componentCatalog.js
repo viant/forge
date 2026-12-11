@@ -199,7 +199,7 @@ const rows = {
  ['Code Block','Default,With copy action','Semantic HTML + Button composition','content','Present a complete multiline code example.','Keep the complete source selectable and scrollable.','Truncating source or including credentials in examples.'],
  ['Empty State','First use,No results,No scheduled tasks,No recommendations,Error','EmptyState','feedback','Explain missing content and a useful next step.','Distinguish no content from no results, empty queues and failure. Shared across themes — not Design System 2.0–gated.','Leaving a blank area without guidance.',false],
  ['Heading','Title,Heading,Section','Typography','content','Establish a clear document hierarchy.','Choose semantic heading levels independently from type roles.','Skipping heading levels just to obtain a different size.'],
- ['Icon','Decorative,Informative','Icon','content','Reinforce a familiar concept or action.','Use the shared Lucide registry and currentColor.','Mixing icon families or using color as the only meaning.'],
+ ['Icon','Decorative,Informative','Icon','content','Reinforce a familiar concept or action.','Use the same Lucide registry and currentColor across themes. Pass Icon elements through native control icon props; raw native strings resolve through that library. Parent controls own focus, hover, disabled and loading states.','Mixing icon families or using color as the only meaning.'],
  ['Kbd','Single key,Key combination','Semantic HTML recipe','content','Show a keyboard key or supported shortcut.','Use platform-appropriate key names.','Advertising a shortcut that is not implemented.'],
  ['Markdown','Paragraphs,Lists,Code','MarkdownView','content','Render authored text with lightweight formatting.','Use the established renderer and its documented formatting.','Injecting untrusted HTML directly.'],
  ['Text','Body,Secondary,Caption','Typography','content','Present readable interface copy.','Use shared semantic type roles and concise sentences.','Making critical guidance low-contrast caption text.'],
@@ -284,6 +284,7 @@ const dateInputStates=['Default','Hover','Active','Disabled','Read only','Invali
 const pickerBorderGuidance='Hover strengthens the neutral border. Clicking or focusing the editor shows the blue active border, which stays visible while its picker is open.';
 
 const overrides = {
+ 'icon':{tokens:['icon-size','icon-stroke-width','text'],behavior:['Use the shared glyph and inherited currentColor in every theme. Default size follows icon-size; an optional explicit size preserves an existing compact or large glyph without changing its control target.','An informative glyph uses label; decorative glyphs remain hidden from accessibility. The owning control retains all hover, focus, disabled, loading and keyboard states.']},
  'field-label':{states:['Default']},
  'searchable-dropdown':{variantStates:{'In a prompt':['Default','Disabled']}},
  'editable-table':{states:['Default','Empty','Loading','Error'],behavior:['Edit demonstrates the native row editors and add action.','Validation starts with an out-of-range number. Correct it to clear the error border and guidance.']},
@@ -419,7 +420,7 @@ const anatomyById={
  'empty-state':['Condition icon','Explanation heading','Supporting guidance','Recovery action'],
  'runtime-error-page':['Canvas page','Status mark','Explanation heading','Supporting guidance','Recovery action'],
  'heading':['Semantic heading level','Visual type role','Heading text'],
- 'icon':['Shared glyph','Semantic size','Informative label or decorative state'],
+ 'icon':['Shared glyph','Semantic size','Explicit glyph size','Informative label or decorative state'],
  'kbd':['Key name','Key cap','Optional key combination'],
  'markdown':['Document container','Authored semantic blocks','Host prose typography roles','Inline formatting','Safe links'],
  'text':['Semantic element','Type role','Text content','Text tone'],

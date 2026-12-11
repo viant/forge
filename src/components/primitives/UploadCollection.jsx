@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import {Alert} from '../Dialog.jsx';
 import React from 'react';
 import {Callout, FileInput, Tag} from '@blueprintjs/core';
@@ -78,7 +79,7 @@ export default function UploadCollection({container, context}) {
     <div className="forge-upload-collection" data-forge-primitive="uploadCollection">
       <FileInput fill disabled={busy || blocked || !!replacement} multiple={spec.multiple !== false} inputProps={{accept: (spec.accept || []).join(',')}} text={files.length ? `${files.length} file${files.length === 1 ? '' : 's'} selected` : spec.emptyMessage || 'Choose files…'} onInputChange={select}/>
       {files.length ? <div className="forge-upload-collection__files">{files.map((file, index) => <Tag key={`${file.name}:${file.size}:${index}`} onRemove={busy || blocked || replacement ? undefined : () => remove(index)}>{file.name}</Tag>)}</div> : null}
-      {!validation.valid || encodingError ? <Callout intent="danger">{[...validation.errors, encodingError].filter(Boolean).join(' ')}</Callout> : null}
+      {!validation.valid || encodingError ? <Callout intent="danger" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{[...validation.errors, encodingError].filter(Boolean).join(' ')}</Callout> : null}
       <MutationCommand command={{...spec.upload, label: encoding ? 'Preparing…' : (spec.upload?.label ?? 'Upload'), intent: 'primary'}} context={context} extras={uploadExtras} disabled={blocked || !!replacement || !files.length || !validation.valid || encoding || !!encodingError || blobs.length !== files.length} onSettled={({status}) => { if (status === 'succeeded' && !spec.retainOnSuccess) setFiles([]); }}/>
       <Alert isOpen={!!replacement} confirmButtonText="Replace" cancelButtonText="Cancel" onConfirm={confirmReplacement} onCancel={() => setReplacement(null)}>{spec.replaceConfirmation}</Alert>
     </div>

@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import MediaPreviewPopover from "../MediaPreviewPopover.jsx";
 import {normalizeMediaPreview} from "../mediaPreview.js";
 import {tableCellPolicy} from '../table/basic/tableCellPolicy.js';
@@ -106,9 +107,10 @@ function ResponsiveCardField({row, rowIndex, column, colIndex, context, columnHa
       ...events,
     }, stateEvents);
     if (policy.disabled || policy.readOnly || readCardState(stateEvents, 'onReadonly', false)) properties.disabled = true;
+    const icon = resolveButtonIcon(column, value, properties.icon);
     return <div className="forge-responsive-grid__field forge-responsive-grid__field--action" key={field}><dt>{label}</dt><dd><Button
       {...isolateButtonCellProps(properties)}
-      icon={resolveButtonIcon(column, value, properties.icon)}
+      icon={typeof icon === "string" && icon ? <StudioIcon name={icon} className="bp6-icon"/> : icon}
       aria-pressed={resolveButtonPressed(column, value)}
     /></dd></div>;
   }

@@ -1,3 +1,4 @@
+import StudioIcon from './Icon.jsx';
 import Popover from './Popover.jsx';
 import React from 'react';
 import {Button, Callout} from '@blueprintjs/core';
@@ -30,7 +31,7 @@ export default function DisabledActionShell({reason = '', label = 'Action', clas
       placement="bottom"
       minimal
       content={(
-        <Callout className="forge-disabled-reason-popover" title={`${label} unavailable`} intent="warning" role="status">
+        <Callout className="forge-disabled-reason-popover" title={`${label} unavailable`} intent="warning" role="status" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>
           <div>{explanation}</div>
           <Button minimal small text="Close explanation" onClick={() => update('close')}/>
         </Callout>

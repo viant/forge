@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import {useSignals} from '@preact/signals-react/runtime';
 import {resolveSelector} from '../../utils/selector.js';
 import './ResultPreview.css';
@@ -23,8 +24,8 @@ export function ResultPreview({ data }) {
   return <div className="forge-result-preview">
     <div className="forge-result-mode" role="group" aria-label="Preview format">
       <ButtonGroup minimal>
-        <Button small icon="th" active={mode === 'table'} aria-pressed={mode === 'table'} onClick={() => setMode('table')}>Table</Button>
-        <Button small icon="code" active={mode === 'json'} aria-pressed={mode === 'json'} onClick={() => setMode('json')}>JSON</Button>
+        <Button small icon={<StudioIcon name={"th"} className="bp6-icon"/>} active={mode === 'table'} aria-pressed={mode === 'table'} onClick={() => setMode('table')}>Table</Button>
+        <Button small icon={<StudioIcon name={"code"} className="bp6-icon"/>} active={mode === 'json'} aria-pressed={mode === 'json'} onClick={() => setMode('json')}>JSON</Button>
       </ButtonGroup>
     </div>
     {mode === 'table' ? <NestedDataGrid data={data}/> : <pre className="forge-preview-source forge-preview-json">{JSON.stringify(data, null, 2)}</pre>}
@@ -49,7 +50,7 @@ function CollectionTable({ name, rows, depth }) {
         const open = expanded.has(identity);
         return <React.Fragment key={identity}>
           <tr>
-            <td><Button minimal small icon={open ? 'chevron-down' : 'chevron-right'} disabled={nested.length === 0} aria-label={`${open ? 'Collapse' : 'Expand'} row ${index + 1}`} aria-expanded={open} onClick={() => toggle(identity)}/></td>
+            <td><Button minimal small icon={typeof (open ? 'chevron-down' : 'chevron-right') === "string" && (open ? 'chevron-down' : 'chevron-right') ? <StudioIcon name={open ? 'chevron-down' : 'chevron-right'} className="bp6-icon"/> : (open ? 'chevron-down' : 'chevron-right')} disabled={nested.length === 0} aria-label={`${open ? 'Collapse' : 'Expand'} row ${index + 1}`} aria-expanded={open} onClick={() => toggle(identity)}/></td>
             {columns.map((column) => <td key={column}>{formatCell(row?.[column])}</td>)}
           </tr>
           {open && <tr className="forge-expanded-row"><td colSpan={columns.length + 1}><div className="forge-expanded-content">{nested.map((field) => <NestedValue key={field.name} name={field.name} value={field.value} depth={depth + 1}/>)}</div></td></tr>}

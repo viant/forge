@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import Dialog from '../Dialog.jsx';
 import React, { useState } from "react";
 import {Button, InputGroup} from "@blueprintjs/core";
@@ -9,10 +10,10 @@ export default function ReportBuilderTabActions({ tab, tabCount, hasGroup, remov
     const close = () => { setAction(""); onEditingChange?.(false); };
     return (
         <div className="forge-report-builder__design-outline-topbar-actions">
-            <Button small minimal icon="undo" disabled={!canUndo} onClick={onUndo} aria-label="Undo last design change">Undo</Button>
-            <Button small outlined icon="add" disabled={actionsDisabled} onClick={() => { setTitle(`Tab ${tabCount + 1}`); setAction("add"); onEditingChange?.(true); }}>Add tab</Button>
-            <Button small minimal icon="trash" disabled={actionsDisabled || !canRemove} onClick={() => { setAction("remove"); onEditingChange?.(true); }}>Remove tab</Button>
-            {hasGroup ? <Button small minimal icon="edit" disabled={actionsDisabled} onClick={onEdit}>Edit report tabs</Button> : null}
+            <Button small minimal icon={<StudioIcon name={"undo"} className="bp6-icon"/>} disabled={!canUndo} onClick={onUndo} aria-label="Undo last design change">Undo</Button>
+            <Button small outlined icon={<StudioIcon name={"add"} className="bp6-icon"/>} disabled={actionsDisabled} onClick={() => { setTitle(`Tab ${tabCount + 1}`); setAction("add"); onEditingChange?.(true); }}>Add tab</Button>
+            <Button small minimal icon={<StudioIcon name={"trash"} className="bp6-icon"/>} disabled={actionsDisabled || !canRemove} onClick={() => { setAction("remove"); onEditingChange?.(true); }}>Remove tab</Button>
+            {hasGroup ? <Button small minimal icon={<StudioIcon name={"edit"} className="bp6-icon"/>} disabled={actionsDisabled} onClick={onEdit}>Edit report tabs</Button> : null}
             <Dialog isOpen={!!action} onClose={close} title={action === "remove" ? `Remove ${tab?.label || "tab"}?` : "Add report tab"}>
                 <form onSubmit={(event) => {
                     event.preventDefault();

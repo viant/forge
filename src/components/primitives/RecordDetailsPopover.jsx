@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import Popover from '../Popover.jsx';
 import React from 'react';
 import {Button} from '@blueprintjs/core';
@@ -23,7 +24,7 @@ export default function RecordDetailsPopover({context,record,identity,label,trig
   return <Popover popupKind="dialog" isOpen={open} onInteraction={next=>next?show():close()} placement="right" autoFocus={false} minimal
     popoverClassName="forge-record-details-popover"
     content={<div ref={node=>{content.current=node;if(node&&focusRequested.current){focusRequested.current=false;node.querySelector('button')?.focus();}}} className="forge-record-details" role="dialog" aria-hidden={!open} aria-label={`Details for ${label}`} onPointerEnter={cancel} onPointerLeave={leave} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}}}>
-      <header><strong>{label}</strong><Button small minimal icon="cross" aria-label={`Close details for ${label}`} onClick={close}/></header>
+      <header><strong>{label}</strong><Button small minimal icon={<StudioIcon name={"cross"} className="bp6-icon"/>} aria-label={`Close details for ${label}`} onClick={close}/></header>
       {pathItems.length?<nav aria-label={`Path for ${label}`} className="forge-record-details__path">{pathItems.map((entry,index)=><React.Fragment key={index}>{index?<span aria-hidden="true"> / </span>:null}{entry?.current||!onPath?<span>{pathLabel(entry)}</span>:<button type="button" disabled={!!entry?.disabled} onClick={()=>{close();onPath(pathValue(entry,index),index);}}>{pathLabel(entry)}</button>}</React.Fragment>)}</nav>:null}
       <dl>{fields.map(field=>{const value=resolveSelector(record,field.field);return <React.Fragment key={field.field}><dt>{field.label||field.field}</dt><dd>{value==null?(field.emptyText??'--'):formatDisplayValue(value,field.format||'text',undefined,{currency:field.currency})}</dd></React.Fragment>;})}</dl>
     </div>}>

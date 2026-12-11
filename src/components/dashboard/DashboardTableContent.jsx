@@ -424,7 +424,7 @@ export default function DashboardTableContent({
                                 <th className="forge-dashboard-table__actions-head" style={{textAlign: 'right'}}>
                                     <span className="forge-dashboard-table__actions-head-inner">
                                         <span className="forge-dashboard-table__actions-head-icon" aria-hidden="true">
-                                            <Icon icon="widget-button" size={12} />
+                                            <Icon icon={<ForgeIcon name={"widget-button"} className="bp6-icon" size={12}/>} size={12} />
                                         </span>
                                         <span>Actions</span>
                                     </span>
@@ -537,7 +537,7 @@ export default function DashboardTableContent({
                                                         onClick={() => handleRowAction(action, row, index)}
                                                     >
                                                         <span className="forge-dashboard-row-action__icon" aria-hidden="true">
-                                                            <Icon icon={presentation.icon} size={12} />
+                                                            <Icon icon={<ForgeIcon name={presentation.icon} className="bp6-icon" size={12}/>} size={12} />
                                                         </span>
                                                         {visibleLabel ? (
                                                             <span

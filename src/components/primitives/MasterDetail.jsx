@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React from 'react';
 import {Button, Callout, Spinner} from '@blueprintjs/core';
 import EmptyState from '../EmptyState.jsx';
@@ -134,11 +135,11 @@ export default function MasterDetail({container, context, renderRegion}) {
   const mode = masterDetailResponsiveMode(spec.responsive, target);
   const master = <div ref={masterHost} tabIndex={-1} className="forge-master-detail__master">{renderRegion?.(masterContainer)}</div>;
   const emptyMessage = blockReason === 'denied' ? detailContainer?.permissionBoundary?.deniedMessage || 'Selection is not permitted.' : blockReason === 'removed' ? 'The selected item is no longer available.' : spec.emptyDetail?.message || 'Select an item';
-  const detail = <div className="forge-master-detail__detail">{validSelected && detailAllowed ? detailError ? <Callout intent="danger">{String(detailError?.message || detailError)}</Callout> : detailReady ? renderRegion?.(detailContainer) : <div className="forge-data-state"><Spinner size={24}/><span>Loading selection…</span></div> : <EmptyState icon={blockReason === 'denied' ? 'lucide:shield-alert' : 'lucide:list'} title={emptyMessage}/>}</div>;
+  const detail = <div className="forge-master-detail__detail">{validSelected && detailAllowed ? detailError ? <Callout intent="danger" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{String(detailError?.message || detailError)}</Callout> : detailReady ? renderRegion?.(detailContainer) : <div className="forge-data-state"><Spinner size={24}/><span>Loading selection…</span></div> : <EmptyState icon={blockReason === 'denied' ? 'lucide:shield-alert' : 'lucide:list'} title={emptyMessage}/>}</div>;
   const back = () => { setDrillOpen(false); restoreMasterFocus(); };
-  if (!contextsDistinct) return <Callout intent="danger" data-forge-primitive="masterDetail">Master and detail must use distinct datasource contexts.</Callout>;
+  if (!contextsDistinct) return <Callout intent="danger" data-forge-primitive="masterDetail" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>Master and detail must use distinct datasource contexts.</Callout>;
   return <div ref={host} className={`forge-master-detail is-${mode}`} data-forge-primitive="masterDetail" data-selected-identity={selectedID}>
     <span className="forge-master-detail__announcement" aria-live="polite">{blockReason ? emptyMessage : ''}</span>
-    {mode === 'drill' ? drillOpen && validSelected ? <><Button minimal icon="chevron-left" onClick={back}>Back</Button>{detail}</> : master : <>{master}{detail}</>}
+    {mode === 'drill' ? drillOpen && validSelected ? <><Button minimal icon={<StudioIcon name={"chevron-left"} className="bp6-icon"/>} onClick={back}>Back</Button>{detail}</> : master : <>{master}{detail}</>}
   </div>;
 }

@@ -1,3 +1,4 @@
+import StudioIcon from './Icon.jsx';
 import SharedRetryButton from './Button.jsx';
 import React,{useEffect,useId,useMemo,useRef,useState} from 'react';
 import {Button,Callout,Spinner} from '@blueprintjs/core';
@@ -34,7 +35,7 @@ export function ResourceWindow({uri,instanceKey=uri,parameters,hostServices,onCo
   if(typeof host.executeResource!=='function')throw new Error('The host has no window datasource transport.');
   return host.executeResource(state.metadata,request);
  },hostWindow:{...host,parameters:initialParameters,complete:value=>callbacks.current.onComplete?.(value),close:()=>callbacks.current.onClose?.(),navigate:(...args)=>(callbacks.current.onNavigate||host.navigate)?.(...args),setDirty:value=>{explicitDirty.current=Boolean(value);publishDirty();},setScopeDirty:(key,value)=>{if(value)childDirty.current.set(key,true);else childDirty.current.delete(key);publishDirty();},setDialogOpen:(key,value)=>{if(value)dialogs.current.add(key);else dialogs.current.delete(key);publishDirty();}}}:{},[base,state.metadata,initialParameters,publishDirty]);
- if(state.error)return <Callout intent="danger" title="Unable to open this window">{state.error.message} <SharedRetryButton variant="ghost" onClick={()=>setAttempt(value=>value+1)}>Try again</SharedRetryButton></Callout>;
+ if(state.error)return <Callout intent="danger" title="Unable to open this window" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{state.error.message} <SharedRetryButton variant="ghost" onClick={()=>setAttempt(value=>value+1)}>Try again</SharedRetryButton></Callout>;
  if(!state.metadata)return <Spinner aria-label="Loading window" size={24}/>;
  return <fieldset disabled={disabled} className="forge-resource-window-boundary" style={{border:0,padding:0,margin:0,minWidth:0,width:'100%'}}><SettingProvider connectorConfig={{window:{service:{uri}}}} services={services} targetContext={inherited.targetContext}><WindowContent key={windowId} window={{windowId,windowKey:state.metadata.windowKey,parameters:initialParameters}} selectedMetadata={state.metadata}/></SettingProvider></fieldset>;
 }
