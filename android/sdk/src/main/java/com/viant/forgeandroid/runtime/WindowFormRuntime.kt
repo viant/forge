@@ -56,7 +56,7 @@ private fun resolveInitialWindowFormValues(metadata: WindowMetadata): Map<String
                 .forEach { parameter ->
                     val name = parameter.name?.trim().orEmpty()
                     if (name.isNotBlank()) {
-                        initial[name] = parameter.locationAny() ?: parameter.value?.let(JsonUtil::elementToAny)
+                        initial[name] = parameter.constantValue() ?: parameter.value?.let(JsonUtil::elementToAny)
                     }
                 }
         }

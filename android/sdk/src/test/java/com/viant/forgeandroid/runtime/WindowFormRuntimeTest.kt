@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 class WindowFormRuntimeTest {
@@ -95,6 +96,45 @@ class WindowFormRuntimeTest {
         val prefill = JsonUtil.asStringMap(runtime.windowFormValue(state.windowId)["prefill"])
         assertEquals(listOf("phone", "tablet"), prefill["platforms"])
         assertEquals(true, prefill["enabled"])
+    }
+
+    @Test
+    fun coldWindowFormSeedsConstantsWithTheirDeclaredCodecs() {
+        val runtime = ForgeRuntime(
+            endpoints = emptyMap(),
+            scope = CoroutineScope(Dispatchers.Unconfined)
+        )
+        val state = runtime.openWindowInline(
+            windowKey = "records",
+            metadata = WindowMetadata(
+                on = listOf(
+                    ExecutionDef(
+                        event = "onInit",
+                        handler = "dataSource.setWindowFormData",
+                        parameters = listOf(
+                            ParameterDef(
+                                name = "ready",
+                                input = "const",
+                                location = "false",
+                                codec = JsonObject(mapOf("name" to JsonPrimitive("boolean")))
+                            ),
+                            ParameterDef(
+                                name = "labels",
+                                input = "const",
+                                location = """["first","second"]""",
+                                codec = JsonPrimitive("json")
+                            ),
+                            ParameterDef(name = "displayText", input = "const", location = "false")
+                        )
+                    )
+                )
+            )
+        )
+
+        val windowForm = runtime.windowFormValue(state.windowId)
+        assertEquals(false, windowForm["ready"])
+        assertEquals(listOf("first", "second"), windowForm["labels"])
+        assertEquals("false", windowForm["displayText"])
     }
 
     @Test
