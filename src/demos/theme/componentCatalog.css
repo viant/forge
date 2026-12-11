@@ -173,3 +173,11 @@
 
 /* Compare the native frame's intrinsic width with its existing full-width use. */
 .catalog-example-field > .catalog-native-select-hug {width:auto;max-width:100%;align-self:flex-start}
+
+/* Full-page entry anatomy fits the same existing catalog review frame. */
+.catalog-runtime-error-frame .forge-access-page { flex: 1 1 auto; width: 100%; min-block-size: 100%; }
+.catalog-preview--thumbnail .forge-access-page__brand,
+.catalog-preview--thumbnail .forge-access-page__description,
+.catalog-preview--thumbnail .forge-access-page__note,
+.catalog-preview--thumbnail .forge-access-page__detail { display: none; }
+.catalog-preview--thumbnail .forge-access-page__stage { padding: var(--forge-spacing-6, 24px); }

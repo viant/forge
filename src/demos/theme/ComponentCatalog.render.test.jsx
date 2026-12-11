@@ -25,7 +25,7 @@ const mount=async(spec,props={})=>{
 
 it('covers the reference inventory, preserves unique routes and supplies the full documentation contract',()=>{
  expect(referenceComponents).toHaveLength(85);
- expect(componentCatalog).toHaveLength(106);
+ expect(componentCatalog).toHaveLength(107);
  expect(findComponent('table-edit-review-bar')).toMatchObject({implementation:'TableEditReview',family:'table',section:'components',navigationGroup:'table'});
  expect(findComponent('table-edit-review-bar').states).toEqual(['Default','Changes Applying','Changes Applied Successfully']);
  expect(new Set(componentCatalog.map(item=>item.id)).size).toBe(componentCatalog.length);
