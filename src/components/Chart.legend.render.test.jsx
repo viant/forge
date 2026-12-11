@@ -87,7 +87,7 @@ it.each(['empty','error','loading','zero'])('keeps %s legend and data state cons
 });
 
 
-it.each(['bar','line','area','composed','stacked','pie','donut'])('keeps %s document legends read-only through the native views in both modes and shared brands',async type=>{
+it.each(['bar','horizontal_bar','line','area','composed','stacked','pie','donut'])('keeps %s document legends read-only through the native views in both modes and shared brands',async type=>{
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(500);
@@ -123,6 +123,36 @@ it.each(['bar','line','area','composed','stacked','pie','donut'])('keeps %s docu
      expect(host.querySelector('tbody').textContent).toContain('4');
     }
    }
+  }
+ }finally{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();vi.unstubAllGlobals();}
+});
+
+it('keeps grouped document bars readable and their table values in the declared currency',async()=>{
+ globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+ vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
+ vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(720);
+ vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(440);
+ vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({measureText:text=>({width:String(text).length*7})});
+ const categories=Array.from({length:10},(_,i)=>`Group ${i+1}`),paths=['One','Two','Three','Four','Five'];
+ const rows=categories.flatMap((category,i)=>paths.map((path,j)=>({category,path,cost:1000+i*100+j*10+.25})));
+ const config={dimensions:[{id:'category',key:'category'},{id:'path',key:'path'}],measures:[{id:'cost',key:'cost',format:'currency2'}]};
+ const container=buildExplicitReportBuilderChartContainer({id:'grouped-comparison'},config,{},
+  {appearance:'document',type:'horizontal_bar',xField:'category',yFields:['cost'],seriesField:'path'});
+ const original=JSON.stringify(rows),host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ try{
+  for(const themeId of ['design-system-2','catalog-contrast'])for(const mode of ['light','dark']){
+   const context={signals:{collection:{value:rows},control:{value:{}},metrics:{value:{}},windowForm:{value:{}}}};
+   await act(async()=>root.render(<ForgeThemeProvider componentSystem="shared" themeId={themeId} mode={mode}><Chart key={`${themeId}-${mode}`} container={container} context={context} showControls={false} allowTableSwitch/></ForgeThemeProvider>));
+   expect(host.querySelectorAll('[data-chart-legend="ready"]')).toHaveLength(1);
+   expect(host.querySelectorAll('.recharts-legend-wrapper')).toHaveLength(0);
+   expect(host.querySelectorAll('.recharts-bar-rectangle')).toHaveLength(50);
+   expect(host.querySelectorAll('.recharts-label-list text')).toHaveLength(0);
+   const table=[...host.querySelectorAll('[role="tab"]')].find(node=>node.textContent==='Table');
+   await act(async()=>table.click());
+   expect(host.querySelectorAll('tbody tr')).toHaveLength(10);
+   expect(host.querySelector('tbody').textContent).toContain('$1,000.25');
+   expect(host.querySelectorAll('[data-chart-legend="ready"]')).toHaveLength(1);
+   expect(JSON.stringify(rows)).toBe(original);
   }
  }finally{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();vi.unstubAllGlobals();}
 });

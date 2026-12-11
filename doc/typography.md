@@ -640,7 +640,7 @@ and inline typography/stroke/bar appearance overrides fail explicitly.
 | --- | --- |
 | appearance | Optional `document`; neutral shared defaults, workspace-owned reviewed values |
 | layout | Optional `small-multiples`, for line/area; uses the same Chart for each series with one common value extent and all observed dates |
-| stacked | Optional boolean for grouped bar series; direct series may retain existing stackId selections |
+| stacked | Optional boolean for vertical or horizontal bar series; direct series may retain existing stackId selections |
 | rowLimit | Existing authored block limit. Positive values retain rank limits; document zero means all already-returned rows. Legacy horizontal/funnel defaults remain ten |
 
 The [fixed two-set overlap chart](two-set-overlap.md) uses independently bound
@@ -666,6 +666,15 @@ visible series. Unmarked non-document selection callbacks remain compatibility
 scope. Chart data can be read with the existing Table switch. Existing
 CSV and print payload behavior is retained; export styling is separate from the
 browser recipe and needs release-specific verification.
+
+Shared document horizontal charts use that same single read-only legend. Automatic
+horizontal labels account for the number of rendered series as well as categories;
+dense comparisons leave exact values in the tooltip and Table. Stacked document
+bars omit automatic segment labels; explicit `dataLabels: always` and `none` retain
+their existing meaning. Stack only additive quantities, never rates. Use the native
+categorical heatmap for separate row/column rates. Table columns inherit their value
+axis format when the series has no explicit format, preserving source precision
+and nulls. ChartSpecimen includes independently invented dense and stacked examples.
 
 Overlapping point targets inspect/select the nearest rendered mark among native
 pointer hits in that chart. Equal-distance hits retain native paint order;

@@ -839,10 +839,16 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         return {...xAxis, label:'Category'};
     }, [isPieChart, xAxis, sharedDocumentChart, resolvedTickFormat, resolvedTickValueMode]);
     const tableSeriesDefinitions = useMemo(() => {
-        if (!isPieChart) return seriesDefinitions;
-        const metric = seriesDefinitions.find(entry => entry.value === (series.valueKey || selectedValueKey)) || {};
+        const definitions = isPieChart ? seriesDefinitions : stableAvailableDataKeys.map(value =>
+            seriesDefinitions.find(entry => entry.value === value) || {value, label:value});
+        const formattedSeries = definitions.map(entry => ({
+            ...entry,
+            format: entry.format || (entry.axis === 'right' ? rightAxis?.format || leftAxis.format : leftAxis.format),
+        }));
+        if (!isPieChart) return formattedSeries;
+        const metric = formattedSeries.find(entry => entry.value === (series.valueKey || selectedValueKey)) || {};
         return [{...metric, value: 'value', label: metric.label || metric.name || 'Value'}];
-    }, [isPieChart, seriesDefinitions, series.valueKey, selectedValueKey]);
+    }, [isPieChart, seriesDefinitions, stableAvailableDataKeys, series.valueKey, selectedValueKey, leftAxis.format, rightAxis?.format]);
 
     const allTableColumns = useMemo(
         () => (isScenarioType(type) || type === 'two-set-overlap') ? Array.from(new Set(chartData.flatMap(row=>Object.keys(row)))) : type === 'category-range' ? Array.from(new Set([chart.categoryRange?.categoryField,...chartData.flatMap(row=>Object.keys(row))].filter(Boolean))) : type === 'heatmap' ? Array.from(new Set([chart.heatmap?.rowField,chart.heatmap?.columnField,chart.heatmap?.valueField,...chartData.flatMap(row=>Object.keys(row))].filter(Boolean))) : isPieChart ? ['name', 'value'] : [xAxis?.dataKey, ...stableAvailableDataKeys].filter(Boolean),
@@ -1430,7 +1436,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                     formatter={(value) => tooltipFormatterForFormat(primarySeries.format || leftAxis.format)(value)}
                     contentStyle={sharedDesignSystem || embedded || documentAppearance ? {fontSize: chartCaptionTypography.size, lineHeight: `${chartCaptionTypography.lineHeight}px`, fontFamily: chartCaptionTypography.family, fontWeight: chartCaptionTypography.weight, letterSpacing: chartCaptionTypography.letterSpacing, color: "var(--forge-chart-text, #30404d)", background: "var(--forge-chart-surface, #ffffff)", borderRadius: documentAppearance ? "var(--forge-radius-surface, 8px)" : "8px", border: documentAppearance ? "var(--forge-border-width, 1px) solid var(--forge-chart-border, #d8e1e8)" : "1px solid var(--forge-chart-border, #d8e1e8)"} : undefined}
                 />
-                {chart?.showLegend !== false && selectedSeriesDefinitions.length > 1 ? <Legend {...legendProps} {...(interactiveLegendContent ? { content: interactiveLegendContent } : {})} /> : null}
+                {showHorizontalSeriesLegend ? <Legend {...legendProps} {...(interactiveLegendContent ? { content: interactiveLegendContent } : {})} /> : null}
                 {selectedSeriesDefinitions.length === 1 ? (
                     <Bar
                         dataKey={primarySeries.value}
@@ -1458,13 +1464,13 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                     selectedSeriesDefinitions.map((entry) => (
                         <Bar
                             key={entry.value}
-                            radius={entry.stackId ? 0 : resolveChartBarCornerRadii(1, 'horizontal', comparisonBars ? 2 : undefined)}
+                            radius={entry.stackId || chart.stacked ? 0 : resolveChartBarCornerRadii(1, 'horizontal', comparisonBars ? 2 : undefined)}
                             dataKey={entry.value}
                             name={entry.name || entry.label}
                             fill={entry.color}
                             barSize={barSize}
                             isAnimationActive={resolveChartAnimationActive(chart)}
-                            stackId={responsiveChartType === "funnel_bar" ? undefined : entry.stackId}
+                            stackId={responsiveChartType === "funnel_bar" ? undefined : entry.stackId || (chart.stacked ? 'total' : undefined)}
                             {...barSelectionProps(entry)}
                         >
                             {normalizedChartData.map((row, index) => (
@@ -1472,7 +1478,8 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                                       {...barCellProps(entry, row)}
                                       {...(entry.pointColorMode === "bySign" ? {fill: resolveChartCategoryColor(chart, row?.[xAxis?.dataKey], resolveConditionalSeriesColor(entry, row?.[entry.value], entry.color))} : {})} />
                             ))}
-                            {shouldRenderSeriesDataLabels(entry, responsiveChartType, normalizedChartData.length, embedded) ? (
+                            {shouldRenderSeriesDataLabels(entry, responsiveChartType, normalizedChartData.length * selectedSeriesDefinitions.length, embedded)
+                            && (!documentAppearance || !chart.stacked || entry.dataLabels === 'always') ? (
                                 <LabelList dataKey={entry.value} content={(props) => <HorizontalBarValueLabel {...props} formatter={buildDataLabelFormatter(entry.format || leftAxis.format)} />} />
                             ) : null}
                         </Bar>
