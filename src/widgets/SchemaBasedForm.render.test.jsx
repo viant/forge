@@ -340,13 +340,15 @@ const searchLookupHtml = renderToStaticMarkup(
 );
 assert.match(searchLookupHtml, /forge-lookup-selection-input--search/);
 assert.match(searchLookupHtml, /aria-label="Search"/);
-assert.match(searchLookupHtml, /data-icon="search"/);
+assert.match(searchLookupHtml, /class="[^"]*\blucide-search\b/);
+assert.match(searchLookupHtml, /width="14" height="14"/);
 
 const legacyLookupHtml = renderToStaticMarkup(
     <LookupSelectionInput allowManualEntry onBrowse={() => {}} />,
 );
 assert.doesNotMatch(legacyLookupHtml, /forge-lookup-selection-input--search/);
-assert.match(legacyLookupHtml, /data-icon="chevron-down"/);
+assert.match(legacyLookupHtml, /class="[^"]*\blucide-chevron-down\b/);
+assert.match(legacyLookupHtml, /width="14" height="14"/);
 
 const legacyProps = {
     id: 'ignored-by-legacy-markup',
