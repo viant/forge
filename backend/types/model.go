@@ -1628,7 +1628,8 @@ type TemplateItem struct {
 	Width       int      `json:"width,omitempty" yaml:"width,omitempty"`
 	Options     []Option `json:"options,omitzero" yaml:"options,omitempty"`
 	// OptionsDataSourceRef names the native source preparing these options.
-	// Its existing fetch state owns loading, retry and error presentation.
+	// A drawer with no authored choices reads its collection of value/label
+	// pairs. The source's fetch state owns loading and retry presentation.
 	OptionsDataSourceRef string                 `json:"optionsDataSourceRef,omitempty" yaml:"optionsDataSourceRef,omitempty"`
 	VisibleWhen          map[string]interface{} `json:"visibleWhen,omitempty" yaml:"visibleWhen,omitempty"`
 }

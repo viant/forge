@@ -104,3 +104,49 @@ it('does not bind DS2 option loading or retry to a legacy drawer',async()=>{
  expect(document.querySelector('.forge-filter-options-skeleton')).toBeNull();
  expect(document.body.textContent).toContain('First record');
 });
+
+it.each([
+    ['design-system-2', 'light'],
+    ['design-system-2', 'dark'],
+    ['baseline', 'light'],
+])('renders and applies live datasource choices without rewriting metadata (%s, %s)', async (themeId, mode) => {
+    const control = signal({loaded: false});
+    const collection = signal([]);
+    const fetchCollection = vi.fn(() => { control.value = {loading: true, loaded: false}; });
+    const context = {Context: vi.fn(() => ({signals: {collection, control}, handlers: {dataSource: {fetchCollection}}}))};
+    const onApplyFilters = vi.fn();
+    const field = {id: 'labels', label: 'Labels', operator: 'in', type: 'string[]', optionsDataSourceRef: 'label_choices'};
+    const filterSets = [{name: 'records', default: true, template: [field]}];
+
+    const render = isOpen => act(async () => root.render(
+        <ForgeThemeProvider themeId={themeId} mode={mode}>
+            <ForgeThemeBoundary>
+                <FilterDialog isOpen={isOpen} context={context} presentation="drawer" filterSets={filterSets}
+                    onClose={() => {}} onApplyFilters={onApplyFilters}/>
+            </ForgeThemeBoundary>
+        </ForgeThemeProvider>,
+    ));
+    await render(true);
+    expect(fetchCollection).not.toHaveBeenCalled();
+    await act(async () => button('Labels').click());
+    expect(fetchCollection).toHaveBeenCalledOnce();
+    expect(document.querySelector('[aria-label="Loading filter options"]')).toBeTruthy();
+
+    await act(async () => {
+        collection.value = [{value: 'Ref-A', label: 'Ref A'}, {value: 'ref-a', label: 'Lowercase ref A'}];
+        control.value = {loading: false, loaded: true};
+    });
+    await act(async () => document.querySelector('button[aria-label="Back to filters"]').click());
+    await act(async () => button('Labels').click());
+    expect(fetchCollection).toHaveBeenCalledOnce();
+    const row = [...document.querySelectorAll('.forge-drawer-option')].find(option => option.textContent === 'Ref A');
+    expect(row).toBeTruthy();
+    await act(async () => row.querySelector('input').click());
+    await act(async () => button('Apply').click());
+    expect(onApplyFilters.mock.calls[0][0].filter).toEqual({labels: ['Ref-A']});
+    expect(field.options).toBeUndefined();
+    await render(false);
+    await render(true);
+    await act(async () => button('Labels').click());
+    expect(fetchCollection).toHaveBeenCalledTimes(2);
+});

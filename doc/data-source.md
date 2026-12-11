@@ -150,6 +150,16 @@ tabs and propagates through inherited datasource parents. Explicit request inten
 is not suppressed. See the widgets guide for focus/open deduplication, selected
 value display and deliberate error retry.
 
+A table filter drawer can name a source in a filter field's
+`optionsDataSourceRef`. With no authored choices, the drawer uses the source's
+collection of `{value, label}` rows. Selection and Apply use the same values.
+Opening that field requests the existing datasource on demand. Search and Back
+reuse the result within the drawer, and opening a new drawer can read changes
+made since its previous use. The window
+can defer startup fetch for an options-only source with `fetchData: false`.
+The datasource retains ownership of fetching, errors and retries. Nonempty
+authored choices retain precedence.
+
 An explicit `fetchData: false` on a container/item datasource binding is also a
 **deferred consumer**, not an instruction to remove its context. It initializes
 parameters and manual handlers but does not cause startup/parameter-change

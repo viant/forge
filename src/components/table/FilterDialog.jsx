@@ -36,6 +36,8 @@ function TruncatedDrawerChoice({label, ...props}) {
 const hasMultipleFilterOptions = field => Array.isArray(field?.options)
     && (String(field.type || '').endsWith('[]') || field.operator === 'in');
 
+const usesLiveOptions = field => field.optionsDataSourceRef && !field.options?.length;
+
 const FilterDialog = ({
                           isOpen,
                           onClose,
@@ -61,13 +63,30 @@ const FilterDialog = ({
     const [fieldId,setFieldId] = useState(null);
     const [query,setQuery] = useState('');
     const optionSearch = useRef(null);
+    const requestedOptions = useRef(new Set());
     const drawerLabelId = useId();
 
     const activeSet = visibleSets.find(set => set.name === selectedSet.name) || visibleSets[0] || {};
-    const visibleTemplate = (activeSet.template || []).filter(visible).map(field => ({...field,
-        ...(Array.isArray(field.options) ? {options: field.options.filter(visible)} : {})}));
+    const drawer = presentation === 'drawer';
+    const optionSources = new Map();
+    const liveFields = new Set();
+    const visibleTemplate = (activeSet.template || []).filter(visible).map(field => {
+        const ref = field.optionsDataSourceRef;
+        const live = drawer && usesLiveOptions(field);
+        if (isOpen && drawer && ref && (live || sharedDesignSystem) && !optionSources.has(ref)) {
+            optionSources.set(ref, context?.Context?.(ref));
+        }
+        if (live) {
+            liveFields.add(field.id);
+            const rows = optionSources.get(ref)?.signals?.collection?.value;
+            // The same source owns both the prepared Option rows and their load state.
+            return {...field, options: Array.isArray(rows) ? rows : []};
+        }
+        return Array.isArray(field.options) ? {...field, options: field.options.filter(visible)} : field;
+    });
 
     useEffect(() => {
+        requestedOptions.current.clear();
         if (isOpen && visibleSets.length > 0) {
             setFieldId(null);
             setQuery('');
@@ -112,17 +131,10 @@ const FilterDialog = ({
         onClose();
     };
 
-    const drawer = presentation === 'drawer';
     const Frame = drawer ? ListPageDrawer : Dialog;
     const Body = drawer ? ListPageDrawerBody : DialogBody;
     const Footer = drawer ? ListPageDrawerFooter : DialogFooter;
     const activeField=visibleTemplate.find(field=>field.id===fieldId);
-    const optionSources = new Map();
-    if (isOpen && sharedDesignSystem && drawer) for (const field of visibleTemplate) {
-        if (field.optionsDataSourceRef && !optionSources.has(field.optionsDataSourceRef)) {
-            optionSources.set(field.optionsDataSourceRef, context.Context(field.optionsDataSourceRef));
-        }
-    }
     const sourcePending = source => {
         const control = source?.signals?.control?.value || {};
         return !!source && (control.loading === true || source.signals?.input?.value?.fetch === true
@@ -135,8 +147,13 @@ const FilterDialog = ({
     // Back navigation keeps the same native requests and draft. It must not
     // bypass the source readiness check on the drawer's shared Apply action.
     const optionsUnavailable = visibleTemplate.some(field => {
+        const draft = filterValues[field.id];
+        const live = liveFields.has(field.id);
+        if (live && field.id !== fieldId && (draft === '' || draft == null || Array.isArray(draft) && !draft.length)) {
+            return false;
+        }
         const source = optionSources.get(field.optionsDataSourceRef);
-        return sourcePending(source) || !!source?.signals?.control?.value?.error && !field.options?.length;
+        return sourcePending(source) || !!source?.signals?.control?.value?.error && (live || !field.options?.length);
     });
     const retryOptions = async event => {
         if (!optionSource || optionSource.handlers.dataSource.peekLoading()) return;
@@ -152,6 +169,21 @@ const FilterDialog = ({
             });
         }
     };
+    const openField = field => {
+        const ref = field.optionsDataSourceRef;
+        if (liveFields.has(field.id) && !requestedOptions.current.has(ref)) {
+            requestedOptions.current.add(ref);
+            const source = optionSources.get(ref);
+            const control = source?.signals?.control?.peek?.() ?? source?.signals?.control?.value;
+            const input = source?.signals?.input?.peek?.() ?? source?.signals?.input?.value;
+            if (!control?.loading && !input?.fetch && !control?.error) {
+                // Refresh once per drawer, then reuse its datasource for Back and search.
+                source?.handlers?.dataSource?.fetchCollection?.({sharedRead: true})?.catch?.(() => {});
+            }
+        }
+        setFieldId(field.id);
+        setQuery('');
+    };
     const changed=visibleTemplate.some(field=>JSON.stringify(filterValues[field.id]??(field.type==='boolean'?false:''))!==JSON.stringify(filter[field.id]??(field.type==='boolean'?false:'')));
     const hasAppliedFilters=Object.values(filter).some(value=>value!==''&&value!=null&&String(value)!=='');
     const renderFieldControl=field=>{
@@ -163,7 +195,7 @@ const FilterDialog = ({
                 <SoftSkeleton lines={1} height="var(--forge-spacing-4)" className="forge-filter-options-skeleton__label"/>
             </div>)}</div>
         </div>;
-        if (optionSource && optionControl.error && !hasKnownOptions) return <Button variant="ghost" icon="lucide:refresh-cw" aria-label="Retry filter options" onClick={retryOptions}>Try again</Button>;
+        if (optionSource && optionControl.error && (liveFields.has(field.id) || !hasKnownOptions)) return <Button variant="ghost" icon="lucide:refresh-cw" aria-label="Retry filter options" onClick={retryOptions}>Try again</Button>;
         if(field.type==='boolean')return <Checkbox id={controlId} label={field.label} checked={filterValues[field.id]===true} onChange={event=>handleInputChange(field.id,event.target.checked)}/>;
         if(Array.isArray(field.options)) {
             if(drawer&&hasMultipleFilterOptions(field)) {
@@ -222,7 +254,7 @@ const FilterDialog = ({
                         </div> : <Menu className="forge-drawer-options" aria-label="Available filters">
                             {visibleTemplate.filter(field => String(field.label || field.id).toLowerCase().includes(query.toLowerCase())).map(field => (
                                 <MenuItem tagName="button" key={field.id} text={field.label} labelElement={<Icon name="lucide:chevron-right"/>}
-                                    onClick={() => {setFieldId(field.id);setQuery('');}}/>
+                                    onClick={() => openField(field)}/>
                             ))}
                             {!visibleTemplate.length && <MenuItem disabled text="No filters are available."/>}
                         </Menu>}
