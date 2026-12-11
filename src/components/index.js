@@ -84,7 +84,12 @@ export {default as MenuField, MenuFields} from './MenuField.jsx';
 export {default as TableEditReview} from './TableEditReview.jsx';
 export {default as Icon, iconNames} from './Icon.jsx';
 export {default as AccessibleSection} from './AccessibleSection.jsx';
-export {SectionPattern, ListPagePattern, SampleDashboard, patternCatalog} from './patterns/index.js';
+export {
+    SectionPattern, ListPagePattern, SampleDashboard, patternCatalog, DetailsPagePattern, DetailsPageHeader,
+    DetailsBreadcrumbs, DetailsSummaryCard, DetailsPageSkeleton, DetailsSections, DetailsOverview, DetailsGlanceCard,
+    DetailsKpiCard, DetailsSettingsCard, DetailsSettingsEditDrawer, DetailsSettingsEditor, DetailsSettingsFields, DetailsContainedTabs,
+    DetailsEmbeddedTable, DetailsListCard, DetailsSegmentedListCard,
+} from './patterns/index.js';
 export {FORGE_FORM_FACTOR_BREAKPOINTS, FORGE_RESPONSIVE_VARIABLES, forgeFormFactorForWidth} from './responsive.js';
 
 export {default as SelectControl} from './SelectControl.jsx';

@@ -36,6 +36,7 @@ import {clearWindowContext, getWindowContext, setWindowContext} from '../core/co
 import DataSource from './DataSource.jsx';
 import MessageBus from './MessageBus.jsx';
 import WindowLayout from './WindowLayout.jsx';
+import './patterns/details/AuthoredDetailsPage.jsx';
 import ViewDialog from './ViewDialog.jsx';
 import TableActionDrawerProvider from './table/TableActionDrawer.jsx';
 import {visitCommandDataSourceRefs} from './dataSourceDependencies.js';

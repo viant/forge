@@ -59,6 +59,33 @@ New patterns must include:
 5. contract, render and browser verification;
 6. a migration note for any legacy consumer it replaces.
 
+#### Details Page
+
+Use this pattern for a record with an identity, related lists and settings.
+`DetailsPagePattern` and `DetailsSections` provide the sticky header and
+section rail. `DetailsOverview` lays out content cards. Use `DetailsListCard`
+with the shared List Page table for related records. Keep data and actions
+with their original consumers.
+
+##### Authored windows
+
+A window opts in with `kind: details.page`. Its ordinary Forge children
+retain their own data, visibility and events. A direct child with
+`role: details-breadcrumbs` or `role: details-period` supplies the corresponding
+header slot. Both slots are optional.
+
+Use `details.summary` for a record's identity and main metrics,
+`details.overview` for the Overview grid and `details.card` around native
+forms, charts and lists. A card with `appearance: related` spans the
+related-record columns. An Overview with `appearance: records` uses a grid
+for records without delivery reporting. Native tab containers continue to
+own selection, visibility and panel loading.
+
+The header and tabs share the active theme's canvas. Keep the spacing under
+the tab rail at 16px, using spacing-4. Cards use spacing-6 on wide layouts and
+spacing-4 in narrow containers. Keep editable settings in the shared drawer
+and preserve its caller's save, validation and dismissal rules.
+
 ## Ownership and release flow
 
 Forge changes are reviewed visually first, then released as a versioned

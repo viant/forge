@@ -36,7 +36,9 @@ section.forge-list-page .forge-list-page__table .basic-table-wrapper{flex:1!impo
 section.forge-list-page > .forge-list-page__table:has(> .basic-table-wrapper){min-height:calc(var(--forge-control-height)*3 + var(--forge-spacing-4) + var(--forge-spacing-2))!important}
 .forge-list-page__table .basic-table-filterbar{display:none}
 .forge-list-page__table .basic-table-scroll{flex:1!important;min-height:0!important;max-height:none;overflow:auto}
-section.forge-list-page .forge-list-page__table .basic-table-wrapper table{min-width:1100px!important;width:100%!important;table-layout:fixed!important;border-collapse:collapse}
+section.forge-list-page .forge-list-page__table .basic-table-wrapper table{border-collapse:collapse}
+/* Tables inside Details Page cards fit their declared columns. */
+section.forge-list-page:not(.forge-details-list-table *) .forge-list-page__table .basic-table-wrapper table{min-width:1100px!important;width:100%!important;table-layout:fixed!important}
 .forge-list-page .forge-list-page__table .basic-table-wrapper table thead th{height:calc(var(--forge-control-height) + var(--forge-spacing-2))!important;background:var(--forge-table-header-surface)!important;color:var(--forge-text)!important;vertical-align:middle}
 .forge-list-page .forge-list-page__table .basic-table-wrapper table tbody td{height:calc(var(--forge-control-height) + var(--forge-spacing-4))!important;padding-block:var(--forge-spacing-3)!important;vertical-align:middle;background:var(--forge-surface)!important;border-block-end:var(--forge-border-width,1px) solid var(--forge-border-color)!important}
 .forge-list-page .forge-list-page__table .basic-table-wrapper table tbody tr:hover td{background:var(--forge-surface-subtle)!important}
@@ -73,7 +75,7 @@ section.forge-list-page .forge-list-page__table .basic-table-wrapper button.bp6-
 .forge-list-page__details{display:grid;gap:var(--forge-spacing-5);margin:0}
 .forge-list-page__details dt{color:var(--forge-text-secondary);font-size:var(--forge-type-small-size)}
 .forge-list-page__details dd{margin:var(--forge-spacing-1) 0 0;overflow-wrap:anywhere}
-@container(max-width:700px){.forge-list-page__actions .toolbar-right{width:100%;margin:0}.forge-list-page__search{flex:1;min-width:160px}.forge-list-page__period{width:100%}.forge-list-page__header{align-items:flex-start}}
+@container(max-width:700px){.forge-list-page__actions .toolbar-right:not(.forge-details-list-table *),.forge-details-list-table .forge-list-page__actions .toolbar-right:has(.forge-list-page__search){width:100%;margin:0}.forge-list-page__search{flex:1;min-width:160px}.forge-list-page__period{width:100%}.forge-list-page__header{align-items:flex-start}}
 @media(max-width:600px){.forge-list-page{padding:var(--forge-spacing-4)}.forge-list-page__actions .toolbar-left,.forge-list-page__actions .toolbar-right{gap:var(--forge-spacing-2)}}
 
 .agently-workspace[data-forge-component-system="shared"] section.forge-list-page .forge-list-page__table .basic-table-wrapper tbody tr:is(.selected-row,[aria-selected="true"]):hover>td{background:var(--forge-table-selected-hover-surface,var(--forge-selected-background))!important}
