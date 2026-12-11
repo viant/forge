@@ -76,3 +76,35 @@ The section materializer/engine tests verify comparison and trend dependencies,
 shared reads, first-section ordering, complete-result parity and denied release.
 The stored-runtime and empty-chart component tests cover pending navigation,
 local tab changes, stale callbacks, terminal failure and unavailable datasets.
+
+### Select one section for an invocation
+
+An authored report can use an explicit invocation parameter to select a single
+section for its fill, print, and exports. Declare the selection in the report
+envelope's metadata. For example, a compact view can use this declaration.
+
+```json
+{
+  "metadata": {
+    "sectionSelection": {
+      "parameter": "compact",
+      "value": true,
+      "sectionId": "summarySection"
+    }
+  }
+}
+```
+
+The value is a JSON string, number, or boolean. Omission and a different value
+of the same type keep the ordinary report behavior. An incompatible parameter
+type fails before data retrieval. The target must be a tab-owned section with
+a complete dataset projection. A matching invocation uses that section's
+blocks, datasets, and navigation in full reports, interactive fills and
+workbooks. A selected-table export is scoped again to the table's dependencies
+inside that section. Conflicting requests fail before datasource execution.
+
+The existing report and datasource permission checks apply on every path. This
+setting controls presentation and retrieval work. Hosts can use
+`resolveReportSectionSelection(definition, parameters)` and
+`scopeReportSectionFilters(definition, sectionId)` before loading filter choices
+or choosing a tab, so that the controls follow the invocation's section.

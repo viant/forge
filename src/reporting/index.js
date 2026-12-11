@@ -14,7 +14,7 @@ export { compileInlineReport, materializeInlineReport, applyInlineReportTableSel
 
 export {applyReportChartSelections} from "./reportPresentationModel.js";
 export {getReportBlockDatasetRefs} from "./reportDatasetRefModel.js";
-export {reportSectionDatasets} from './reportSectionDatasets.js';
+export {reportSectionDatasets, resolveReportSectionSelection, scopeReportSectionFilters} from './reportSectionDatasets.js';
 export {buildRuntimeSections} from './reportSections.js';
 export {resolveReportBuilderSectionFilters} from '../components/dashboard/reportBuilderFilterSurface.js';
 

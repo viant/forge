@@ -1,3 +1,4 @@
+import {resolveReportBuilderSectionFilters} from '../components/dashboard/reportBuilderFilterSurface.js';
 import {getReportBlockDatasetRefs} from './reportDatasetRefModel.js';
 // Derive lazy report fetches only from the selected authored document and its
 // declared builder datasets. Ambiguous documents retain full execution.
@@ -45,4 +46,53 @@ export function reportSectionDatasets(definition) {
  const defaultSectionId=sections.includes(tabs.defaultSectionId)?tabs.defaultSectionId:sections[0];
  if(bySection[defaultSectionId].length>=sources.length)return null;
  return {defaultSectionId,bySection};
+}
+
+// Resolve the published invocation rule before choosing a tab or requesting its choices.
+// The engine independently derives and enforces the selected section's dataset closure.
+export function resolveReportSectionSelection(definition, parameters = {}) {
+ const metadata = definition?.metadata;
+ if (!metadata || !Object.hasOwn(metadata, 'sectionSelection')) return null;
+ const rule = metadata.sectionSelection;
+ const identifier = value => typeof value === 'string' && !!value && value.trim() === value;
+ if (!rule || typeof rule !== 'object' || Array.isArray(rule) ||
+     Object.keys(rule).some(key => !['parameter', 'value', 'sectionId'].includes(key)) ||
+     !identifier(rule.parameter) || !identifier(rule.sectionId) ||
+     !(typeof rule.value === 'string' || typeof rule.value === 'boolean' || Number.isFinite(rule.value))) {
+  throw new Error('Invalid report section selection.');
+ }
+ if (!Object.hasOwn(parameters || {}, rule.parameter)) return null;
+ const value = parameters[rule.parameter];
+ if (typeof value !== typeof rule.value || (typeof value === 'number' && !Number.isFinite(value))) {
+  throw new Error('Invalid parameter type for report section selection.');
+ }
+ return value === rule.value ? rule.sectionId : null;
+}
+
+// Restrict only the controls used for this invocation. Keep the pinned definition
+// and the host's ordinary, cross-tab draft validation untouched for full reports.
+export function scopeReportSectionFilters(definition, sectionId) {
+ if (!definition || !sectionId) return definition;
+ const blocks = definition.reportDocument?.blocks ?? definition.reportSpec?.blocks ?? [];
+ if (!blocks.some(block => block.kind === 'sectionBlock' && block.id === sectionId)) {
+  throw new Error('Report section is unavailable.');
+ }
+ const builder = definition.builderDefinition?.reportBuilder;
+ const scope = definition.reportSpec?.scope;
+ const choices = definition.metadata?.previewChoices;
+ const result = {...definition};
+ if (Array.isArray(builder?.predicates)) {
+  const predicates = resolveReportBuilderSectionFilters(builder.predicates, blocks, sectionId);
+  result.builderDefinition = {...definition.builderDefinition, reportBuilder: {...builder, predicates}};
+ }
+ if (Array.isArray(scope?.params)) {
+  const params = resolveReportBuilderSectionFilters(scope.params, blocks, sectionId);
+  result.reportSpec = {...definition.reportSpec, scope: {...scope, params}};
+ }
+ if (Array.isArray(choices)) {
+  const bindingIds = choices.map(binding => ({id:binding.parameter}));
+  const visible = new Set(resolveReportBuilderSectionFilters(bindingIds, blocks, sectionId).map(binding => binding.id));
+  result.metadata = {...definition.metadata, previewChoices:choices.filter(binding => visible.has(binding.parameter))};
+ }
+ return result;
 }

@@ -345,14 +345,28 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 	if err := materializer.ValidateTablePresentations(executionSpec, presentationsForRequest); err != nil {
 		return nil, err
 	}
-	var navigation []materializer.SectionNavigation
-	if request.SectionID != "" {
-		if !request.FillOnly || request.TableBlockID != nil {
-			return nil, fmt.Errorf("section selection requires an interactive report fill")
+	rule, err := readSectionSelection(envelope.Metadata)
+	if err != nil {
+		return nil, err
+	}
+	restricted, err := rule.matches(request.Parameters)
+	if err != nil {
+		return nil, err
+	}
+	sectionID := request.SectionID
+	if restricted {
+		if sectionID != "" && sectionID != rule.SectionID {
+			return nil, fmt.Errorf("requested section conflicts with the report section selection")
 		}
-		plan := materializer.PlanInitialSection(executionSpec, request.SectionID)
-		if plan == nil || plan.SectionID != request.SectionID {
-			return nil, fmt.Errorf("report section is unavailable")
+		sectionID = rule.SectionID
+	} else if sectionID != "" && (!request.FillOnly || request.TableBlockID != nil) {
+		return nil, fmt.Errorf("section selection requires an interactive report fill")
+	}
+	var navigation []materializer.SectionNavigation
+	if sectionID != "" {
+		plan, err := exactSectionPlan(executionSpec, sectionID)
+		if err != nil {
+			return nil, err
 		}
 		if request.DatasetIDs != nil && len(request.DatasetIDs) != len(plan.DatasetIDs) {
 			return nil, fmt.Errorf("section dataset selection is incomplete")
@@ -361,7 +375,16 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 		if err != nil {
 			return nil, err
 		}
-		navigation, executionSpec = plan.Sections, plan.Spec
+		executionSpec = plan.Spec
+		navigation = plan.Sections
+		if restricted {
+			for _, item := range navigation {
+				if item.ID == sectionID {
+					navigation = []materializer.SectionNavigation{item}
+					break
+				}
+			}
+		}
 	}
 	if decodeSpec(executionSpec, &spec) != nil || len(spec.Datasets) == 0 {
 		return nil, fmt.Errorf("report has no executable datasets")

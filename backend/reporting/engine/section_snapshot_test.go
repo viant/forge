@@ -19,6 +19,11 @@ import (
 
 func sectionExecutionFixture(t *testing.T, execute func(context.Context, string) error, unlisted ...bool) (*Service, *ExecuteResourceRequest) {
 	t.Helper()
+	return sectionExecutionWithMetadata(t, nil, execute, unlisted...)
+}
+
+func sectionExecutionWithMetadata(t *testing.T, metadata json.RawMessage, execute func(context.Context, string) error, unlisted ...bool) (*Service, *ExecuteResourceRequest) {
+	t.Helper()
 	raw, err := os.ReadFile("testdata/authored_report.json")
 	if err != nil {
 		t.Fatal(err)
@@ -27,6 +32,7 @@ func sectionExecutionFixture(t *testing.T, execute func(context.Context, string)
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		t.Fatal(err)
 	}
+	envelope.Metadata = metadata
 	envelope.ReportDocument = json.RawMessage(`{"version":1,"kind":"reportDocument","title":"Synthetic sections","blocks":[{"id":"tabs","kind":"tabGroupBlock","sectionIds":["overview","detail"],"defaultSectionId":"overview","includeUnlistedSections":false},{"id":"overview","kind":"sectionBlock","title":"Overview","blockIds":["currentMetric","priorMetric"]},{"id":"currentMetric","kind":"kpiBlock","title":"Current","datasetRef":"primary","valueField":"amount"},{"id":"priorMetric","kind":"kpiBlock","title":"Prior","datasetRef":"comparison","valueField":"amount"},{"id":"detail","kind":"sectionBlock","title":"Detail","blockIds":["detailTable","sharedMetric"]},{"id":"detailTable","kind":"tableBlock","title":"Details","datasetRef":"daily","columns":[{"key":"amount","label":"Amount"}]},{"id":"sharedMetric","kind":"kpiBlock","title":"Shared","datasetRef":"primary","valueField":"amount"}]}`)
 	if len(unlisted) > 0 && unlisted[0] {
 		var document map[string]interface{}

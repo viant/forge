@@ -204,6 +204,17 @@ func lowerReportDefinition(ctx context.Context, reportURI string, raw json.RawMe
 	default:
 		return nil, compileStageError(CompileStageEnvelope, fmt.Errorf("unsupported resolved report format"))
 	}
+	if sourceValidation {
+		rule, err := readSectionSelection(definition.Metadata)
+		if err != nil {
+			return nil, compileStageError(CompileStageEnvelope, err)
+		}
+		if rule != nil {
+			if _, err := exactSectionPlan(spec, rule.SectionID); err != nil {
+				return nil, compileStageError(CompileStageEnvelope, err)
+			}
+		}
+	}
 	return spec, nil
 }
 

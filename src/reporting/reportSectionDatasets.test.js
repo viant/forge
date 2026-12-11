@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {reportSectionDatasets} from './reportSectionDatasets.js';
+import {reportSectionDatasets, resolveReportSectionSelection, scopeReportSectionFilters} from './reportSectionDatasets.js';
 
 const authored={
  reportDocument:{blocks:[
@@ -73,4 +73,42 @@ test('nested declared references share the backend section closure',()=>{
  assert.deepEqual(reportSectionDatasets(doc).bySection.overview,['summary','daily','center','visibility']);
  doc.reportDocument.blocks.find(b=>b.id==='impressions').runtime.visibility.datasetRefs=['unknown'];
  assert.equal(reportSectionDatasets(doc),null);
+});
+
+
+test('the published section selection uses a typed invocation parameter', () => {
+ const rule = {parameter:'abbreviated', value:true, sectionId:'overview'};
+ const definition = {...authored, metadata:{sectionSelection:rule}};
+ assert.equal(resolveReportSectionSelection(definition, {abbreviated:true}), 'overview');
+ assert.equal(resolveReportSectionSelection(definition, {abbreviated:false}), null);
+ assert.equal(resolveReportSectionSelection(definition, {}), null);
+ assert.equal(resolveReportSectionSelection(authored, {abbreviated:true}), null);
+ assert.throws(() => resolveReportSectionSelection(definition, {abbreviated:'true'}), /parameter type/);
+ for (const malformed of [null, [], {...rule, value:{}}, {...rule, extra:1}, {...rule, sectionId:''}]) {
+  assert.throws(() => resolveReportSectionSelection({metadata:{sectionSelection:malformed}}, {}), /Invalid report section/);
+ }
+});
+
+test('invocation section projects choices, declared filters and required controls by ownership', () => {
+ const blocks = [
+  {kind:'tabGroupBlock',id:'tabs',sectionIds:['first','second'],includeUnlistedSections:false},
+  {kind:'sectionBlock',id:'first',blockIds:['firstBar']},
+  {kind:'sectionBlock',id:'second',blockIds:['secondBar']},
+  {kind:'filterBarBlock',id:'firstBar',paramIds:['groups']},
+  {kind:'filterBarBlock',id:'secondBar',paramIds:['items']},
+  {kind:'filterBarBlock',id:'commonBar',paramIds:['common']},
+ ];
+ const controls = ['groups','items','common','global'].map(id=>({id,required:true}));
+ const definition = {reportDocument:{blocks},reportSpec:{scope:{params:controls}},
+  builderDefinition:{reportBuilder:{predicates:controls}},
+  metadata:{previewChoices:controls.map(({id})=>({parameter:id,dataSourceRef:id}))}};
+ const scoped = scopeReportSectionFilters(definition,'first');
+ const visible = ['groups','common','global'];
+ assert.deepEqual(scoped.builderDefinition.reportBuilder.predicates.map(x=>x.id),visible);
+ assert.deepEqual(scoped.reportSpec.scope.params.map(x=>x.id),visible);
+ assert.deepEqual(scoped.metadata.previewChoices.map(x=>x.parameter),visible);
+ assert.equal(scoped.reportDocument,definition.reportDocument);
+ assert.equal(definition.metadata.previewChoices.length,4);
+ assert.equal(scopeReportSectionFilters(definition,null),definition);
+ assert.throws(()=>scopeReportSectionFilters(definition,'absent'),/unavailable/);
 });
