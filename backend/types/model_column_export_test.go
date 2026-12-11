@@ -43,3 +43,28 @@ func TestColumnExportPolicyRoundTrip(t *testing.T) {
 		t.Fatal("an unspecified policy must retain the renderer default")
 	}
 }
+
+func TestColumnExportProjectionRoundTrip(t *testing.T) {
+	const input = `id: amount
+name: Amount
+exportColumns:
+  - {id: lower, name: Lower amount, valueField: lowerExport, format: currency2, exportFormat: display}
+  - {id: upper, name: Upper amount, valueField: upperExport}
+`
+	var column Column
+	if err := yaml.Unmarshal([]byte(input), &column); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(column)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Column
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	want := TableExportColumn{ID: "lower", Name: "Lower amount", ValueField: "lowerExport", Format: "currency2", ExportFormat: "display"}
+	if len(decoded.ExportColumns) != 2 || decoded.ExportColumns[0] != want || decoded.ExportColumns[1].ValueField != "upperExport" {
+		t.Fatalf("export column projection was lost: %s", raw)
+	}
+}

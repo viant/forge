@@ -127,6 +127,22 @@ or out-of-scope record stops the download. An optional `prepare` handler can
 project those records with authorized reads for derived visible columns. The
 selection, scope and caller are checked again before the file is created.
 
+Declare `properties.filteredRead` with `dataSourceRef`, `parameters` and an
+optional `prepare` to export all matching rows from a server-paged table.
+The datasource must declare offset paging, its page and size parameters,
+and the total-count selector. Bind the applied filters and sort in
+`parameters`. Forge requests the first matching row through the browser
+export limit plus one. The download requires the producer's total to match
+the returned rows and fit the export limits. The same scope and caller must
+remain current. With `preferSelection`, checked rows use the configured
+selection export and an empty selection uses the filtered read.
+
+Use `exportColumns` on a visible column to project it into one or more
+download columns. Each entry declares an `id` and `name`, and can use
+`valueField` to read a different field from the exported record and
+`format` with `exportFormat: display` for display formatting. A separately
+visible column with the same ID supplies its own export definition.
+
 Refresh without an explicit event handler uses the table datasource refresh
 behavior.
 

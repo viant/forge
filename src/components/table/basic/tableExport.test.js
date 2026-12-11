@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {withBoundColumnTimeZones} from '../columnFormatting.js';
-import {assertTableExportBounds, assertTableExportPracticalBounds, buildTableCsv, buildTableXlsx, createTableExport, tableExportByteLimit, tableExportColumns, tableExportFormats, tableExportRows} from './tableExport.js';
+import {assertTableExportBounds, assertTableExportPracticalBounds, buildTableCsv, buildTableXlsx, createTableExport, tableExportByteLimit, tableExportColumns, tableExportFetchLimit, tableExportFormats, tableExportRows} from './tableExport.js';
 
 const columns = [
     {id: '__select__', multiSelect: true, name: ''},
@@ -31,6 +31,17 @@ assert.deepEqual(tableExportFormats(['XLSX', 'invalid', 'csv', 'xlsx']), ['xlsx'
 assert.deepEqual(tableExportFormats(['invalid']), ['csv', 'xlsx']);
 assert.deepEqual(tableExportRows({filteredSortedRows: [3, 2, 1], pageRows: [3], scope: 'filtered'}), [3, 2, 1]);
 assert.deepEqual(tableExportRows({filteredSortedRows: [3, 2, 1], pageRows: [3], scope: 'page'}), [3]);
+const upperAmount = {id: 'upper', name: 'Upper amount', valueField: 'upperExport'};
+const amount = {id: 'amount', name: 'Amount', exportColumns: [
+    {id: 'lower', name: 'Lower amount', valueField: 'lowerExport'}, upperAmount,
+]};
+const amounts = [{amount: '1–5', lowerExport: 1, upperExport: 5}];
+assert.equal(buildTableCsv(amounts, [amount]), '"Lower amount","Upper amount"\n"1","5"');
+assert.equal(buildTableCsv(amounts, [amount, {...upperAmount, exportColumns: [upperAmount]}]),
+    '"Lower amount","Upper amount"\n"1","5"');
+assert.equal(buildTableCsv(amounts, [{...amount, visible: false}, upperAmount]), '"Upper amount"\n"5"');
+assert.equal(tableExportFetchLimit(3, {maxRows: 8, maxCells: 12}), 4);
+assert.equal(tableExportFetchLimit(3, {maxRows: 2, maxCells: 12}), 3);
 
 for (const dangerous of ['=WEBSERVICE("https://example.test")', '+1+1', '-2+3', '@SUM(A1:A2)', ' \t=CMD()']) {
     const safe = buildTableCsv([{value: dangerous}], [{id: 'value', name: dangerous}]);

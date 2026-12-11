@@ -1573,6 +1573,7 @@ type Column struct {
 	// Hidden and selection columns remain excluded regardless of this setting.
 	Exportable            *bool                  `json:"exportable,omitempty" yaml:"exportable,omitempty"`
 	ExportFormat          string                 `json:"exportFormat,omitempty" yaml:"exportFormat,omitempty"`
+	ExportColumns         []TableExportColumn    `json:"exportColumns,omitempty" yaml:"exportColumns,omitempty"`
 	Icon                  string                 `json:"icon,omitempty" yaml:"icon,omitempty"`
 	IconFromValue         bool                   `json:"iconFromValue,omitempty" yaml:"iconFromValue,omitempty"`
 	PressedWhenValue      interface{}            `json:"pressedWhenValue,omitempty" yaml:"pressedWhenValue,omitempty"`
@@ -1594,6 +1595,15 @@ type Column struct {
 	HiddenWhen            map[string]interface{} `json:"hiddenWhen,omitempty" yaml:"hiddenWhen,omitempty"`
 	DisabledWhen          map[string]interface{} `json:"disabledWhen,omitempty" yaml:"disabledWhen,omitempty"`
 	ReadOnlyWhen          map[string]interface{} `json:"readOnlyWhen,omitempty" yaml:"readOnlyWhen,omitempty"`
+}
+
+// TableExportColumn projects a visible column into a download-only field.
+type TableExportColumn struct {
+	ID           string `json:"id" yaml:"id"`
+	Name         string `json:"name" yaml:"name"`
+	ValueField   string `json:"valueField,omitempty" yaml:"valueField,omitempty"`
+	Format       string `json:"format,omitempty" yaml:"format,omitempty"`
+	ExportFormat string `json:"exportFormat,omitempty" yaml:"exportFormat,omitempty"`
 }
 
 // TableCellMutationCommand chooses a fixed command using native row predicates.

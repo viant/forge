@@ -21,7 +21,7 @@ const csvEscape = (value) => `"${String(csvSafeValue(value) ?? '').replace(/"/g,
 const exportLabel = (column = {}) => column.exportLabel || column.displayName || column.name || column.id || '';
 
 export function tableExportColumns(columns = []) {
-    return (Array.isArray(columns) ? columns : []).filter((column) => (
+    const visible = (Array.isArray(columns) ? columns : []).filter((column) => (
         column
         && column.visible !== false
         && column.multiSelect !== true
@@ -29,6 +29,19 @@ export function tableExportColumns(columns = []) {
         && column.exportable !== false
         && (String(column.type || '').toLowerCase() !== 'button' || column.exportable === true)
     ));
+    const hasProjection = column => Array.isArray(column.exportColumns) && column.exportColumns.length > 0;
+    if (!visible.some(hasProjection)) return visible;
+    const visibleIds = new Set(visible.map(column => column.id));
+    const projectedIds = new Set();
+    return visible.flatMap(column => {
+        if (!hasProjection(column)) return [column];
+        return column.exportColumns.filter(projected => {
+            if (!projected?.id || (projected.id !== column.id && visibleIds.has(projected.id)) ||
+                projectedIds.has(projected.id)) return false;
+            projectedIds.add(projected.id);
+            return true;
+        });
+    });
 }
 
 export function tableExportFormats(formats = null) {
@@ -58,13 +71,25 @@ export function assertTableExportBounds(rowCount, columnCount) {
     if (rowCount + 1 > 1048576) throw new RangeError('table export exceeds the XLSX row limit of 1048576 including the header');
 }
 
-export function assertTableExportPracticalBounds(rowCount, columnCount, limits = {}) {
+function practicalTableExportLimits(limits = {}) {
     const configuredRows = Number(limits?.maxRows);
     const configuredCells = Number(limits?.maxCells);
     const maxRows = Number.isFinite(configuredRows) && configuredRows > 0 ? Math.floor(configuredRows) : 50000;
     const maxCells = Number.isFinite(configuredCells) && configuredCells > 0 ? Math.floor(configuredCells) : 500000;
+    return {maxRows, maxCells};
+}
+
+export function assertTableExportPracticalBounds(rowCount, columnCount, limits = {}) {
+    const {maxRows, maxCells} = practicalTableExportLimits(limits);
     if (rowCount > maxRows) throw new RangeError(`table export exceeds the practical row limit of ${maxRows}`);
     if ((rowCount + 1) * columnCount > maxCells) throw new RangeError(`table export exceeds the practical cell limit of ${maxCells}`);
+}
+
+export function tableExportFetchLimit(columnCount, limits = {}) {
+    assertTableExportBounds(0, columnCount);
+    const {maxRows, maxCells} = practicalTableExportLimits(limits);
+    const capacity = Math.min(maxRows, Math.floor(maxCells / columnCount) - 1, 1048575);
+    return Math.max(0, capacity) + 1;
 }
 
 export function tableExportByteLimit(limits = {}) {
@@ -82,7 +107,7 @@ function estimatedExportBytes(value) {
 }
 
 export function tableExportValue(row = {}, column = {}) {
-    const raw = resolveKey(row, column.id);
+    const raw = resolveKey(row, column.valueField || column.id);
     if (column.exportFormat !== 'display') {
         if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
         if (typeof raw === 'boolean') return raw;

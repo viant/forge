@@ -28,7 +28,7 @@ import {resolveSelector, setSelector} from '../../../utils/selector.js';
 import {evaluatePlainVisibleWhen,trackVisibleWhen} from '../../visibleWhen.js';
 import {toolbarBooleanField, toolbarBooleanValue, updateToolbarBoolean} from './toolbarBoolean.js';
 import {downloadTableExport, tableExportColumns, tableExportFormats, tableExportRows} from './tableExport.js';
-import {readTableExportSelection} from './tableExportSelection.js';
+import {readTableExportFiltered, readTableExportSelection} from './tableExportSelection.js';
 import {editableCollectionRows} from '../../primitives/editableCollectionModel.js';
 import {formatDataSourceError} from '../../../utils/dataSourceError.js';
 import DisabledActionShell from '../../DisabledActionShell.jsx';
@@ -195,8 +195,11 @@ function TableExportOwner({context, item, disabled = false, rows = [], columns =
     const completionRef = React.useRef(null);
     const requestRef = React.useRef(null);
     const properties = item.properties || {};
-    const selectedRead = properties.preferSelection === true && properties.selectionRead;
-    const hasCheckedRows = selectedRead && editableCollectionRows(context.signals?.selection?.value || {}).length > 0;
+    const hasSelection = () => properties.preferSelection === true
+        && (properties.selectionRead || properties.filteredRead)
+        && editableCollectionRows(context.signals?.selection?.value || {}).length > 0;
+    const checked = hasSelection();
+    const read = checked ? properties.selectionRead : properties.filteredRead;
     const visibleColumns = tableExportColumns(columns);
     const currentRef = React.useRef(null);
     currentRef.current = {disabled, visibleColumns};
@@ -212,7 +215,7 @@ function TableExportOwner({context, item, disabled = false, rows = [], columns =
         };
     }, []);
     const formats = tableExportFormats(properties.formats);
-    const exportDisabled = disabled || busy || (!hasCheckedRows && rows.length === 0) || visibleColumns.length === 0;
+    const exportDisabled = disabled || busy || (!read && rows.length === 0) || visibleColumns.length === 0;
     const runExport = (format,strict=false) => {
         if (busyRef.current || exportDisabled) return false;
         busyRef.current = true;
@@ -223,20 +226,23 @@ function TableExportOwner({context, item, disabled = false, rows = [], columns =
             try {
                 const limits = {maxRows: properties.maxRows, maxCells: properties.maxCells, maxBytes: properties.maxBytes};
                 let data = rows;
-                if (hasCheckedRows) {
+                if (read) {
                     const request = new AbortController();
                     requestRef.current = request;
                     const eligible = () => {
                         const latest = currentRef.current;
                         return mountedRef.current && !latest.disabled && toolbarItemShouldRender(item, context)
-                            && !toolbarItemShouldDisable(item, context)
+                            && !toolbarItemShouldDisable(item, context) && (checked || !hasSelection())
                             && latest.visibleColumns.length === visibleColumns.length
                             && latest.visibleColumns.every((column, index) => column.id === visibleColumns[index].id);
                     };
-                    data = await readTableExportSelection({
-                        context, spec: selectedRead, columns: visibleColumns, limits, signal: request.signal, eligible,
+                    const readExport = checked ? readTableExportSelection : readTableExportFiltered;
+                    data = await readExport({
+                        context, spec: read, columns: visibleColumns, limits, signal: request.signal, eligible,
                     });
-                    if (!data) throw new Error('Selection or access changed. Select the records again to export.');
+                    if (!data) throw new Error(checked
+                        ? 'Selection or access changed. Select the records again to export.'
+                        : 'Filters or access changed. Run the export again.');
                 }
                 downloadTableExport({
                     rows: data,

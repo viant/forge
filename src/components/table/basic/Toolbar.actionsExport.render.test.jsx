@@ -13,13 +13,13 @@ globalThis.ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};
 afterEach(async()=>{if(root)await act(async()=>root.unmount());owner?.dispose();host?.remove();root=host=owner=null;vi.restoreAllMocks();});
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const action=label=>[...document.querySelectorAll('button,.bp6-menu-item')].find(e=>e.textContent===label);
-async function mount(mode='light',theme='design-system-2',items,leftContent,toolbarClass='forge-list-page__actions'){
+async function mount(mode='light',theme='design-system-2',items,leftContent,toolbarClass='forge-list-page__actions',fixture={}){
  const archive=vi.fn(),period=vi.fn();
- owner=Context(`toolbar-export-${++sequence}`,{dataSource:{rows:{autoFetch:false,selectionMode:'multi',uniqueKey:[{field:'id'}]}},actions:{import:()=>({example:{archive,period,hidden:()=>false}})}},'rows');owner.init();
+ owner=Context(`toolbar-export-${++sequence}`,{dataSource:{rows:{autoFetch:false,selectionMode:'multi',uniqueKey:[{field:'id'}],...fixture.dataSource}},actions:{import:()=>({example:{archive,period,hidden:()=>false}})}},'rows');owner.init();
  const context=owner.Context('rows'),rows=[{id:1,name:'One'},{id:2,name:'Two'}];context.handlers.dataSource.setCollection(rows);context.signals.control.value={loaded:true,inactive:false};
  const toolbarItems=items||[{id:'actions',type:'menu',label:'Actions',hideLabel:false,enableWhenSelection:true,menuItems:[{id:'archive',label:'Archive',on:[{event:'onClick',handler:'example.archive'}]}]},{id:'export',type:'tableExport',label:'Export',properties:{formats:['csv','xlsx'],filename:'records',scope:'page'}}];
  host=document.createElement('div');document.body.append(host);root=createRoot(host);
- await act(async()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{}} services={{}}><ForgeThemeProvider themeId={theme} componentSystem={theme==='sample-brand'?'shared':undefined} mode={mode}><ForgeThemeBoundary><Toolbar context={context} className={toolbarClass} toolbarItems={toolbarItems} leftContent={leftContent} exportRows={rows} exportPageRows={rows.slice(0,1)} exportColumns={[{id:'id',name:'Record ID'},{id:'name',name:'Name'}]}/></ForgeThemeBoundary></ForgeThemeProvider></SettingProvider>));
+ await act(async()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{}} services={{}}><ForgeThemeProvider themeId={theme} componentSystem={theme==='sample-brand'?'shared':undefined} mode={mode}><ForgeThemeBoundary><Toolbar context={context} className={toolbarClass} toolbarItems={toolbarItems} leftContent={leftContent} exportRows={rows} exportPageRows={rows.slice(0,1)} exportColumns={fixture.columns || [{id:'id',name:'Record ID'},{id:'name',name:'Name'}]}/></ForgeThemeBoundary></ForgeThemeProvider></SettingProvider>));
  return {context,rows,archive,period};
 }
 async function openExport(){
@@ -107,6 +107,64 @@ it.each(['complete', 'missing', 'denied', 'scope changed'])('reads all checked I
   URL.revokeObjectURL = revoke;
  }
 });
+
+it.each(['filtered', 'checked', 'incomplete', 'over limit', 'filters changed'])(
+ 'exports through the declared datasource and projection (%s)', async result => {
+  const parameters = [{name:'term', in:'windowForm', location:'term'}];
+  const item = {id:'export', type:'tableExport', label:'Export', properties:{
+   preferSelection:true, formats:['csv'], filename:'records', scope:'page', maxRows:3, maxCells:12,
+   selectionRead:{dataSourceRef:'rows', idsParameter:'ids', identityField:'id', parameters},
+   filteredRead:{dataSourceRef:'rows', parameters},
+  }};
+  const {context, rows}=await mount('light','design-system-2',[item],undefined,undefined,{
+   dataSource:{
+    paging:{enabled:true, mode:'offset', parameters:{page:'offset',size:'limit'},dataInfoSelectors:{totalCount:'rowCount'}},
+    selectors:{data:'data',dataInfo:'meta'},
+   },
+   columns:[{id:'id',name:'ID'},{id:'amount',name:'Amount',exportColumns:[
+    {id:'lower',name:'Lower amount'},{id:'upper',name:'Upper amount'},
+   ]}],
+  });
+  await act(async()=>{
+   context.signals.windowForm.value={term:'active'};
+   if(result==='checked') context.signals.selection.value={selection:[rows[0]]};
+  });
+  const data=[{id:1,lower:1,upper:3},{id:2,lower:2,upper:5},{id:3,lower:4,upper:null}];
+  const reader=vi.spyOn(context.handlers.dataSource,'fetchRecords').mockImplementation(async()=>{
+   if(result==='filters changed') context.signals.windowForm.value={term:'other'};
+   return {data:result==='checked'?data.slice(0,1):result==='incomplete'?data.slice(0,2):data,
+    meta:{rowCount:result==='over limit'?4:3}};
+  });
+  const [create,revoke]=[URL.createObjectURL,URL.revokeObjectURL];
+  const payloads=[];
+  URL.createObjectURL=vi.fn(blob=>{payloads.push(blob);return 'blob:filtered-export';});
+  URL.revokeObjectURL=vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  try {
+   await act(async()=>host.querySelector('button[aria-label=Export]').click());
+   await act(async()=>action('CSV').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true})));
+   await vi.waitFor(()=>expect(host.querySelector('.forge-toolbar-table-export')?.getAttribute('aria-busy')).toBeNull());
+   expect(reader, host.querySelector('.forge-toolbar-export-error')?.textContent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    parameters:result==='checked'?{term:'active',ids:[1]}:{term:'active',offset:0,limit:4},
+    cache:{bypassCache:true},
+   }));
+   if (['filtered','checked'].includes(result)){
+    expect(payloads).toHaveLength(1);
+    const csv=await new Promise((resolve,reject)=>{
+     const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsText(payloads[0]);
+    });
+    expect(csv).toBe('"ID","Lower amount","Upper amount"\n"1","1","3"'
+     +(result==='filtered'?'\n"2","2","5"\n"3","4",""':''));
+   } else {
+    expect(payloads).toHaveLength(0);
+    expect(host.querySelector('.forge-toolbar-export-error')?.textContent).toMatch(
+     result==='incomplete'?/complete filtered result/:result==='over limit'?/row limit/:/Filters or access changed/,
+    );
+   }
+  } finally {
+   URL.createObjectURL=create;URL.revokeObjectURL=revoke;
+  }
+ });
 it.each(['design-system-2','sample-brand','baseline'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('uses the shared dropdown trigger for an ungrouped list-page menu only in the shared component system (%s/%s)',async (theme,mode)=>{
  const {archive}=await mount(mode,theme,[{id:'recordTools',type:'menu',label:'Record tools',menuItems:[
   {id:'available',label:'Archive',on:[{event:'onClick',handler:'example.archive'}]},
