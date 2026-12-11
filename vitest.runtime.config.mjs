@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: [
+      'src/components/AccessPage.render.test.jsx',
             'src/components/iconControlCompatibility.render.test.jsx',
       'src/components/dialogFooterReceipt.render.test.jsx',
       'src/components/reviewedScope.render.test.jsx',

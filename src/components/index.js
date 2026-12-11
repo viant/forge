@@ -54,6 +54,7 @@ export {
 export {ForgeThemeProvider, ForgeThemeBoundary} from './ThemeBoundary.jsx';
 export {default as SoftSkeleton, SoftBlock} from './SoftSkeleton.jsx';
 export {default as EmptyState, emptyStateTones} from './EmptyState.jsx';
+export {default as AccessPage} from './AccessPage.jsx';
 export {default as RuntimeErrorPage, runtimeErrorPagePresets, runtimeErrorPageKinds} from './RuntimeErrorPage.jsx';
 
 export {default as ContentCarousel} from './content/ContentCarousel.jsx';
