@@ -28,7 +28,7 @@ it('renders the canonical center independently of legend toggles, updates on fil
   expect(host.querySelector('[data-forge-donut-center]').getAttribute('aria-label')).toContain('260');
   await render(fixture.rows,{...chart,center:fixture.occupancy});
   expect(host.querySelector('[data-forge-donut-center]').getAttribute('aria-label')).toContain('72.5%');
-  const table=[...host.querySelectorAll('button')].find(b=>b.textContent==='Table');await act(async()=>table.click());
+  const table=[...host.querySelectorAll('[role="tab"]')].find(b=>b.textContent==='Table');await act(async()=>table.click());
   expect(host.querySelectorAll('tbody tr')).toHaveLength(3);
  }finally{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();globalThis.ResizeObserver=originalResizeObserver;}
 });

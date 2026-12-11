@@ -166,7 +166,7 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
             const disabled = state.disabled;
             const button = (
               <Button
-                icon={operation.icon}
+                icon={typeof (operation.icon) === "string" && (operation.icon) ? <Icon name={operation.icon} className="bp6-icon"/> : (operation.icon)}
                 aria-label={actionAccessibleName(operation)}
                 className={`forge-toolbar-action${actionIconOnly(operation) ? ' is-icon-only' : ''}`}
                 intent={operation.intent || undefined}

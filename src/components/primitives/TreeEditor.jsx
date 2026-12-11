@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React from 'react';
 import {Button, Checkbox, InputGroup} from '@blueprintjs/core';
 import EmptyState from '../EmptyState.jsx';
@@ -25,7 +26,7 @@ function TreeNodes({nodes, spec, selected, excluded, onToggle, descendants, expa
     return (
       <div key={id} className="forge-tree-editor__node" style={{'--forge-tree-depth': level}}>
         <div className="forge-tree-editor__choice">
-          {canLoad || (children.length && spec.collapsible !== false) ? <Button minimal small icon={open ? 'chevron-down' : 'chevron-right'} aria-label={`${open ? 'Collapse' : 'Expand'} ${String(resolveSelector(node, spec.labelField || 'name') ?? id)}`} aria-expanded={open} onClick={() => onExpand(id, node)}/> : null}
+          {canLoad || (children.length && spec.collapsible !== false) ? <Button minimal small icon={typeof (open ? 'chevron-down' : 'chevron-right') === "string" && (open ? 'chevron-down' : 'chevron-right') ? <StudioIcon name={open ? 'chevron-down' : 'chevron-right'} className="bp6-icon"/> : (open ? 'chevron-down' : 'chevron-right')} aria-label={`${open ? 'Collapse' : 'Expand'} ${String(resolveSelector(node, spec.labelField || 'name') ?? id)}`} aria-expanded={open} onClick={() => onExpand(id, node)}/> : null}
           <Checkbox disabled={!canInclude} checked={included} indeterminate={!included && (state?.mixedInclude ?? (!spec.lazyChildren && descendantIDs.some(key => selected.includes(key))))} label={String(resolveSelector(node, spec.labelField || 'name') ?? id)} onChange={(event) => onToggle(id, event.currentTarget.checked, 'include')}/>
           {!spec.selectionPolicy?.leafSelection && spec.selectionMode === 'includeExclude' ? <Checkbox disabled={!canExclude} checked={ignored} indeterminate={!ignored && (state?.mixedExclude ?? (!spec.lazyChildren && descendantIDs.some(key => excluded.includes(key))))} label={`Exclude ${String(resolveSelector(node, spec.labelField || 'name') ?? id)}`} onChange={(event) => onToggle(id, event.currentTarget.checked, 'exclude')}/> : null}
         </div>
@@ -153,7 +154,7 @@ export default function TreeEditor({container, context}) {
   if (!nodes.length) return <EmptyState icon="lucide:git-compare" title={spec.emptyMessage || 'No options available'}/>;
   return (
     <div className="forge-tree-editor" data-forge-primitive="treeEditor">
-      {spec.searchable !== false ? <InputGroup leftIcon="search" value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search options" aria-label="Search tree options"/> : null}
+      {spec.searchable !== false ? <InputGroup leftIcon={<StudioIcon name={"search"} className="bp6-icon"/>} value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search options" aria-label="Search tree options"/> : null}
       {!leafPolicy && spec.selectionPolicy?.shownActions ? <div className="forge-tree-editor__actions">
         <Button disabled={!hasShownSelection} onClick={() => actOnShown({kind: 'clearShown'})}>Clear All Shown</Button>
         <Button disabled={!query.trim() || !hasSelectableShown} onClick={() => actOnShown({kind: 'selectShown'})}>Select All Shown</Button>

@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import {readVisibleReport} from "../../core/ui/reportVisible.js";
 import NativeControlTarget from "../../runtime/NativeControlTarget.jsx";
 import {registerReportWindowActions} from "../../core/ui/reportActions.js";
@@ -250,7 +251,7 @@ export default function ReportResourceRuntime({container, context, onViewStateCh
         {unexportedMetricSelection && <Callout>Chart selections cannot be exported from this preview. Run the report again to restore its saved chart choices.</Callout>}
         {progress && <div className="forge-report-resource__loading" role="status" aria-live="polite" aria-label="Report progress">{!result&&<Typography as="p" typeRole="section">Preparing report</Typography>}<Typography as="p" typeRole="small">{progress}</Typography>{!result && <div className="forge-report-resource__skeleton" aria-hidden="true"><div className="forge-report-resource__skeleton-metrics">{[0,1,2,3].map(id=><div key={id}><SoftSkeleton lines={1}/><SoftBlock height={24}/></div>)}</div><SoftSkeleton lines={1}/><SoftBlock height={240}/></div>}</div>}
         {metadataRefreshing && <Callout role="status" aria-live="polite" data-forge-status="info" icon={<Spinner size={18}/>}>Refreshing report details.</Callout>}
-        {error && <Callout intent="danger" title="Report unavailable">{error}</Callout>}
+        {error && <Callout intent="danger" title="Report unavailable" icon={<StudioIcon name="lucide:circle-alert" className="bp6-icon"/>}>{error}</Callout>}
         {result && !output.printModel && output.busy!=='print' && <ReportRuntime reportRootRef={rendererRoot} reportSpec={result.reportSpec} reportDocument={{viewer:{appearance:'document',allowChartTableSwitch:true}}} reportFill={result.reportFill} presentationMode="report" suppressFilterBarBlocks={!!filters} onChartMetricSelectionChange={changeMetrics}
             selectedSectionId={selectedSectionId} onSectionChange={changeSection} onActiveSectionChange={setVisibleSectionId}
             sectionNavigation={sectionSnapshot?.sections || null}

@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React from 'react';
 import {Button, InputGroup} from '@blueprintjs/core';
 import {resolveSelector, setSelector} from '../../utils/selector.js';
@@ -42,7 +43,7 @@ export default function RuleEditor({container, context}) {
         <span>Match</span><Choice label={`Rule group ${label}`} value={node[operatorField]} choices={options.groups || []} onChange={value => patch(path, {[operatorField]: value})}/>
         <Button small onClick={() => write(tree => changeRule(tree, path, group => ({...group, [childField]: [...ruleChildren(group, spec), newEditorRule(spec, options)]}), spec))}>Add rule</Button>
         <Button small onClick={() => write(tree => changeRule(tree, path, group => ({...group, [childField]: [...ruleChildren(group, spec), newEditorRule(spec, options, true)]}), spec))}>Add group</Button>
-        {path.length ? <Button small minimal icon="cross" aria-label={`Remove group ${label}`} onClick={() => write(tree => removeRule(tree, path, spec))}/> : null}
+        {path.length ? <Button small minimal icon={<StudioIcon name={"cross"} className="bp6-icon"/>} aria-label={`Remove group ${label}`} onClick={() => write(tree => removeRule(tree, path, spec))}/> : null}
       </div>
       <div className="forge-rule-editor__children">{ruleChildren(node, spec).map((child, index) => renderNode(child, [...path, index]))}</div>
     </div>;
@@ -55,7 +56,7 @@ export default function RuleEditor({container, context}) {
       }}/>
       <Choice label={`Rule ${label} operator`} value={node?.[operatorField]} choices={operators} onChange={value => patch(path, {[operatorField]: value})}/>
       <InputGroup aria-label={`Rule ${label} value`} value={node?.[valueField] ?? ''} maxLength={spec.maxValueLength} onChange={event => patch(path, {[valueField]: event.currentTarget.value})}/>
-      <Button small minimal icon="cross" aria-label={`Remove rule ${label}`} onClick={() => write(tree => removeRule(tree, path, spec))}/>
+      <Button small minimal icon={<StudioIcon name={"cross"} className="bp6-icon"/>} aria-label={`Remove rule ${label}`} onClick={() => write(tree => removeRule(tree, path, spec))}/>
     </div>;
   };
   return <fieldset className="forge-rule-editor" data-forge-primitive="ruleEditor" disabled={readonly}>

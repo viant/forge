@@ -18,10 +18,10 @@ it('honors the metadata close guard and invokes onClose for dialog chrome',async
   await act(async()=>{root.render(<SettingProvider endpoints={{}} services={{dataConnectorTransport:async()=>({data:[]})}} connectorConfig={{window:{service:{uri:'/window'}}}}><WindowContent window={{windowId,windowKey:'edit'}} selectedMetadata={metadata}/></SettingProvider>);await flush();});
   const context=getWindowContext(windowId);expect(context).toBeTruthy();const draft=context.Context('draft').handlers.dataSource;
   await act(async()=>{draft.setFormData({values:{name:'Original',saving:true}});context.handlers.window.openDialog({execution:{args:['edit']}});await flush();});
-  expect(document.querySelector('[role="dialog"]')).toBeTruthy();expect(document.querySelector('.bp6-dialog-close-button')).toBeNull();
+  expect(document.querySelector('[role="dialog"]')).toBeTruthy();expect(document.querySelector('button[aria-label="Close dialog"]')).toBeNull();
   await act(async()=>{document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await flush();});expect(document.querySelector('[role="dialog"]')).toBeTruthy();
   await act(async()=>{draft.setFormField({item:{dataField:'saving'},value:false});await flush();});
-  await act(async()=>{document.querySelector('.bp6-dialog-close-button').click();await flush();});
+  await act(async()=>{document.querySelector('button[aria-label="Close dialog"]').click();await flush();});
   expect(draft.getFormData().closed).toBe(true);
  }finally{await act(async()=>root.unmount());host.remove();removeSignalsForKey(windowId);}
 });
@@ -245,7 +245,7 @@ it('binds native lookup parameter envelopes to the visible quick filter before t
                 expect(request.filter).toEqual(typed ? {Name: typed} : {});
                 expect(request.parameters).toEqual({Provider: 'Synthetic provider', Trial: false});
             }
-            await flush(() => document.querySelector('.bp6-dialog-close-button').click());
+            await flush(() => document.querySelector('button[aria-label="Close dialog"]').click());
             await result;
         }
         // Explicit caller parameters remain authoritative, including blank text

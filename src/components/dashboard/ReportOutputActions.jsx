@@ -71,6 +71,6 @@ export default function ReportOutputActions({scopeKey,output,disabled=false,tabl
             </div>
         </div>
         {output.busy&&!preparingPrint&&<div className="forge-report-output__progress" role="status" aria-live="polite"><Typography as="span" typeRole="small">Preparing {output.busy.toUpperCase()} export.</Typography><span aria-hidden="true"><SoftSkeleton lines={1}/></span></div>}
-        {output.error&&<Callout role="alert" intent="danger">{output.error}</Callout>}
+        {output.error&&<Callout role="alert" intent="danger" icon={<Icon name="lucide:circle-alert" className="bp6-icon"/>}>{output.error}</Callout>}
     </div>;
 }

@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React from "react";
 import { Icon } from "@blueprintjs/core";
 
@@ -69,7 +70,7 @@ export default function ReportBuilderRuntimeActionStrip({
                         onClick={() => onExecute(action)}
                     >
                         <span className="forge-dashboard-row-action__icon" aria-hidden="true">
-                            <Icon icon={presentation.icon} size={12} />
+                            <Icon icon={<StudioIcon name={presentation.icon} className="bp6-icon" size={12}/>} size={12} />
                         </span>
                         {visibleLabel ? (
                             <span className="forge-dashboard-row-action__label">

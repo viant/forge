@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
 import {typographyProps} from '../Typography.jsx';
 import {TextInput} from '../../packs/blueprint/index.jsx';
@@ -41,10 +42,10 @@ export function ReaderRemoveViewDialog({ isOpen, structure, initialView = '', on
     <form onSubmit={submit}>
       <DialogBody className="studio-connector-dialog-body">
         <p className="studio-dialog-lead">Remove this related view and its outer projection in a new immutable source revision. This does not run ad-hoc SQL in the browser.</p>
-        {error && <Callout intent="danger" role="alert" style={{ marginBottom: 14 }}>{error}</Callout>}
-        {candidates.length === 0 ? <Callout intent="warning">The root view cannot be removed. Add a related view before using this operation.</Callout> : <>
+        {error && <Callout intent="danger" role="alert" style={{ marginBottom: 14 }} icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error}</Callout>}
+        {candidates.length === 0 ? <Callout intent="warning" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>The root view cannot be removed. Add a related view before using this operation.</Callout> : <>
           <FormGroup label="Related view" labelFor="remove-view"><SelectControl {...typographyProps('body')} data-forge-part="input" id="remove-view" value={view} onChange={(event) => { setView(event.target.value); setConfirmation(''); setError(''); }}  disabled={saving}>{candidates.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</SelectControl></FormGroup>
-          {selected && <div className="studio-impact-panel" aria-live="polite"><strong>Impact</strong><div><Tag intent="danger" minimal>Remove</Tag> <code>{selected.name}</code> source and its output projection.</div>{selected.children.length > 0 ? <Callout intent="warning" compact>This view has dependent subviews: {selected.children.join(', ')}. Removal is blocked until they are moved or removed.</Callout> : <div><Tag intent="success" minimal>Safe shape</Tag> No dependent subviews were found in Datly’s compiled graph.</div>}</div>}
+          {selected && <div className="studio-impact-panel" aria-live="polite"><strong>Impact</strong><div><Tag intent="danger" minimal>Remove</Tag> <code>{selected.name}</code> source and its output projection.</div>{selected.children.length > 0 ? <Callout intent="warning" compact icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>This view has dependent subviews: {selected.children.join(', ')}. Removal is blocked until they are moved or removed.</Callout> : <div><Tag intent="success" minimal>Safe shape</Tag> No dependent subviews were found in Datly’s compiled graph.</div>}</div>}
           <FormGroup label={`Type ${selected?.name ?? 'the view name'} to confirm`} labelFor="remove-confirmation" helperText="This prevents an accidental destructive source edit."><TextInput {...typographyProps('body')} data-forge-part="input" id="remove-confirmation" value={confirmation} onChange={(value) => setConfirmation(value)} autoComplete="off" disabled={saving} /></FormGroup>
         </>}
       </DialogBody>

@@ -26,6 +26,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Icon } from "@blueprintjs/core";
 
 import Chart from "../Chart.jsx";
+import ChartEmptyState from "../ChartEmptyState.jsx";
 import WorldCountryMap from "./WorldCountryMap.jsx";
 import SectionTabRail from "../SectionTabRail.jsx";
 import {
@@ -2438,7 +2439,7 @@ function TableBlock({ sourceRows = [], page = {}, onDatasetPageChange = null, on
           }}
           style={{ border: "1px solid var(--forge-report-control-border, #d4dee8)", background: "var(--forge-report-control-surface, #fff)", borderRadius: 8, padding: "5px 9px", cursor: "pointer", color: "var(--forge-report-text-secondary, #30404d)", display: "inline-flex", alignItems: "center", gap: 6, fontSize: "var(--forge-report-type-small-size, 12px)", lineHeight: "var(--forge-report-type-small-line-height, normal)" }}
         >
-          <Icon icon={collapsed || localPaging ? "chevron-down" : "chevron-up"} size={14} aria-hidden="true" />
+          <Icon icon={<ForgeIcon name={collapsed || localPaging ? "chevron-down" : "chevron-up"} className="bp6-icon" size={14}/>} size={14} aria-hidden="true" />
           <span>{collapsed || localPaging ? "Expand" : "Collapse"}</span>
         </button>
         {canPaginate ? <button type="button" className="forge-report-runtime-table-toggle"
@@ -3643,10 +3644,8 @@ export default function ReportRuntime({
           ) : sectionError ? (
             <div role="alert">{sectionError}</div>
           ) : emptyChart ? (
-            <div className="forge-report-runtime-chart-empty" role="status"
-              style={{ fontSize: "var(--forge-report-type-small-size, 12px)", color: "var(--forge-report-text-muted, #5f6b7c)", lineHeight: "var(--forge-report-type-small-line-height, 1.5)" }}>
-              No data for the selected scope.
-            </div>
+            <ChartEmptyState className="forge-report-runtime-chart-empty" chart={chartSpec}
+              description="No data for the selected scope." />
           ) : (
             <div style={{ fontSize: "var(--forge-report-type-small-size, 12px)", color: "var(--forge-report-text-muted, #5f6b7c)", lineHeight: "var(--forge-report-type-small-line-height, 1.5)" }}>
               Chart actions are unavailable because this authored chart does not compile to a runtime chart model.
@@ -3848,7 +3847,7 @@ export default function ReportRuntime({
               fontWeight: 700,
             }}
           >
-            <Icon icon={contextSummaryOpen ? "chevron-up" : "chevron-down"} size={13} aria-hidden="true" />
+            <Icon icon={<ForgeIcon name={contextSummaryOpen ? "chevron-up" : "chevron-down"} className="bp6-icon" size={13}/>} size={13} aria-hidden="true" />
             Report metadata
           </button>
           {contextSummaryOpen ? (
@@ -3881,7 +3880,7 @@ export default function ReportRuntime({
             onClick={() => setFilterPanelOpen((open) => !open)}
             style={{ padding: workspacePresentation ? 6 : "6px 10px" }}
           >
-            <Icon icon="filter" size={13} aria-hidden="true" />{!workspacePresentation ? <> Filters{filterToolbarModel.activeCount > 0 ? ` (${filterToolbarModel.activeCount})` : ""}</> : null}
+            <Icon icon={<ForgeIcon name={"filter"} className="bp6-icon" size={13}/>} size={13} aria-hidden="true" />{!workspacePresentation ? <> Filters{filterToolbarModel.activeCount > 0 ? ` (${filterToolbarModel.activeCount})` : ""}</> : null}
           </button>
           {filterToolbarModel.activeCount > 0 && clearableScopeFilters.length > 0 && typeof runtimeHandlers?.clearScopeParams === "function" ? (
             <button type="button" className="forge-report-runtime-filter-clear" aria-label="Clear all report filters" onClick={() => runtimeHandlers.clearScopeParams(clearableScopeFilters)} >

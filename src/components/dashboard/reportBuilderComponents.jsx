@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import Dialog from '../Dialog.jsx';
 import Popover from '../Popover.jsx';
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -3103,7 +3104,7 @@ export function ReportBuilderDocumentBlockDialog({
                                                         aria-label={`Remove ${option.label}`}
                                                         onClick={() => removeFilterBarGroup(option.value)}
                                                     >
-                                                        <Icon icon="cross" size={12} />
+                                                        <Icon icon={<StudioIcon name={"cross"} className="bp6-icon" size={12}/>} size={12} />
                                                     </button>
                                                 </div>
                                             ))}
@@ -3283,7 +3284,7 @@ export function ReportBuilderDocumentBlockDialog({
                                                 <Button
                                                     small
                                                     minimal
-                                                    icon="trash"
+                                                    icon={<StudioIcon name={"trash"} className="bp6-icon"/>}
                                                     disabled={(Array.isArray(draft?.steps) ? draft.steps : []).length <= 1}
                                                     onClick={() => {
                                                         const nextSteps = (Array.isArray(draft?.steps) ? draft.steps : []).filter((_, itemIndex) => itemIndex !== index);
@@ -3320,7 +3321,7 @@ export function ReportBuilderDocumentBlockDialog({
                                     <Button
                                         small
                                         outlined
-                                        icon="add"
+                                        icon={<StudioIcon name={"add"} className="bp6-icon"/>}
                                         onClick={() => {
                                             const nextSteps = [
                                                 ...((Array.isArray(draft?.steps) ? draft.steps : [])),
@@ -3371,7 +3372,7 @@ export function ReportBuilderDocumentBlockDialog({
                                                 <Button
                                                     small
                                                     minimal
-                                                    icon="trash"
+                                                    icon={<StudioIcon name={"trash"} className="bp6-icon"/>}
                                                     disabled={(Array.isArray(draft?.events) ? draft.events : []).length <= 1}
                                                     onClick={() => {
                                                         const nextEvents = (Array.isArray(draft?.events) ? draft.events : []).filter((_, itemIndex) => itemIndex !== eventIndex);
@@ -3432,7 +3433,7 @@ export function ReportBuilderDocumentBlockDialog({
                                     <Button
                                         small
                                         outlined
-                                        icon="add"
+                                        icon={<StudioIcon name={"add"} className="bp6-icon"/>}
                                         onClick={() => {
                                             const nextEvents = [
                                                 ...((Array.isArray(draft?.events) ? draft.events : [])),
@@ -3478,7 +3479,7 @@ export function ReportBuilderDocumentBlockDialog({
                                                 <Button
                                                     small
                                                     minimal
-                                                    icon="trash"
+                                                    icon={<StudioIcon name={"trash"} className="bp6-icon"/>}
                                                     disabled={(Array.isArray(draft?.columns) ? draft.columns : []).length <= 1}
                                                     onClick={() => {
                                                         const nextColumns = (Array.isArray(draft?.columns) ? draft.columns : []).filter((_, itemIndex) => itemIndex !== columnIndex);
@@ -3567,7 +3568,7 @@ export function ReportBuilderDocumentBlockDialog({
                                                 <Button
                                                     small
                                                     outlined
-                                                    icon="add"
+                                                    icon={<StudioIcon name={"add"} className="bp6-icon"/>}
                                                     onClick={() => {
                                                         const nextColumns = (Array.isArray(draft?.columns) ? draft.columns : []).map((entry, itemIndex) => itemIndex === columnIndex
                                                             ? {
@@ -3589,7 +3590,7 @@ export function ReportBuilderDocumentBlockDialog({
                                     <Button
                                         small
                                         outlined
-                                        icon="add"
+                                        icon={<StudioIcon name={"add"} className="bp6-icon"/>}
                                         onClick={() => {
                                             const nextColumns = [
                                                 ...((Array.isArray(draft?.columns) ? draft.columns : [])),
@@ -3982,7 +3983,7 @@ export function ReportBuilderDocumentBlockDialog({
                                 <Button
                                     small
                                     minimal
-                                    icon="refresh"
+                                    icon={<StudioIcon name={"refresh"} className="bp6-icon"/>}
                                     onClick={() => {
                                         if (!String(draft?.bodyTemplate || "").trim()) {
                                             setDraftPatch({ bodyTemplate: buildDefaultCollectionBodyTemplate() });
@@ -4147,7 +4148,7 @@ export function ReportBuilderDocumentBlockDialog({
                             <div className="forge-report-builder__chart-field forge-report-builder__chart-field--full">
                                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 8 }}>
                                     <span>Pills</span>
-                                    <Button small minimal icon="add" onClick={addBadgeItem}>
+                                    <Button small minimal icon={<StudioIcon name={"add"} className="bp6-icon"/>} onClick={addBadgeItem}>
                                         Add pill
                                     </Button>
                                 </div>
@@ -4251,7 +4252,7 @@ export function ReportBuilderDocumentBlockDialog({
                                                 small
                                                 minimal
                                                 intent="danger"
-                                                icon="trash"
+                                                icon={<StudioIcon name={"trash"} className="bp6-icon"/>}
                                                 aria-label={`Remove pill ${index + 1}`}
                                                 onClick={() => removeBadgeItem(item.id)}
                                             />
@@ -4311,7 +4312,7 @@ export function ReportBuilderDocumentBlockDialog({
                                                         <Button
                                                             small
                                                             minimal
-                                                            icon="add"
+                                                            icon={<StudioIcon name={"add"} className="bp6-icon"/>}
                                                             onClick={() => addBadgeRule(item.id)}
                                                         >
                                                             Add rule
@@ -4376,7 +4377,7 @@ export function ReportBuilderDocumentBlockDialog({
                                                                         small
                                                                         minimal
                                                                         intent="danger"
-                                                                        icon="trash"
+                                                                        icon={<StudioIcon name={"trash"} className="bp6-icon"/>}
                                                                         aria-label={`Remove rule ${ruleIndex + 1}`}
                                                                         onClick={() => removeBadgeRule(item.id, ruleIndex)}
                                                                     />
@@ -4442,7 +4443,7 @@ export function ReportBuilderDocumentBlockDialog({
                             <div className="forge-report-builder__chart-field forge-report-builder__chart-field--full">
                                 <span>Table columns</span>
                                 <label className="forge-report-builder__table-field-search">
-                                    <Icon icon="search" size={12} />
+                                    <Icon icon={<StudioIcon name={"search"} className="bp6-icon" size={12}/>} size={12} />
                                     <input
                                         type="text"
                                         aria-label="Search fields"
@@ -4483,10 +4484,10 @@ export function ReportBuilderDocumentBlockDialog({
                                                         title={marker.title}
                                                         aria-label={marker.title}
                                                     >
-                                                        <Icon icon={marker.icon} size={12} aria-hidden="true" />
+                                                        <Icon icon={<StudioIcon name={marker.icon} className="bp6-icon" size={12}/>} size={12} aria-hidden="true" />
                                                     </span>
                                                     <span className="forge-report-builder__table-field-label">{option.label}</span>
-                                                    {selected ? <Icon icon="tick" size={12} /> : null}
+                                                    {selected ? <Icon icon={<StudioIcon name={"tick"} className="bp6-icon" size={12}/>} size={12} /> : null}
                                                 </button>
                                             );
                                         })
@@ -4560,7 +4561,7 @@ export function ReportBuilderDocumentBlockDialog({
                                                                         disabled={index === 0}
                                                                         onClick={() => moveColumnKey(option.key, -1)}
                                                                     >
-                                                                        <Icon icon="chevron-left" size={12} />
+                                                                        <Icon icon={<StudioIcon name={"chevron-left"} className="bp6-icon" size={12}/>} size={12} />
                                                                     </button>
                                                                     <button
                                                                         type="button"
@@ -4569,14 +4570,14 @@ export function ReportBuilderDocumentBlockDialog({
                                                                         disabled={index === selectedTableColumnOptions.length - 1}
                                                                         onClick={() => moveColumnKey(option.key, 1)}
                                                                     >
-                                                                        <Icon icon="chevron-right" size={12} />
+                                                                        <Icon icon={<StudioIcon name={"chevron-right"} className="bp6-icon" size={12}/>} size={12} />
                                                                     </button>
                                                                     <span
                                                                         className={`forge-report-builder__table-field-marker forge-report-builder__table-field-marker--${marker.kind}`}
                                                                         title={marker.title}
                                                                         aria-label={marker.title}
                                                                     >
-                                                                        <Icon icon={marker.icon} size={12} aria-hidden="true" />
+                                                                        <Icon icon={<StudioIcon name={marker.icon} className="bp6-icon" size={12}/>} size={12} aria-hidden="true" />
                                                                     </span>
                                                                     <button
                                                                         type="button"
@@ -4588,7 +4589,7 @@ export function ReportBuilderDocumentBlockDialog({
                                                                         aria-pressed={openColumnSettingsColumnKey === option.key}
                                                                         onClick={() => setOpenColumnSettingsColumnKey((current) => (current === option.key ? "" : option.key))}
                                                                     >
-                                                                        <Icon icon="cog" size={12} />
+                                                                        <Icon icon={<StudioIcon name={"cog"} className="bp6-icon" size={12}/>} size={12} />
                                                                     </button>
                                                                     <button
                                                                         type="button"
@@ -4596,7 +4597,7 @@ export function ReportBuilderDocumentBlockDialog({
                                                                         aria-label={`Remove ${option.label}`}
                                                                         onClick={() => toggleColumnKey(option.key)}
                                                                     >
-                                                                        <Icon icon="cross" size={12} />
+                                                                        <Icon icon={<StudioIcon name={"cross"} className="bp6-icon" size={12}/>} size={12} />
                                                                     </button>
                                                                 </div>
                                                                 <div className="forge-report-builder__table-canvas-head-label">{option.label}</div>
@@ -4640,7 +4641,7 @@ export function ReportBuilderDocumentBlockDialog({
                                                     aria-label="Close column settings"
                                                     onClick={() => setOpenColumnSettingsColumnKey("")}
                                                 >
-                                                    <Icon icon="cross" size={12} />
+                                                    <Icon icon={<StudioIcon name={"cross"} className="bp6-icon" size={12}/>} size={12} />
                                                 </button>
                                             </div>
                                             <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--forge-text-secondary, #486579)" }}>
@@ -4777,7 +4778,7 @@ export function ReportBuilderChartQuickActions({
                 <Button
                     small
                     className="forge-report-builder__chart-action-button forge-report-builder__chart-action-button--create"
-                    icon="add"
+                    icon={<StudioIcon name={"add"} className="bp6-icon"/>}
                     disabled={!canCreate || busy}
                     onClick={onCreate}
                 >
@@ -4841,8 +4842,8 @@ export function ReportBuilderChartQuickActions({
                     <Button
                         small
                         className="forge-report-builder__chart-action-button forge-report-builder__chart-action-button--quick"
-                        icon={buttonIcon}
-                        rightIcon="caret-down"
+                        icon={typeof (buttonIcon) === "string" && (buttonIcon) ? <StudioIcon name={buttonIcon} className="bp6-icon"/> : (buttonIcon)}
+                        rightIcon={<StudioIcon name={"caret-down"} className="bp6-icon"/>}
                         loading={busy}
                         disabled={busy}
                     >
@@ -4873,7 +4874,7 @@ export function ReportBuilderOverflowActions({ actions = [], label = "More actio
                         <MenuItem
                             key={action.text}
                             text={action.text}
-                            icon={action.icon}
+                            icon={typeof (action.icon) === "string" && (action.icon) ? <StudioIcon name={action.icon} className="bp6-icon"/> : (action.icon)}
                             intent={action.intent}
                             disabled={action.disabled}
                             onClick={action.onClick}
@@ -4885,7 +4886,7 @@ export function ReportBuilderOverflowActions({ actions = [], label = "More actio
             <Button
                 small
                 minimal
-                icon="more"
+                icon={<StudioIcon name={"more"} className="bp6-icon"/>}
                 className="forge-report-builder__overflow-button"
                 aria-label={label}
                 title={label}
@@ -4918,7 +4919,7 @@ export function ReportBuilderResultState({
                 aria-hidden="true"
             >
                 <span className="forge-report-builder__result-state-icon-glyph">
-                    <Icon icon={icon} size={16} />
+                    <Icon icon={<StudioIcon name={icon} className="bp6-icon" size={16}/>} size={16} />
                 </span>
             </div>
             <div className="forge-report-builder__result-state-copy">
@@ -4943,7 +4944,7 @@ export function ReportBuilderCompactSheetTab({ active = false, icon = "panel-tab
             ].filter(Boolean).join(" ")}
             onClick={onClick}
         >
-            <Icon icon={icon} size={12} />
+            <Icon icon={<StudioIcon name={icon} className="bp6-icon" size={12}/>} size={12} />
             <span>{label}</span>
         </button>
     );
@@ -5067,7 +5068,7 @@ export function InlineStaticFilterControl({
                                 onClick={() => commit(() => onToggle(option.value))}
                                 title={option.label}
                             >
-                                {option.icon ? <span className="forge-report-builder-icon-button__icon"><Icon icon={option.icon} size={18} /></span> : null}
+                                {option.icon ? <span className="forge-report-builder-icon-button__icon"><Icon icon={<StudioIcon name={option.icon} className="bp6-icon" size={18}/>} size={18} /></span> : null}
                                 <span className="forge-report-builder-icon-button__label">{option.label}</span>
                             </button>
                         );
@@ -5217,7 +5218,7 @@ export function StaticFilterSection({
                 />
             ) : <div className={String(filter.presentation || "").trim() === "compactIconRow" ? "forge-report-builder-icon-row forge-report-builder-icon-row--compact" : "forge-report-builder-icon-row"}>
                 {options.length === 0 && optionContext && filter.optionsFetchMode === "onFocus" ? (
-                    <Button small outlined icon="search" className="forge-report-builder__load-filter-options" loading={optionControl.loading === true} onFocus={loadOptions} onClick={loadOptions}>
+                    <Button small outlined icon={<StudioIcon name={"search"} className="bp6-icon"/>} className="forge-report-builder__load-filter-options" loading={optionControl.loading === true} onFocus={loadOptions} onClick={loadOptions}>
                         {optionControl.error ? "Retry choices" : requestedOptions.current ? "No choices available" : `Choose ${filter.label || "options"}`}
                     </Button>
                 ) : null}
@@ -5236,7 +5237,7 @@ export function StaticFilterSection({
                             title={option.label}
                         >
                             <span className="forge-report-builder-icon-button__icon">
-                                {option.icon ? <Icon icon={option.icon} size={18} /> : null}
+                                {option.icon ? <Icon icon={<StudioIcon name={option.icon} className="bp6-icon" size={18}/>} size={18} /> : null}
                             </span>
                             <span className="forge-report-builder-icon-button__label">{option.label}</span>
                         </button>

@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React from "react";
 import { Icon } from "@blueprintjs/core";
 
@@ -443,7 +444,7 @@ export function renderDashboardTableCell(cell, row, column, locale, context, for
     if (icon) {
         return (
             <span className="forge-dashboard-table-cell-with-icon" title={text} style={{display: 'inline-flex', alignItems: 'center', gap: 7}}>
-                <Icon icon={icon} size={14} aria-hidden="true" />
+                <Icon icon={<StudioIcon name={icon} className="bp6-icon" size={14}/>} size={14} aria-hidden="true" />
                 <span>{text}</span>
             </span>
         );

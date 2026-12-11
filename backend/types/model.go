@@ -201,6 +201,9 @@ type Dialog struct {
 // DialogProperties holds optional flags that tweak dialog UI behavior.
 // Example: properties.searchable: false hides the quick-search input in the dialog header.
 type DialogProperties struct {
+	Presentation      string                   `json:"presentation,omitempty" yaml:"presentation,omitempty"`
+	DrawerSize        string                   `json:"drawerSize,omitempty" yaml:"drawerSize,omitempty"`
+	PortalClassName   string                   `json:"portalClassName,omitempty" yaml:"portalClassName,omitempty"`
 	CloseDisabledWhen map[string]interface{}   `json:"closeDisabledWhen,omitempty" yaml:"closeDisabledWhen,omitempty"`
 	ResolveInput      string                   `json:"resolveInput,omitempty" yaml:"resolveInput,omitempty"`
 	Searchable        *bool                    `json:"searchable,omitempty" yaml:"searchable,omitempty"`

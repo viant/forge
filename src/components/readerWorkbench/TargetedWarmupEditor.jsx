@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import {typographyProps} from '../Typography.jsx';
 import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
 import {TextInput} from '../../packs/blueprint/index.jsx';
@@ -151,7 +152,7 @@ export function TargetedWarmupEditor({structure,availableCaches=structure?.avail
     <h3>View inline warmup plans</h3>
     <p>Targeted inline plans override the root component-level plan or the selected view’s host policy. Removing the targeted collection restores native fallback. Cache storage is configured independently.</p>
     <FormGroup label="Target view" labelFor="warmup-target"><SelectControl data-forge-part="input" data-forge-type="body" id="warmup-target" value={selected} disabled={saving||Boolean(edit)||storageDirty} onChange={event=>{onSelectView(event.target.value);setStorageEdit(null);setError('');}}>{views.map(item=><option key={item.name} value={item.name}>{item.label}</option>)}</SelectControl></FormGroup>
-    {error&&<Callout intent="danger" role="alert">{error}</Callout>}
+    {error&&<Callout intent="danger" role="alert" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error}</Callout>}
     {target&&<>
       <section className="studio-cache-section" aria-label="View cache storage">
         <h4>Cache storage</h4>
@@ -162,7 +163,7 @@ export function TargetedWarmupEditor({structure,availableCaches=structure?.avail
         {availableCaches.length ? <FormGroup label="Cache storage" labelFor="view-cache-storage"><SelectControl data-forge-part="input" data-forge-type="body" id="view-cache-storage" value={storageChoice} disabled={!canEdit||saving||Boolean(edit)||!storageEditable} onChange={event=>{setStorageEdit({view:selected,name:event.target.value});setError('');}}>
           <option value="" disabled>Choose host cache</option>{availableCaches.map(name=><option key={name} value={name}>{name}</option>)}
         </SelectControl></FormGroup> : <p>No host cache storage configurations were supplied by Studio. Storage selection is unavailable; existing declarations are preserved.</p>}
-        {!storageEditable&&<Callout intent="warning">This storage binding is not represented by one guarded editable function. Use source authoring to change it.</Callout>}
+        {!storageEditable&&<Callout intent="warning" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>This storage binding is not represented by one guarded editable function. Use source authoring to change it.</Callout>}
         <div aria-label="Resolved cache storage">{effectiveResolved&&effectiveWarmup.targets.some(item=>item.view===target.effectiveView) ? effectiveWarmup.targets.filter(item=>item.view===target.effectiveView).map((item,index)=><dl key={index}><dt>Resolved cache name</dt><dd>{item.cacheName||'Not supplied'}</dd><dt>Resolved backend</dt><dd>{item.cacheProvider||'Not supplied'}</dd></dl>) : <p>Resolved cache storage metadata is not supplied for this view.</p>}</div>
         <div className="studio-warmup-actions"><Button intent="primary" loading={saving} disabled={!canEdit||saving||Boolean(edit)||!availableCaches.length||!storageEditable||!storageChoice||storageChoice===currentStorage} onClick={()=>{
           const operation=storageCall?{type:'updateFunction',function:{name:storageCall.name,occurrence:storageCall.occurrence,expectedArgs:[...storageCall.args],args:[storageCall.args[0],literal(storageChoice)]}}:{type:'addFunction',function:{name:'use_cache',args:[selected,literal(storageChoice)]}};
@@ -175,7 +176,7 @@ export function TargetedWarmupEditor({structure,availableCaches=structure?.avail
       {plans.map((plan,index)=><div key={index} className="studio-cache-section" aria-label={`Inline plan ${index+1}`}>
         <h4>{plan.settings.name||`Inline plan ${index+1}`}</h4>
         <p>Index: {plan.settings.indexColumn||'Unindexed'} · MaxCases: {plan.settings.maxCases??'Native default'} · Limit: {plan.settings.limit===0?'Unlimited':plan.settings.limit??'Native default'} · {plan.settings.cases?.length??0} authored case groups · CaseRefs: {plan.settings.caseRefs?.join(', ')||'None'}</p>
-        {plan.diagnostic&&<Callout intent="warning">{plan.diagnostic}</Callout>}
+        {plan.diagnostic&&<Callout intent="warning" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>{plan.diagnostic}</Callout>}
         <div className="studio-warmup-actions"><Button disabled={!canEdit||saving||Boolean(edit)||storageDirty||!plan.editable} onClick={()=>open(plan)}>Edit inline plan {index+1}</Button><Button intent="danger" disabled={!canEdit||saving||Boolean(edit)||storageDirty||!plan.editable} onClick={()=>setRemoval(plan)}>Remove inline plan {index+1}</Button></div>
       </div>)}
       {!edit&&<Button disabled={!canEdit||saving||storageDirty} onClick={()=>open(null)}>Add view inline plan</Button>}

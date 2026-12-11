@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import Dialog, {Alert as SharedAlert} from '../Dialog.jsx';
 import {readVisibleReport} from "../../core/ui/reportVisible.js";
 import Popover from '../Popover.jsx';
@@ -5470,7 +5471,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     title={chipViewModel.title}
                                 >
                                     <span className="forge-report-builder__category-chip-icon">
-                                        <Icon icon={filterCategoryIcon(filter)} size={12} />
+                                        <Icon icon={<StudioIcon name={filterCategoryIcon(filter)} className="bp6-icon" size={12}/>} size={12} />
                                     </span>
                                     <span className="forge-report-builder__category-chip-label">{categoryLabel}</span>
                                     {configuredCount > 0 ? (
@@ -5501,7 +5502,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     title={filterCategoryTitle(categoryLabel, { active, configuredCount })}
                                 >
                                     <span className="forge-report-builder__category-chip-icon">
-                                        <Icon icon={filterCategoryIcon(group)} size={12} />
+                                        <Icon icon={<StudioIcon name={filterCategoryIcon(group)} className="bp6-icon" size={12}/>} size={12} />
                                     </span>
                                     <span className="forge-report-builder__category-chip-label">{categoryLabel}</span>
                                     {configuredCount > 0 ? (
@@ -5541,7 +5542,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     title={chipViewModel.title}
                                 >
                                     <span className="forge-report-builder__category-chip-icon">
-                                        <Icon icon={filterCategoryIcon(filter)} size={12} />
+                                        <Icon icon={<StudioIcon name={filterCategoryIcon(filter)} className="bp6-icon" size={12}/>} size={12} />
                                     </span>
                                     <span className="forge-report-builder__category-chip-label">{categoryLabel}</span>
                                     {configuredCount > 0 ? (
@@ -5571,7 +5572,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     title={filterCategoryTitle(family.label, { active, configuredCount })}
                                 >
                                     <span className="forge-report-builder__category-chip-icon">
-                                        <Icon icon={filterCategoryIcon(family)} size={12} />
+                                        <Icon icon={<StudioIcon name={filterCategoryIcon(family)} className="bp6-icon" size={12}/>} size={12} />
                                     </span>
                                     <span className="forge-report-builder__category-chip-label">{family.label}</span>
                                     {configuredCount > 0 ? (
@@ -5674,7 +5675,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             title={filterCategoryTitle(entry.label, { active, configuredCount })}
                         >
                             <span className="forge-report-builder__category-chip-icon">
-                                <Icon icon={entry.kind === "static" ? filterCategoryIcon(entry.filter) : filterCategoryIcon(entry.family || entry.group || { id: entry.id, label: entry.label })} size={12} />
+                                <Icon icon={<StudioIcon name={entry.kind === "static" ? filterCategoryIcon(entry.filter) : filterCategoryIcon(entry.family || entry.group || { id: entry.id, label: entry.label })} className="bp6-icon" size={12}/>} size={12} />
                             </span>
                             <span className="forge-report-builder__category-chip-label">{entry.label}</span>
                             {configuredCount > 0 ? (
@@ -5789,7 +5790,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     if (authoredDocumentBlockCount > 0) setManualRunSequence((value) => value + 1);
                                     else runReport({ origin: "manual" });
                                 }}>
-                                <Icon icon="refresh" size={14} /> {reportFiltersNeedApply ? "Apply filters" : "Refresh"}
+                                <Icon icon={<StudioIcon name={"refresh"} className="bp6-icon" size={14}/>} size={14} /> {reportFiltersNeedApply ? "Apply filters" : "Refresh"}
                             </button>
                         ) : null}
                         {totalActiveControlCount > 0 ? (
@@ -6021,7 +6022,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         <Button
                             small
                             minimal
-                            icon="cross"
+                            icon={<StudioIcon name={"cross"} className="bp6-icon"/>}
                             aria-label="Close design tools"
                             onClick={() => setSettingsOpen(false)}
                         />
@@ -6064,7 +6065,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         <Button
                             small
                             outlined
-                            icon="upload"
+                            icon={<StudioIcon name={"upload"} className="bp6-icon"/>}
                             onClick={() => closeSettingsThen(openImportReportFilePicker)}
                         >
                             {savedArtifactViewState.loadFileLabel}
@@ -6073,7 +6074,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             <Button
                                 small
                                 outlined
-                                icon="download"
+                                icon={<StudioIcon name={"download"} className="bp6-icon"/>}
                                 onClick={() => closeSettingsThen(downloadSavedReportPayload)}
                             >
                                 {savedArtifactViewState.savedReportPayload.downloadLabel}
@@ -6090,7 +6091,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             <Button
                                 small
                                 outlined
-                                icon="export"
+                                icon={<StudioIcon name={"export"} className="bp6-icon"/>}
                                 disabled={reopenedExportActionState.submitDisabled}
                                 onClick={triggerReopenedExport}
                             >
@@ -6101,7 +6102,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             <Button
                                 small
                                 outlined
-                                icon="download"
+                                icon={<StudioIcon name={"download"} className="bp6-icon"/>}
                                 disabled={reopenedExportJobPanelState.downloadDisabled || !downloadReopenedExportArtifact}
                                 onClick={downloadReopenedExportArtifact}
                             >
@@ -6294,13 +6295,13 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                             content={(
                                                 <Menu className="forge-report-builder__chart-menu">
                                                     {authoringKind === "rowCalc" ? (
-                                                        <MenuItem icon="edit" text="Edit formula" onClick={() => openCalculatedFieldDialog(measure)} />
+                                                        <MenuItem icon={<StudioIcon name={"edit"} className="bp6-icon"/>} text="Edit formula" onClick={() => openCalculatedFieldDialog(measure)} />
                                                     ) : null}
                                                     {authoringKind === "tableCalc" ? (
-                                                        <MenuItem icon="edit" text="Edit table calculation" onClick={() => openTableCalculationDialog(measure)} />
+                                                        <MenuItem icon={<StudioIcon name={"edit"} className="bp6-icon"/>} text="Edit table calculation" onClick={() => openTableCalculationDialog(measure)} />
                                                     ) : null}
                                                     <MenuItem
-                                                        icon="trash"
+                                                        icon={<StudioIcon name={"trash"} className="bp6-icon"/>}
                                                         intent="danger"
                                                         text={authoringKind === "tableCalc" ? "Delete table calculation" : "Delete formula"}
                                                         onClick={() => {
@@ -6319,7 +6320,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                                 className="forge-report-builder__measure-pill-action"
                                                 title={`Manage ${measure.label || measure.id}`}
                                             >
-                                                <Icon icon="more" size={12} />
+                                                <Icon icon={<StudioIcon name={"more"} className="bp6-icon" size={12}/>} size={12} />
                                             </button>
                                         </Popover>
                                     ) : null}
@@ -6342,10 +6343,10 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     </div>
                     {!measuresCollapsed ? (
                         <>
-                            <Button small outlined icon="add" onClick={() => openCalculatedFieldDialog()}>
+                            <Button small outlined icon={<StudioIcon name={"add"} className="bp6-icon"/>} onClick={() => openCalculatedFieldDialog()}>
                                 Add calculated
                             </Button>
-                            <Button small outlined icon="add" onClick={() => openTableCalculationDialog()}>
+                            <Button small outlined icon={<StudioIcon name={"add"} className="bp6-icon"/>} onClick={() => openTableCalculationDialog()}>
                                 Add table calc
                             </Button>
                             {quickTableCalculationOptions.length > 0 ? (
@@ -6385,8 +6386,8 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     <Button
                                         small
                                         className="forge-report-builder__chart-action-button forge-report-builder__panel-action-button forge-report-builder__panel-action-button--table-calc"
-                                        icon="add"
-                                        rightIcon="caret-down"
+                                        icon={<StudioIcon name={"add"} className="bp6-icon"/>}
+                                        rightIcon={<StudioIcon name={"caret-down"} className="bp6-icon"/>}
                                     >
                                         Quick table calc
                                     </Button>
@@ -6967,7 +6968,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     <Button
                         small
                         minimal
-                        icon="cross"
+                        icon={<StudioIcon name={"cross"} className="bp6-icon"/>}
                         aria-label="Close metadata"
                         onClick={() => setReportMetadataPanelOpen(false)}
                     >
@@ -7048,7 +7049,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             <Button
                                 small
                                 outlined
-                                icon="upload"
+                                icon={<StudioIcon name={"upload"} className="bp6-icon"/>}
                                 onClick={openImportReportFilePicker}
                             >
                                 {savedArtifactViewState.loadFileLabel}
@@ -7177,7 +7178,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             small
             outlined={!iconOnly}
             minimal={iconOnly}
-            icon={action.icon || "add"}
+            icon={typeof (action.icon || "add") === "string" && (action.icon || "add") ? <StudioIcon name={action.icon || "add"} className="bp6-icon"/> : (action.icon || "add")}
             className={className || undefined}
             disabled={action.disabled}
             title={action.disabled ? action.disabledReason : action.label}
@@ -7214,7 +7215,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         {actions.map((action) => (
                             <MenuItem
                                 key={action.id}
-                                icon={action.icon || "add"}
+                                icon={typeof (action.icon || "add") === "string" && (action.icon || "add") ? <StudioIcon name={action.icon || "add"} className="bp6-icon"/> : (action.icon || "add")}
                                 disabled={action.disabled}
                                 text={action.label}
                                 title={action.disabled ? action.disabledReason : undefined}
@@ -7228,8 +7229,8 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 <Button
                     small
                     outlined
-                    icon={triggerIcon}
-                    rightIcon="caret-down"
+                    icon={typeof (triggerIcon) === "string" && (triggerIcon) ? <StudioIcon name={triggerIcon} className="bp6-icon"/> : (triggerIcon)}
+                    rightIcon={<StudioIcon name={"caret-down"} className="bp6-icon"/>}
                     className="forge-report-builder__authored-toolbar-trigger"
                     title={group.description || undefined}
                 >
@@ -7256,7 +7257,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             className="forge-report-builder__panel-info-button forge-report-builder__panel-info-button--icon"
                             aria-label="Authored block persistence details"
                         >
-                            <Icon icon="info-sign" size={12} />
+                            <Icon icon={<StudioIcon name={"info-sign"} className="bp6-icon" size={12}/>} size={12} />
                         </button>
                     </Tooltip>
                     {reportDocumentTemplates.length > 0 ? (
@@ -7277,7 +7278,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                 </Menu>
                             )}
                         >
-                            <Button small outlined icon="duplicate">
+                            <Button small outlined icon={<StudioIcon name={"duplicate"} className="bp6-icon"/>}>
                                 Use report
                             </Button>
                         </Popover>
@@ -7312,7 +7313,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                                                 className="forge-report-builder__authored-action-group-info"
                                                                 aria-label={`${group.title} details`}
                                                             >
-                                                                <Icon icon="info-sign" size={12} />
+                                                                <Icon icon={<StudioIcon name={"info-sign"} className="bp6-icon" size={12}/>} size={12} />
                                                             </button>
                                                         </Tooltip>
                                                     ) : null}
@@ -7579,7 +7580,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
                                 <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minWidth: 0 }}>
                                     <span className="forge-report-builder__document-block-icon" aria-hidden="true">
-                                        <Icon icon={kindIcon} size={14} />
+                                        <Icon icon={<StudioIcon name={kindIcon} className="bp6-icon" size={14}/>} size={14} />
                                     </span>
                                     <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
                                         <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
@@ -7638,7 +7639,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     <Button
                                         small
                                         minimal
-                                        icon="arrow-up"
+                                        icon={<StudioIcon name={"arrow-up"} className="bp6-icon"/>}
                                         aria-label={`Move ${block.title || block.id} up`}
                                         disabled={index === 0}
                                         onClick={() => moveDocumentBlock(block.id, "up")}
@@ -7647,7 +7648,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     <Button
                                         small
                                         minimal
-                                        icon="arrow-down"
+                                        icon={<StudioIcon name={"arrow-down"} className="bp6-icon"/>}
                                         aria-label={`Move ${block.title || block.id} down`}
                                         disabled={index === authoredDocumentBlocks.length - 1}
                                         onClick={() => moveDocumentBlock(block.id, "down")}
@@ -7665,7 +7666,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     <Button
                                         small
                                         minimal
-                                        icon="duplicate"
+                                        icon={<StudioIcon name={"duplicate"} className="bp6-icon"/>}
                                         aria-label={`Duplicate ${block.title || block.id}`}
                                         onClick={() => duplicateDocumentBlock(block.id)}
                                         title={`Duplicate ${block.title || block.id}`}
@@ -7673,7 +7674,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     <Button
                                         small
                                         minimal
-                                        icon="edit"
+                                        icon={<StudioIcon name={"edit"} className="bp6-icon"/>}
                                         aria-label={`Edit ${block.title || block.id}`}
                                         onClick={() => {
                                             if (normalizedKind === "chartBlock") {
@@ -7688,7 +7689,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                         small
                                         minimal
                                         intent="danger"
-                                        icon="trash"
+                                        icon={<StudioIcon name={"trash"} className="bp6-icon"/>}
                                         aria-label={`Remove ${block.title || block.id}`}
                                         onClick={() => removeDocumentBlock(block.id)}
                                         title={`Remove ${block.title || block.id}`}
@@ -7719,7 +7720,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         return (
             <Button
                 small
-                icon={designWorkspaceMode ? "eye-open" : "style"}
+                icon={typeof (designWorkspaceMode ? "eye-open" : "style") === "string" && (designWorkspaceMode ? "eye-open" : "style") ? <StudioIcon name={designWorkspaceMode ? "eye-open" : "style"} className="bp6-icon"/> : (designWorkspaceMode ? "eye-open" : "style")}
                 className="forge-report-builder__design-mode-control forge-report-builder__action-button"
                 aria-label={`${targetLabel} mode. ${targetDescription}`}
                 title={targetDescription}
@@ -7751,7 +7752,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                 className={state.viewMode === mode ? "is-active" : ""}
                                 onClick={() => setViewMode(mode)}
                             >
-                                <Icon icon={mode === "table" ? "th" : "timeline-line-chart"} size={12} />
+                                <Icon icon={<StudioIcon name={mode === "table" ? "th" : "timeline-line-chart"} className="bp6-icon" size={12}/>} size={12} />
                                 {mode}
                             </button>
                         ))}
@@ -7784,7 +7785,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     <Button
                         small
                         outlined
-                        icon="filter"
+                        icon={<StudioIcon name={"filter"} className="bp6-icon"/>}
                         onClick={() => {
                             setCompactSheetTab("filters");
                             setCompactSheetOpen(true);
@@ -7797,7 +7798,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     <Button
                         small
                         outlined
-                        icon="database"
+                        icon={<StudioIcon name={"database"} className="bp6-icon"/>}
                         onClick={() => setCompactSemanticSheetOpen(true)}
                     >
                         {compactSemanticActionLabel}
@@ -7806,7 +7807,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 <Button
                     small
                     outlined
-                    icon="upload"
+                    icon={<StudioIcon name={"upload"} className="bp6-icon"/>}
                     onClick={openImportReportFilePicker}
                 >
                     {savedArtifactViewState.loadFileLabel}
@@ -7833,7 +7834,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         minimal
                         className="forge-workspace-icon-action"
                         title={`Filters${totalActiveControlCount > 0 ? ` (${totalActiveControlCount} active)` : ""}`}
-                        icon="filter"
+                        icon={<StudioIcon name={"filter"} className="bp6-icon"/>}
                         aria-label={(!compactMode && reportFilterRailOpen) ? "Close report filters and options" : "Open report filters and options"}
                         aria-expanded={compactMode ? compactSheetOpen : reportFilterRailOpen}
                         onClick={() => {
@@ -7851,7 +7852,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     minimal
                     className="forge-workspace-icon-action"
                     title="Refresh report"
-                    icon="refresh"
+                    icon={<StudioIcon name={"refresh"} className="bp6-icon"/>}
                     aria-label="Refresh report"
                     disabled={!canRunReport || loading}
                     loading={loading}
@@ -7867,7 +7868,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         minimal
                         className="forge-workspace-icon-action"
                         title="Export report"
-                        icon="download"
+                        icon={<StudioIcon name={"download"} className="bp6-icon"/>}
                         aria-label="Export report"
                         disabled={!canOpenDraftExportMenu}
                     />
@@ -8004,7 +8005,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         <Button
                             small
                             intent="primary"
-                            icon="play"
+                            icon={<StudioIcon name={"play"} className="bp6-icon"/>}
                             className="forge-report-builder__run-button"
                             disabled={!canRunReport || loading}
                             onClick={() => {
@@ -8071,7 +8072,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     <Button
                                         small
                                         outlined
-                                        icon="upload"
+                                        icon={<StudioIcon name={"upload"} className="bp6-icon"/>}
                                         onClick={openImportReportFilePicker}
                                     >
                                         {savedArtifactViewState.loadFileLabel}
@@ -8263,7 +8264,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         {compactChartSheetState.editChartEnabled || compactChartSheetState.removeChartEnabled ? (
                             <div className="forge-report-builder__compact-chart-actions">
                                 {compactChartSheetState.editChartEnabled ? (
-                                    <Button small outlined icon="edit" onClick={() => {
+                                    <Button small outlined icon={<StudioIcon name={"edit"} className="bp6-icon"/>} onClick={() => {
                                         closeCompactChartSheet();
                                         openChartDialog(state.chartSpec);
                                     }}>
@@ -8271,7 +8272,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     </Button>
                                 ) : null}
                                 {compactChartSheetState.removeChartEnabled ? (
-                                    <Button small minimal intent="danger" icon="trash" onClick={removeChart}>
+                                    <Button small minimal intent="danger" icon={<StudioIcon name={"trash"} className="bp6-icon"/>} onClick={removeChart}>
                                         Remove Chart
                                     </Button>
                                 ) : null}
@@ -8285,7 +8286,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                         small
                                         outlined={state.viewMode !== mode}
                                         intent={state.viewMode === mode ? "primary" : "none"}
-                                        icon={mode === "table" ? "th" : "timeline-line-chart"}
+                                        icon={typeof (mode === "table" ? "th" : "timeline-line-chart") === "string" && (mode === "table" ? "th" : "timeline-line-chart") ? <StudioIcon name={mode === "table" ? "th" : "timeline-line-chart"} className="bp6-icon"/> : (mode === "table" ? "th" : "timeline-line-chart")}
                                         onClick={() => setViewMode(mode)}
                                     >
                                         {mode}
@@ -8302,14 +8303,14 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                                 small
                                                 outlined={draftToolbarExportControlState.intent !== "success"}
                                                 intent={draftToolbarExportControlState.intent || "none"}
-                                                icon={draftToolbarExportControlState.icon || "download"}
+                                                icon={typeof (draftToolbarExportControlState.icon || "download") === "string" && (draftToolbarExportControlState.icon || "download") ? <StudioIcon name={draftToolbarExportControlState.icon || "download"} className="bp6-icon"/> : (draftToolbarExportControlState.icon || "download")}
                                                 loading={draftToolbarExportControlState.loading === true}
                                                 disabled={!canOpenDraftExportMenu || draftToolbarExportControlState.disabled === true || reportFiltersNeedApply}
                                             >
                                                 {draftToolbarExportControlState.label}
                                             </Button>
                                         ) : (
-                                            <Button small outlined icon="download" disabled={!canOpenDraftExportMenu}>
+                                            <Button small outlined icon={<StudioIcon name={"download"} className="bp6-icon"/>} disabled={!canOpenDraftExportMenu}>
                                                 Export
                                             </Button>
                                         )}
@@ -8344,7 +8345,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         disabled={action.disabled}
                         onClick={action.onClick}
                     >
-                        <Icon icon={action.icon} size={14} />
+                        <Icon icon={<StudioIcon name={action.icon} className="bp6-icon" size={14}/>} size={14} />
                         <span>{action.label}</span>
                     </button>
                 ))}
@@ -14607,7 +14608,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             small={small}
             minimal={minimal}
             outlined={outlined}
-            icon="floppy-disk"
+            icon={<StudioIcon name={"floppy-disk"} className="bp6-icon"/>}
             className={className || undefined}
             onClick={saveReportFile}
             disabled={disabled}
@@ -14628,7 +14629,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             small={small}
             minimal={minimal}
             outlined={outlined}
-            icon="database"
+            icon={<StudioIcon name={"database"} className="bp6-icon"/>}
             className={className || undefined}
             onClick={saveCurrentReportToStore}
             disabled={disabled}
@@ -16224,27 +16225,27 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             <Menu>
                 {draftPdfReady ? (
                     <MenuItem
-                        icon="download"
+                        icon={<StudioIcon name={"download"} className="bp6-icon"/>}
                         text={`Download ${draftPdfFormatLabel}`}
                         onClick={closeAndRun(downloadDraftExportArtifact)}
                     />
                 ) : null}
                 {draftXlsxReady ? (
                     <MenuItem
-                        icon="download"
+                        icon={<StudioIcon name={"download"} className="bp6-icon"/>}
                         text={`Download ${draftXlsxFormatLabel}`}
                         onClick={closeAndRun(downloadDraftXlsxExportArtifact)}
                     />
                 ) : null}
                 {(draftPdfReady || draftXlsxReady) ? <MenuDivider title="New export" /> : null}
                 <MenuItem
-                    icon={draftPdfPending ? "time" : "document"}
+                    icon={typeof (draftPdfPending ? "time" : "document") === "string" && (draftPdfPending ? "time" : "document") ? <StudioIcon name={draftPdfPending ? "time" : "document"} className="bp6-icon"/> : (draftPdfPending ? "time" : "document")}
                     text={draftPdfPending ? `Exporting ${draftPdfFormatLabel}…` : (draftPdfReady ? `Export ${draftPdfFormatLabel} again` : draftPdfFormatLabel)}
                     disabled={draftExportActionState?.submitDisabled || !draftExportRequest || draftPdfPending}
                     onClick={closeAndRun(triggerDraftExport)}
                 />
                 <MenuItem
-                    icon={draftXlsxPending ? "time" : "th"}
+                    icon={typeof (draftXlsxPending ? "time" : "th") === "string" && (draftXlsxPending ? "time" : "th") ? <StudioIcon name={draftXlsxPending ? "time" : "th"} className="bp6-icon"/> : (draftXlsxPending ? "time" : "th")}
                     text={draftXlsxPending ? `Exporting ${draftXlsxFormatLabel}…` : (draftXlsxReady ? `Export ${draftXlsxFormatLabel} again` : draftXlsxFormatLabel)}
                     disabled={!draftXlsxExportRequest || draftXlsxPending}
                     onClick={currentWindowExportTables.length > 1 ? undefined : closeAndRun(triggerDraftXlsxExport)}
@@ -16256,7 +16257,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     />) : null}
                 </MenuItem>
                 <MenuItem
-                    icon="th-list"
+                    icon={<StudioIcon name={"th-list"} className="bp6-icon"/>}
                     text="CSV"
                     disabled={!canDownloadCsv}
                     onClick={authoredCsvTables.length > 1 ? undefined : closeAndRun(downloadCsv)}
@@ -17315,7 +17316,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                                 className="forge-report-builder__authored-action-group-info"
                                                 aria-label={`${group.title} details`}
                                             >
-                                                <Icon icon="info-sign" size={12} />
+                                                <Icon icon={<StudioIcon name={"info-sign"} className="bp6-icon" size={12}/>} size={12} />
                                             </button>
                                         </Tooltip>
                                     ) : null}
@@ -17609,7 +17610,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                             setOpenDocumentWidthControlId("");
                                         }}
                                     >
-                                        <Icon icon="cross" size={12} />
+                                        <Icon icon={<StudioIcon name={"cross"} className="bp6-icon" size={12}/>} size={12} />
                                     </button>
                                 </div>
                                 <div
@@ -17701,7 +17702,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                         });
                                     }}
                                 >
-                                    <Icon icon="drag-handle-vertical" size={12} />
+                                    <Icon icon={<StudioIcon name={"drag-handle-vertical"} className="bp6-icon" size={12}/>} size={12} />
                                 </div>
                             ) : null}
                             <button
@@ -17742,7 +17743,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             >
                                 <span className="forge-report-builder__design-outline-node-rail" aria-hidden="true" />
                                 <span className="forge-report-builder__design-outline-node-icon" aria-hidden="true">
-                                    <Icon icon={icon} size={12} />
+                                    <Icon icon={<StudioIcon name={icon} className="bp6-icon" size={12}/>} size={12} />
                                 </span>
                                 <span className="forge-report-builder__design-outline-node-copy">
                                     <span className="forge-report-builder__design-outline-node-title-row">
@@ -17782,7 +17783,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                             openDocumentBlockDialog(outlineBlock);
                                         }}
                                     >
-                                        <Icon icon="edit" size={12} />
+                                        <Icon icon={<StudioIcon name={"edit"} className="bp6-icon" size={12}/>} size={12} />
                                     </button>
                                     {canRepairOutlineBlock ? (
                                         <button
@@ -17797,7 +17798,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                                 applyDocumentBlockCurrentSelection(outlineBlock);
                                             }}
                                         >
-                                            <Icon icon="endorsed" size={12} />
+                                            <Icon icon={<StudioIcon name={"endorsed"} className="bp6-icon" size={12}/>} size={12} />
                                         </button>
                                     ) : null}
                                     <Popover
@@ -17807,12 +17808,12 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                             <Menu className="forge-report-builder__chart-menu">
                                                 {!["sectionBlock", "tabGroupBlock"].includes(normalizedKind) ? (
                                                     <>
-                                                        <MenuItem icon="move" text="Move to tab" disabled={!designSections.tabs.some((tab) => tab.sectionId && tab.id !== activeDesignSection?.id)}>
+                                                        <MenuItem icon={<StudioIcon name={"move"} className="bp6-icon"/>} text="Move to tab" disabled={!designSections.tabs.some((tab) => tab.sectionId && tab.id !== activeDesignSection?.id)}>
                                                             {designSections.tabs.filter((tab) => tab.sectionId && tab.id !== activeDesignSection?.id).map((tab) => (
                                                                 <MenuItem key={tab.id} text={tab.label} onClick={() => transferDesignBlock(outlineBlock.id, tab.sectionId)} />
                                                             ))}
                                                         </MenuItem>
-                                                        <MenuItem icon="duplicate" text="Duplicate to tab" disabled={!designSections.tabs.some((tab) => tab.sectionId)}>
+                                                        <MenuItem icon={<StudioIcon name={"duplicate"} className="bp6-icon"/>} text="Duplicate to tab" disabled={!designSections.tabs.some((tab) => tab.sectionId)}>
                                                             {designSections.tabs.filter((tab) => tab.sectionId).map((tab) => (
                                                                 <MenuItem key={tab.id} text={tab.label} onClick={() => transferDesignBlock(outlineBlock.id, tab.sectionId, true)} />
                                                             ))}
@@ -17820,7 +17821,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                                     </>
                                                 ) : null}
                                                 <MenuItem
-                                                    icon="trash"
+                                                    icon={<StudioIcon name={"trash"} className="bp6-icon"/>}
                                                     intent="danger"
                                                     text="Remove block"
                                                     onClick={() => removeDocumentBlock(outlineBlock.id)}
@@ -17834,7 +17835,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                             aria-label={`More actions for ${entry.title}`}
                                             title={`More actions for ${entry.title}`}
                                         >
-                                            <Icon icon="more" size={12} />
+                                            <Icon icon={<StudioIcon name={"more"} className="bp6-icon" size={12}/>} size={12} />
                                         </button>
                                     </Popover>
                                 </div>
@@ -17994,7 +17995,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         key="resize-block"
                         small
                         outlined
-                        icon={selectedDocumentOutlineWidthLabels.actionIcon}
+                        icon={typeof (selectedDocumentOutlineWidthLabels.actionIcon) === "string" && (selectedDocumentOutlineWidthLabels.actionIcon) ? <StudioIcon name={selectedDocumentOutlineWidthLabels.actionIcon} className="bp6-icon"/> : (selectedDocumentOutlineWidthLabels.actionIcon)}
                         onClick={() => resizeDocumentBlock(block.id, selectedDocumentOutlineWidthLabels.nextSpan)}
                     >
                         {selectedDocumentOutlineWidthLabels.actionLabel}
@@ -18003,7 +18004,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         key="duplicate-block"
                         small
                         minimal
-                        icon="duplicate"
+                        icon={<StudioIcon name={"duplicate"} className="bp6-icon"/>}
                         onClick={() => duplicateDocumentBlock(block.id)}
                     >
                         Duplicate block
@@ -18301,7 +18302,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     <Button
                         small
                         minimal
-                        icon="cross"
+                        icon={<StudioIcon name={"cross"} className="bp6-icon"/>}
                         onClick={() => setDocumentDataViewOpen(false)}
                     >
                         Close data editor
@@ -18419,7 +18420,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             <Menu className="forge-report-builder__chart-menu">
                                 {card.canAddTable && canAuthorBlockKind("tableBlock") ? (
                                     <MenuItem
-                                        icon="th"
+                                        icon={<StudioIcon name={"th"} className="bp6-icon"/>}
                                         text="Table"
                                         onClick={() => queueDesignSourceAddAction(() => openDocumentBlockDialog({
                                             kind: "tableBlock",
@@ -18432,7 +18433,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                 ) : null}
                                 {card.canAddChart && canAuthorBlockKind("chartBlock") ? (
                                     <MenuItem
-                                        icon="timeline-line-chart"
+                                        icon={<StudioIcon name={"timeline-line-chart"} className="bp6-icon"/>}
                                         text="Chart"
                                         onClick={() => queueDesignSourceAddAction(() => openAuthoredChartBlockDialog({
                                             datasetRef: card.datasetRef,
@@ -18444,7 +18445,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                 ) : null}
                                 {card.canAddKpi && canAuthorBlockKind("kpiBlock") ? (
                                     <MenuItem
-                                        icon="ring"
+                                        icon={<StudioIcon name={"ring"} className="bp6-icon"/>}
                                         text="KPI"
                                         onClick={() => queueDesignSourceAddAction(() => openDocumentBlockDialog({
                                             kind: "kpiBlock",
@@ -18457,7 +18458,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                 ) : null}
                                 {card.canAddCollection && canAuthorBlockKind("collectionBlock") ? (
                                     <MenuItem
-                                        icon="widget"
+                                        icon={<StudioIcon name={"widget"} className="bp6-icon"/>}
                                         text="Collection"
                                         onClick={() => queueDesignSourceAddAction(() => openDocumentBlockDialog({
                                             kind: "collectionBlock",
@@ -18474,7 +18475,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         <Button
                             small
                             intent="primary"
-                            rightIcon="caret-down"
+                            rightIcon={<StudioIcon name={"caret-down"} className="bp6-icon"/>}
                             aria-label={describeSourceAddAction("Add block", card.label)}
                         >
                             Add block
@@ -18498,7 +18499,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         aria-label={card.label}
                     >
                         <div className="forge-report-builder__design-source-item-icon" aria-hidden="true">
-                            <Icon icon={presentation.icon} size={current ? 22 : 18} />
+                            <Icon icon={<StudioIcon name={presentation.icon} className="bp6-icon" size={current ? 22 : 18}/>} size={current ? 22 : 18} />
                         </div>
                         <div className="forge-report-builder__design-source-item-copy">
                             <div className="forge-report-builder__design-source-item-heading">
@@ -18516,7 +18517,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             <Button
                                 small
                                 minimal
-                                icon={card.inspected ? "chevron-up" : "eye-open"}
+                                icon={typeof (card.inspected ? "chevron-up" : "eye-open") === "string" && (card.inspected ? "chevron-up" : "eye-open") ? <StudioIcon name={card.inspected ? "chevron-up" : "eye-open"} className="bp6-icon"/> : (card.inspected ? "chevron-up" : "eye-open")}
                                 aria-label={`${card.inspected ? "Hide preview for" : "Preview"} ${card.label}`}
                                 aria-expanded={card.inspected}
                                 aria-controls={card.inspected ? "forge-report-builder-source-inspector" : undefined}
@@ -18533,7 +18534,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 <section className="forge-report-builder__design-stage" aria-label="Report data sources">
                     <div className="forge-report-builder__design-stage-header">
                         <div className="forge-report-builder__design-stage-title">Data Sources</div>
-                        <Button small minimal icon={designSourcesExpanded || designSourceCatalogOpen ? "chevron-up" : "chevron-down"}
+                        <Button small minimal icon={typeof (designSourcesExpanded || designSourceCatalogOpen ? "chevron-up" : "chevron-down") === "string" && (designSourcesExpanded || designSourceCatalogOpen ? "chevron-up" : "chevron-down") ? <StudioIcon name={designSourcesExpanded || designSourceCatalogOpen ? "chevron-up" : "chevron-down"} className="bp6-icon"/> : (designSourcesExpanded || designSourceCatalogOpen ? "chevron-up" : "chevron-down")}
                             aria-expanded={designSourcesExpanded || designSourceCatalogOpen}
                             onClick={() => { setDesignSourcesExpanded(!(designSourcesExpanded || designSourceCatalogOpen)); setDesignSourceCatalogOpen(false); }}>
                             {designSourcesExpanded || designSourceCatalogOpen ? "Collapse sources" : `Show sources (${visibleReportDataSourceCards.length})`}
@@ -18544,7 +18545,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             <Button
                                 small
                                 outlined
-                                icon={designSourceCatalogOpen ? "chevron-up" : "add"}
+                                icon={typeof (designSourceCatalogOpen ? "chevron-up" : "add") === "string" && (designSourceCatalogOpen ? "chevron-up" : "add") ? <StudioIcon name={designSourceCatalogOpen ? "chevron-up" : "add"} className="bp6-icon"/> : (designSourceCatalogOpen ? "chevron-up" : "add")}
                                 onClick={() => setDesignSourceCatalogOpen((current) => !current)}
                             >
                                 {designSourceCatalogOpen ? "Hide source catalog" : "Add data source"}
@@ -18558,13 +18559,13 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             content={(
                                 <Menu className="forge-report-builder__chart-menu">
                                     <MenuItem
-                                        icon="edit"
+                                        icon={<StudioIcon name={"edit"} className="bp6-icon"/>}
                                         text={documentDataViewOpen ? "Hide data editor" : "Edit data"}
                                         onClick={toggleDataEditor}
                                     />
                                     <MenuDivider />
                                     <MenuItem
-                                        icon="upload"
+                                        icon={<StudioIcon name={"upload"} className="bp6-icon"/>}
                                         text="Import source..."
                                         onClick={() => {
                                             setDesignDataActionsMenuOpen(false);
@@ -18577,8 +18578,8 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             <Button
                                 small
                                 outlined
-                                icon="edit"
-                                rightIcon="caret-down"
+                                icon={<StudioIcon name={"edit"} className="bp6-icon"/>}
+                                rightIcon={<StudioIcon name={"caret-down"} className="bp6-icon"/>}
                                 title="Edit data"
                                 aria-label="Edit data"
                             >
@@ -18591,7 +18592,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         <details className="forge-report-builder__build-provenance">
                             <summary>
                                 <span className="forge-report-builder__build-provenance-icon" aria-hidden="true">
-                                    <Icon icon="history" size={16} />
+                                    <Icon icon={<StudioIcon name={"history"} className="bp6-icon" size={16}/>} size={16} />
                                 </span>
                                 <span className="forge-report-builder__build-provenance-title">How this report was built</span>
                                 <span className="forge-report-builder__build-provenance-summary">{provenanceSummary}</span>
@@ -18628,7 +18629,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         <span>{sourceCatalogCountLabel}</span>
                         {visibleReportDataSourceCards.length > 8 ? (
                             <label className="forge-report-builder__design-source-search">
-                                <Icon icon="search" size={14} aria-hidden="true" />
+                                <Icon icon={<StudioIcon name={"search"} className="bp6-icon" size={14}/>} size={14} aria-hidden="true" />
                                 <input
                                     type="search"
                                     value={designSourceSearchQuery}
@@ -18706,7 +18707,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                             <Button
                                                 small
                                                 outlined
-                                                icon="refresh"
+                                                icon={<StudioIcon name={"refresh"} className="bp6-icon"/>}
                                                 onClick={() => openStaticDatasetImport(inspectedReportDataSourceDetails.sourceCardId)}
                                             >
                                                 Replace file
@@ -18715,7 +18716,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                                 small
                                                 outlined
                                                 intent="danger"
-                                                icon="trash"
+                                                icon={<StudioIcon name={"trash"} className="bp6-icon"/>}
                                                 onClick={() => {
                                                     setPendingConfirmation({
                                                         action: "removeSource",
@@ -18813,13 +18814,13 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     content={(
                         <Menu className="forge-report-builder__chart-menu">
                             <MenuItem
-                                icon="swap-horizontal"
+                                icon={<StudioIcon name={"swap-horizontal"} className="bp6-icon"/>}
                                 text={starterChooserOpen ? "Close report presets" : "Switch report preset..."}
                                 onClick={toggleStarterChooser}
                             />
                             <MenuDivider />
                             <MenuItem
-                                icon="reset"
+                                icon={<StudioIcon name={"reset"} className="bp6-icon"/>}
                                 intent="danger"
                                 text="Reset to blank..."
                                 onClick={confirmResetReportDocumentToBlank}
@@ -18830,7 +18831,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     <Button
                         small
                         minimal
-                        rightIcon="caret-down"
+                        rightIcon={<StudioIcon name={"caret-down"} className="bp6-icon"/>}
                         title="Report actions"
                         aria-label="Report actions"
                     >
@@ -18862,7 +18863,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                         aria-expanded={reportMetadataPanelOpen}
                                         onClick={toggleReportMetadataPanel}
                                     >
-                                        <Icon icon={reportMetadataPanelOpen ? "cross" : "edit"} size={14} />
+                                        <Icon icon={<StudioIcon name={reportMetadataPanelOpen ? "cross" : "edit"} className="bp6-icon" size={14}/>} size={14} />
                                     </button>
                                     {renderReportDocumentMetadataPanel()}
                                 </div>
@@ -18905,7 +18906,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                                         .map((action) => (
                                                             <MenuItem
                                                                 key={action.id}
-                                                                icon={action.icon || "add"}
+                                                                icon={typeof (action.icon || "add") === "string" && (action.icon || "add") ? <StudioIcon name={action.icon || "add"} className="bp6-icon"/> : (action.icon || "add")}
                                                                 disabled={action.disabled}
                                                                 text={action.label}
                                                                 title={action.disabled ? action.disabledReason : undefined}
@@ -18922,8 +18923,8 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                             <Button
                                                 small
                                                 outlined
-                                                icon="add"
-                                                rightIcon="caret-down"
+                                                icon={<StudioIcon name={"add"} className="bp6-icon"/>}
+                                                rightIcon={<StudioIcon name={"caret-down"} className="bp6-icon"/>}
                                                 title="Add block"
                                                 aria-label="Add block"
                                             >
@@ -18968,7 +18969,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     />
                                 </>
                             ) : null}
-                            <Button small minimal icon="eye-open" active={designPreviewOpen}
+                            <Button small minimal icon={<StudioIcon name={"eye-open"} className="bp6-icon"/>} active={designPreviewOpen}
                                 onClick={() => setDesignPreviewOpen((open) => !open)} disabled={!selectedDocumentOutlineBlock}>
                                 {designPreviewOpen ? "Hide block preview" : "Preview selected block"}
                             </Button>
@@ -21291,7 +21292,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                             aria-expanded={settingsOpen}
                                             onClick={toggleSettingsPanel}
                                         >
-                                            <Icon icon="cog" size={14} />
+                                            <Icon icon={<StudioIcon name={"cog"} className="bp6-icon" size={14}/>} size={14} />
                                         </button>
                                     </div>
                                     {designWorkspaceMode && showSemanticWorkspaceControl && semanticWorkspacePanelState ? (
@@ -21304,7 +21305,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                                 aria-expanded={semanticPanelOpen}
                                                 onClick={toggleSemanticPanel}
                                             >
-                                                <Icon icon="database" size={14} />
+                                                <Icon icon={<StudioIcon name={"database"} className="bp6-icon" size={14}/>} size={14} />
                                             </button>
                                             {renderSemanticWorkspacePanel()}
                                         </div>
@@ -21312,7 +21313,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     <Button
                                         small
                                         intent="primary"
-                                        icon="play"
+                                        icon={<StudioIcon name={"play"} className="bp6-icon"/>}
                                         className="forge-report-builder__run-button forge-report-builder__action-button"
                                         disabled={!canRunReport || loading}
                                         onClick={runReport}
@@ -21324,7 +21325,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                             <Button
                                                 small
                                                 intent={draftToolbarExportControlState.intent || "none"}
-                                                icon={draftToolbarExportControlState.icon || "download"}
+                                                icon={typeof (draftToolbarExportControlState.icon || "download") === "string" && (draftToolbarExportControlState.icon || "download") ? <StudioIcon name={draftToolbarExportControlState.icon || "download"} className="bp6-icon"/> : (draftToolbarExportControlState.icon || "download")}
                                                 className="forge-report-builder__action-button"
                                                 loading={draftToolbarExportControlState.loading === true}
                                                 disabled={draftToolbarExportControlState.disabled === true || reportFiltersNeedApply}
@@ -21339,7 +21340,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                                 <Button
                                                     small
                                                     outlined
-                                                    icon="caret-down"
+                                                    icon={<StudioIcon name={"caret-down"} className="bp6-icon"/>}
                                                     className="forge-report-builder__action-menu-button"
                                                     aria-label="More export options"
                                                     disabled={!canOpenDraftExportMenu}
@@ -21353,7 +21354,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                         >
                                             <Button
                                                 small
-                                                icon="download"
+                                                icon={<StudioIcon name={"download"} className="bp6-icon"/>}
                                                 className="forge-report-builder__action-button"
                                                 disabled={!canOpenDraftExportMenu}
                                             >
@@ -21371,7 +21372,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                             aria-expanded={reportFilterRailOpen}
                                             onClick={() => setReportFilterRailOpen((open) => !open)}
                                         >
-                                            <Icon icon="filter" size={14} />
+                                            <Icon icon={<StudioIcon name={"filter"} className="bp6-icon" size={14}/>} size={14} />
                                             {totalActiveControlCount > 0 ? (
                                                 <span className="forge-report-builder__toolbar-count" aria-label={`${totalActiveControlCount} active non-default filters and options`}>
                                                     {totalActiveControlCount}
@@ -21490,7 +21491,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     aria-label="Close report filters and options"
                                     title="Close filters and restore the full report width"
                                 >
-                                    <Icon icon={reportFilterSurfaceModel.renderRight ? "chevron-right" : "chevron-left"} size={12} />
+                                    <Icon icon={<StudioIcon name={reportFilterSurfaceModel.renderRight ? "chevron-right" : "chevron-left"} className="bp6-icon" size={12}/>} size={12} />
                                 </button>
                             ) : (
                                 <>
@@ -21502,7 +21503,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                             aria-label="Scroll setup panel to bottom"
                                             title="Scroll to the last setup section"
                                         >
-                                            <Icon icon="double-chevron-down" size={12} />
+                                            <Icon icon={<StudioIcon name={"double-chevron-down"} className="bp6-icon" size={12}/>} size={12} />
                                         </button>
                                     ) : null}
                                     <button
@@ -21513,7 +21514,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                         title={`${resultPanePositionLabel}. ${resultPanePositionActionLabel}.`}
                                         data-result-pane-position={resultPanePosition}
                                     >
-                                        <Icon icon={resultPanePosition === "left" ? "double-chevron-right" : "double-chevron-left"} size={10} />
+                                        <Icon icon={<StudioIcon name={resultPanePosition === "left" ? "double-chevron-right" : "double-chevron-left"} className="bp6-icon" size={10}/>} size={10} />
                                     </button>
                                     <div
                                         className={leftRailResizing ? "forge-report-builder__left-resizer is-active" : "forge-report-builder__left-resizer"}
@@ -21534,11 +21535,11 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                         <span className="forge-report-builder__left-resizer-thumb">
                                             <span className="forge-report-builder__left-resizer-controls">
                                                 <button type="button" className="forge-report-builder__left-resizer-step" aria-label={moveDividerLeftLabel} title={moveDividerLeftLabel} disabled={!canMoveDividerLeft} onPointerDown={stopLeftRailControlPointerDown} onClick={() => nudgeLeftRailWidth("left")}>
-                                                    <Icon icon="chevron-left" size={10} />
+                                                    <Icon icon={<StudioIcon name={"chevron-left"} className="bp6-icon" size={10}/>} size={10} />
                                                 </button>
                                                 <span className="forge-report-builder__left-resizer-grip" aria-hidden="true"><span /><span /><span /></span>
                                                 <button type="button" className="forge-report-builder__left-resizer-step" aria-label={moveDividerRightLabel} title={moveDividerRightLabel} disabled={!canMoveDividerRight} onPointerDown={stopLeftRailControlPointerDown} onClick={() => nudgeLeftRailWidth("right")}>
-                                                    <Icon icon="chevron-right" size={10} />
+                                                    <Icon icon={<StudioIcon name={"chevron-right"} className="bp6-icon" size={10}/>} size={10} />
                                                 </button>
                                             </span>
                                         </span>
@@ -21615,7 +21616,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                     <Button
                                         small
                                         outlined
-                                        icon="edit"
+                                        icon={<StudioIcon name={"edit"} className="bp6-icon"/>}
                                         className="forge-report-builder__chart-action-button forge-report-builder__chart-action-button--edit"
                                         onClick={() => openChartDialog(state.chartSpec)}
                                     >
@@ -21627,7 +21628,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                         <Button
                                             small
                                             outlined
-                                            icon="download"
+                                            icon={<StudioIcon name={"download"} className="bp6-icon"/>}
                                             className="forge-report-builder__chart-action-button"
                                             disabled={draftExportActionState.submitDisabled}
                                             onClick={triggerDraftExport}
@@ -21659,7 +21660,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                             onClick={() => setViewMode(modeState.mode)}
                                             disabled={modeState.disabled}
                                         >
-                                            <Icon icon={modeState.icon} size={12} />
+                                            <Icon icon={<StudioIcon name={modeState.icon} className="bp6-icon" size={12}/>} size={12} />
                                             {modeState.label || modeState.mode}
                                         </button>
                                     ))}

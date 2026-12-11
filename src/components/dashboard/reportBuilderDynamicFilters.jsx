@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React, { useState } from "react";
 import { Icon } from "@blueprintjs/core";
 
@@ -31,7 +32,7 @@ export function DynamicFilterGroup({
     const renderAddLineButton = () => (
         <button type="button" className="forge-report-builder-add-line-button" onClick={onAddRow}>
             <span className="forge-report-builder-add-line-button__icon">
-                <Icon icon="add" size={13} />
+                <Icon icon={<StudioIcon name={"add"} className="bp6-icon" size={13}/>} size={13} />
             </span>
             <span>{group.addLabel || "Add line"}</span>
         </button>
@@ -113,7 +114,7 @@ export function DynamicFilterGroup({
                                     aria-pressed={enabled}
                                     title={enabled ? "Filter is active" : "Filter is off"}
                                 >
-                                    <Icon icon={enabled ? "eye-open" : "eye-off"} size={12} />
+                                    <Icon icon={<StudioIcon name={enabled ? "eye-open" : "eye-off"} className="bp6-icon" size={12}/>} size={12} />
                                     <span>{enabled ? "On" : "Off"}</span>
                                 </button>
                                 <button
@@ -217,7 +218,7 @@ export function DynamicFamilyGroup({
                 </div>
                 <button type="button" className="forge-report-builder-add-line-button" onClick={onAddRow}>
                     <span className="forge-report-builder-add-line-button__icon">
-                        <Icon icon="add" size={13} />
+                        <Icon icon={<StudioIcon name={"add"} className="bp6-icon" size={13}/>} size={13} />
                     </span>
                     <span>Add line</span>
                 </button>
@@ -295,7 +296,7 @@ export function DynamicFamilyGroup({
                                     onClick={() => onToggleEnabled(row.id, row.direction)}
                                     aria-pressed={enabled}
                                 >
-                                    <Icon icon={enabled ? "eye-open" : "eye-off"} size={12} />
+                                    <Icon icon={<StudioIcon name={enabled ? "eye-open" : "eye-off"} className="bp6-icon" size={12}/>} size={12} />
                                     <span>{enabled ? "On" : "Off"}</span>
                                 </button>
                                 <button

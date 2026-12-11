@@ -1,3 +1,4 @@
+import StudioIcon from './Icon.jsx';
 import React from 'react';
 import {Card, Collapse, Icon} from '@blueprintjs/core';
 import Typography from './Typography.jsx';
@@ -29,7 +30,7 @@ export default function AccessibleSection({title = '', subtitle = '', icon, righ
         <Card {...safeCardProps} data-forge-appearance={appearance} data-forge-component="section" data-forge-state={collapsible ? (isOpen ? 'open' : 'closed') : 'static'} aria-labelledby={title ? titleId : undefined} className={`forge-section bp6-section${compact ? ' bp6-compact' : ''}${!isOpen ? ' bp6-section-collapsed' : ''}${className ? ` ${className}` : ''}`}>
             {title ? <div data-forge-part="section-header" data-forge-state={collapsible ? (isOpen ? 'open' : 'closed') : 'static'} aria-expanded={collapsible ? isOpen : undefined} aria-controls={collapsible ? contentId : undefined} className={`forge-section bp6-section-header${collapsible ? ' bp6-interactive' : ''}`} onClick={collapsible ? toggle : undefined}>
                 <div className="bp6-section-header-left">
-                    {icon ? <Icon icon={icon} aria-hidden="true" className="bp6-text-muted"/> : null}
+                    {icon ? <Icon icon={<StudioIcon name={icon} className={["bp6-icon",("bp6-text-muted")].filter(Boolean).join(" ")}/>} aria-hidden="true" className="bp6-text-muted"/> : null}
                     <div>
                         {documentPresentation ? <Typography as="h3" typeRole="section" id={titleId} data-forge-part="section-title" className="bp6-heading bp6-section-header-title">{title}</Typography> : <h6 id={titleId} data-forge-part="section-title" className="bp6-heading bp6-section-header-title">{title}</h6>}
                         {subtitle ? <div className="bp6-text-muted bp6-section-header-sub-title">{subtitle}</div> : null}
@@ -40,7 +41,7 @@ export default function AccessibleSection({title = '', subtitle = '', icon, righ
                     {collapsible ? <button type="button" className="bp6-button bp6-minimal bp6-small bp6-section-header-collapse-caret"
                         aria-expanded={isOpen} aria-controls={contentId} aria-label={collapseLabel}
                         onClick={(event) => { event.stopPropagation(); toggle(); }}>
-                        <Icon icon={isOpen ? 'chevron-up' : 'chevron-down'} aria-hidden="true"/>
+                        <Icon icon={<StudioIcon name={isOpen ? 'chevron-up' : 'chevron-down'} className="bp6-icon"/>} aria-hidden="true"/>
                     </button> : null}
                 </div> : null}
             </div> : null}

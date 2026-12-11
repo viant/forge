@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import SharedDialogButton from '../Button.jsx';
 import {WorkbenchDialog as Dialog} from './WorkbenchMutationContext.jsx';
 import React, { useEffect, useState } from 'react';
@@ -39,8 +40,8 @@ export function ReaderValidationDialog({ isOpen, version, canUseDQL, onClose, on
           <span>Draft v{version?.versionNo ?? '—'} · revision {version?.sourceRevision ?? '—'}{version?.validatedAt?` · checked ${formatValidationDate(version.validatedAt)}`:''}</span>
           <Tag minimal intent={version?.compileStatus === 'valid' ? 'success' : version?.compileStatus === 'invalid' ? 'danger' : 'warning'}>{version?.compileStatus ?? 'pending'}</Tag>
         </div>
-        {error && <Callout intent="danger" title="Validation request failed" role="alert">{error}</Callout>}
-        {result && <Callout intent={valid ? 'success' : 'danger'} title={valid ? 'Runtime contract is ready' : 'Runtime contract is not ready'} role="status">
+        {error && <Callout intent="danger" title="Validation request failed" role="alert" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error}</Callout>}
+        {result && <Callout intent={valid ? 'success' : 'danger'} title={valid ? 'Runtime contract is ready' : 'Runtime contract is not ready'} role="status" icon={typeof (({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[valid ? 'success' : 'danger']) === "string" && (({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[valid ? 'success' : 'danger']) ? <StudioIcon name={({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[valid ? 'success' : 'danger']} className="bp6-icon"/> : (({primary:'lucide:info',success:'lucide:circle-check',warning:'lucide:triangle-alert',danger:'lucide:circle-alert'})[valid ? 'success' : 'danger'])}>
           {valid ? 'This exact source revision may proceed to publication.' : 'The draft remains editable and the current runtime generation is unchanged.'}
         </Callout>}
         {diagnostics.length > 0 && <section className="studio-validation-diagnostics" aria-label="Validation diagnostics"><div className="studio-validation-diagnostic-summary"><strong>{diagnostics.length} {diagnostics.length===1?'diagnostic':'diagnostics'}</strong>{counts.error>0&&<Tag minimal intent="danger">{counts.error} errors</Tag>}{counts.warning>0&&<Tag minimal intent="warning">{counts.warning} warnings</Tag>}{counts.info>0&&<Tag minimal>{counts.info} info</Tag>}{canUseDQL&&onOpenSource&&<SharedDialogButton variant="ghost" icon="code" onClick={onOpenSource}>Open component source</SharedDialogButton>}</div>

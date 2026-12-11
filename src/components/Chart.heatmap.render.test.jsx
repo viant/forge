@@ -31,7 +31,7 @@ it('renders the actual Chart matrix, keyboard coordinates, no-data and complete 
   await act(async()=>cells[2].dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
   expect(onSelect.mock.calls[0][0]).toMatchObject({rowValue:'Monday',columnValue:'Evening',row:{occupiedSeats:0}});
   await act(async()=>cells[4].dispatchEvent(new MouseEvent('click',{bubbles:true})));expect(onSelect).toHaveBeenCalledTimes(1);
-  const table=[...host.querySelectorAll('button')].find(b=>b.textContent==='Table');expect(table).toBeTruthy();
+  const table=[...host.querySelectorAll('[role="tab"]')].find(b=>b.textContent==='Table');expect(table).toBeTruthy();
   await act(async()=>table.click());expect(host.textContent).toContain('weekday');expect(host.textContent).toContain('slot');expect(host.textContent).toContain('occupiedSeats');
  }finally{await act(async()=>root.unmount());host.remove();}
 });

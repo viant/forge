@@ -179,7 +179,7 @@ export default function LookupPickerDialog({
                             <span>Loading options…</span>
                         </div>
                     ) : error ? (
-                        <Callout intent="danger" icon="error" title="Options could not be loaded" role="alert">
+                        <Callout intent="danger" icon={<Icon name={"error"} className="bp6-icon"/>} title="Options could not be loaded" role="alert">
                             <p>{error.message || 'Try the search again.'}</p>
                             <SharedDialogButton variant="ghost" icon="lucide:refresh-cw" onClick={() => setRetryVersion((value) => value + 1)}>Try again</SharedDialogButton>
                         </Callout>

@@ -5,6 +5,7 @@ export async function verifyChartFoundation(page,{expectedFont}={}) {
     const example = id => specimen.locator(`[data-chart-example="${id}"]`);
     const exampleCount=await specimen.locator('[data-chart-example]').count();
     assert.equal(await example('donut-independent').count(),1,'Independent scalar donut specimen is present');
+    for (const id of ['horizontal-dense','horizontal-stacked']) assert.equal(await example(id).count(),1,'Shared dense horizontal example is present');
     const line = example('line');
     await line.locator('.recharts-line-curve').first().waitFor();
     for (const id of ['line','area','bar','composed','stacked']) assert.ok(await example(id).locator('svg.recharts-surface').count()>0,id);
@@ -18,14 +19,16 @@ export async function verifyChartFoundation(page,{expectedFont}={}) {
     for (const id of ['horizontal_bar','funnel_bar']) assert.equal(await example(id).locator('.forge-chart-comparisons li').count(),3);
     const comparison=example('horizontal_bar');
     assert.match(await comparison.textContent(),/22,000\.75/,'Comparison values retain cents');
-    const legend=line.getByRole('button',{name:'Primary',exact:true});
-    await legend.press('Space');
-    assert.equal(await legend.getAttribute('aria-pressed'),'false');
-    await page.waitForFunction(()=>document.querySelectorAll('[data-chart-example="line"] .recharts-line-curve').length===1);
-    await legend.press('Space');
-    assert.equal(await legend.getAttribute('aria-pressed'),'true');
+    const legend=line.getByRole('group',{name:'Chart series',exact:true});
+    assert.equal(await legend.locator('button,input,a,[tabindex],[aria-pressed]').count(),0,'Document legends are read-only');
+    assert.deepEqual(await legend.locator('.forge-chart-legend-text').allTextContents(),['Primary','Secondary']);
+    await legend.locator('.forge-chart-legend-label').first().click();
+    assert.equal(await line.locator('.recharts-line-curve').count(),2,'Reading a legend does not hide a series');
     const row=comparison.locator('li button').first();
     await row.focus();
+    // The preceding legend click is a pointer action; enter the real keyboard path.
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
     assert.equal(await row.evaluate(node=>getComputedStyle(node).outlineStyle),'solid');
     await row.press('Enter');
     assert.match(await specimen.locator(':scope > [role="status"]').textContent(),/selections recorded: 1/);
@@ -92,7 +95,7 @@ export async function verifyChartFoundation(page,{expectedFont}={}) {
     for(const [value,message] of [['empty','No data for the selected period.'],['loading','Loading chart…'],['error','Example chart could not load. Try again.'],['zero','All values are zero for the selected period.']]) {
         await state.selectOption(value);
         await specimen.getByText(message,{exact:true}).first().waitFor();
-        assert.equal(await specimen.getByText(message,{exact:true}).count(),['loading','error'].includes(value)?exampleCount:10,`${value} covers applicable examples`);
+        assert.equal(await specimen.getByText(message,{exact:true}).count(),['loading','error'].includes(value)?exampleCount:12,`${value} covers applicable examples`);
     }
     await state.selectOption('negative');
     assert.equal(await specimen.getByText('Pie and donut charts require non-negative values. Use a bar chart to compare negative values.',{exact:true}).count(),6);

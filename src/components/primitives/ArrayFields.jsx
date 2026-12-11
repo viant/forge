@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React from 'react';
 import {Button} from '@blueprintjs/core';
 import {getWidget} from '../../runtime/widgetRegistry.jsx';
@@ -84,9 +85,9 @@ export default function ArrayFields({value, onChange, fields=[], newRow={}, minR
                         aria-label={`${field.label||field.field} ${ordinal+1}`} inputProps={{...field.properties?.inputProps,'aria-label':`${field.label||field.field} ${ordinal+1}`}} timezone={timezone}
                         readOnly={fieldLocked} disabled={fieldLocked} onChange={change} onValueChange={change}/>
                 </div>)}
-                {canRemove&&<Button minimal icon="cross" aria-label={`${removeLabel} ${ordinal+1}`} onClick={()=>remove(index)}/>}
+                {canRemove&&<Button minimal icon={<StudioIcon name={"cross"} className="bp6-icon"/>} aria-label={`${removeLabel} ${ordinal+1}`} onClick={()=>remove(index)}/>}
             </div>)}
         </div>
-        {!locked&&<Button minimal icon="add" className="forge-array-fields__add" disabled={addDisabled} onClick={()=>add()}>{addLabel}</Button>}
+        {!locked&&<Button minimal icon={<StudioIcon name={"add"} className="bp6-icon"/>} className="forge-array-fields__add" disabled={addDisabled} onClick={()=>add()}>{addLabel}</Button>}
     </div>;
 }

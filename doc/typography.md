@@ -255,6 +255,79 @@ phone/tablet/desktop form-factor contract and the shared roles for touch
 targets, page gutters, section gaps and content width. Components use those
 roles with container-aware CSS. Hosts can use the same roles in their own
 responsive compositions.
+### Dashboard composition pattern
+
+`SampleDashboard` is exported from `forge/patterns` for explicitly illustrative
+application overviews. The catalog forwards to this same implementation; never
+copy its component tree into a host. Its invented portfolio, sample actions and
+visible sample disclosure are intentional. It does not read account data,
+authorize records or represent live performance. Consumers needing real metrics
+must supply their producer-owned data through the existing native components;
+do not infer business data in the host or remove the sample disclosure.
+
+The catalog’s **Patterns / Dashboard** is a composition recipe using the existing
+`AccessibleSection`, `ReportRuntime` KPI, `Chart`, `DashboardTableContent`,
+`ProgressBar` inline appearance, `StatusChip`, `Button`, `SelectControl` and
+`DateRangePresetInput`. It introduces no alternate renderer or theme behavior
+switch. Start with the reporting period and priority, then summary metrics;
+pair the spend trend with pacing, actionable records with goals, and finish
+with follow-up cards and supporting signals. The consumer owns records,
+authorization and actual destinations.
+
+Use Display for the main Today at a glance heading, Heading for analytical
+section titles, Body for explanations and Small for supporting context. Keep
+the priority description below the main heading without repeating its title. Retain
+native KPI formatting and adaptive Metric values. Group summary KPI cards
+without nesting them in another card; related follow-up actions share one
+section. Use the existing DocumentPresentationContext for the standalone Chart
+so its native heading and trailing Chart/Table control keep their common layout.
+The recipe owns page rhythm, column placement and borderless section frames.
+Dashboard cards keep the shared semantic surface, radius and spacing in every
+theme; field, table and keyboard-focus borders retain their native treatment.
+The two analytical columns stretch each row to its tallest card, including the
+campaign table’s existing anchor wrapper. Chart/Table and campaign scope changes
+use the same grid flow. Stacked cards retain their natural content height; do
+not add fixed card heights or duplicate measurement state.
+All other component paint and fonts remain with the shared components.
+Behind Plan and Critical reuse native Segmented Tabs and the existing scope;
+the native table panels stay mounted so each retains its own presentation state.
+The portfolio grid absorbs the native metric card inset using that same spacing
+role, aligning its labels with the section heading without repainting the cards.
+KPI changes use the existing secondaryTrend contract and explicit units: positive
+values consume success text, negative values consume danger text. Goal comparisons
+and gaps use those same semantic text roles without adding a badge background.
+Headerless AccessibleSection content retains its native spacing-4 top inset,
+including a Chart with its own heading and view switch. Shared Link Button has no
+inline padding or inline border width, so its text aligns with adjacent content
+in section actions, cards and table cells while retaining its vertical target.
+
+The native Chart supplies inspection, Chart/Table access, semantic series and
+a composed daily-spend bar series and planned-spend line with a named legend.
+The date control uses the library specimen’s standard presets and field width.
+The illustrative snapshot defaults to January 1–27, 2027, using the existing
+Month to date preset. The control supplies the visible period; the summary
+metrics keep their accessible region name without repeating a period heading.
+Date edits stay uncommitted until the existing
+Apply action; a committed range updates observations and their aggregates
+together. Chart and Table use the same native Segmented Tabs, associated panels and
+keyboard behavior in both document and legacy presentation. Both views share the
+live plot's layout extent. The same plot stays in the layout while Table is selected,
+hidden from assistive technology and made inert; the existing size observer still
+responds to the container. This preserves fixed and content-sized chart geometry
+on resize without storing another height. The native table's existing scroll
+region keeps rows scrollable and headings visible. Printing expands its rows.
+Completed empty results reuse ChartEmptyState in either view. Live series legends
+are absent for empty results and failed reads. Loading reuses the decorative
+pending legend and native table skeleton; genuine zero values remain real data.
+The older non-document cell and dialog presentation remains compatibility scope;
+its admitted view switch now shares the same Segmented Tabs.
+The native table retains sortable headers, numeric formatting and
+its own horizontal scroll on narrow screens. Collapse the surrounding grid
+without hiding columns or changing callbacks. Shared loading, empty and error
+primitives handle asynchronous states. The example’s figures and names are
+independently invented, and review actions remain local. Source and appearance
+contracts are documented in the catalog; brand IDs never choose functionality.
+
 ### Guided results
 
 Use `GuidedResult` for an authored finding that needs structured checks and a
@@ -567,7 +640,7 @@ and inline typography/stroke/bar appearance overrides fail explicitly.
 | --- | --- |
 | appearance | Optional `document`; neutral shared defaults, workspace-owned reviewed values |
 | layout | Optional `small-multiples`, for line/area; uses the same Chart for each series with one common value extent and all observed dates |
-| stacked | Optional boolean for grouped bar series; direct series may retain existing stackId selections |
+| stacked | Optional boolean for vertical or horizontal bar series; direct series may retain existing stackId selections |
 | rowLimit | Existing authored block limit. Positive values retain rank limits; document zero means all already-returned rows. Legacy horizontal/funnel defaults remain ten |
 
 The [fixed two-set overlap chart](two-set-overlap.md) uses independently bound
@@ -585,10 +658,23 @@ is capped by the theme and adapts to its category band at narrow widths.
 ChartPoint keeps one keyboard stop per series. Arrow keys/Home/End move among
 available observations; Enter/Space select. Its transparent pointer target is
 44px. Small plots translate selection back through the original parent rows,
-preserving business field bindings. Legends retain named selection/toggle
-behavior and chart data can be read with the existing Table switch. Existing
+preserving business field bindings. Document chart legends reuse ChartLegend's
+read-only named labels and swatches in both Chart and Table views. They are not
+buttons, do not toggle series or dispatch selection, and add no keyboard stops.
+Existing dedicated series controls retain selection; legends describe only the
+visible series. Unmarked non-document selection callbacks remain compatibility
+scope. Chart data can be read with the existing Table switch. Existing
 CSV and print payload behavior is retained; export styling is separate from the
 browser recipe and needs release-specific verification.
+
+Shared document horizontal charts use that same single read-only legend. Automatic
+horizontal labels account for the number of rendered series as well as categories;
+dense comparisons leave exact values in the tooltip and Table. Stacked document
+bars omit automatic segment labels; explicit `dataLabels: always` and `none` retain
+their existing meaning. Stack only additive quantities, never rates. Use the native
+categorical heatmap for separate row/column rates. Table columns inherit their value
+axis format when the series has no explicit format, preserving source precision
+and nulls. ChartSpecimen includes independently invented dense and stacked examples.
 
 Overlapping point targets inspect/select the nearest rendered mark among native
 pointer hits in that chart. Equal-distance hits retain native paint order;
@@ -1922,7 +2008,11 @@ shared state treatment applies to every radio widget without page-specific CSS.
 ## Overlay scroll areas in Design System 2.0
 
 Use the shared `ScrollArea` for a named region that needs draggable scrollbars
-without a reserved gutter. List Pages use this same component.
+without a reserved gutter. List Pages use this same component. Document report
+tables reuse it too, including the native Chart Table view and loading rows.
+Keep the existing viewport classes, region name, focus, row state and sticky
+headers. Chart layout still bounds the viewport to the live plot; the scrollbar
+must not reserve another row or column or change the card footprint.
 
 ```jsx
 <ScrollArea className="records-viewport" tabIndex={0} aria-label="Records">
@@ -2356,3 +2446,37 @@ reduced to spacing-4 in smaller containers. Borders and shadows remain absent.
 The native report metric grid and its smaller-layout wrapping remain intact.
 Chart data, table values, filters, calculations, print models and export callbacks
 are unchanged. The Analytical Report and Metrics pages document the same owner.
+
+
+### Completed empty chart results
+
+Chart and ReportRuntime reuse ChartEmptyState for a successful empty response,
+including a valid completed dataset that has no compiled chart model. The
+existing ChartSilhouette supplies the matching muted chart shape, followed by
+the native no-data message in Body typography. The silhouette is decorative;
+one status region exposes the message. No legend of actual series, shimmer,
+fabricated values or data-sized blank viewport is retained in this state.
+
+Use the shared spacing roles, chart-small-plot-height and chart placeholder/text
+colors. The silhouette fits its container up to 420px; the empty block uses its
+existing compact minimum instead of inheriting a populated plot's height.
+An explicitly authored emptyHeight still takes precedence. The same component
+serves current and future themes, including light, dark and contrasting palettes.
+
+Keep pending requests, producer errors, genuine zero values, cleared series,
+summary/conditional donut totals and populated results on their existing native
+paths. Chart/Table tabs, data access, queries and exports are unchanged. The
+measurement and empty-runtime render checks cover recovery to populated content.
+Specialized heatmaps, category ranges, overlaps and scenarios keep their native
+empty axes/cells, configuration errors and controls; conditional donut centers
+keep their existing summary representation. Legacy loading/populated-presentation
+gates remain outside this completed-empty change.
+
+
+### WorkspaceSummary responsive action groups
+
+WorkspaceSummary keeps its native title/body roles, full action labels, semantic
+button variants and callbacks. Its action group wraps within the available host
+width rather than forcing horizontal page overflow. The heading can wrap long
+text independently. Pointer, keyboard focus and disabled state retain the
+owning Button contract; no theme chooses different available actions.

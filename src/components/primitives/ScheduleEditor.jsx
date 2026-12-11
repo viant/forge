@@ -35,7 +35,7 @@ export default function ScheduleEditor({container, context}) {
           {spec.allowRemove !== false ? <td><Button minimal icon={<UnifiedIcon name="trash"/>} aria-label="Remove schedule row" onClick={() => remove(index)}/></td> : null}
         </tr>)}</tbody>
       </HTMLTable>
-      {!validation.valid ? <Callout intent="danger">{rows.flatMap((row) => Object.values(row._scheduleErrors || {})).find(Boolean) || 'Resolve invalid or overlapping schedule ranges before saving.'}</Callout> : null}
+      {!validation.valid ? <Callout intent="danger" icon={<UnifiedIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{rows.flatMap((row) => Object.values(row._scheduleErrors || {})).find(Boolean) || 'Resolve invalid or overlapping schedule ranges before saving.'}</Callout> : null}
       <div className="forge-schedule-editor__actions">
         {spec.allowAdd !== false ? <Button icon={<UnifiedIcon name="plus"/>} onClick={() => setRows((current) => [...current, {[startField]: '', [endField]: ''}])}>Add period</Button> : null}
         {spec.mutation ? <MutationCommand command={{...spec.mutation, label: 'Save schedule', intent: 'primary'}} context={dataContext} extras={{rows: rows.map(({_scheduleErrors, _scheduleDraft, ...row}) => row)}} disabled={!validation.valid}/> : null}

@@ -38,3 +38,8 @@
         min-height: 44px;
     }
 }
+
+/* Headerless sections keep the same content inset as a headed section. */
+.forge-section[data-forge-appearance="document"]:not(:has(> [data-forge-part="section-header"])) > [data-forge-part="section-content"] {
+    padding-block-start: var(--forge-spacing-4, 16px);
+}

@@ -29,6 +29,8 @@ describe('missing chart model states', () => {
     expect(html).toContain('Conversions by event');
     expect(html).toContain('forge-report-runtime-chart-panel');
     expect(html).toContain('forge-report-runtime-chart-empty');
+    expect(html).toContain('forge-chart-empty-plot');
+    expect(html).toContain('aria-hidden="true"');
     expect(html).toContain(noData);
     expect(html).not.toContain(compileWarning);
     expect(html).not.toContain('Loading chart');

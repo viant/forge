@@ -201,7 +201,7 @@ export function DashboardSummary({container, context}) {
                             style={{"--forge-dashboard-accent": accent}}
                         >
                             <div className="forge-dashboard-metric-label" style={{display: 'flex', alignItems: 'center', gap: 7}}>
-                                {metric.icon ? <Icon icon={metric.icon} size={14}/> : null}
+                                {metric.icon ? <Icon icon={<SharedIcon name={metric.icon} className="bp6-icon" size={14}/>} size={14}/> : null}
                                 <span>{metric.label}</span>
                             </div>
                             {isStatus ? (
@@ -1580,7 +1580,7 @@ export function DashboardEditableTable({container, context, embedded = false}) {
                     {showAddRow ? (
                         documentTable
                             ? <Button variant="secondary" icon="lucide:plus" hideLabel aria-label={addRowLabel} title={addRowLabel} onClick={addRow}/>
-                            : <button type="button" className="forge-editable-collection__icon-action" aria-label={addRowLabel} title={addRowLabel} onClick={addRow}><Icon icon="plus" size={14}/></button>
+                            : <button type="button" className="forge-editable-collection__icon-action" aria-label={addRowLabel} title={addRowLabel} onClick={addRow}><Icon icon={<SharedIcon name={"plus"} className="bp6-icon" size={14}/>} size={14}/></button>
                     ) : null}
                 </div>}
                 <div className={`forge-editable-collection__table-wrap${documentTable ? ' forge-document-table-wrap' : ''}`} data-forge-table-variant={documentTable ? 'document' : undefined} role={documentTable ? 'region' : undefined} aria-label={documentTable ? `${container.title || 'Editable'} table` : undefined} tabIndex={documentTable ? 0 : undefined}>
@@ -1986,7 +1986,7 @@ export function DashboardLookupChips({container, context}) {
                 {!isSearchMode && error ? <div className="forge-dashboard-lookup-chips__error" role="alert">{error}</div> : null}
                 {drillStack.length > 0 ? (
                     <div className="forge-dashboard-lookup-chips__breadcrumb">
-                        <button type="button" onClick={drillBack}><Icon icon="chevron-left" size={14}/>Back</button>
+                        <button type="button" onClick={drillBack}><Icon icon={<SharedIcon name={"chevron-left"} className="bp6-icon" size={14}/>} size={14}/>Back</button>
                         <span>{drillStack.map((entry) => lookupRowLabel(entry.row, labelField)).join(' / ')}</span>
                     </div>
                 ) : null}
@@ -2001,13 +2001,13 @@ export function DashboardLookupChips({container, context}) {
                             <div className="forge-dashboard-lookup-chips__result" key={`${valueAtPath(row, activeValueField) ?? index}`} role="listitem">
                                 {!(config.drill?.rootOnlyAdd && drillStack.length > 0) ? (
                                     <button className="forge-dashboard-lookup-chips__result-add" type="button" onClick={() => addResult(row)}>
-                                        <Icon icon="plus" size={14}/>
+                                        <Icon icon={<SharedIcon name={"plus"} className="bp6-icon" size={14}/>} size={14}/>
                                         <span><strong>{resultLabel}</strong>{activeProvider?.label ? <small>{activeProvider.label}</small> : null}</span>
                                     </button>
                                 ) : <span className="forge-dashboard-lookup-chips__result-label"><strong>{resultLabel}</strong></span>}
                                 {canDrill ? (
                                     <button className="forge-dashboard-lookup-chips__result-drill" type="button" aria-label={`View children of ${resultLabel}`} onClick={() => drillInto(row)}>
-                                        <Icon icon="chevron-right" size={14}/>
+                                        <Icon icon={<SharedIcon name={"chevron-right"} className="bp6-icon" size={14}/>} size={14}/>
                                     </button>
                                 ) : null}
                             </div>

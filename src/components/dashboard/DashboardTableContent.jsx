@@ -1,6 +1,7 @@
 import {buildTableHierarchy,hierarchyRows,tableHeaderGroups,qualifiedTableColumnLabel,interactiveTableColumns} from '../../reporting/reportTableAnalytics.js';
 import EmptyState from '../EmptyState.jsx';
 import SoftSkeleton from '../SoftSkeleton.jsx';
+import ScrollArea from '../ScrollArea.jsx';
 import TableBackfill from '../table/basic/TableBackfill.jsx';
 import React, { useEffect, useMemo, useState } from "react";
 import { useSignalEffect } from "@preact/signals-react";
@@ -130,6 +131,7 @@ export default function DashboardTableContent({
     );
 
     const documentTable = container.tablePresentation?.variant === 'document';
+    const TableScrollArea = documentTable ? ScrollArea : 'div';
     if (container.tablePresentation?.variant && !documentTable) throw new Error(`Unsupported table variant: ${container.tablePresentation.variant}`);
     const declaredColumns=container.dashboard?.table?.columns || container.columns || [];
     const rawColumns=useMemo(()=>interactiveTableColumns(declaredColumns,hierarchy),[declaredColumns,hierarchy]);
@@ -308,7 +310,7 @@ export default function DashboardTableContent({
         if (skeletonColumns.length === 0) skeletonColumns.push({name: 'Column'});
         return <>
             <span className="bp6-visually-hidden" role="status">Loading table…</span>
-            <div className="forge-dashboard-table-wrap forge-document-table-wrap" aria-hidden="true" aria-busy="true">
+            <TableScrollArea className="forge-dashboard-table-wrap forge-document-table-wrap" aria-hidden="true" aria-busy="true">
                 <Table className="forge-dashboard-table forge-document-table" style={{minWidth: `${tableLayout.minWidth}px`}}
                     columnTracks={columnTracks}
                     heading={<TableHead className="table-skeleton-row" columns={skeletonColumns} renderCell={column => (
@@ -316,7 +318,7 @@ export default function DashboardTableContent({
                     )}/>}
                     body={<tbody><TableBackfill context={context} rowCount={4} skeletonColumns={skeletonColumns} /></tbody>}
                 />
-            </div>
+            </TableScrollArea>
         </>;
     }
 
@@ -364,7 +366,7 @@ export default function DashboardTableContent({
                         </div>)}</dl>
                     </details>)}
                 </div> : <>
-                <div
+                <TableScrollArea
                     className={`forge-dashboard-table-wrap${documentTable ? ' forge-document-table-wrap' : ''}${mobileCards ? ' forge-dashboard-table-wrap--mobile-cards' : ''}`}
                     role={tableLayout.horizontallyScrollable ? "region" : undefined}
                     aria-label={tableLayout.horizontallyScrollable ? "Scrollable data table" : undefined}
@@ -422,7 +424,7 @@ export default function DashboardTableContent({
                                 <th className="forge-dashboard-table__actions-head" style={{textAlign: 'right'}}>
                                     <span className="forge-dashboard-table__actions-head-inner">
                                         <span className="forge-dashboard-table__actions-head-icon" aria-hidden="true">
-                                            <Icon icon="widget-button" size={12} />
+                                            <Icon icon={<ForgeIcon name={"widget-button"} className="bp6-icon" size={12}/>} size={12} />
                                         </span>
                                         <span>Actions</span>
                                     </span>
@@ -535,7 +537,7 @@ export default function DashboardTableContent({
                                                         onClick={() => handleRowAction(action, row, index)}
                                                     >
                                                         <span className="forge-dashboard-row-action__icon" aria-hidden="true">
-                                                            <Icon icon={presentation.icon} size={12} />
+                                                            <Icon icon={<ForgeIcon name={presentation.icon} className="bp6-icon" size={12}/>} size={12} />
                                                         </span>
                                                         {visibleLabel ? (
                                                             <span
@@ -571,7 +573,7 @@ export default function DashboardTableContent({
                             {rowActions.length > 0 ? <td className="forge-dashboard-table__actions-cell"/> : null}
                         </TableRow></tfoot> : null}
                     />
-                </div>
+                </TableScrollArea>
                 {mobileCards ? (
                     <div className="forge-dashboard-table-cards">
                         {sortedRows.map((row, index) => {

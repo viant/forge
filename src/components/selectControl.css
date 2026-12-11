@@ -227,3 +227,30 @@ button.forge-dropdown-trigger.forge-button:not(.bp6-button):not([data-forge-vari
   }
   :is(.agently-workspace, .agently-application) .forge-select-control > select::picker-icon { display: none; }
 }
+
+/* A populated select uses the same inset above, below, and before its tags.
+ * Size the tag row from the control height so either inset keeps that height. */
+[role="combobox"].bp6-popover-target
+    > .forge-multi-select-trigger.forge-token-summary:has(> .bp6-overflow-list > .bp6-tag),
+.forge-multi-select-popover .bp6-tag-input:has(.bp6-tag-input-values > .bp6-tag) {
+    --forge-token-field-inset: var(--forge-spacing-1, 4px);
+    padding-block: var(--forge-token-field-inset) !important;
+    padding-inline-start: var(--forge-token-field-inset) !important;
+}
+.forge-multi-select-popover .bp6-tag-input:has(.bp6-tag-input-values > .bp6-tag) {
+    block-size: var(--forge-control-height, 40px);
+}
+.forge-multi-select-popover .bp6-tag-input-values:has(> .bp6-tag) {
+    min-inline-size: 0;
+    margin-block: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.forge-multi-select-popover .bp6-tag-input-values:has(> .bp6-tag) > * {
+    margin-block: 0;
+}
+.forge-multi-select-popover .bp6-tag-input-values > .bp6-tag {
+    flex: 0 0 auto;
+    align-self: stretch;
+}

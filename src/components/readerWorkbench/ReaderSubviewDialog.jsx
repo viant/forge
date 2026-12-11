@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
 import {typographyProps} from '../Typography.jsx';
 import {TextInput} from '../../packs/blueprint/index.jsx';
@@ -37,7 +38,7 @@ export function ReaderSubviewDialog({ isOpen, structure, initialParent = '', onC
     <form onSubmit={submit}>
       <DialogBody className="studio-connector-dialog-body">
         <p className="studio-dialog-lead">Add a joined subview or a query-derived output. Datly compiles the typed relation before updating the version.</p>
-        {error && <Callout intent="danger" role="alert" style={{ marginBottom: 14 }}>{error}</Callout>}
+        {error && <Callout intent="danger" role="alert" style={{ marginBottom: 14 }} icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error}</Callout>}
         <div className="studio-form-grid">
           <FormGroup label="View name" labelFor="subview-name" helperText="Stable DQL view identifier." required><TextInput {...typographyProps('body')} data-forge-part="input" id="subview-name" value={draft.name} onChange={value => update('name', value)} placeholder={joined?'contacts':'totals'} autoFocus disabled={saving} /></FormGroup>
           <FormGroup label="View type" labelFor="subview-kind" required><SelectControl {...typographyProps('body')} data-forge-part="input" id="subview-kind" value={draft.kind} onChange={event => update('kind', event.target.value)}  disabled={saving}><option value="subview">Regular join</option><option value="derived">Derived view</option></SelectControl></FormGroup>

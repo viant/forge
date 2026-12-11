@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import FormGroup from '../../packs/blueprint/ForgeFormGroup.jsx';
 import {typographyProps} from '../Typography.jsx';
 import {TextInput} from '../../packs/blueprint/index.jsx';
@@ -62,7 +63,7 @@ export function ReaderEntityScopeDialog({ isOpen, report, root, structure, bindi
   return <Dialog portalClassName="forge-reader-workbench-dialog" className="studio-connector-dialog" isOpen={isOpen} title="Bind row access scope" onClose={() => !saving && onClose()} canOutsideClickClose={!saving} canEscapeKeyClose={!saving}>
     <form onSubmit={submit}><DialogBody>
       <p>Filter this view to entity IDs supplied by the verified access policy. Callers cannot supply or replace these IDs.</p>
-      {error && <Callout intent="danger" role="alert">{error}</Callout>}
+      {error && <Callout intent="danger" role="alert" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error}</Callout>}
       <FormGroup label="Entity type" labelFor="scope-entity"><TextInput {...typographyProps('body')} data-forge-part="input" id="scope-entity" value={draft.entity} onChange={value => change('entity', value)} disabled={saving}/></FormGroup>
       <FormGroup label="Scoped view" labelFor="scope-view"><SelectControl {...typographyProps('body')} data-forge-part="input" id="scope-view"  value={draft.view} onChange={event => change('view', event.target.value)} disabled={saving}>{views.map(view => <option key={view.namespace || view.name} value={view.namespace || view.name}>{view.namespace || view.name}</option>)}</SelectControl></FormGroup>
       <div className="studio-form-grid">

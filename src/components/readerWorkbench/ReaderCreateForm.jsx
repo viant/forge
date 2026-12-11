@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React, { useEffect, useState } from 'react';
 import { Button, Callout, Card, FormGroup, InputGroup, HTMLSelect } from '@blueprintjs/core';
 import { LazyEditor as Editor } from './LazyEditor.jsx';
@@ -26,7 +27,7 @@ export function ReaderCreateForm({ report, onCreate, onCancel, importAction, rou
   return <Card className="studio-card studio-schema-editor" elevation={0}>
     <form onSubmit={submit}>
       <div className="studio-panel-heading"><div><h2>Root SQL</h2><p className="studio-muted">Write the root query using connector {report.defaultConnectorName}. You can add inputs, predicates, and related views after creating the draft.</p></div></div>
-      {error && <Callout intent="danger" role="alert">{error}</Callout>}
+      {error && <Callout intent="danger" role="alert" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error}</Callout>}
       <div className="studio-form-grid studio-binding-grid">
         <FormGroup label="Root view identifier" labelFor="new-reader-name" helperText="Lowercase letters, numbers, and underscores." required><InputGroup id="new-reader-name" value={name} onChange={(event) => setName(event.target.value)} disabled={saving || disabled} autoFocus/></FormGroup>
         <FormGroup label="Reader route" labelFor="new-reader-route" required><InputGroup id="new-reader-route" value={route} onChange={(event) => setRoute(event.target.value)} disabled={saving || disabled}/></FormGroup>
@@ -37,7 +38,7 @@ export function ReaderCreateForm({ report, onCreate, onCancel, importAction, rou
       <FormGroup label="Source SQL" helperText="For example: SELECT id, name FROM customers" required>
         <div className="studio-code-editor"><Editor ariaLabel="New reader SQL source" value={sql} onChange={setSQL} language="sql" height="300px" readOnly={saving || disabled}/></div>
       </FormGroup>
-      <div className="studio-schema-actions"><Button type="submit" intent="primary" icon="new-object" loading={saving} disabled={disabled}>Create reader</Button>{!saving && importAction}<Button type="button" onClick={onCancel} disabled={saving || disabled}>Cancel</Button></div>
+      <div className="studio-schema-actions"><Button type="submit" intent="primary" icon={<StudioIcon name={"new-object"} className="bp6-icon"/>} loading={saving} disabled={disabled}>Create reader</Button>{!saving && importAction}<Button type="button" onClick={onCancel} disabled={saving || disabled}>Cancel</Button></div>
     </form>
   </Card>;
 }

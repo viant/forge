@@ -4,10 +4,12 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: [
+            'src/components/iconControlCompatibility.render.test.jsx',
       'src/components/dialogFooterReceipt.render.test.jsx',
       'src/components/reviewedScope.render.test.jsx',
       'src/packs/blueprint/fileReceiptSelection.render.test.jsx',
       'src/packs/blueprint/SearchableLookup.render.test.jsx',
+      'src/packs/blueprint/currencyMoneyEditing.render.test.jsx',
       'src/components/Chart.zeroCategories.render.test.jsx',
       'src/components/table/Basic.listPage.render.test.jsx',
       'src/components/table/TableThemeOverrides.render.test.jsx',
@@ -104,6 +106,7 @@ export default defineConfig({
       'src/packs/blueprint/selectionDisabled.render.test.jsx',
       'src/components/primitives/ResultPreview.render.test.jsx',
       'src/components/ViewDialog.closeContract.render.test.jsx',
+      'src/components/ViewDialog.drawer.render.test.jsx',
       'src/components/primitives/WorkspaceSummary.render.test.jsx',
       'src/components/primitives/DataStateBoundary.runtime.test.jsx',
       'src/components/primitives/DataStateBoundary.idleDependencies.render.test.jsx',

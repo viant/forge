@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import SharedDialogButton from '../Button.jsx';
 import {WorkbenchDialog as Dialog} from './WorkbenchMutationContext.jsx';
 import { downloadBytes } from './downloadBytes.js';
@@ -19,7 +20,7 @@ export function DownloadComponentButton({ api, report, versionNo, disabled = fal
     }catch(cause){setError(cause.message);}finally{setBusy(false);}
   };
   const label=versionNo?`Download component v${versionNo}`:`Download ${report.title}`;
-  return <><Button type="button" minimal icon="download" title={label} aria-label={label} loading={busy} disabled={disabled} onClick={download}/><Dialog portalClassName="forge-reader-workbench-dialog" isOpen={Boolean(error)} title="Download failed" onClose={()=>setError('')}><DialogBody><Callout intent="danger" role="alert">{error}</Callout></DialogBody><DialogFooter actions={<SharedDialogButton variant="ghost" onClick={()=>setError('')}>Close</SharedDialogButton>}/></Dialog></>;
+  return <><Button type="button" minimal icon={<StudioIcon name={"download"} className="bp6-icon"/>} title={label} aria-label={label} loading={busy} disabled={disabled} onClick={download}/><Dialog portalClassName="forge-reader-workbench-dialog" isOpen={Boolean(error)} title="Download failed" onClose={()=>setError('')}><DialogBody><Callout intent="danger" role="alert" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error}</Callout></DialogBody><DialogFooter actions={<SharedDialogButton variant="ghost" onClick={()=>setError('')}>Close</SharedDialogButton>}/></Dialog></>;
 }
 
 export function ImportComponentButton({api,onImported,report,label}) {
@@ -36,8 +37,8 @@ export function ImportComponentButton({api,onImported,report,label}) {
       setOpen(false);onImported?.({...reports.find(item=>item.id===target),versionNo:result.version.versionNo,currentDraftVersion:result.version.versionNo});
     }catch(cause){setError(cause.message);}finally{setBusy(false);}
   };
-  return <><Button type="button" icon="import" title="Import component" aria-label={label || "Import component"} onClick={()=>setOpen(true)}>{label}</Button><Dialog portalClassName="forge-reader-workbench-dialog" isOpen={open} title="Import component" icon="import" onClose={()=>!busy&&setOpen(false)} canEscapeKeyClose={!busy} canOutsideClickClose={!busy}><form onSubmit={submit}><DialogBody>
-    {error&&<Callout intent="danger" role="alert">{error}</Callout>}
+  return <><Button type="button" icon={<StudioIcon name={"import"} className="bp6-icon"/>} title="Import component" aria-label={label || "Import component"} onClick={()=>setOpen(true)}>{label}</Button><Dialog portalClassName="forge-reader-workbench-dialog" isOpen={open} title="Import component" icon="import" onClose={()=>!busy&&setOpen(false)} canEscapeKeyClose={!busy} canOutsideClickClose={!busy}><form onSubmit={submit}><DialogBody>
+    {error&&<Callout intent="danger" role="alert" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error}</Callout>}
     <FormGroup label="Component" labelFor="import-target" helperText="Creates a new draft in the selected component. Create a component first if needed."><HTMLSelect id="import-target" fill value={target} disabled={busy || Boolean(report)} onChange={event=>setTarget(event.target.value)}><option value="">Select component</option>{reports.map(report=><option key={report.id} value={report.id}>{report.title}</option>)}</HTMLSelect></FormGroup>
     <FormGroup label="DQL or archive" labelFor="import-file"><input id="import-file" type="file" accept=".dql,.zip,.tar,.tar.gz,.tgz" disabled={busy} onChange={event=>{setFile(event.target.files?.[0]??null);setError('');}}/></FormGroup>
     {format&&<FormGroup label="Root DQL file" labelFor="import-entry" helperText="Optional for a single root DQL. For multiple entries, enter the root filename to import; all dependencies are retained."><InputGroup id="import-entry" placeholder="component.dql" value={entry} disabled={busy} onChange={event=>setEntry(event.target.value)}/></FormGroup>}

@@ -165,7 +165,7 @@ export default function LookupSelectionInput({
                         >
                             {busy
                                 ? <Spinner size={14} />
-                                : <Icon icon={canBrowse ? (isSearch ? "search" : "chevron-down") : "plus"} size={14} />}
+                                : <Icon icon={<SharedIcon name={canBrowse ? (isSearch ? "search" : "chevron-down") : "plus"} className="bp6-icon" size={14}/>} size={14} />}
                         </button>
                     ) : null}
                 </div>

@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import Button from "../Button.jsx";import SelectControl from "../SelectControl.jsx";import { TextInput } from "../../packs/blueprint/index.jsx";import FormGroup from "../../packs/blueprint/ForgeFormGroup.jsx";import React, { useEffect, useRef, useState } from 'react';
 import { Callout, Spinner, TextArea, Checkbox } from '@blueprintjs/core';
 import './ReleaseManager.css';
@@ -234,18 +235,18 @@ function ScopedReleaseManager({ api, channelKey, disabled, onActivated, renderVa
     <h2>Releases</h2>
     <p>Name a release, choose its contents, and assign who can use it. Publishing activates the selected bundle.</p>
     {loading && <div role="status"><Spinner size={16} /> Loading releases…</div>}
-    {error && <Callout intent="danger" role="alert">{error} <Button disabled={pending} onClick={load} variant="ghost">Reload</Button></Callout>}
+    {error && <Callout intent="danger" role="alert" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error} <Button disabled={pending} onClick={load} variant="ghost">Reload</Button></Callout>}
     {pending && <div role="status"><Spinner size={16} /> {pendingAction === 'publish' ? 'Publishing release…' : pendingAction === 'promote' ? 'Promoting release…' : 'Rolling back release…'}</div>}
-    {notice && <Callout intent="success" role="status">{notice}</Callout>}
-    {progress && <Callout intent="primary" role="status">{progress} <Button disabled={pending} onClick={load} variant="ghost">Refresh releases</Button></Callout>}
-    {current?.releaseStatus === 'pending' && <Callout intent="primary" role="status">This channel has a release in progress. Refresh releases to check activation.</Callout>}
+    {notice && <Callout intent="success" role="status" icon={<StudioIcon name={"lucide:circle-check"} className="bp6-icon"/>}>{notice}</Callout>}
+    {progress && <Callout intent="primary" role="status" icon={<StudioIcon name={"lucide:info"} className="bp6-icon"/>}>{progress} <Button disabled={pending} onClick={load} variant="ghost">Refresh releases</Button></Callout>}
+    {current?.releaseStatus === 'pending' && <Callout intent="primary" role="status" icon={<StudioIcon name={"lucide:info"} className="bp6-icon"/>}>This channel has a release in progress. Refresh releases to check activation.</Callout>}
     <FormGroup label="Release channel" labelFor="release-channel">
       <SelectControl id="release-channel" value={selected} disabled={disabled || pending || loading || !inventoryReady} onChange={(event) => choose(event.target.value)}>
         <option value="">New release</option>
         {channels.map((channel) => <option key={channelID(channel.key)} value={channelID(channel.key)}>{channelLabel(channel)} · revision {channel.revision}</option>)}
       </SelectControl>
     </FormGroup>
-    {!canPublishHere && <Callout intent="primary">
+    {!canPublishHere && <Callout intent="primary" icon={<StudioIcon name={"lucide:info"} className="bp6-icon"/>}>
       Select the {current.key.namespace} namespace to publish changes to this channel.
       {onEditInNamespace && <Button onClick={async () => {
         try {await onEditInNamespace(current.key);}
@@ -269,7 +270,7 @@ function ScopedReleaseManager({ api, channelKey, disabled, onActivated, renderVa
       </Checkbox>) : !error && !policyDenied && <p>No policies are available for this release. Create an account policy in Security, then reload.</p>}
     </fieldset>
     {policyDenied && <Callout>{current ? 'The current audience is retained when you publish asset changes.' : 'Policy access is required to create a release.'}</Callout>}
-    {!policyDenied && !publicAudience && !sameAudience && !policiesAssignable && <Callout intent="warning">Remove unavailable policies before publishing. The server will verify every chosen policy again.</Callout>}
+    {!policyDenied && !publicAudience && !sameAudience && !policiesAssignable && <Callout intent="warning" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>Remove unavailable policies before publishing. The server will verify every chosen policy again.</Callout>}
     {publicationSource && <FormGroup label="Release contents" labelFor="release-contents">
       <SelectControl id="release-contents" value={usePublicationSource ? 'source' : 'artifacts'} disabled={disabled || pending || loading || !inventoryReady || !canPublishHere} onChange={(event) => {setUsePublicationSource(event.target.value === 'source');setError('');setNotice('');}}>
         <option value="artifacts">Stamped artifacts</option>
@@ -296,7 +297,7 @@ function ScopedReleaseManager({ api, channelKey, disabled, onActivated, renderVa
       <div className="forge-release-manager-actions"><Button disabled={page === 0} onClick={() => setArtifactPage(page - 1)} variant="secondary">Previous artifacts</Button><Button disabled={page + 1 >= pageCount} onClick={() => setArtifactPage(page + 1)} variant="secondary">Next artifacts</Button></div>
     </fieldset>}
     {!source && renderValidation?.({ roots, disabled: disabled || pending || loading || !inventoryReady || !currentRootsKnown })}
-    {!source && !currentRootsKnown && <Callout intent="warning">This server has not supplied the active release’s included artifacts. Refresh its history before changing the bundle.</Callout>}
+    {!source && !currentRootsKnown && <Callout intent="warning" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>This server has not supplied the active release’s included artifacts. Refresh its history before changing the bundle.</Callout>}
     {current && <p>Current release revision {current.revision}</p>}
     <details><summary>Technical details</summary>
       {current?.activeBundleHash && <p>Active bundle hash: <code title={current.activeBundleHash}>{shortHash(current.activeBundleHash)}</code></p>}

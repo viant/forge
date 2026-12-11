@@ -34,7 +34,7 @@ export function resolveViewDialogDataSourceContext(context, reference, selection
     return reuse ? context : context.Context(reference, {selectionMode});
 }
 
-export function ViewDialogFooterAction({action, context, disabled = false, onClose, onInvoke, onOperateInvoke, dialogId, onConfirmedClose, onConfirmedFailure, invokeBeforeClose = false, variant, onValidate}) {
+export function ViewDialogFooterAction({action, context, disabled = false, onClose, onInvoke, onOperateInvoke, dialogId, onConfirmedClose, onConfirmedFailure, invokeBeforeClose = false, variant, onValidate, commandFeedbackTarget}) {
     const [invoking, setInvoking] = useState(false);
     const invocationPending = useRef(false);
     const mounted = useRef(false);
@@ -84,6 +84,7 @@ export function ViewDialogFooterAction({action, context, disabled = false, onClo
             context={context}
             disabled={disabled}
             onValidate={onValidate}
+            statusTarget={commandFeedbackTarget}
             renderTrigger={variant ? ({invoke, disabled: blocked, pending}) => <ForgeButton variant={variant}
                 disabled={blocked} loading={pending} onClick={invoke}>{action.label || action.id}</ForgeButton> : undefined}
         />;
@@ -226,7 +227,7 @@ const DialogQuickSearch = ({ dsCtx, dialog, quickFilterSpecs }) => {
             {quickFilterSpecs.map((spec) => (
                 <InputGroup
                     key={spec.field}
-                    leftIcon={spec.icon || quickSearch.icon || "search"}
+                    leftIcon={typeof (spec.icon || quickSearch.icon || "search") === "string" && (spec.icon || quickSearch.icon || "search") ? <Icon name={spec.icon || quickSearch.icon || "search"} className="bp6-icon"/> : (spec.icon || quickSearch.icon || "search")}
                     placeholder={spec.placeholder}
                     value={values[spec.field] || ''}
                     onChange={(e) => updateQuickFilterValue(spec, e?.target?.value)}
@@ -286,6 +287,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const useDrawer = inlineDrawer || dialog.properties?.presentation === 'action-drawer';
     const fullScreenRoot = useRef(null);
     const fullScreenPattern = useRef(null);
+    const [commandFeedbackTarget, setCommandFeedbackTarget] = useState(null);
     const invalidFocusRequest = useRef(null);
     const [submitAttempts, setSubmitAttempts] = useState(0);
     const submitAttempted = submitAttempts > 0;
@@ -652,6 +654,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const footer = dialog.actions?.length ? visibleDialogActions.map(action => (
         <ViewDialogFooterAction key={action.id} action={action} dialogId={dialog.id} context={dsCtx}
             variant={fullScreen || useDrawer ? (action.intent === 'primary' ? 'primary' : 'ghost') : undefined}
+            commandFeedbackTarget={fullScreen ? commandFeedbackTarget : undefined}
             onValidate={fullScreen && action.intent === 'primary' && !action.close ? validateFullScreen : undefined}
             onOperateInvoke={event => events.actions?.[action.id]?.onClick?.executeStrict?.({event, action: action.id, context: dsCtx})}
             disabled={dialogActionDisabled(action)}
@@ -711,13 +714,15 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         </TableActionDrawerEditor>;
         return <ListPageDrawer isOpen onClose={() => handleClose()} title={title} accessibleTitle={title}
             isCloseButtonShown={!closeDisabled} canEscapeKeyClose={!closeDisabled} canOutsideClickClose={!closeDisabled}
+            {...(dialog.properties?.drawerSize === 'wide' ? {size: 'min(560px, 100vw)'} : {})}
             className={focusClassName} portalClassName={dialog.properties?.portalClassName}>
             {drawerContent}
         </ListPageDrawer>;
     }
 
     const DialogFrame = fullScreen ? BlueprintDialog : Dialog;
-    return <div onMouseDown={event => event.stopPropagation()}>
+    // Blueprint dismisses portaled menus from its native document mousedown listener.
+    return <div onMouseDown={fullScreen ? undefined : event => event.stopPropagation()}>
         <DialogFrame isOpen={dialogOpen} onClose={handleClose}
             title={fullScreen ? undefined : title}
             aria-labelledby={fullScreen ? titleId : undefined}
@@ -732,7 +737,10 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
                 {sourceMounts}
                 <FullScreenPattern ref={fullScreenPattern} rootRef={fullScreenRoot}
                     data-validation-attempted={String(submitAttempted)} title={title} titleId={titleId}
-                    onClose={handleClose} closeDisabled={closeDisabled} beforeSections={quickSearch}
+                    onClose={handleClose} closeDisabled={closeDisabled} beforeSections={<>
+                        {quickSearch}
+                        <div className="forge-fullscreen-command-feedback" ref={setCommandFeedbackTarget}/>
+                    </>}
                     sections={sections} footer={footer}/>
             </> : <>
                 <DialogBody className={bodyClassName} style={bodyStyle}>

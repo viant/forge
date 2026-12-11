@@ -47,6 +47,7 @@ import {DashboardEditableTable} from '../../components/dashboard/DashboardBlocks
 import {ChartExample,chartExamples} from './ChartSpecimen.jsx';
 import MetricsSpecimen from './MetricsSpecimen.jsx';
 import {DocumentFormExample, AnalyticalReportExample, ComparisonLayoutExample} from './PatternExamples.jsx';
+import DashboardExample from './DashboardExample.jsx';
 import FullScreenExample from './FullScreenExample.jsx';
 import ListPageSpecimen from './ListPageSpecimen.jsx';
 import BasicTableSpecimen,{tableEditorStates} from './BasicTableSpecimen.jsx';
@@ -731,7 +732,7 @@ export default function CatalogExample({spec,variant=spec.variants[0],state='Def
       return <div className="catalog-runtime-error-frame"><RuntimeErrorPage kind={kind} onAction={()=>setCount(count+1)}/></div>;
     }
     if(id==='heading')return <Typography as={variant==='Title'?'h2':variant==='Heading'?'h3':'h4'} typeRole={variant.toLowerCase()}>A shared design language</Typography>;
-    if(id==='icon')return <div className="catalog-row">{['house','search','settings','calendar','message-square'].map(name=><Icon key={name} name={`lucide:${name}`} label={variant==='Informative'?name:undefined}/>)}<Icon name="lucide:megaphone" label={variant==='Informative'?'Advertising workspace':undefined}/></div>;
+    if(id==='icon')return <div className="catalog-stack"><div className="catalog-row">{['house','search','settings','calendar','message-square'].map(name=><Icon key={name} name={`lucide:${name}`} label={variant==='Informative'?name:undefined}/>)}<Icon name="lucide:megaphone" label={variant==='Informative'?'Advertising workspace':undefined}/></div>{!thumbnail&&<div className="catalog-row" aria-label="Explicit icon sizes">{[12,16,24].map(size=><span className="catalog-row" key={size}><Icon name="lucide:search" size={size} label={variant==='Informative'?`Search, ${size}px`:undefined}/><span>{size}px</span></span>)}</div>}</div>;
     if(id==='kbd')return <div className="catalog-row">{variant==='Key combination'&&<><kbd>Shift</kbd><span>+</span></>}<kbd>Enter</kbd></div>;
     if(id==='markdown'||id==='rich-text-view')return <MarkdownView value={variant==='Code'?'Use `--forge-surface` for the shared surface.':variant==='With links'?'Read the [foundations](#foundations) before building.':markdown}/>;
     if(id==='text')return <Typography typeRole={variant==='Caption'?'caption':'body'} className={variant==='Secondary'?'catalog-muted':''}>Interfaces share one clear, consistent language.</Typography>;
@@ -856,6 +857,7 @@ export default function CatalogExample({spec,variant=spec.variants[0],state='Def
     }
     if(id==='metrics')return <MetricsSpecimen variant={variant} state={state}/>;
     if(id==='full-screen')return <FullScreenExample variant={variant} state={state} thumbnail={thumbnail}/>;
+    if(id==='dashboard')return <DashboardExample thumbnail={thumbnail} state={state}/>;
     if(id==='document-form')return <DocumentFormExample variant={variant} thumbnail={thumbnail}/>;
     if(id==='analytical-report')return <AnalyticalReportExample variant={variant} thumbnail={thumbnail}/>;
     if(id==='comparison-layout')return <ComparisonLayoutExample variant={variant} thumbnail={thumbnail}/>;

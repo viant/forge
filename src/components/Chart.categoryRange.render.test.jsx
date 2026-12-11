@@ -20,7 +20,7 @@ it('renders distinct category comparators, selection metadata, unavailable marks
   await act(async()=>marks[4].dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
   expect(onSelect.mock.calls[0][0]).toMatchObject({xDataKey:'room',xValue:'Zero deviation; reversed endpoints',range:{start:3,end:-2},row:{extra:'raw metadata'}});
   await act(async()=>marks[10].dispatchEvent(new MouseEvent('click',{bubbles:true})));expect(onSelect).toHaveBeenCalledTimes(1);
-  const table=[...host.querySelectorAll('button')].find(b=>b.textContent==='Table');expect(table).toBeTruthy();
+  const table=[...host.querySelectorAll('[role="tab"]')].find(b=>b.textContent==='Table');expect(table).toBeTruthy();
   await act(async()=>table.click());expect(host.textContent).toContain('targetMin');expect(host.textContent).toContain('targetMax');expect(host.textContent).toContain('extra');expect(host.textContent).toContain('raw metadata');
   const csv=[...host.querySelectorAll('button')].find(b=>b.textContent==='CSV');expect(csv).toBeTruthy();
   await act(async()=>csv.click());expect(csvText).toContain('targetMin');expect(csvText).toContain('targetMax');expect(csvText).toContain('raw metadata');expect(csvText.split('\n').length).toBe(6);

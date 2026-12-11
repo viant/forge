@@ -1,3 +1,4 @@
+import StudioIcon from '../Icon.jsx';
 import React from 'react';
 import {Button,Checkbox,FormGroup,HTMLSelect,Tag} from '@blueprintjs/core';
 import './PreviewWorkbench.css';
@@ -17,7 +18,7 @@ export function PreviewWorkbench({spec={}}) {
  const width=spec.widths?.[values[spec.viewportField||'viewport']]||'100%';
  return <main className="forge-preview-workbench" data-forge-primitive="previewWorkbench">
   <header className="forge-preview-workbench__heading"><div><h1>{spec.title}</h1><p>{spec.description}</p></div>{spec.badge&&<Tag minimal intent="primary">{spec.badge}</Tag>}</header>
-  <section className="forge-preview-workbench__controls" aria-label="Preview controls">{(spec.controls||[]).map(control=><FormGroup key={control.id} label={control.label} labelFor={'preview-'+control.id}><HTMLSelect id={'preview-'+control.id} value={values[control.id]||''} onChange={event=>setValues(current=>({...current,[control.id]:event.target.value}))}>{(control.options||[]).map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</HTMLSelect></FormGroup>)}<Button icon="refresh" onClick={()=>setIteration(value=>value+1)}>{spec.resetLabel||'Reset preview'}</Button></section>
+  <section className="forge-preview-workbench__controls" aria-label="Preview controls">{(spec.controls||[]).map(control=><FormGroup key={control.id} label={control.label} labelFor={'preview-'+control.id}><HTMLSelect id={'preview-'+control.id} value={values[control.id]||''} onChange={event=>setValues(current=>({...current,[control.id]:event.target.value}))}>{(control.options||[]).map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</HTMLSelect></FormGroup>)}<Button icon={<StudioIcon name={"refresh"} className="bp6-icon"/>} onClick={()=>setIteration(value=>value+1)}>{spec.resetLabel||'Reset preview'}</Button></section>
   <div className="forge-preview-workbench__layout"><section className="forge-preview-workbench__stage" aria-label="Preview viewport"><iframe key={src} src={src} title={spec.iframeTitle||'Component preview'} style={{width}}/></section><aside className="forge-preview-workbench__notes"><h2>{spec.checklistTitle||'Review checklist'}</h2>{spec.checklistDescription&&<p>{spec.checklistDescription}</p>}{(spec.checklist||[]).map(item=><Checkbox key={item} label={item}/>)}{spec.note&&<p>{spec.note}</p>}</aside></div>
  </main>;
 }
