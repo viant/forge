@@ -3,6 +3,45 @@ import {createRoot} from 'react-dom/client';
 import {expect, it, vi} from 'vitest';
 import Chart, {resolveConditionalSeriesColor} from './Chart.jsx';
 import {buildExplicitReportBuilderChartContainer} from './dashboard/reportBuilderUtils.js';
+import {ForgeThemeProvider} from './ThemeBoundary.jsx';
+
+it('honors the existing horizontal stacking flag without changing source values or explicit label policy', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal('ResizeObserver', class {observe() {} disconnect() {}});
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(320);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({measureText: text => ({width: String(text).length * 7})});
+    const rows = [{category: 'Group A', one: 5.25, two: 2.5}, {category: 'Group B', one: 8, two: 3}];
+    const original = JSON.stringify(rows), host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const context = {signals: {collection: {value: rows}, control: {value: {}}, metrics: {value: {}}, windowForm: {value: {}}}};
+    const config = {dimensions: [{id: 'category', key: 'category'}], measures: [{id: 'one', key: 'one'}, {id: 'two', key: 'two'}]};
+    try {
+        for (const mode of ['light', 'dark']) for (const stacked of [true, false]) {
+            const container = buildExplicitReportBuilderChartContainer({id: 'horizontal-stacking'}, config, {}, {
+                appearance: 'document', type: 'horizontal_bar', xField: 'category', yFields: ['one', 'two'], stacked,
+                seriesOptions: {one: {dataLabels: 'always'}, two: {dataLabels: 'none'}},
+            });
+            container.chart.animation = false;
+            await act(async () => root.render(<ForgeThemeProvider componentSystem="shared" themeId="catalog-contrast" mode={mode}><Chart container={container} context={context} showControls={false}/></ForgeThemeProvider>));
+            const bar = series => host.querySelector(`.recharts-bar-rectangle [data-series-id="${series}"][data-category="Group A"]`);
+            const first = bar('one'), second = bar('two');
+            expect(first).toBeTruthy(); expect(second).toBeTruthy();
+            if (stacked) {
+                expect(Number(second.getAttribute('y'))).toBeCloseTo(Number(first.getAttribute('y')));
+                expect(Number(second.getAttribute('x'))).toBeCloseTo(Number(first.getAttribute('x')) + Number(first.getAttribute('width')));
+            } else {
+                expect(second.getAttribute('y')).not.toBe(first.getAttribute('y'));
+                expect(second.getAttribute('x')).toBe(first.getAttribute('x'));
+            }
+            expect(host.querySelectorAll('.recharts-label-list text')).toHaveLength(2);
+            expect(JSON.stringify(rows)).toBe(original);
+        }
+    } finally {
+        await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals();
+    }
+});
 
 it.each(['bar', 'horizontal_bar'])('identifies bars in %s charts by series and category without changing hover targets', async (type) => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;

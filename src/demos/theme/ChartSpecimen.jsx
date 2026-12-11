@@ -28,6 +28,16 @@ export const chartExamples = [
     {id:'heatmap-diverging',title:'Temperature deviation (invented)',rows:heatmapFixture.temperatureDeviation.rows,chartSpec:heatmapFixture.temperatureDeviation.chartSpec,config:{}},
     ...['line', 'bar', 'area', 'composed'].map(type => ({id: type, title: {line:'Line',bar:'Vertical bars',area:'Area',composed:'Mixed series'}[type], rows, chart: {type, ...(type === 'composed' ? {metricSelection:{primaryField:'first',secondaryField:'second',options:series.map((entry,index)=>({...entry,label:entry.name,type:index?'line':'bar'}))}} : {}), xAxis: {dataKey: 'date', tickFormat: 'MMM d', valueMode:'civil'}, series: {values: series.map((entry,index) => ({...entry, type: type === 'composed' ? (index ? 'line' : 'bar') : type}))}}})),
     ...['horizontal_bar', 'funnel_bar'].map(type => ({id: type, title: type === 'funnel_bar' ? 'Funnel comparison' : 'Horizontal comparison', rows: [{name:'A long category name that wraps without hiding its value',value:22000.75}, {name:'Second category',value:12500}, {name:'Third category',value:7000}], chart: {type, xAxis: {dataKey:'name'}, yAxis: {format:'currency2'}, series: {values: [{name:'Value',value:'value',type,format:'currency2'}]}}})),
+    ...[false, true].map(stacked => ({
+        id: stacked ? 'horizontal-stacked' : 'horizontal-dense',
+        title: stacked ? 'Additive horizontal stacks (invented)' : 'Dense grouped comparison (invented)',
+        rows: Array.from({length:10}, (_,index) => ({
+            category:`Group ${index+1}`, one:1200-index*65.25, two:850-index*40.5,
+            three:index===2?null:420+index*12.75, four:200+index*6.25, five:index===4?0:150-index*7.5,
+        })),
+        chart:{type:'horizontal_bar',stacked,animation:false,xAxis:{dataKey:'category',label:'Group'},yAxis:{format:'currency2'},
+            series:{values:['one','two','three','four','five'].map((value,index)=>({value,name:`Series ${index+1}`,type:'horizontal_bar'}))}},
+    })),
     ...['pie', 'donut'].map(type => ({id: type, title: type === 'pie' ? 'Pie' : 'Donut', rows: [{name:'Primary',value:55},{name:'Secondary',value:30},{name:'Other',value:15}], chart: {type, series: {nameKey:'name',valueKey:'value'}}})),
     {id:'stacked',title:'Stacked daily bars',rows,chart:{type:'bar',xAxis:{dataKey:'date',tickFormat:'MMM d',valueMode:'civil'},series:{values:series.map(entry=>({...entry,type:'bar',stackId:'total'}))}}},
     {id:'multiples',title:'Trends on a common scale',rows:rows.map((row,index)=>({...row,second:index===2?9:null,first:index===1?null:row.first})),chart:{type:'line',layout:'small-multiples',xAxis:{dataKey:'date',tickFormat:'MMM d',valueMode:'civil'},series:{values:series}}},
