@@ -13,6 +13,7 @@ import {anchoredPopoverProps} from '../../components/anchoredPopoverProps.js';
 import Button from '../../components/Button.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import RuntimeErrorPage from '../../components/RuntimeErrorPage.jsx';
+import AccessPage from '../../components/AccessPage.jsx';
 import Icon from '../../components/Icon.jsx';
 import Typography, {typographyProps} from '../../components/Typography.jsx';
 import SelectControl from '../../components/SelectControl.jsx';
@@ -723,6 +724,13 @@ export default function CatalogExample({spec,variant=spec.variants[0],state='Def
         onAction={()=>setCount(count+1)}
       />;
     }
+    if(id==='access-page')return <div className="catalog-runtime-error-frame"><AccessPage
+      brand={<Typography typeRole="heading">Workspace</Typography>}
+      title={variant==='Busy'?'Completing sign-in…':variant==='Error'?'Sign-in could not complete':'Sign in to your workspace'}
+      description="Sign in to continue where you left off."
+      busy={variant==='Busy'} note={variant==='Busy'?'Please wait while your session is checked.':undefined}
+      error={variant==='Error'?'Check your connection and try again.':undefined}
+      actionLabel={variant==='Busy'?undefined:'Sign in'} onAction={()=>setCount(count+1)}/></div>;
     if(id==='runtime-error-page'){
       const kind=variant==='Unavailable'?'unavailable'
         :variant==='Access denied'?'access-denied'

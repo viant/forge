@@ -1,0 +1,64 @@
+/* Shared geometry only. Brand assets and semantic appearance come from the host. */
+.forge-access-page {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-block-size: 100dvh;
+  color-scheme: light dark;
+  color: var(--forge-text, CanvasText);
+  background: var(--forge-canvas, Canvas);
+}
+
+.forge-access-page__brand { padding: var(--forge-spacing-8, 32px); }
+.forge-access-page__brand img { display: block; inline-size: 96px; block-size: auto; }
+.forge-access-page__stage {
+  box-sizing: border-box;
+  grid-row: 2;
+  display: grid;
+  place-items: center;
+  padding: var(--forge-spacing-6, 24px) var(--forge-spacing-8, 32px) var(--forge-spacing-24, 96px);
+}
+.forge-access-page__content { inline-size: 100%; max-inline-size: 380px; }
+.forge-access-page__content h1 { margin: 0; text-wrap: balance; }
+.forge-access-page__description {
+  margin: var(--forge-spacing-3, 12px) 0 0;
+  color: var(--forge-text-secondary, CanvasText);
+  text-wrap: pretty;
+}
+.forge-access-page__action {
+  display: flex;
+  margin-block-start: var(--forge-spacing-6, 24px);
+}
+.forge-access-page__action > :is(button, a) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  text-decoration: none;
+}
+.forge-access-page__note,
+.forge-access-page__detail {
+  margin: var(--forge-spacing-4, 16px) 0 0;
+  color: var(--forge-text-secondary, CanvasText);
+}
+.forge-access-page__detail {
+  overflow-wrap: anywhere;
+  padding-block-start: var(--forge-spacing-4, 16px);
+  border-block-start: 1px solid var(--forge-border-color, var(--app-border, GrayText));
+}
+.forge-access-page__icon {
+  display: flex;
+  align-items: center;
+  margin-block-end: var(--forge-spacing-5, 20px);
+  color: var(--forge-text-secondary, CanvasText);
+}
+.forge-access-page__icon .forge-icon { inline-size: 28px; block-size: 28px; }
+
+@media (max-width: 600px) {
+  .forge-access-page__brand { padding: var(--forge-spacing-6, 24px); }
+  .forge-access-page__stage {
+  box-sizing: border-box;
+    padding-inline: var(--forge-spacing-6, 24px);
+    padding-block-end: var(--forge-spacing-8, 32px);
+  }
+}

@@ -2480,3 +2480,29 @@ button variants and callbacks. Its action group wraps within the available host
 width rather than forcing horizontal page overflow. The heading can wrap long
 text independently. Pointer, keyboard focus and disabled state retain the
 owning Button contract; no theme chooses different available actions.
+
+
+## Access pages
+
+`AccessPage` from `forge/components` is the shared sign-in and entry-recovery
+layout. Mount it in the host’s existing application boundary or
+`ForgeThemeProvider`/`ForgeThemeBoundary`, so the shared typography roles receive
+the host’s startup values. It owns the responsive frame, title, description,
+busy/error feedback and primary action spacing. The host supplies `brand`, `title`, `description`, optional
+`note`/`error`/`busy`, and its existing `actionLabel`/`onAction`. Use the `action`
+slot for an existing native navigation link; keep its href and browser semantics.
+Optional children retain host-specific recovery controls. Brand artwork, font
+assets and semantic appearance values stay in the host's startup appearance.
+
+```jsx
+<AccessPage brand={<strong>Workspace</strong>} title="Sign in to your workspace"
+  description="Sign in to continue where you left off."
+  actionLabel="Sign in" onAction={beginExistingSignIn}/>
+```
+
+Busy and failed sign-in callbacks use the same page, with a status note or alert
+detail respectively. Full-page HTTP failures instead reuse `RuntimeErrorPage`
+(404, 401, 403, 500 and 503). Content-level empty results still use `EmptyState`.
+These shared presentations do not check identity, select providers, initiate
+requests, grant access, or choose routes. Existing legacy host entry screens
+remain outside this component until explicitly migrated.

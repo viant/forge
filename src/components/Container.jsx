@@ -4,7 +4,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {useSignals} from '@preact/signals-react/runtime';
 import {Card, Section} from '@blueprintjs/core';
 import ControlRenderer from './ControlRenderer.jsx';
-import {getContainerRenderer} from '../runtime/containerRendererRegistry.js';
+import {getContainerRendererRegistration} from '../runtime/containerRendererRegistry.js';
 import {useControlEvents} from "../hooks/index.js";
 import TablePanel from "./TablePanel.jsx";
 import EditableCollection from "./primitives/EditableCollection.jsx";
@@ -161,7 +161,7 @@ function ResolvedChildContainer({context, dataSourceRef, container, ...props}) {
     return <Container context={resolveChildContext(context, dataSourceRef)} container={container} {...props} />;
 }
 
-function ScopedChildContainer(props) {
+export function ScopedChildContainer(props) {
     if (props.dataSourceRef && !props.context?.metadata?.dataSource?.[props.dataSourceRef]) return null;
     return <MissingDataSourceBoundary metadata={props.context?.metadata} reference={props.dataSourceRef}>
         <ResolvedChildContainer {...props} />
@@ -486,7 +486,8 @@ const ContainerContent = ({context, container, isActive, suppressTitle = false, 
     // ------------------------------------------------------------------
     // Early exit: container used only for auto-fetch (no visual output)
     // ------------------------------------------------------------------
-    const InstalledContainerRenderer = getContainerRenderer(container?.kind);
+    const rendererRegistration = getContainerRendererRegistration(container?.kind);
+    const InstalledContainerRenderer = rendererRegistration?.renderer;
     const hasVisual =
         !!InstalledContainerRenderer || container?.kind === 'mcpApp' ||
         (visualItems?.length || 0) > 0 ||
@@ -690,16 +691,24 @@ const ContainerContent = ({context, container, isActive, suppressTitle = false, 
     };
 
     if (InstalledContainerRenderer) {
-        return <>
-            <InstalledContainerRenderer container={container} context={effectiveContext} isActive={isActive} />
-            {containerWantsFetcher && <DataSourceFetcher
-                key={`auto-fetcher-${container.id}-${dataSourceRef}`}
-                context={resolveChildContext(effectiveContext, dataSourceRef)}
-                selectFirst={container.selectFirst === true}
-                fetchData={container.fetchData === true}
-                fetchOnce={dataSourceFetchMode === 'once'}
-            />}
-        </>;
+        const rendered = <InstalledContainerRenderer container={container} context={effectiveContext} isActive={isActive}
+            dataSourceFetchMode={dataSourceFetchMode} dataSourceRef={dataSourceRef}/>;
+        const fetcher = containerWantsFetcher && <DataSourceFetcher
+            key={`auto-fetcher-${container.id}-${dataSourceRef}`}
+            context={resolveChildContext(effectiveContext, dataSourceRef)}
+            selectFirst={container.selectFirst === true}
+            fetchData={container.fetchData === true}
+            fetchOnce={dataSourceFetchMode === 'once'}
+        />;
+        if (rendererRegistration.nativeBoundaries) {
+            return <PermissionBoundary sizingMode={sizingMode} container={container} context={effectiveContext}>
+                <DataStateBoundary sizingMode={sizingMode} container={container} context={effectiveContext}>
+                    {rendered}
+                </DataStateBoundary>
+                {fetcher}
+            </PermissionBoundary>;
+        }
+        return <>{rendered}{fetcher}</>;
     }
     if (container?.kind === 'mcpApp') {
         return <div role="alert">MCP app renderer is unavailable in this host.</div>;
