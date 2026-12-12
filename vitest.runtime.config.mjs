@@ -67,6 +67,7 @@ export default defineConfig({
       'src/components/Chart.pieLabels.render.test.jsx',
       'src/components/Chart.donutCenter.render.test.jsx',
       'src/core/ui/controlActions.render.test.jsx',
+      'src/core/ui/ownedForm.render.test.jsx',
       'src/components/primitives/RelationDrill.render.test.jsx',
       'src/components/DataSource.projection.render.test.jsx',
       'src/components/DataSource.saveSynchronization.render.test.jsx',

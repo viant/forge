@@ -22,7 +22,7 @@ import ForgeButton from './Button.jsx';
 import Icon from './Icon.jsx';
 import FullScreenPattern from './patterns/FullScreenPattern.jsx';
 import {InlineDrawerFooterTarget, TableActionDrawerEditor, useTableActionDrawer} from './table/TableActionDrawer.jsx';
-import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter} from './table/ListPageDrawer.jsx';
+import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter, listPageDrawerSizes} from './table/ListPageDrawer.jsx';
 import {fullScreenFormErrors, fullScreenSectionErrorCount, withFullScreenErrors} from './fullScreenFormValidation.js';
 
 export function resolveViewDialogDataSourceContext(context, reference, selectionMode = '') {
@@ -714,7 +714,8 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         </TableActionDrawerEditor>;
         return <ListPageDrawer isOpen onClose={() => handleClose()} title={title} accessibleTitle={title}
             isCloseButtonShown={!closeDisabled} canEscapeKeyClose={!closeDisabled} canOutsideClickClose={!closeDisabled}
-            {...(dialog.properties?.drawerSize === 'wide' ? {size: 'min(560px, 100vw)'} : {})}
+            size={Object.hasOwn(listPageDrawerSizes, dialog.properties?.drawerSize)
+                ? listPageDrawerSizes[dialog.properties.drawerSize] : listPageDrawerSizes.compact}
             className={focusClassName} portalClassName={dialog.properties?.portalClassName}>
             {drawerContent}
         </ListPageDrawer>;

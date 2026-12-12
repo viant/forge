@@ -45,7 +45,7 @@ export function listRegisteredControlActions({windowId, dataSourceRef} = {}) {
   }
   return result;
 }
-export async function invokeRegisteredControlAction(params, action) {
+export async function invokeRegisteredControlAction(params, action, {trackCompletion} = {}) {
   const candidates=[...registrations.values()].filter(({meta})=>meta.windowId===params.windowId && (!params.controlId || meta.controlId===params.controlId)
     && (!params.dataSourceRef || meta.dataSourceRef===params.dataSourceRef)).map(entry=>({...entry,passive:entry.readProvider()})).filter(entry=>typeof entry.passive.actions?.[action]==='function');
   const visible=candidates.filter(entry=>entry.passive.visible===true);
@@ -75,6 +75,7 @@ export async function invokeRegisteredControlAction(params, action) {
       if(!observed.complete) {
         const state={status:'awaiting_interaction',kind:observed.kind,targetId:observed.targetId};operationStates.set(key,state);bump(meta.windowId);
         void completion.then(outcome=>{if(operationStates.get(key)!==state)return;operationStates.set(key,{...state,status:outcome.error?'failed':outcome.value?.status || 'handler_completed'});bump(meta.windowId);});
+        trackCompletion?.(completion);
         return {ok:true,controlId:meta.controlId,dataSourceRef:meta.dataSourceRef || null,action,status:'awaiting_interaction',pendingInteraction:{status:'awaiting_interaction',...observed}};
       }
       if(observed.error)throw observed.error;result=observed.value;
