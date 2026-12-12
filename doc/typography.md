@@ -2511,8 +2511,10 @@ remain outside this component until explicitly migrated.
 ## Shared dropdown navigation
 
 Forge's internal Select owner configures the installed Blueprint Select/QueryList;
-MenuField, SearchableDropdown, widget selectors, inline selectors, Calendar and
-catalog examples reuse it. MultiSelect uses the same navigation binding. Keep
+MenuField, SearchableDropdown, widget selectors, inline selectors and catalog
+examples reuse it. MultiSelect uses the same navigation binding. Calendar headers
+retain their existing native date-selection owner and selected-date opening
+contract. Keep
 native queries, option predicates, item equality, disabled behavior, creation
 callbacks, portals, refs and producer pagination in their existing owners.
 
