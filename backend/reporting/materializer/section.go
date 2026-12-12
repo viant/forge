@@ -220,7 +220,9 @@ func PlanInitialSection(raw json.RawMessage, requested string) *SectionPlan {
 			}
 		}
 	}
-	if len(selectedRefs) == 0 || len(selectedRefs) >= len(known) {
+	// A static section can be opened explicitly without reading any data.
+	// It cannot serve as the initial dataset snapshot of a complete run.
+	if len(selectedRefs) >= len(known) || (len(selectedRefs) == 0 && !seenSections[requested]) {
 		return nil
 	}
 	projectedBlocks := []map[string]interface{}{}
@@ -245,7 +247,7 @@ func PlanInitialSection(raw json.RawMessage, requested string) *SectionPlan {
 	projectedBlocks = append([]map[string]interface{}{tabCopy}, projectedBlocks...)
 	projectedIDs[name(tabs["id"])] = true
 	projectedDatasets := []map[string]interface{}{}
-	var datasetIDs []string
+	datasetIDs := make([]string, 0, len(selectedRefs))
 	for _, d := range datasets {
 		if id := name(d["id"]); selectedRefs[id] {
 			projectedDatasets = append(projectedDatasets, d)

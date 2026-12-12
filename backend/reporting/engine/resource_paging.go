@@ -291,8 +291,8 @@ func decodeReportDatasource(body []byte, target *dsproto.DataSource) error {
 // A viewer may move only the authored offset position; scope, projection, limits
 // and pinned inputs remain the responsibility of the admitted report plan.
 func applyReportDatasetOffset(descriptor *dsproto.DataSource, inputs map[string]interface{}, offset int) error {
-	if offset < 0 || offset >= maxResourceDatasetRows {
-		return fmt.Errorf("report offset exceeds row bound")
+	if offset < 0 {
+		return fmt.Errorf("report offset must be non-negative")
 	}
 	if descriptor == nil || descriptor.Backend == nil || descriptor.Paging == nil || !descriptor.Paging.Enabled || descriptor.Paging.Mode != "offset" || descriptor.Paging.Parameters == nil || descriptor.Paging.Parameters.Page == "" {
 		return fmt.Errorf("report dataset does not support authored offset paging")
@@ -305,5 +305,26 @@ func applyReportDatasetOffset(descriptor *dsproto.DataSource, inputs map[string]
 		return fmt.Errorf("report page inputs unavailable")
 	}
 	inputs[position] = offset
+	return nil
+}
+
+func validateSectionPageOffsets(raw json.RawMessage, offsets map[string]int) error {
+	var spec struct {
+		Datasets []struct {
+			ID string `json:"id"`
+		} `json:"datasets"`
+	}
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		return err
+	}
+	known := make(map[string]bool, len(spec.Datasets))
+	for _, dataset := range spec.Datasets {
+		known[dataset.ID] = true
+	}
+	for id, offset := range offsets {
+		if !known[id] || offset < 0 {
+			return fmt.Errorf("invalid report section page offset")
+		}
+	}
 	return nil
 }

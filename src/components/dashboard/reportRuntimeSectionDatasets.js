@@ -1,4 +1,5 @@
 import {buildRuntimeSections} from '../../reporting/reportSections.js';
+import {getReportBlockDatasetRefs} from '../../reporting/reportDatasetRefModel.js';
 const name = value => String(value || '').trim();
 const ids = value => Array.isArray(value) ? value.map(name).filter(Boolean) : [];
 
@@ -49,12 +50,50 @@ export function reportRuntimeSectionDatasets(document, reportSpec, requestedSect
   for(const id of ownedIds)visit(id);
   return complete?{sectionId:selectedId,datasetIds:[...selectedDatasets]}:null;
 }
-import {getReportBlockDatasetRefs} from '../../reporting/reportDatasetRefModel.js';
-
-
 // Navigation is metadata, independent of whether a dataset completed. Keep the
 // declared rail available when the existing execution state displays an error.
 export function reportRuntimeSectionNavigation(document) {
   return buildRuntimeSections(Array.isArray(document?.blocks) ? document.blocks : [])
     .map(section => ({id:section.id,label:section.navigationLabel}));
+}
+
+export function reportResourceSectionPlan(definition) {
+  if (definition?.metadata?.sectionSelection) return null;
+  const blocks = definition?.reportDocument?.blocks;
+  const builder = definition?.builderDefinition;
+  if (!Array.isArray(blocks) || !builder?.dataSourceRef) return null;
+  const tabs = blocks.filter(block => block.kind === 'tabGroupBlock');
+  if (tabs.length !== 1) return null;
+  const tab = tabs[0].content || tabs[0];
+  if (tab.includeUnlistedSections !== false || !Array.isArray(tab.sectionIds) || tab.sectionIds.length < 2) return null;
+  const sections = buildRuntimeSections(blocks);
+  const sources = new Map([
+    ['primary', builder.dataSourceRef],
+    ...(Array.isArray(builder.reportBuilder?.dataSources) ? builder.reportBuilder.dataSources : [])
+      .map(dataset => [dataset.id, dataset.dataSourceRef]),
+  ]);
+  if (sources.size < 2 || sections.length !== tab.sectionIds.length ||
+      sections.some(section => !section.ownedBlockIds.length || section.block?.runtime?.visibleWhen)) return null;
+  const pagedDatasets = new Map();
+  for (const section of sections) {
+    // A single authored table can consume a server page. Any neighboring data
+    // block may need a complete dataset, so keep complete fills for that section.
+    const [table] = section.items;
+    if (section.ownedBlockIds.length !== 1 || table?.kind !== 'tableBlock' ||
+        table.runtime?.requireCompleteDataset ||
+        (table.childBlockIds || table.content?.childBlockIds)?.length) continue;
+    const refs = getReportBlockDatasetRefs(table);
+    const datasetId = refs[0];
+    const source = definition.dataSources?.[sources.get(datasetId)];
+    if (refs.length === 1 && source?.paging?.enabled && source.paging.mode === 'offset'
+        && Number.isSafeInteger(source.paging.size) && source.paging.size > 0) {
+      pagedDatasets.set(section.id, {id:datasetId, size:source.paging.size});
+    }
+  }
+  return {
+    sectionIds: sections.map(section => section.id),
+    initialSectionId: sections.some(section => section.id === tab.defaultSectionId)
+      ? tab.defaultSectionId : sections[0].id,
+    pagedDatasets,
+  };
 }

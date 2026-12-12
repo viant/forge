@@ -41,7 +41,7 @@ func (c *ReportSpecCompiler) Compile(ctx context.Context, request *CompileReques
 	if err := json.Unmarshal(request.Document, &root); err != nil {
 		return nil, fmt.Errorf("invalid reporting compile document: %w", err)
 	}
-	if err := validateReportSpecRoot(root); err != nil {
+	if err := validateReportSpecRoot(root, false); err != nil {
 		return nil, err
 	}
 	if err := ValidateReportReferences(ctx, request.Document); err != nil {
@@ -58,7 +58,7 @@ func (c *ReportSpecCompiler) Compile(ctx context.Context, request *CompileReques
 	}, nil
 }
 
-func validateReportSpecRoot(root map[string]json.RawMessage) error {
+func validateReportSpecRoot(root map[string]json.RawMessage, allowStaticSection bool) error {
 	if err := requireCanonicalFields(root, "reportSpec", []string{
 		"version",
 		"kind",
@@ -102,7 +102,7 @@ func validateReportSpecRoot(root map[string]json.RawMessage) error {
 		return err
 	}
 	var datasets []json.RawMessage
-	if err := requireJSONArrayForKind(root["datasets"], "reportSpec", "datasets", false, &datasets); err != nil {
+	if err := requireJSONArrayForKind(root["datasets"], "reportSpec", "datasets", allowStaticSection, &datasets); err != nil {
 		return err
 	}
 	var blocks []json.RawMessage

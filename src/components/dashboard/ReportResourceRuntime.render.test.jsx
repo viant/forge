@@ -11,9 +11,11 @@ vi.mock('@blueprintjs/core', () => ({
     MenuItem: ({children,text,onClick,disabled,'aria-label':label}) => children?<div>{text}{children}</div>:<button onClick={onClick} disabled={disabled}>{label||text}</button>,
     HTMLSelect: props => <select {...props}/>,
 }));
-vi.mock('./ReportRuntime.jsx', () => ({default: ({reportRootRef,reportSpec,onChartMetricSelectionChange,sectionNavigation,selectedSectionId,onSectionChange,sectionLoading}) => <div ref={reportRootRef} data-forge-report-active-section="dashboard"><div data-report-runtime-block-id="metric">Visible KPI</div>
+vi.mock('./ReportRuntime.jsx', () => ({default: ({reportRootRef,reportSpec,reportFill,onChartMetricSelectionChange,sectionNavigation,selectedSectionId,onSectionChange,sectionLoading,datasetPages,onDatasetPageChange}) => <div ref={reportRootRef} data-forge-report-active-section="dashboard"><div data-report-runtime-block-id="metric">Visible KPI</div>
     {(sectionNavigation || (reportSpec.blocks || []).filter(block=>block.kind==='sectionBlock').map(block=>({id:block.id,label:block.title}))).map(section=><button key={section.id} onClick={()=>onSectionChange(section.id)}>{section.label}</button>)}
     {sectionLoading ? <p>Loading section…</p> : <output data-selected-section={selectedSectionId}>{reportSpec.title}</output>}
+    {Object.entries(datasetPages || {}).map(([datasetId,page]) => <button key={datasetId} onClick={()=>onDatasetPageChange({datasetId,offset:10025})}>Evidence offset {page.offset}</button>)}
+    {Object.keys(datasetPages || {}).length > 0 && <span>{reportFill.datasets[0].rows[0].name}</span>}
     {onChartMetricSelectionChange&&<button onClick={()=>onChartMetricSelectionChange({blockId:'trend',selection:{primaryField:'count',secondaryField:'rate'}})}>Choose metrics</button>}</div>}));
 vi.mock('./ReportPrintPreview.jsx', () => ({default: ({loading}) => <aside>{loading?'Preparing print preview':'Print'}</aside>}));
 import ReportResourceRuntime from './ReportResourceRuntime.jsx';
@@ -42,7 +44,7 @@ async function mount(runReport, parameters={}, storeServices={}, onViewStateChan
     const host=document.createElement('div'), root=createRoot(host);
     const handlers={reportStore:{runReport,...storeServices}, reportRuns:{capabilities:{browserSnapshots:false},begin:vi.fn(),complete:vi.fn()},dataSource:{fetchCollection:vi.fn()}};
     const render = async (changes={}) => {parameters={...parameters,...changes};await act(async()=>root.render(
-        <StrictMode><ReportResourceRuntime onViewStateChange={onViewStateChange} container={{parameters:{reportResource:pin,reportCapabilities:{run:true},...parameters}}} context={{handlers,...actionContext}}/></StrictMode>));};
+        <StrictMode><ReportResourceRuntime reportDefinition={parameters.reportDefinition} onViewStateChange={onViewStateChange} container={{parameters:{reportResource:pin,reportCapabilities:{run:true},...parameters}}} context={{handlers,...actionContext}}/></StrictMode>));};
     await render();
     return {host,handlers,render,close:()=>act(async()=>root.unmount())};
 }
@@ -311,6 +313,47 @@ it('shows real datasource progress on the shared StrictMode execution and discar
 });
 
 const sectionSnapshot = () => ({kind:'reportSectionReady',resource:pin,sectionId:'overview',sections:[{id:'overview',label:'Overview'},{id:'detail',label:'Detail'}],reportSpec:{title:'Initial section',datasets:[{id:'sample'}],blocks:[{id:'overview',kind:'sectionBlock',blockIds:['sampleTable']},{id:'sampleTable',kind:'tableBlock',datasetRef:'sample'}]},reportFill:{datasets:[{id:'sample',rows:[{amount:10}]}],blocks:[]}});
+
+it('runs only the active section and replaces one evidence page even past ten thousand rows',async()=>{
+    const blocks=[
+        {id:'tabs',kind:'tabGroupBlock',sectionIds:['overview','evidence'],defaultSectionId:'overview',includeUnlistedSections:false},
+        {id:'overview',kind:'sectionBlock',title:'Overview',blockIds:['metric']},
+        {id:'metric',kind:'kpiBlock',datasetRef:'summary'},
+        {id:'evidence',kind:'sectionBlock',title:'Evidence',blockIds:['records']},
+        {id:'records',kind:'tableBlock',datasetRef:'primary'},
+    ];
+    const sectionDefinition={
+        reportDocument:{blocks},
+        builderDefinition:{dataSourceRef:'rows',reportBuilder:{dataSources:[{id:'summary',dataSourceRef:'rows'}]}},
+        dataSources:{rows:{paging:{enabled:true,mode:'offset',size:25}}},
+    };
+    const sections=[{id:'overview',label:'Overview'},{id:'evidence',label:'Evidence'}];
+    const run=vi.fn(async request=>{
+        const evidence=request.sectionId==='evidence';
+        const id=evidence?'primary':'summary';
+        const offset=request.datasetPageOffsets?.[id] ?? 0;
+        return {resource:pin,sections,reportSpec:{title:evidence?'Evidence page':'Overview totals',blocks},
+            reportFill:{datasets:[{id,rows:[{name:`Record at offset ${offset}`}]}]}};
+    });
+    const view=await mount(run,{reportDefinition:sectionDefinition,executeOnOpen:true});
+    try {
+        expect(run).toHaveBeenCalledTimes(1);
+        expect(run.mock.calls[0][0]).toMatchObject({sectionId:'overview',fillOnly:true,datasetPageOffsets:{primary:0}});
+        expect(run.mock.calls[0][0]).not.toHaveProperty('datasetFetchMode');
+        await act(async()=>button(view,'Evidence').click());
+        expect(run.mock.calls[1][0]).toMatchObject({
+            sectionId:'evidence',fillOnly:true,datasetPageOffsets:{primary:0},
+        });
+        expect(view.host.textContent).toContain('Record at offset 0');
+        await act(async()=>button(view,'Evidence offset 0').click());
+        expect(run.mock.calls[2][0]).toMatchObject({sectionId:'evidence',datasetPageOffsets:{primary:10025}});
+        expect(view.host.textContent).toContain('Record at offset 10025');
+        expect(view.host.textContent).not.toContain('Record at offset 0');
+        await act(async()=>button(view,'Overview').click());
+        expect(run.mock.calls[3][0].datasetPageOffsets).toEqual({primary:0});
+        expect(view.host.textContent).not.toContain('Record at offset 10025');
+    } finally {await view.close();}
+});
 
 it('shows one ready section while pending tab clicks stay within the same StrictMode request',async()=>{
     const pending=deferred(),run=vi.fn(()=>pending.promise);

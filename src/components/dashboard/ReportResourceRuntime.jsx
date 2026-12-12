@@ -2,7 +2,7 @@ import StudioIcon from '../Icon.jsx';
 import {readVisibleReport} from "../../core/ui/reportVisible.js";
 import NativeControlTarget from "../../runtime/NativeControlTarget.jsx";
 import {registerReportWindowActions} from "../../core/ui/reportActions.js";
-import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from "react";
+import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {Callout, Spinner} from "@blueprintjs/core";
 import Button from '../Button.jsx';
 import Typography from '../Typography.jsx';
@@ -15,6 +15,7 @@ import {useReportOutput} from "./useReportOutput.js";
 import {freshReportActionPin, sameReportActionIdentity, ReportMetadataRefreshError} from "./reportResourceFreshness.js";
 import {buildReportResourceRunRequest, hostedReportResource, hostedReportParameters, validateReportResourceRunResult, reportResourceFailureMessage} from "./reportBuilderResourceLifecycle.js";
 import {exportSelectedReport, reportResourceControls} from "./reportResourceExport.js";
+import {reportResourceSectionPlan} from "./reportRuntimeSectionDatasets.js";
 
 export function reportExecutionProgressMessage(value) {
     if (value?.kind !== "reportExecution" || !Number.isInteger(value.total) || value.total < 1
@@ -38,15 +39,20 @@ export function validateReportSectionSnapshot(value, expected, choices = {}) {
         || value.reportSpec.datasets.some(dataset => !value.reportFill.datasets.some(fill => fill.id === dataset.id))) {
         throw new Error("Invalid report section snapshot.");
     }
-    const selected = Object.fromEntries(Object.entries(choices || {}).filter(([id]) => value.reportSpec.blocks.some(block => block.id === id)));
-    validateReportResourceRunResult(value, expected, selected, {fillOnly:true});
+    validateReportResourceRunResult(value, expected, sectionMetricSelections(value, choices), {fillOnly:true});
     return value;
 }
 
-export default function ReportResourceRuntime({container, context, onViewStateChange, filters, onOpenFilters}) {
+function sectionMetricSelections(result, choices) {
+    const blocks = result?.reportSpec?.blocks || [];
+    return Object.fromEntries(Object.entries(choices || {}).filter(([id]) => blocks.some(block => block.id === id)));
+}
+
+export default function ReportResourceRuntime({container, context, onViewStateChange, filters, onOpenFilters, reportDefinition}) {
     const rendererRoot = useRef(null);
     const pin = hostedReportResource(container);
     const parameters = hostedReportParameters(container);
+    const sectionPlan = useMemo(() => reportResourceSectionPlan(reportDefinition), [reportDefinition]);
     const canRun = parameters.reportCapabilities?.run === true || parameters.reportCapabilities?.runRange === true;
     const canExport = parameters.reportCapabilities?.export === true;
     const canSelectMetrics = parameters.reportCapabilities?.chartMetricSelection === true;
@@ -111,23 +117,36 @@ export default function ReportResourceRuntime({container, context, onViewStateCh
     };
     const runReport = services.reportStore?.runReport;
     const executeOnOpen = parameters.executeOnOpen === true;
-    const run = useCallback(async () => {
+    const run = useCallback(async ({sectionId: requestedSectionId, pageOffset = 0, retainResult = false} = {}) => {
         completion.current?.finish({status:'superseded',error:'Report execution was superseded.'});
         const current = ++generation.current;
         let finish;
         const promise = new Promise(resolve => {finish=resolve;});
         completion.current = {generation:current,promise,finish};
         if (!canSelectMetrics) setMetricState(null);
-        setRunResult(null); setSectionSnapshot(null); setMetadataRefreshing(false); setError(""); setProgress("Running the selected report revision.");
+        if (!retainResult) setRunResult(null);
+        setSectionSnapshot(null); setMetadataRefreshing(false); setError(""); setProgress("Running the selected report revision.");
         try {
             if (!canRun || typeof runReport !== "function") throw new Error("Report execution is unavailable.");
+            const preferredSection = requestedSectionId || selectedSection.current;
+            const sectionId = sectionPlan?.sectionIds.includes(preferredSection) ? preferredSection : sectionPlan?.initialSectionId;
+            const pagedDataset = sectionPlan?.pagedDatasets.get(sectionId);
+            const datasetPageOffsets = sectionId && sectionPlan.pagedDatasets.size > 0
+                ? Object.fromEntries([...sectionPlan.pagedDatasets.values()].map(({id}) => [id, id === pagedDataset?.id ? pageOffset : 0]))
+                : null;
+            const invocationIdentity = JSON.stringify([identity, sectionId, pageOffset]);
             // StrictMode may replay the opening effect. Share only a pending request
             // for this exact authority/parameter identity; manual reruns after it
             // settles must execute again.
             let pending = pendingRun.current;
-            if (!pending || pending.identity !== identity || pending.runReport !== runReport || pending.getReport !== getReport) {
-                const request = {...buildReportResourceRunRequest(currentMetadata.current.pin, runParameters), fillOnly:true, ...(selectedSection.current ? {prioritySectionId:selectedSection.current} : {})};
-                pending = {identity, runReport, getReport, request, progress:"", listener:null, snapshot:null, updateListener:null, done:false};
+            if (!pending || pending.identity !== invocationIdentity || pending.runReport !== runReport || pending.getReport !== getReport) {
+                const request = {
+                    ...buildReportResourceRunRequest(currentMetadata.current.pin, runParameters),
+                    fillOnly: true,
+                    ...(sectionId ? {sectionId} : preferredSection ? {prioritySectionId:preferredSection} : {}),
+                    ...(datasetPageOffsets ? {datasetPageOffsets} : {}),
+                };
+                pending = {identity:invocationIdentity, runReport, getReport, request, progress:"", listener:null, snapshot:null, updateListener:null, done:false};
                 pending.promise = Promise.resolve().then(async () => {
                     const refreshed = await actionPin(request.resolvedResource,{isCurrent:()=>pending.isCurrent?.()===true,onRefresh:()=>{
                         pending.progress="Refreshing report details.";pending.listener?.(pending.progress);
@@ -148,7 +167,17 @@ export default function ReportResourceRuntime({container, context, onViewStateCh
                         pending.updateListener?.(pending.snapshot);
                     }});
                 })
-                    .then(value => value == null && !pending.isCurrent?.() ? null : validateReportResourceRunResult(value, pending.request.resolvedResource, pending.request.chartMetricSelections, {fillOnly:true}))
+                    .then(value => {
+                        if (value == null && !pending.isCurrent?.()) return null;
+                        if (sectionId && (!value?.sections?.some(section => section.id === sectionId) ||
+                            !value.reportSpec?.blocks?.some(block => block.kind === "sectionBlock" && block.id === sectionId))) {
+                            throw new Error("The report service did not return the selected section.");
+                        }
+                        const choices = sectionId
+                            ? sectionMetricSelections(value, pending.request.chartMetricSelections)
+                            : pending.request.chartMetricSelections;
+                        return validateReportResourceRunResult(value, pending.request.resolvedResource, choices, {fillOnly:true});
+                    })
                     .finally(() => {
                         pending.done = true; pending.listener = null; pending.updateListener = null;
                         if (pendingRun.current === pending) pendingRun.current = null;
@@ -165,10 +194,14 @@ export default function ReportResourceRuntime({container, context, onViewStateCh
             if (pending.progress) pending.listener(pending.progress);
             if (pending.snapshot) pending.updateListener(pending.snapshot);
             const value = await pending.promise;
-            if (current === generation.current) {setSectionSnapshot(null);setRunResult({result:value, request:pending.request, version:current});}
+            if (current === generation.current) {
+                if (sectionId) changeSection(sectionId);
+                setSectionSnapshot(null);
+                setRunResult({result:value, request:pending.request, version:current});
+            }
         } catch (failure) {if (current === generation.current) {completion.current.failure=failure;setSectionSnapshot(null);setError(failure instanceof ReportMetadataRefreshError ? failure.message : reportResourceFailureMessage(failure));}}
         finally {if (current === generation.current) setProgress("");}
-    }, [identity, canRun, runReport, canSelectMetrics, actionPin, getReport]);
+    }, [identity, canRun, runReport, canSelectMetrics, actionPin, getReport, sectionPlan]);
     useEffect(() => {
         ++generation.current;
         setRunResult(null); setSectionSnapshot(null); setMetadataRefreshing(false); setError(""); setProgress("");
@@ -239,7 +272,24 @@ export default function ReportResourceRuntime({container, context, onViewStateCh
                 ? {...snapshot,ok:false,...(completion.current?.failure?.name === 'AbortError' ? {status:'cancelled'} : {})} : snapshot;
         }});
     },[onViewStateChange,windowId,identity,displayedTitle,displayedStatus,displayedSection,canRun,runReport,error,progress,runResult,context?.windowState?.windowForm,controls.exportDisabled,output.busy]);
-    const tables=parameters.reportCapabilities?.tableBlockSelection===true?result?.reportSpec?.blocks?.filter(block=>block.kind==='tableBlock'):undefined;
+    const tableBlocks = sectionPlan ? reportDefinition.reportDocument.blocks : result?.reportSpec?.blocks;
+    const tables=parameters.reportCapabilities?.tableBlockSelection===true?tableBlocks?.filter(block=>block.kind==='tableBlock'):undefined;
+    const pendingSection = !!sectionPlan && !!runResult && selectedSectionId !== runResult.request.sectionId;
+    const pages = runResult?.request.datasetPageOffsets;
+    const renderedPage = sectionPlan?.pagedDatasets.get(runResult?.request.sectionId);
+    const pageState = pages && renderedPage && {
+        [renderedPage.id]: {offset:pages[renderedPage.id], pageSize:renderedPage.size, loading:!!progress},
+    };
+    const selectSection = id => {
+        if (id === selectedSection.current) return;
+        changeSection(id);
+        if (sectionPlan?.sectionIds.includes(id)) void run({sectionId:id, retainResult:true});
+    };
+    const selectPage = ({datasetId, offset}) => {
+        const sectionId = selectedSection.current;
+        if (!progress && sectionPlan?.pagedDatasets.get(sectionId)?.id === datasetId
+            && Number.isSafeInteger(offset) && offset >= 0) void run({sectionId, pageOffset:offset, retainResult:true});
+    };
     return <section className="forge-report-resource">
         <Typography as="h2" typeRole="title" className="forge-report-resource__title">{result?.reportSpec?.title || parameters.reportTitle || "Selected report"}</Typography>
         <div style={{display:"flex", gap:8, flexWrap:"wrap"}}>
@@ -251,11 +301,15 @@ export default function ReportResourceRuntime({container, context, onViewStateCh
         {unexportedMetricSelection && <Callout>Chart selections cannot be exported from this preview. Run the report again to restore its saved chart choices.</Callout>}
         {progress && <div className="forge-report-resource__loading" role="status" aria-live="polite" aria-label="Report progress">{!result&&<Typography as="p" typeRole="section">Preparing report</Typography>}<Typography as="p" typeRole="small">{progress}</Typography>{!result && <div className="forge-report-resource__skeleton" aria-hidden="true"><div className="forge-report-resource__skeleton-metrics">{[0,1,2,3].map(id=><div key={id}><SoftSkeleton lines={1}/><SoftBlock height={24}/></div>)}</div><SoftSkeleton lines={1}/><SoftBlock height={240}/></div>}</div>}
         {metadataRefreshing && <Callout role="status" aria-live="polite" data-forge-status="info" icon={<Spinner size={18}/>}>Refreshing report details.</Callout>}
-        {error && <Callout intent="danger" title="Report unavailable" icon={<StudioIcon name="lucide:circle-alert" className="bp6-icon"/>}>{error}</Callout>}
+        {error && !pendingSection && <Callout intent="danger" title="Report unavailable" icon={<StudioIcon name="lucide:circle-alert" className="bp6-icon"/>}>{error}</Callout>}
         {result && !output.printModel && output.busy!=='print' && <ReportRuntime reportRootRef={rendererRoot} reportSpec={result.reportSpec} reportDocument={{viewer:{appearance:'document',allowChartTableSwitch:true}}} reportFill={result.reportFill} presentationMode="report" suppressFilterBarBlocks={!!filters} onChartMetricSelectionChange={changeMetrics}
-            selectedSectionId={selectedSectionId} onSectionChange={changeSection} onActiveSectionChange={setVisibleSectionId}
-            sectionNavigation={sectionSnapshot?.sections || null}
-            sectionLoading={!!sectionSnapshot && selectedSectionId !== sectionSnapshot.sectionId}/>}
+            selectedSectionId={selectedSectionId} onSectionChange={selectSection} onActiveSectionChange={setVisibleSectionId}
+            sectionNavigation={result.sections || null}
+            sectionLoading={!!sectionSnapshot && selectedSectionId !== sectionSnapshot.sectionId || pendingSection && !!progress}
+            sectionError={pendingSection ? error : ""}
+            onSectionRetry={pendingSection ? () => run({sectionId:selectedSectionId, retainResult:true}) : undefined}
+            datasetPages={pageState}
+            onDatasetPageChange={pageState ? selectPage : undefined}/>}
         {(output.printModel||output.busy==='print') && <ReportPrintPreview reportPrint={output.printModel} loading={output.busy==='print'}/>}
     </section>;
 }

@@ -38,7 +38,7 @@ func TestResourceFetchModeKeepsPreviewPageAndCompletesExport(t *testing.T) {
 		if err != nil || limit != batchSize {
 			t.Fatalf("unexpected transport page size: %v %v", args["limit"], err)
 		}
-		if offset != 0 && offset != 2 {
+		if offset != 0 && offset != 2 && offset != 10025 {
 			t.Fatal("unexpected continuation", offset)
 		}
 		if offset == 2 && revokeOnLastPage {
@@ -47,6 +47,9 @@ func TestResourceFetchModeKeepsPreviewPageAndCompletesExport(t *testing.T) {
 		rows := `[["row-0"],["row-1"]]`
 		if offset == 2 {
 			rows = `[["row-2"]]`
+		}
+		if offset == 10025 {
+			rows = `[["row-10025"]]`
 		}
 		if limit == 3 {
 			rows = `[["row-0"],["row-1"],["row-2"]]`
@@ -88,6 +91,15 @@ func TestResourceFetchModeKeepsPreviewPageAndCompletesExport(t *testing.T) {
 	}
 	if calls != 1 || len(nextPage.Datasets["primary"].Rows) != 1 || nextPage.Datasets["primary"].Rows[0]["name"] != "row-2" {
 		t.Fatal("wrong next page")
+	}
+	calls = 0
+	deepPage, err := service.ExecuteResource(t.Context(), &ExecuteResourceRequest{
+		Resource: &identity.ResourceRef{URI: uri.String()}, DatasetFetchMode: DatasetFetchPage,
+		DatasetPageOffsets: map[string]int{"primary": 10025},
+	})
+	if err != nil || calls != 1 || len(deepPage.Datasets["primary"].Rows) != 1 ||
+		deepPage.Datasets["primary"].Rows[0]["name"] != "row-10025" {
+		t.Fatalf("a deep page must still fetch only that page: calls=%d err=%v", calls, err)
 	}
 	for _, request := range []*ExecuteResourceRequest{
 		{DatasetFetchMode: DatasetFetchPage, DatasetPageOffsets: map[string]int{"unknown": 2}},
@@ -155,5 +167,99 @@ func TestResourceFetchModeKeepsPreviewPageAndCompletesExport(t *testing.T) {
 	revokeOnLastPage = true
 	if out, err := service.ExecuteResource(context.Background(), &ExecuteResourceRequest{Resource: &identity.ResourceRef{URI: uri.String()}, DatasetFetchMode: DatasetFetchComplete}); err == nil || out != nil {
 		t.Fatal("export escaped revocation on final page")
+	}
+}
+
+func TestSectionFillPagesEvidenceAndCompletesOverview(t *testing.T) {
+	raw := json.RawMessage(`{
+	  "schemaVersion":1,"reportDocument":{"title":"Sectioned evidence"},
+	  "reportSpec":{
+	    "version":1,"kind":"reportSpec","title":"Sectioned evidence",
+	    "source":{"kind":"report","containerId":"owned","stateKey":"owned","dataSourceRef":"rows"},
+	    "parameters":{"viewMode":"table","groupBy":"","pageSize":25,"orderField":"","orderDir":"asc"},
+	    "layoutIntent":{"kind":"stack","resultPanePosition":"bottom","blockOrder":["tabs","overview","metric","evidence","table","definitions","note"]},
+	    "refinements":[],"calculatedFields":[],
+	    "datasets":[
+	      {"id":"primary","dataSourceRef":"rows","resultContract":{"shape":"tabular","rowPath":"rows.0","hasMorePath":"rows.0.hasMore"},"request":{"limit":500,"offset":0,"filters":{"scope":"owned","grain":"detail"}}},
+	      {"id":"summary","dataSourceRef":"rows","resultContract":{"shape":"tabular","rowPath":"rows.0","hasMorePath":"rows.0.hasMore"},"request":{"limit":1,"offset":0,"filters":{"scope":"owned","grain":"summary"}}}
+	    ],
+	    "blocks":[
+	      {"id":"tabs","kind":"tabGroupBlock","sectionIds":["overview","evidence","definitions"],"defaultSectionId":"overview","includeUnlistedSections":false},
+	      {"id":"overview","kind":"sectionBlock","title":"Overview","blockIds":["metric"]},
+	      {"id":"metric","kind":"kpiBlock","datasetRef":"summary","title":"Count","valueField":"amount"},
+	      {"id":"evidence","kind":"sectionBlock","title":"Evidence","blockIds":["table"]},
+	      {"id":"table","kind":"tableBlock","datasetRef":"primary","title":"Details","columns":[{"key":"amount","label":"Amount"}]},
+	      {"id":"definitions","kind":"sectionBlock","title":"Definitions","blockIds":["note"]},
+	      {"id":"note","kind":"markdownBlock","markdown":"Scope notes"}
+	    ]
+	  },
+	  "dataSources":{"rows":{
+	    "id":"rows","cardinality":"collection","selectors":{"data":"data.0","dataInfo":"data.0"},
+	    "paging":{"enabled":true,"mode":"offset","size":25,"parameters":{"page":"offset","size":"limit"},"dataInfoSelectors":{"hasMore":"hasMore"}},
+	    "backend":{"kind":"mcp_tool","service":"owned","method":"read"}
+	  }}
+	}`)
+	uri, err := identity.ParseResourceURI("report://example/sectioned-evidence")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := &identity.ResourceResolver{
+		Source: &identity.LocalResource{URI: uri, Load: func(context.Context) (json.RawMessage, error) { return raw, nil }},
+		Policy: reportPolicyFunc(func(_ context.Context, _ identity.ResourceRef, candidates []identity.ResourceCandidate) (identity.ResourceDecision, error) {
+			return identity.ResourceDecision{Candidate: candidates[0], AuthorityBinding: "owned-account", ValidUntil: time.Now().Add(time.Minute)}, nil
+		}),
+	}
+	service := New(Options{Compiler: NewReportSpecCompiler(time.Now), ResourceResolver: func(context.Context, string) (*identity.ResourceResolver, error) { return resolver, nil }})
+	type call struct {
+		grain  string
+		offset int64
+	}
+	var calls []call
+	service.SetResourceDatasetExecutor(NewResourceDatasetExecutor(reportFixtureTransport(func(_ context.Context, method string, args map[string]interface{}) (string, error) {
+		filters := args["filters"].(map[string]interface{})
+		offset, err := reportPagingInteger(args["offset"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		limit, err := reportPagingInteger(args["limit"])
+		if err != nil || limit != 25 || method != "owned:read" || filters["scope"] != "owned" {
+			t.Fatalf("unexpected transport request: %#v", args)
+		}
+		grain := filters["grain"].(string)
+		calls = append(calls, call{grain, offset})
+		if grain == "detail" && offset != 10025 {
+			t.Fatalf("unexpected complete evidence fetch at offset %d", offset)
+		}
+		more := grain == "detail" || offset == 0
+		return fmt.Sprintf(`{"data":[{"columns":[{"name":"amount"}],"rows":[[1]],"hasMore":%t}]}`, more), nil
+	}), service.AuthorizeResourceDataset))
+
+	for _, scenario := range []struct {
+		section string
+		offset  int
+		calls   []call
+	}{
+		{"overview", 0, []call{{"summary", 0}, {"summary", 1}}},
+		{"evidence", 10025, []call{{"detail", 10025}}},
+		{"definitions", 0, nil},
+	} {
+		t.Run(scenario.section, func(t *testing.T) {
+			calls = nil
+			result, err := service.ExecuteResource(t.Context(), &ExecuteResourceRequest{
+				Resource: &identity.ResourceRef{URI: uri.String()}, FillOnly: true, SectionID: scenario.section,
+				DatasetPageOffsets: map[string]int{"primary": scenario.offset},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Sections) != 3 || len(calls) != len(scenario.calls) {
+				t.Fatalf("unexpected navigation or fetches: sections=%v calls=%v", result.Sections, calls)
+			}
+			for i, want := range scenario.calls {
+				if calls[i] != want {
+					t.Fatalf("call %d: got %+v, want %+v", i, calls[i], want)
+				}
+			}
+		})
 	}
 }

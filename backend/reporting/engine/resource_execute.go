@@ -37,6 +37,8 @@ type ExecuteResourceRequest struct {
 	PrioritySectionID string `json:"prioritySectionId,omitempty"`
 	// SectionID selects one complete section for an interactive fill.
 	SectionID string `json:"sectionId,omitempty"`
+	// Section fills can request a single page for individual datasets with
+	// DatasetPageOffsets, while the section's other datasets remain complete.
 	// DatasetFetchMode defaults to complete for backward compatibility. Page
 	// returns one producer page and preserves its completeness metadata; complete
 	// follows only the continuation contract declared by the approved datasource.
@@ -362,8 +364,16 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 	} else if sectionID != "" && (!request.FillOnly || request.TableBlockID != nil) {
 		return nil, fmt.Errorf("section selection requires an interactive report fill")
 	}
+	sectionPages := sectionID != "" && len(request.DatasetPageOffsets) > 0 && request.DatasetFetchMode == ""
 	var navigation []materializer.SectionNavigation
 	if sectionID != "" {
+		if sectionPages {
+			// A viewer can request offsets for authored tables shared across
+			// sections. Validate them before projecting this section's closure.
+			if err := validateSectionPageOffsets(executionSpec, request.DatasetPageOffsets); err != nil {
+				return nil, err
+			}
+		}
 		plan, err := exactSectionPlan(executionSpec, sectionID)
 		if err != nil {
 			return nil, err
@@ -386,7 +396,7 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 			}
 		}
 	}
-	if decodeSpec(executionSpec, &spec) != nil || len(spec.Datasets) == 0 {
+	if decodeSpec(executionSpec, &spec) != nil || (len(spec.Datasets) == 0 && sectionID == "") {
 		return nil, fmt.Errorf("report has no executable datasets")
 	}
 	declarations, err := reportParameterDeclarations(envelope.BuilderDefinition)
@@ -405,7 +415,7 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 
 	pageSorts := map[string]string{}
 	consumedSorts := map[string]string{}
-	if request.DatasetFetchMode == DatasetFetchPage {
+	if request.DatasetFetchMode == DatasetFetchPage || sectionPages {
 		pageSorts, err = reportDatasetSorts(executionSpec, presentationsForRequest)
 		if err != nil {
 			return nil, err
@@ -435,6 +445,7 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 		args           map[string]interface{}
 		resultContract json.RawMessage
 		progress       datasetProgress
+		page           bool
 	}
 	plans := make([]plannedDataset, 0, len(spec.Datasets))
 	progressTabs := reportProgressTabs(executionSpec)
@@ -452,7 +463,7 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 			selected[id] = true
 		}
 	}
-	if len(request.DatasetPageOffsets) > 32 || len(request.DatasetPageOffsets) > 0 && request.DatasetFetchMode != DatasetFetchPage {
+	if len(request.DatasetPageOffsets) > 32 || len(request.DatasetPageOffsets) > 0 && request.DatasetFetchMode != DatasetFetchPage && !sectionPages {
 		return nil, fmt.Errorf("dataset offsets require bounded page execution")
 	}
 	var specRoot map[string]json.RawMessage
@@ -471,6 +482,8 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 		if len(descriptorRaw) == 0 || decodeReportDatasource(descriptorRaw, descriptor) != nil || descriptor.ID != dataset.DataSourceRef || descriptor.Backend == nil {
 			return nil, identity.ErrResourceDenied
 		}
+		offset, hasOffset := request.DatasetPageOffsets[dataset.ID]
+		page := request.DatasetFetchMode == DatasetFetchPage || sectionPages && hasOffset
 		args, err := cloneReportDatasetArguments(dataset.Request, descriptor)
 		if err == nil {
 			args, err = bindScopedReportDatasetParameters(args, datasetParameters, declarations, providedParameters, dataset.Scope)
@@ -478,7 +491,7 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 		if err != nil {
 			return nil, err
 		}
-		if order, ok := pageSorts[dataset.ID]; ok {
+		if order, ok := pageSorts[dataset.ID]; ok && page {
 			if selected == nil || selected[dataset.ID] {
 				if err := applyReportDatasetSort(descriptor, args, order); err != nil {
 					return nil, err
@@ -490,18 +503,19 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 		if err != nil {
 			return nil, err
 		}
-		if request.DatasetFetchMode != DatasetFetchPage && explicitReportPaging(descriptor) && descriptor.Paging.Size > 0 && descriptor.Paging.Parameters != nil && descriptor.Paging.Parameters.Size != "" {
+		if (!page || sectionID != "") &&
+			explicitReportPaging(descriptor) && descriptor.Paging.Size > 0 && descriptor.Paging.Parameters != nil && descriptor.Paging.Parameters.Size != "" {
 			if descriptor.Paging.Size > maxResourceDatasetRows {
-				return nil, fmt.Errorf("complete report page size exceeds row bound")
+				return nil, fmt.Errorf("report page size exceeds row bound")
 			}
-			// Complete aggregation uses the authored transport batch size. The
-			// preview's page limit and every non-paging input remain unchanged.
+			// Section viewers and complete aggregation use the authored page
+			// size. Other previews retain their existing requested page size.
 			parameter := descriptor.Paging.Parameters.Size
 			if _, pinned := descriptor.Backend.Pinned[parameter]; !pinned {
 				args[parameter] = descriptor.Paging.Size
 			}
 		}
-		if offset, ok := request.DatasetPageOffsets[dataset.ID]; ok {
+		if hasOffset {
 			if selected != nil && !selected[dataset.ID] {
 				return nil, identity.ErrResourceDenied
 			}
@@ -516,11 +530,11 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 			effectiveDatasets[index]["resultContract"] = map[string]interface{}{"shape": "rows", "rowPath": "rows", "hasMorePath": "dataInfo.hasMore"}
 		}
 		if selected == nil || selected[dataset.ID] {
-			plans = append(plans, plannedDataset{dataset.ID, descriptor, args, dataset.ResultContract, datasetProgress{id: dataset.ID, label: reportProgressLabel(dataset.Label, descriptor.Title, dataset.ID), source: descriptor.ID, tabs: progressTabs[dataset.ID]}})
+			plans = append(plans, plannedDataset{dataset.ID, descriptor, args, dataset.ResultContract, datasetProgress{id: dataset.ID, label: reportProgressLabel(dataset.Label, descriptor.Title, dataset.ID), source: descriptor.ID, tabs: progressTabs[dataset.ID]}, page})
 		}
 	}
 	for id := range request.DatasetPageOffsets {
-		if !seen[id] {
+		if !seen[id] && !sectionPages {
 			return nil, identity.ErrResourceDenied
 		}
 	}
@@ -538,7 +552,7 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 		return nil, err
 	}
 	if prepared == nil {
-		if err := validateReportSpecRoot(specRoot); err != nil {
+		if err := validateReportSpecRoot(specRoot, sectionID != ""); err != nil {
 			return nil, err
 		}
 	}
@@ -574,7 +588,7 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 		}
 		var result *dsproto.FetchResult
 		var err error
-		if request.DatasetFetchMode == DatasetFetchPage {
+		if plan.page {
 			result, err = fetch(plan.descriptor, plan.args)
 		} else {
 			result, err = fetchCompleteResourceDataset(datasetCtx, plan.descriptor, plan.args, checkPage, fetch)
