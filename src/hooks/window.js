@@ -15,6 +15,7 @@ import {buildStandaloneDashboardDocument, downloadDashboardHtml} from "../core/u
 import {getBusSignal, getDashboardFilterSignal, getDashboardSelectionSignal} from "../core/store/signals.js";
 import {buildDashboardDefaultFilters, setDashboardSelectionState} from "../components/dashboard/dashboardUtils.js";
 import {sendBusMessage} from "../core/bus.js";
+import {openOwnedForm} from '../core/ui/ownedForm.js';
 
 const openViewDialog = (dialogSignal, props) => {
     dialogSignal.value = {...dialogSignal.peek(), open: true, props};
@@ -971,6 +972,11 @@ export function useWindowHandlers(windowId) {
         createFieldVerification: options => createFieldVerification(windowId, options),
         openWindow,
         openTarget,
+        openOwnedForm: ({execution = {}, parameters = {}} = {}) => {
+            const [target] = execution.args || [];
+            const inbound = Array.isArray(parameters.outbound) ? parameters.inbound : parameters;
+            return openOwnedForm({...target, originId: windowId, parameters: inbound});
+        },
         selectTab,
         closeWindow,
         exportDashboard,
