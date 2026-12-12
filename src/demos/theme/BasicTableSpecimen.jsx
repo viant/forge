@@ -1,7 +1,7 @@
 import React,{useEffect,useId,useMemo,useState} from 'react';
 import {useSignals} from '@preact/signals-react/runtime';
 import {Button as BlueprintButton,MenuItem} from '@blueprintjs/core';
-import {Select} from '@blueprintjs/select';
+import Select from '../../components/Select.jsx';
 import {Context} from '../../core/context/Context.jsx';
 import BasicTable from '../../components/table/Basic.jsx';
 import SwitchControl from '../../components/SwitchControl.jsx';

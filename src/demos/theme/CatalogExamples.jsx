@@ -5,7 +5,7 @@ import {signal} from '@preact/signals-react';
 import {useSignals} from '@preact/signals-react/runtime';
 import {Breadcrumbs, Button as BlueprintButton, ButtonGroup, Callout, Card, Checkbox, Dialog, Drawer, InputGroup, Menu, MenuDivider, MenuItem, OverflowList, Radio, RadioCard, RadioGroup, Slider, Spinner, Tab as BlueprintTab, Tabs as BlueprintTabs, Tag, TagInput, TextArea, Toast, Tooltip, Tree} from '@blueprintjs/core';
 import {DatePicker3,TimePicker,TimezoneSelect} from '@blueprintjs/datetime2';
-import {Select} from '@blueprintjs/select';
+import Select from '../../components/Select.jsx';
 import {DateRangePresetInput, TextInput} from '../../packs/blueprint/index.jsx';
 import {resolveDateRangePreset} from '../../packs/blueprint/dateRangePreset.js';
 import {calendarComponents} from '../../packs/blueprint/CalendarDropdown.jsx';
@@ -187,13 +187,14 @@ function TokenizerExample({variant,state,inlineRemoval=false}) {
         </Popover>
     </div>;
 }
-function SelectorExample({variant, disabled, readOnly, invalid, searchable=false}) {
+function SelectorExample({variant, state, disabled, readOnly, invalid, searchable=false}) {
+    const loading=state==='Loading'||state==='Loading more';
     const items=searchable?[...options,...['Product','Operations','Marketing','Data','Finance','Legal','Support','People','Security'].map(label=>({value:label.toLowerCase(),label}))]:options;
-    const [selected,setSelected]=useState(['With placeholder','In a prompt','Type to search'].includes(variant)?null:items[0]);
+    const [selected,setSelected]=useState(state==='Loading'||['With placeholder','In a prompt','Type to search'].includes(variant)?null:items[0]);
     const id=useId();
     const inline=variant==='In a prompt';
     const native=variant==='Native select'||variant==='Native select full width';
-    const choices=items.map(item=>({...item,
+    const choices=(state==='Loading'?[]:items).map(item=>({...item,
         icon:variant==='With icons'?<Icon name={choiceIcons[item.value]||'lucide:users'}/>:undefined,
         description:variant==='With descriptions'
             ? ({design:'Create and maintain shared design resources.',engineering:'Build and maintain product experiences.',research:'Plan studies and share customer insights.'})[item.value]||`${item.label} workspace team.`
@@ -228,6 +229,7 @@ function SelectorExample({variant, disabled, readOnly, invalid, searchable=false
             {trigger}
         </SearchableDropdown>
         : <Select items={choices} itemsEqual="value" initialActiveItem={selected} filterable={false} disabled={disabled} fill
+            optionsFetchStatus={loading?'loading':undefined}
             noResults={<MenuItem disabled roleStructure="listoption" text="No matching options"/>}
             menuProps={{'aria-labelledby':`${id}-label`}}
             popoverContentProps={{tabIndex:-1,'data-catalog-selector-list':''}}
@@ -314,7 +316,8 @@ function FieldExample({spec,variant,state,thumbnail}) {
         tooltip:variant.includes('With help')?'Use a descriptive name so your team can recognize this project.':undefined,
         helperText:thumbnail||boxOnly?undefined:spec.id==='file-input'?'Files stay on your computer.':widget==='multiSelect'?'Open to search, view or remove selections.':widget==='date'?'Use MM/DD/YYYY, or choose a calendar date.':widget==='datetime'?'Adjust the time and time zone together below the calendar.':'Use a clear, descriptive value.',
         validationError:invalid&&!boxOnly?'Enter a valid value to continue.':undefined,
-        options:widget==='multiSelect'?multiOptions:options, multiple:variant==='Multiple'||variant==='With files', properties:{typographyRole:'body',
+        options:widget==='multiSelect'?(state==='Loading'?[]:multiOptions):options, multiple:variant==='Multiple'||variant==='With files', properties:{typographyRole:'body',
+            ...(widget==='multiSelect'&&(state==='Loading'||state==='Loading more')?{optionsFetchStatus:'loading'}:{}),
             ...(boxOnly&&invalid?{intent:'danger','aria-invalid':true}:{}),
             ...(isTextInput&&(bothIcons||variant==='With leading icon')?{leftIcon:<Icon name="lucide:search" className="bp6-icon"/>}:{}),
             ...(isTextInput&&(bothIcons||variant==='With trailing icon')?{rightElement:<span className="forge-text-input-trailing-icon"><Icon name="lucide:file-text"/></span>}:{}),
@@ -773,7 +776,7 @@ export default function CatalogExample({spec,variant=spec.variants[0],state='Def
     if(id==='text-input'&&Object.hasOwn(adornedInputLabels,variant))return <AdornedInputExample variant={variant} state={state}/>;
     if(['date-input','date-time-input','field','file-input','multi-selector','number-input','text-area','text-input'].includes(id))return <FieldExample spec={spec} variant={variant} state={state} thumbnail={thumbnail}/>;
     if(id==='date-range-input')return <RangeExample variant={variant} state={state}/>;
-    if(id==='complex-selector'||id==='selector'||id==='searchable-dropdown')return <SelectorExample variant={variant} disabled={disabled} readOnly={state==='Read only'} invalid={invalid} searchable={id==='searchable-dropdown'}/>;
+    if(id==='complex-selector'||id==='selector'||id==='searchable-dropdown')return <SelectorExample variant={variant} state={state} disabled={disabled} readOnly={state==='Read only'} invalid={invalid} searchable={id==='searchable-dropdown'}/>;
     if(id==='power-search')return <div className="catalog-example-field catalog-field-label">
         <FieldLabel htmlFor={inputId}>Search documents</FieldLabel>
         <TextInput

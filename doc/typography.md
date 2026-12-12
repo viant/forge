@@ -2506,3 +2506,54 @@ detail respectively. Full-page HTTP failures instead reuse `RuntimeErrorPage`
 These shared presentations do not check identity, select providers, initiate
 requests, grant access, or choose routes. Existing legacy host entry screens
 remain outside this component until explicitly migrated.
+
+
+## Shared dropdown navigation
+
+Forge's internal Select owner configures the installed Blueprint Select/QueryList;
+MenuField, SearchableDropdown, widget selectors, inline selectors and catalog
+examples reuse it. MultiSelect uses the same navigation binding. Calendar headers
+retain their existing native date-selection owner and selected-date opening
+contract. Keep
+native queries, option predicates, item equality, disabled behavior, creation
+callbacks, portals, refs and producer pagination in their existing owners.
+
+Reopening makes the current committed option active through the native API and
+lets QueryList reveal it. Fresh equivalent options or appended pages do not
+scroll back to the active row. Arrow keys and an entered query retain native
+active-option scrolling; Escape retains native dismissal and return focus.
+Pointer opening does not paint the default keyboard option as if it were
+hovered. Actual CSS hover, committed selection and keyboard activity remain
+distinct. Use the existing FocusStyleManager container and native key/query
+callbacks; add no global modality listener, private cache or brand gate.
+
+This component cannot locate a selected record absent from the supplied page.
+A server-backed field must keep its existing query, selected record and page
+binding coherent; it must not reset its source independently of the visible
+query. Do not infer permissions, bypass a predicate, fetch every page or invent
+a selected option in the visual component. Native browser SelectControl and
+external SDK pickers retain their own navigation owner. Type-to-search input
+composition keeps its existing QueryList and draft/commit contract.
+
+
+### Pending dropdown options
+
+Registered select and multiSelect fields pass the existing producer-owned
+`optionsFetchStatus` to the shared native Select owner. While it is `loading`,
+reuse SoftSkeleton inside three ordinary-height menu rows. Initial loading
+replaces the empty-results message. An appended page keeps the same options,
+Menu, refs, scroll position and search focus, with one Skeleton row immediately
+below its scrolling viewport inside the popover. Keep that pending-page row
+visible instead of adding it past the visible end of a long list.
+Use Blueprint's itemListRenderer/renderFilteredItems slot and preserve native
+create-item ordering. Decorative placeholders are not options or focus targets;
+announce loading once and mark the native list busy. Reduced motion leaves
+static placeholders. Clear them immediately when the existing request ends;
+empty, error and retry remain with the current field/source owner.
+
+Selector, Complex Selector and Multi Selector catalog Loading/Loading more
+states use this same path with independently authored sample options. No request,
+cache, timer, brand condition or producer rule is added. An explicit custom
+itemListRenderer retains its rendering contract. Native browser selects and the
+SearchableDropdown type-to-search/SDK lookup compositions retain their existing
+status slots; they do not infer a loading phase from message text.

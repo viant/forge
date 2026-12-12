@@ -1,6 +1,6 @@
 import React from 'react';
 import {MenuItem} from '@blueprintjs/core';
-import {Select} from '@blueprintjs/select';
+import Select from '../../components/Select.jsx';
 import Button from '../../components/Button.jsx';
 import Icon from '../../components/Icon.jsx';
 import {typographyProps} from '../../components/Typography.jsx';

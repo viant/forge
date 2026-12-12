@@ -1,0 +1,21 @@
+.forge-select-loading-row {
+    display: flex;
+    align-items: center;
+    block-size: 40px;
+    padding-inline: var(--forge-spacing-2, 8px);
+    pointer-events: none;
+}
+
+/* Keep pending-page feedback outside the scrolling viewport so it stays visible. */
+.forge-select-loading-more {
+    padding-inline: calc(var(--forge-spacing-2, 8px) * 2);
+    margin-block-end: var(--forge-spacing-2, 8px);
+}
+
+.forge-select-loading-row .soft-skeleton-line {
+    background: color-mix(in srgb, var(--forge-text-muted, GrayText) 20%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .forge-select-loading-row .soft-skeleton-line::after { animation: none; display: none; }
+}
