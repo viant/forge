@@ -332,10 +332,34 @@ option. Open the editor after the user selects that option, using its existing
 dialog-opening handler and validation. Record editors opened by these fields use the right
 drawer; Back and a successful close return to the field list. Existing editor
 dialogs that already contain the fields use `properties.presentation:
-action-drawer`. Add `properties.drawerSize: wide` for a standalone 560px
-drawer that fits narrower viewports. Omitting the size uses the 360px default.
+action-drawer`. Set `properties.drawerSize: medium` for a 520px drawer or
+`wide` for 560px. Both fit narrower viewports. Omitting the size uses the 360px default.
 `properties.portalClassName` sets a class on the existing portal. Filter,
 Customize and Bulk Edit keep their existing list drawer frame, body and footer.
+
+A page can open a form owned by another window through `window.openOwnedForm`.
+In the owning window, set `properties.allowOwnedForm: true` on the existing
+toolbar button that opens the form. Leave its normal visibility, disabled rules
+and click handler in place. Only opt in buttons that open interactive forms.
+The caller identifies the owner window and control using the standard window
+parameter mapping shown below.
+
+```yaml
+on:
+  - event: onClick
+    handler: window.openOwnedForm
+    args:
+      - windowKey: window://example/records
+        windowTitle: Records
+        controlId: newRecord
+    parameters:
+      - {name: ParentId, in: windowForm, location: ParentId, codec: {name: 'int[]'}}
+```
+
+Forge opens the owner's admitted window and uses the live control's regular
+guards and handler. Closing the form removes the temporary owner and returns
+focus to the calling page. A hidden, read-only, disabled or unregistered
+control cannot open a form through this action.
 The field chooser uses the same search control as Filter.
 Keep search above the scroll area so the full list below it scrolls as one
 region. For single-field updates, use the shared Field Label with the caption

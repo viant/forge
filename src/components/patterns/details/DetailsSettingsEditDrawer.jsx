@@ -1,7 +1,7 @@
 import React, {useId} from 'react';
 import Button from '../../Button.jsx';
 import ScrollArea from '../../ScrollArea.jsx';
-import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter} from '../../table/ListPageDrawer.jsx';
+import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter, listPageDrawerSizes} from '../../table/ListPageDrawer.jsx';
 import './detailsPage.css';
 
 export function DetailsSettingsDrawerBody({children}) {
@@ -20,7 +20,7 @@ export function DetailsSettingsEditDrawer({title, accessibleTitle, isOpen, onClo
     };
 
     return <ListPageDrawer title={title} accessibleTitle={accessibleTitle} isOpen={isOpen}
-        onClose={onClose} size="min(520px, 100vw)" className="forge-details-drawer">
+        onClose={onClose} size={listPageDrawerSizes.medium} className="forge-details-drawer">
         <DetailsSettingsDrawerBody>
             <form id={formId} className="forge-details-editor-sections" onSubmit={submit}>
                 {children}
