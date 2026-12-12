@@ -260,8 +260,14 @@ type TreeEditorSelectionPolicy struct {
 	ExcludeWhen      map[string]interface{}   `json:"excludeWhen,omitempty" yaml:"excludeWhen,omitempty"`
 	ShownActions     bool                     `json:"shownActions,omitempty" yaml:"shownActions,omitempty"`
 	BindDraft        bool                     `json:"bindDraft,omitempty" yaml:"bindDraft,omitempty"`
+	DraftRows        *TreeEditorDraftRows     `json:"draftRows,omitempty" yaml:"draftRows,omitempty"`
 	InheritSelection bool                     `json:"inheritSelection,omitempty" yaml:"inheritSelection,omitempty"`
 	LeafSelection    *TreeEditorLeafSelection `json:"leafSelection,omitempty" yaml:"leafSelection,omitempty"`
+}
+
+type TreeEditorDraftRows struct {
+	Field      string   `json:"field" yaml:"field"`
+	Projection []string `json:"projection" yaml:"projection"`
 }
 
 type TreeEditorLeafSelection struct {

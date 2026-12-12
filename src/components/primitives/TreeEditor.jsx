@@ -5,7 +5,7 @@ import EmptyState from '../EmptyState.jsx';
 import {useSignals} from '@preact/signals-react/runtime';
 import {resolveSelector, setSelector} from '../../utils/selector.js';
 import {toggleTreeSelection} from './workflowModels.js';
-import {inheritedTreeSelection, leafSelectionIndex, leafTreeSelection, treeSelectionView, updateLeafTreeSelection, updateTreeSelection} from './treeEditorSelection.js';
+import {inheritedTreeSelection, leafSelectionIndex, leafTreeSelection, projectTreeDraftRows, treeSelectionView, updateLeafTreeSelection, updateTreeSelection} from './treeEditorSelection.js';
 import MutationCommand from './MutationCommand.jsx';
 import {useTreeEditorChildren} from './useTreeEditorChildren.js';
 
@@ -46,6 +46,7 @@ export default function TreeEditor({container, context}) {
   const form = dataContext?.handlers?.dataSource?.getFormData?.() || dataContext?.signals?.form?.value || {};
   const sourceSelected = resolveSelector(form, spec.selectedField || 'selectedIds') || [];
   const sourceExcluded = resolveSelector(form, spec.excludedField || 'excludedIds') || [];
+  const draftRows = spec.selectionPolicy?.draftRows;
   const startingSelection = React.useRef(null);
   const [selected, setSelected] = React.useState(() => sourceSelected.map(String));
   const [excluded, setExcluded] = React.useState(() => sourceExcluded.map(String));
@@ -100,16 +101,25 @@ export default function TreeEditor({container, context}) {
     if (dirty) return;
     setSelected(sourceSelected.map(String));
     setExcluded(sourceExcluded.map(String));
-    startingSelection.current = {selected: sourceSelected.map(String), excluded: sourceExcluded.map(String)};
-  }, [dirty, sourceSignature]);
-  const publishSelection = values => {
+    startingSelection.current = {
+      selected: sourceSelected.map(String),
+      excluded: sourceExcluded.map(String),
+      ...(draftRows?.field && {rows: resolveSelector(form, draftRows.field)}),
+    };
+  }, [dirty, sourceSignature, draftRows?.field]);
+  const publishSelection = (values, restoreRows = false) => {
     setSelected(values.selected);
     setExcluded(values.excluded);
     if (!spec.selectionPolicy?.bindDraft) return;
     const handler = dataContext?.handlers?.dataSource;
     const draft = handler?.getFormData?.() || {};
     const withIncluded = setSelector(draft, spec.selectedField || 'selectedIds', values.selected);
-    handler?.setEditedFormData?.({values: setSelector(withIncluded, spec.excludedField || 'excludedIds', values.excluded)});
+    const selection = setSelector(withIncluded, spec.excludedField || 'excludedIds', values.excluded);
+    const next = draftRows?.field && draftRows.projection?.length
+      ? setSelector(selection, draftRows.field, restoreRows ? values.rows || []
+        : projectTreeDraftRows(fullSelectionView || selectionView, values, resolveSelector(draft, draftRows.field), draftRows.projection))
+      : selection;
+    handler?.setEditedFormData?.({values: next});
   };
   const actOnShown = action => {
     setDirty(true);
@@ -137,7 +147,7 @@ export default function TreeEditor({container, context}) {
   };
   const reset = () => {
     const initial = spec.selectionPolicy?.bindDraft && startingSelection.current;
-    publishSelection(initial || {selected: sourceSelected.map(String), excluded: sourceExcluded.map(String)});
+    publishSelection(initial || {selected: sourceSelected.map(String), excluded: sourceExcluded.map(String)}, Boolean(initial));
     setDirty(false);
   };
   const hasShownSelection = selectionView && [...selected, ...excluded].some(id => selectionView.byId.has(id));

@@ -68,7 +68,10 @@ treeEditor:
   collapsible: true
   defaultExpandedDepth: 2
   cascade: descendants
-  selectionPolicy: {inheritSelection: true, bindDraft: true}
+  selectionPolicy:
+    inheritSelection: true
+    bindDraft: true
+    draftRows: {field: targeting.rows, projection: [name, detail.values]}
 wizard:
   stateKey: create-record
   steps:
@@ -185,6 +188,10 @@ scheduleEditor:
 	}
 	if policy := container.TreeEditor.SelectionPolicy; policy == nil || !policy.InheritSelection || !policy.BindDraft {
 		t.Fatal("inherited tree draft metadata missing")
+	}
+	if rows := container.TreeEditor.SelectionPolicy.DraftRows; rows == nil || rows.Field != "targeting.rows" ||
+		len(rows.Projection) != 2 || rows.Projection[1] != "detail.values" {
+		t.Fatalf("tree selection draft row projection missing: %#v", rows)
 	}
 	if container.UploadCollection == nil || container.UploadCollection.Transport != "mcpBlob" || container.UploadCollection.Multiple == nil || !*container.UploadCollection.Multiple {
 		t.Fatalf("upload contract missing: %#v", container.UploadCollection)

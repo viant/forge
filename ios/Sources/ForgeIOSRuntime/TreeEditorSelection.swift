@@ -5,9 +5,15 @@ public struct TreeEditorSelectionPolicy: Codable, Sendable {
     public let excludeWhen: DashboardConditionDef?
     public let inheritSelection: Bool?
     public let bindDraft: Bool?
+    public let draftRows: TreeEditorDraftRows?
     public let leafSelection: TreeEditorLeafSelectionPolicy?
 
     package var usesHierarchy: Bool { inheritSelection == true || leafSelection != nil }
+}
+
+public struct TreeEditorDraftRows: Codable, Sendable {
+    public let field: String
+    public let projection: [String]
 }
 
 public struct TreeEditorLeafSelectionPolicy: Codable, Sendable {
@@ -36,6 +42,7 @@ package struct TreeSelectionHierarchy {
         let isLeaf: Bool
         let group: String?
         let branch: String?
+        let row: [String: JSONValue]?
     }
     private var nodes: [Node] = []
     private var offsets: [String: Int] = [:]
@@ -71,12 +78,30 @@ package struct TreeSelectionHierarchy {
                 }
                 nodes.append(Node(id: id, parent: parent, end: offset + 1, include: allowed(include, row), exclude: allowed(exclude, row),
                                   isLeaf: childItems == nil, group: leafPolicy.flatMap { field($0.exclusiveGroupField) },
-                                  branch: leafPolicy.flatMap { field($0.exclusiveBranchField) }))
+                                  branch: leafPolicy.flatMap { field($0.exclusiveBranchField) },
+                                  row: policy?.draftRows == nil ? nil : row))
                 visit(childItems?.compactMap(\.objectValue) ?? [], parent: offset)
                 nodes[offset].end = nodes.count
             }
         }
         visit(rows, parent: nil)
+    }
+
+    fileprivate func projectDraftRows(_ binding: TreeEditorDraftRows, selected: Set<String>, excluded: Set<String>,
+                                      previous: JSONValue?) -> JSONValue {
+        var retained: [String: JSONValue] = [:]
+        for record in previous?.arrayValue ?? [] {
+            if let id = record.objectValue?["id"]?.stringValue { retained[id] = record }
+        }
+        let ids = selected.sorted() + excluded.subtracting(selected).sorted()
+        return .array(ids.compactMap { id in
+            guard let index = offsets[id], let row = nodes[index].row else { return retained[id] }
+            var values: [String: JSONValue] = [:]
+            for selector in binding.projection {
+                values[selector] = SelectorUtil.resolveJSON(.object(row), selector: selector) ?? .null
+            }
+            return .object(["id": .string(id), "values": .object(values)])
+        })
     }
 
     package static func identity(_ row: [String: JSONValue], spec: TreeEditorSpec) -> String? {
@@ -189,7 +214,8 @@ extension TreeEditorSpec {
     }
 
     package var usesTreeSelectionPolicy: Bool {
-        selectionPolicy?.usesHierarchy == true || (lazyChildren != nil && selectionPolicy != nil)
+        selectionPolicy?.usesHierarchy == true || (lazyChildren != nil && selectionPolicy != nil) ||
+            (selectionPolicy?.bindDraft == true && selectionPolicy?.draftRows != nil)
     }
 
     package func treeIDs(in form: [String: JSONValue], side: TreeSelectionSide) -> Set<String> {
@@ -198,11 +224,19 @@ extension TreeEditorSpec {
         return Set(value?.arrayValue?.compactMap(primitiveIdentityString) ?? [])
     }
 
-    fileprivate func replacingTreeIDs(in form: [String: JSONValue], selected: Set<String>, excluded: Set<String>) -> [String: JSONValue]? {
+    fileprivate var draftRows: TreeEditorDraftRows? {
+        guard let binding = selectionPolicy?.draftRows, !binding.field.isEmpty, !binding.projection.isEmpty else { return nil }
+        return binding
+    }
+
+    fileprivate func replacingTreeSelection(in form: [String: JSONValue], selected: Set<String>, excluded: Set<String>,
+                                            rows: JSONValue?) -> [String: JSONValue]? {
         let includeKey = selectedField ?? "selectedIds"
         let excludeKey = excludedField ?? "excludedIds"
         guard let included = SelectorUtil.setting(.array(selected.sorted().map(JSONValue.string)), in: .object(form), selector: includeKey) else { return nil }
-        return SelectorUtil.setting(.array(excluded.sorted().map(JSONValue.string)), in: included, selector: excludeKey)?.objectValue
+        guard let selection = SelectorUtil.setting(.array(excluded.sorted().map(JSONValue.string)), in: included, selector: excludeKey) else { return nil }
+        guard let binding = draftRows, let rows else { return selection.objectValue }
+        return SelectorUtil.setting(rows, in: selection, selector: binding.field)?.objectValue
     }
 }
 
@@ -216,7 +250,12 @@ extension DataSourceRuntime {
             var excluded = spec.treeIDs(in: current, side: .exclude)
             let before = (selected, excluded)
             hierarchy.toggle(key, side: side, checked: checked, selected: &selected, excluded: &excluded)
-            guard before != (selected, excluded), let next = spec.replacingTreeIDs(in: current, selected: selected, excluded: excluded) else { return .unchanged }
+            guard before != (selected, excluded) else { return .unchanged }
+            let rows = spec.draftRows.map { binding in
+                hierarchy.projectDraftRows(binding, selected: selected, excluded: excluded,
+                    previous: SelectorUtil.resolveJSON(.object(current), selector: binding.field))
+            }
+            guard let next = spec.replacingTreeSelection(in: current, selected: selected, excluded: excluded, rows: rows) else { return .unchanged }
             setForm(dataSourceID: ref, values: next)
             return .apply
         }
@@ -241,8 +280,9 @@ extension ForgeRuntime {
 extension Signal where Value == [String: JSONValue] {
     fileprivate func publishTreeSelection(_ spec: TreeEditorSpec, from form: Value, lifetime: DialogReceiptLifetime?) {
         func apply() -> SubmittedFormPatchDisposition {
-            guard let result = spec.replacingTreeIDs(in: peek(), selected: spec.treeIDs(in: form, side: .include),
-                                                     excluded: spec.treeIDs(in: form, side: .exclude)) else { return .unchanged }
+            let rows = spec.draftRows.flatMap { SelectorUtil.resolveJSON(.object(form), selector: $0.field) }
+            guard let result = spec.replacingTreeSelection(in: peek(), selected: spec.treeIDs(in: form, side: .include),
+                                                          excluded: spec.treeIDs(in: form, side: .exclude), rows: rows) else { return .unchanged }
             set(result)
             return .apply
         }

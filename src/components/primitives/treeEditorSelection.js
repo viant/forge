@@ -1,5 +1,6 @@
 import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
-import {resolveSelector} from '../../utils/selector.js';
+import {resolveSelector, resolveSelectorParts} from '../../utils/selector.js';
+import {snapshotResourceValue} from './resourceModel.js';
 
 function isRowPredicate(condition) {
   if (!condition || condition.dataSourceRef) return false;
@@ -19,6 +20,7 @@ export function treeSelectionView(nodes, spec, context, query) {
     const children = resolveSelector(row, spec.childrenField || 'children');
     const entry = {
       id,
+      ...(policy.bindDraft && policy.draftRows && {row}),
       ...(policy.leafSelection && {
         group: resolveSelector(row, policy.leafSelection.exclusiveGroupField || '') || '',
         branch: resolveSelector(row, policy.leafSelection.exclusiveBranchField || '') || '',
@@ -33,6 +35,17 @@ export function treeSelectionView(nodes, spec, context, query) {
     return entry;
   });
   return {roots: visit(nodes), byId, independent: Boolean(spec.lazyChildren && !policy.inheritSelection && !policy.leafSelection)};
+}
+
+export function projectTreeDraftRows(view, {selected, excluded}, previous, projection) {
+  const retained = new Map((Array.isArray(previous) ? previous : []).map(row => [row?.id, row]));
+  return [...new Set([...selected, ...excluded])].flatMap(id => {
+    const source = view.byId.get(id)?.row;
+    if (!source) return retained.has(id) ? [retained.get(id)] : [];
+    const values = Object.fromEntries(projection.map(selector =>
+      [selector, snapshotResourceValue(resolveSelectorParts(source, selector.split('.'), true) ?? null)]));
+    return [{id, values}];
+  });
 }
 
 export function inheritedTreeSelection(view, selected, excluded) {

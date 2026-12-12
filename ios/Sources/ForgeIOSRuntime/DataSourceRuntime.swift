@@ -518,7 +518,7 @@ public actor DataSourceRuntime {
         let path = selector?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let value = path.isEmpty
             ? raw.objectValue?["data"] ?? raw.objectValue?["entries"] ?? raw.objectValue?["Rows"] ?? raw.objectValue?["rows"] ?? raw
-            : selectValue(raw, selector: path)
+            : SelectorUtil.resolveJSON(raw, selector: path)
         if allowObjectResult, let value, value.objectValue != nil { return [value] }
         return value?.arrayValue
     }
@@ -581,7 +581,7 @@ public actor DataSourceRuntime {
     /// Mirrors Android normalizeCollection() fallback chain:
     /// data → entries → Rows → rows → bare array/object
     private func normalizeCollection(_ value: JSONValue, selector: String? = nil) -> [[String: JSONValue]] {
-        let selected = selectValue(value, selector: selector)
+        let selected = SelectorUtil.resolveJSON(value, selector: selector)
         let object = value.objectValue
         let candidates: [JSONValue?]
         if selector?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
@@ -614,33 +614,16 @@ public actor DataSourceRuntime {
     private func extractPagingMetrics(_ value: JSONValue, paging: DataSourcePagingDef?) -> [String: JSONValue] {
         var output: [String: JSONValue] = [:]
         for (name, path) in paging?.dataInfoSelectors ?? [:] {
-            if let selected = selectValue(value, selector: path) {
+            if let selected = SelectorUtil.resolveJSON(value, selector: path) {
                 output[name] = selected
             }
         }
         for key in ["pageCount", "totalCount", "nextCursor", "prevCursor", "hasMore", "cursor"] {
-            if output[key] == nil, let selected = selectValue(value, selector: key) {
+            if output[key] == nil, let selected = SelectorUtil.resolveJSON(value, selector: key) {
                 output[key] = selected
             }
         }
         return output
-    }
-
-    private func selectValue(_ value: JSONValue, selector: String?) -> JSONValue? {
-        let path = selector?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !path.isEmpty else { return value }
-        var current: JSONValue? = value
-        for component in path.split(separator: ".").map(String.init).filter({ !$0.isEmpty }) {
-            guard let active = current else { return nil }
-            if let object = active.objectValue {
-                current = object[component]
-            } else if let array = active.arrayValue, let index = Int(component), array.indices.contains(index) {
-                current = array[index]
-            } else {
-                return nil
-            }
-        }
-        return current
     }
 
     private func normalizeMap(_ value: JSONValue?) -> [String: JSONValue] {
@@ -650,7 +633,7 @@ public actor DataSourceRuntime {
     private func normalizeDataInfo(_ value: JSONValue, selector: String?) -> [String: JSONValue] {
         let path = selector?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !path.isEmpty else { return [:] }
-        return normalizeMap(selectValue(value, selector: path))
+        return normalizeMap(SelectorUtil.resolveJSON(value, selector: path))
     }
 
     // MARK: - Window cleanup

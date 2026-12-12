@@ -74,6 +74,42 @@ final class TreeEditorInheritanceTests: XCTestCase {
 }
 
 extension TreeEditorInheritanceTests {
+    func testRuntimePublishesProjectedRowsAndRetainsHiddenSelections() async throws {
+        let spec = try JSONDecoder().decode(TreeEditorSpec.self, from: Data(#"""
+        {"identityField":"key.id","selectionMode":"includeExclude","selectionPolicy":{
+          "bindDraft":true,"draftRows":{"field":"choice.rows","projection":["name","details.values"]},
+          "includeWhen":{"source":"row","field":"allowed","equals":true},
+          "excludeWhen":{"source":"row","field":"allowed","equals":true}},
+         "lazyChildren":{"dataSourceRef":"children","parentParameter":"ParentID","hasChildrenField":"branch"}}
+        """#.utf8))
+        let rows = try JSONDecoder().decode([[String: JSONValue]].self, from: Data(#"""
+        [{"key":{"id":"root"},"name":"Root","allowed":true,
+          "children":[{"key":{"id":"child"},"name":"Child","details":{"values":[1,2]},"allowed":true,"other":"omit"}]}]
+        """#.utf8))
+        let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(#"{"view":{"content":{}},"dataSource":{"draft":{}}}"#.utf8))
+        let runtime = ForgeRuntime()
+        let windowID = await runtime.openWindowInline(key: "tree", title: "Tree", metadata: metadata).id
+        let hierarchy = TreeSelectionHierarchy(rows, spec: spec)
+        await runtime.editTreeSelection(windowID: windowID, ref: "draft", spec: spec, hierarchy: hierarchy,
+                                        key: "child", side: .exclude, checked: true, dialog: nil)
+        var root = rows[0]
+        root.removeValue(forKey: "children")
+        let filtered = TreeSelectionHierarchy([root], spec: spec)
+        await runtime.editTreeSelection(windowID: windowID, ref: "draft", spec: spec, hierarchy: filtered,
+                                        key: "root", side: .include, checked: true, dialog: nil)
+        let form = await runtime.dataSourceForm(windowID: windowID, dataSourceRef: "draft")
+        XCTAssertEqual(form["selectedIds"], .array([.string("root")]))
+        XCTAssertEqual(form["excludedIds"], .array([.string("child")]))
+        XCTAssertEqual(form["choice"]?.objectValue?["rows"], .array([
+            .object(["id": .string("root"), "values": .object(["name": .string("Root"), "details.values": .null])]),
+            .object(["id": .string("child"), "values": .object(["name": .string("Child"), "details.values": .array([.number(1), .number(2)])])])
+        ]))
+        await runtime.editTreeSelection(windowID: windowID, ref: "draft", spec: spec, hierarchy: hierarchy,
+                                        key: "child", side: .exclude, checked: false, dialog: nil)
+        let updated = await runtime.dataSourceForm(windowID: windowID, dataSourceRef: "draft")
+        XCTAssertEqual(updated["choice"]?.objectValue?["rows"]?.arrayValue?.compactMap { $0.objectValue?["id"] }, [.string("root")])
+    }
+
     func testRuntimePublishesOnlyExplicitIDsAndRejectsStaleDialog() async throws {
         let (spec, _, hierarchy) = try fixture()
         let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(#"{"view":{"content":{}},"dataSource":{"draft":{}}}"#.utf8))

@@ -11,9 +11,9 @@ import leafFixture from '../../../testdata/tree-editor/leaf-selection.json';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-it('loads only expanded branches, keeps independently selected parents, and discards stale or denied reads', async () => {
+it.each([false, true])('keeps scoped branch selection with draft row projection %s', async (projectRows) => {
   const requests = [];
-  const rootRows = [{key: {id: 'root-4'}, name: 'Root', branch: true, allowed: true}];
+  const rootRows = [{key: {id: 'root-4'}, name: 'Root', branch: true, allowed: true, detail: {values: ['root']}}];
   const windowForm = signal({scope: 17});
   let form = {selectedIds: [], excludedIds: [], preserved: 3};
   const reader = {handlers: {dataSource: {fetchRecords: request => new Promise((resolve, reject) => {
@@ -33,7 +33,11 @@ it('loads only expanded branches, keeps independently selected parents, and disc
       dataSourceRef: 'children', parentParameter: 'Parent', hasChildrenField: 'branch',
       parameters: [{from: ':windowform', location: 'scope', to: 'children:parameters', name: 'Scope'}],
     },
-    selectionPolicy: {includeWhen: {source: 'row', field: 'allowed', equals: true}, bindDraft: true},
+    selectionPolicy: {
+      includeWhen: {source: 'row', field: 'allowed', equals: true},
+      bindDraft: true,
+      ...(projectRows && {draftRows: {field: 'choice.rows', projection: ['detail.values', 'name']}}),
+    },
   }};
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
@@ -64,9 +68,15 @@ it('loads only expanded branches, keeps independently selected parents, and disc
     expect(checkbox('Stale child')).toBeUndefined();
     await click(button('Expand Root'));
     expect(requests[2].parameters).toEqual({Scope: 23, Parent: 'root-4'});
-    await act(async () => requests[2].resolve({data: {nodes: [{key: {id: 'child-6'}, name: 'Child', allowed: true}]}}));
+    await act(async () => requests[2].resolve({data: {nodes: [
+      {key: {id: 'child-6'}, name: 'Child', allowed: true, detail: {values: [11, 12]}, unrelated: 'omit'},
+    ]}}));
     await click(checkbox('Child'));
-    expect(form).toEqual({selectedIds: ['root-4', 'child-6'], excludedIds: [], preserved: 3});
+    const rootRecord = {id: 'root-4', values: {'detail.values': ['root'], name: 'Root'}};
+    const childRecord = {id: 'child-6', values: {'detail.values': [11, 12], name: 'Child'}};
+    expect(form).toEqual({selectedIds: ['root-4', 'child-6'], excludedIds: [], preserved: 3,
+      ...(projectRows && {choice: {rows: [rootRecord, childRecord]}}),
+    });
     await click(checkbox('Root'));
     expect(form.selectedIds).toEqual(['child-6']);
     await click(button('Collapse Root'));
@@ -82,6 +92,12 @@ it('loads only expanded branches, keeps independently selected parents, and disc
     await search('');
     expect(checkbox('Other child')).toBeUndefined();
     expect(form.selectedIds).toEqual(['child-6']);
+    await click(checkbox('Root'));
+    if (projectRows) expect(form.choice.rows).toEqual([childRecord, rootRecord]);
+    expect(requests).toHaveLength(4);
+    await click(button('Reset'));
+    expect(form.selectedIds).toEqual([]);
+    if (projectRows) expect(form.choice.rows).toEqual([]);
   } finally {
     await act(async () => root.unmount());
     host.remove();

@@ -21,7 +21,7 @@ class TreeEditorInheritanceTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(403))
             server.enqueue(MockResponse().setHeader("Content-Type", "application/json")
-                .setBody("""{"data":{"nodes":[{"id":{"id":"child:8"},"eligible":true}]}}"""))
+                .setBody("""{"data":{"nodes":[{"id":{"id":"child:8"},"eligible":true,"detail":{"values":["10","11"]},"other":"omit"}]}}"""))
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             try {
                 val runtime = ForgeRuntime(mapOf("local" to EndpointConfig(server.url("/").toString())), scope)
@@ -36,7 +36,8 @@ class TreeEditorInheritanceTest {
                 source.setInputParameters(mapOf("Field" to "example", "Namespace" to "group", "Revision" to 10,
                     "Body" to mapOf("treeModelParam" to mapOf("scope" to "stable", "kinds" to listOf("a")))))
                 val spec = JsonUtil.json.decodeFromString<TreeEditorSpec>("""
-                    {"identityField":"id.id","selectionPolicy":{"includeWhen":{"source":"row","field":"eligible","equals":true}},
+                    {"identityField":"id.id","selectionPolicy":{"includeWhen":{"source":"row","field":"eligible","equals":true},
+                    "bindDraft":true,"draftRows":{"field":"choice.rows","projection":["detail.values","name"]}},
                     "lazyChildren":{"dataSourceRef":"children","parentParameter":"ParentID","hasChildrenField":"branch","parameters":[
                       {"from":"roots:input","to":"children:parameters","location":"parameters.Field","name":"Field","required":true},
                       {"from":"roots:input","to":"children:parameters","location":"parameters.Body.treeModelParam","name":"Model","required":true},
@@ -62,6 +63,14 @@ class TreeEditorInheritanceTest {
                 val both = tree.toggle(child, "root:7", TreeSelectionSide.Include, true)
                 assertEquals(setOf("root:7", "child:8"), both.selected)
                 assertEquals(child, tree.toggle(both, "root:7", TreeSelectionSide.Include, false))
+                val childRow = mapOf("id" to "child:8", "values" to mapOf("detail.values" to listOf("10", "11"), "name" to null))
+                val rootRow = mapOf("id" to "root:7", "values" to mapOf("detail.values" to null, "name" to null))
+                val draft = tree.writeForm(both, mapOf("unrelated" to true))
+                assertEquals(listOf(childRow, rootRow), SelectorUtil.resolve(draft, "choice.rows"))
+                val filtered = TreeSelectionHierarchy(emptyList(), spec)
+                val retained = filtered.writeForm(child, draft)
+                assertEquals(listOf(childRow), SelectorUtil.resolve(retained, "choice.rows"))
+                assertEquals(true, retained["unrelated"])
             } finally {
                 scope.cancel()
             }

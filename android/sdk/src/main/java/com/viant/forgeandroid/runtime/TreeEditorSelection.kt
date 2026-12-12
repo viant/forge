@@ -32,9 +32,10 @@ private fun TreeEditorSpec.selectedSelector() = selectedField ?: "selectedIds"
 private fun TreeEditorSpec.excludedSelector() = excludedField ?: "excludedIds"
 
 internal val TreeEditorSpec.usesTreeSelectionPolicy: Boolean
-    get() = selectionPolicy?.usesHierarchy == true || (lazyChildren != null && selectionPolicy != null)
+    get() = selectionPolicy?.usesHierarchy == true || (lazyChildren != null && selectionPolicy != null) ||
+        (selectionPolicy?.bindDraft == true && selectionPolicy.draftRows != null)
 
-internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeEditorSpec) {
+internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, private val spec: TreeEditorSpec) {
     private data class Node(
         val id: String,
         val parent: Int?,
@@ -44,6 +45,7 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeE
         val isLeaf: Boolean,
         val group: String?,
         val branch: String?,
+        val row: Map<String, Any?>?,
     )
 
     private val nodes = mutableListOf<Node>()
@@ -68,7 +70,7 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeE
                 val node = Node(id, parent, include != null && evaluateDashboardCondition(include, row = row),
                     exclude != null && evaluateDashboardCondition(exclude, row = row), offset + 1,
                     childItems == null, leafPolicy?.let { field(it.exclusiveGroupField) },
-                    leafPolicy?.let { field(it.exclusiveBranchField) })
+                    leafPolicy?.let { field(it.exclusiveBranchField) }, row.takeIf { policy?.draftRows != null })
                 offsets[id] = offset
                 nodes += node
                 visit(childItems?.map(JsonUtil::asStringMap).orEmpty(), offset)
@@ -76,6 +78,19 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, spec: TreeE
             }
         }
         visit(rows, null)
+    }
+
+    fun writeForm(selection: TreeSelection, form: Map<String, Any?>): Map<String, Any?> {
+        val next = selection.writeForm(form, spec)
+        val binding = spec.selectionPolicy?.draftRows?.takeIf { it.field.isNotBlank() && it.projection.isNotEmpty() } ?: return next
+        val retained = (SelectorUtil.resolve(form, binding.field) as? List<*>).orEmpty()
+            .map(JsonUtil::asStringMap).associateBy { it["id"] }
+        val projected = (selection.selected.sorted() + selection.excluded.sorted()).distinct().mapNotNull { id ->
+            val row = offsets[id]?.let { nodes[it].row }
+            if (row == null) retained[id]
+            else mapOf("id" to id, "values" to binding.projection.associateWith { SelectorUtil.resolve(row, it) })
+        }
+        return SelectorUtil.setFormFile(next, binding.field, projected) ?: form
     }
 
     fun states(selection: TreeSelection): Map<String, TreeSelectionState> {

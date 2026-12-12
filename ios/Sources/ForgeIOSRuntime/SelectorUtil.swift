@@ -25,6 +25,23 @@ public enum SelectorUtil {
         return update(root, 0)
     }
 
+    static func resolveJSON(_ value: JSONValue, selector: String?) -> JSONValue? {
+        let path = selector?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !path.isEmpty else { return value }
+        var current: JSONValue? = value
+        for component in path.split(separator: ".").map(String.init).filter({ !$0.isEmpty }) {
+            guard let active = current else { return nil }
+            if let object = active.objectValue {
+                current = object[component]
+            } else if let array = active.arrayValue, let index = Int(component), array.indices.contains(index) {
+                current = array[index]
+            } else {
+                return nil
+            }
+        }
+        return current
+    }
+
     public static func resolve(_ values: [String: JSONPrimitive], selector: String?) -> JSONPrimitive? {
         resolve(values as [String: Any], selector: selector).flatMap(JSONPrimitive.init(any:))
     }

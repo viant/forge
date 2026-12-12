@@ -244,9 +244,11 @@ data class PreparedSelectionDef(
     val inheritSelection: Boolean? = null,
     val bindDraft: Boolean? = null,
     val leafSelection: TreeEditorLeafSelectionPolicy? = null,
+    val draftRows: TreeEditorDraftRows? = null,
 ) {
     internal val usesHierarchy: Boolean get() = inheritSelection == true || leafSelection != null
 }
+@Serializable data class TreeEditorDraftRows(val field: String, val projection: List<String>)
 @Serializable data class TreeEditorLeafSelectionPolicy(val exclusiveGroupField: String, val exclusiveBranchField: String)
 @Serializable data class WizardSpec(val stateKey: String? = null, val steps: List<WizardStepSpec>, val submit: MutationCommandDef? = null)
 @Serializable data class WizardStepSpec(val id: String, val label: String, val containerId: String? = null, val visibleWhen: DashboardConditionDef? = null, val validWhen: DashboardConditionDef? = null)

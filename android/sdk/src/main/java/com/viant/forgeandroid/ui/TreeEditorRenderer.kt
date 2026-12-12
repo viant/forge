@@ -126,7 +126,7 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
                 if (dialog?.isCurrent() == false) return@update current
                 val previous = TreeSelection.readForm(current, spec)
                 val next = tree.toggle(previous, id, side, checked)
-                if (next == previous) current else next.writeForm(current, spec)
+                if (next == previous) current else tree.writeForm(next, current)
             }
         } else {
             localSelection = tree.toggle(localSelection ?: selection, id, side, checked)
