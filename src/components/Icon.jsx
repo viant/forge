@@ -1,4 +1,5 @@
 import React from 'react';
+import {ChartNoAxesColumn, KeyRound, UsersRound} from 'lucide-react';
 import {ArrowLeftRight, ChevronsDown, ChevronsDownUp, Component, FilePlus2, FolderPlus, GitBranch, GitFork, GraduationCap, Grid3X3, Move, Printer, SquareMousePointer} from 'lucide-react';
 import {LayoutPanelLeft, Lock, MessagesSquare, RotateCwFadingClock} from 'lucide-react';
 import {Icon as BlueprintIcon} from '@blueprintjs/core';
@@ -9,6 +10,9 @@ import {ArrowLeft, ArrowRight, ArrowUp, Bell, Gauge, LogOut, Building, Camera, C
 import './foundations.css';
 
 const icons = {
+    'chart-no-axes-column': ChartNoAxesColumn,
+    'key-round': KeyRound,
+    'users-round': UsersRound,
     'circle-play': CirclePlay,
     headphones: Headphones,
     'map-pin': MapPin,
