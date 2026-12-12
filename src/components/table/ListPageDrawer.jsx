@@ -6,6 +6,12 @@ import {typographyProps} from '../Typography.jsx';
 import {TextInput} from '../../packs/blueprint/index.jsx';
 import './ListPageDrawer.css';
 
+export const listPageDrawerSizes = Object.freeze({
+    compact: 'min(360px, 100vw)',
+    medium: 'min(520px, 100vw)',
+    wide: 'min(560px, 100vw)',
+});
+
 export function ListPageDrawerTitle({title, onBack, backLabel, backDisabled}) {
     if (!onBack) return title;
     return <span className="forge-drawer-heading">
@@ -47,7 +53,7 @@ export default function ListPageDrawer({title, accessibleTitle, className, child
     useLayoutEffect(() => {
         updateName(drawerElement.current);
     }, [accessibleTitle, titleId]);
-    return <Drawer position="right" size="min(360px, 100vw)" transitionDuration={200}
+    return <Drawer position="right" size={listPageDrawerSizes.compact} transitionDuration={200}
         shouldReturnFocusOnClose {...props}
         title={<span id={titleId}>{title}</span>}
         className={['forge-drawer forge-list-page-drawer',className].filter(Boolean).join(' ')}
