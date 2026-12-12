@@ -30,6 +30,11 @@ class TreeEditorInheritanceTest {
             fun ids(field: String) = (row[field] as List<*>).map { it.toString() }.toSet()
             return TreeSelection(ids("selected"), ids("excluded"))
         }
+        for ((side, key) in listOf(TreeSelectionSide.Include to "includeParent", TreeSelectionSide.Exclude to "excludeParent")) {
+            val choice = tree.toggle(expected("initial"), "whole", side, true)
+            assertEquals(expected(key), choice)
+            assertEquals(expected("initial"), tree.toggle(choice, "whole", side, false))
+        }
         val results = tree.shownScope("")
         assertTrue(tree.canSelectShown(results))
         val selected = tree.editShown(expected("initial"), results, select = true)

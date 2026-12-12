@@ -72,6 +72,7 @@ treeEditor:
   cascade: descendants
   selectionPolicy:
     inheritSelection: true
+    storeOppositeChildren: true
     bindDraft: true
     draftRows: {field: targeting.rows, projection: [name, detail.values]}
 wizard:
@@ -191,7 +192,7 @@ scheduleEditor:
 	if tree := container.TreeEditor; tree.InitialExpandedField != "detail.open" || len(tree.SearchFields) != 1 || tree.SearchFields[0] != "detail.code" {
 		t.Fatalf("tree row presentation selectors missing: %#v", tree)
 	}
-	if policy := container.TreeEditor.SelectionPolicy; policy == nil || !policy.InheritSelection || !policy.BindDraft {
+	if policy := container.TreeEditor.SelectionPolicy; policy == nil || !policy.InheritSelection || !policy.StoreOppositeChildren || !policy.BindDraft {
 		t.Fatal("inherited tree draft metadata missing")
 	}
 	if rows := container.TreeEditor.SelectionPolicy.DraftRows; rows == nil || rows.Field != "targeting.rows" ||

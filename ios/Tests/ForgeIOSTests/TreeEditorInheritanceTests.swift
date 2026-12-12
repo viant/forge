@@ -7,7 +7,7 @@ final class TreeEditorInheritanceTests: XCTestCase {
         struct Scenario: Decodable {
             let spec: TreeEditorSpec
             let nodes: [[String: JSONValue]]
-            let initial, selectShown, clearShown: Choice
+            let initial, selectShown, clearShown, includeParent, excludeParent: Choice
         }
         let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
         let fixture = try JSONDecoder().decode(Scenario.self, from: Data(contentsOf:
@@ -17,6 +17,17 @@ final class TreeEditorInheritanceTests: XCTestCase {
         let hierarchy = TreeSelectionHierarchy(fixture.nodes, spec: spec)
         let shown = hierarchy.shownScope(search: "")
         XCTAssertTrue(hierarchy.canSelectShown(shown))
+        for side: TreeSelectionSide in [.include, .exclude] {
+            var selected = Set(fixture.initial.selected)
+            var excluded = Set(fixture.initial.excluded)
+            hierarchy.toggle("whole", side: side, checked: true, selected: &selected, excluded: &excluded)
+            let expected = side == .include ? fixture.includeParent : fixture.excludeParent
+            XCTAssertEqual(selected, Set(expected.selected))
+            XCTAssertEqual(excluded, Set(expected.excluded))
+            hierarchy.toggle("whole", side: side, checked: false, selected: &selected, excluded: &excluded)
+            XCTAssertEqual(selected, Set(fixture.initial.selected))
+            XCTAssertEqual(excluded, Set(fixture.initial.excluded))
+        }
         let runtime = DataSourceRuntime()
         let input = InputState(filter: ["Search": .string("producer term")])
         await runtime.setForm(dataSourceID: "draft", values: [

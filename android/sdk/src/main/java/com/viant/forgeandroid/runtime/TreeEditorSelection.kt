@@ -153,7 +153,16 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, private val
             if (index != offset && (wasIncluded || wasExcluded)) mixed = true
         }
         // A direct click on a mixed row first clears both sides of its subtree.
-        if (checked && !mixed) (if (side == TreeSelectionSide.Include) selected else excluded).add(id)
+        if (checked && !mixed) {
+            (if (side == TreeSelectionSide.Include) selected else excluded).add(id)
+            if (spec.selectionPolicy?.inheritSelection == true && spec.selectionPolicy.storeOppositeChildren == true) {
+                for (index in offset + 1 until nodes[offset].end) {
+                    val child = nodes[index]
+                    if (side == TreeSelectionSide.Include && !child.include && child.exclude) excluded.add(child.id)
+                    if (side == TreeSelectionSide.Exclude && child.include && !child.exclude) selected.add(child.id)
+                }
+            }
+        }
         return TreeSelection(selected, excluded)
     }
 

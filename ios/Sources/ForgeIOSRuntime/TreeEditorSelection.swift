@@ -4,6 +4,7 @@ public struct TreeEditorSelectionPolicy: Codable, Sendable {
     public let includeWhen: DashboardConditionDef?
     public let excludeWhen: DashboardConditionDef?
     public let inheritSelection: Bool?
+    public let storeOppositeChildren: Bool?
     public let bindDraft: Bool?
     public let shownActions: Bool?
     public let searchFilterField: String?
@@ -177,11 +178,17 @@ package struct TreeSelectionHierarchy {
         }
         guard let state = states(selected: selected, excluded: excluded)[id],
               side == .include ? state.canInclude : state.canExclude else { return }
+        let selecting = checked && !state.mixedInclude && !state.mixedExclude
+        let storeOpposite = selecting && spec.selectionPolicy?.inheritSelection == true && spec.selectionPolicy?.storeOppositeChildren == true
         for node in nodes[start..<(independent ? start + 1 : nodes[start].end)] {
             selected.remove(node.id)
             excluded.remove(node.id)
+            if storeOpposite && node.id != id {
+                if side == .include && !node.include && node.exclude { excluded.insert(node.id) }
+                if side == .exclude && node.include && !node.exclude { selected.insert(node.id) }
+            }
         }
-        if checked && !state.mixedInclude && !state.mixedExclude {
+        if selecting {
             if side == .include { selected.insert(id) } else { excluded.insert(id) }
         }
     }

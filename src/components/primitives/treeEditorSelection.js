@@ -43,7 +43,7 @@ export function treeSelectionView(nodes, spec, context, query) {
     entry.children = visit(children);
     return entry;
   });
-  return {roots: visit(nodes), byId, independent: Boolean(spec.lazyChildren && !policy.inheritSelection && !policy.leafSelection)};
+  return {roots: visit(nodes), byId, storeOppositeChildren: policy.inheritSelection && policy.storeOppositeChildren, independent: Boolean(spec.lazyChildren && !policy.inheritSelection && !policy.leafSelection)};
 }
 
 export function projectTreeDraftRows(view, {selected, excluded}, previous, projection) {
@@ -101,7 +101,7 @@ export function updateTreeSelection(view, selected, excluded, action, inherited)
     const visit = children => {
       for (const child of children) {
         clear(child.id);
-        if ((!inherited || action.kind === 'selectShown') && checked && !child[mode] && child[opposite]) {
+        if ((!inherited || view.storeOppositeChildren || action.kind === 'selectShown') && checked && !child[mode] && child[opposite]) {
           (opposite === 'include' ? include : exclude).add(child.id);
         }
         visit(child.children);

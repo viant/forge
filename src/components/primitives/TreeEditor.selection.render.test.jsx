@@ -19,6 +19,14 @@ it('matches shared shown-selection actions and keeps loaded one-way exceptions',
     view, states: inheritedTreeSelection(view, initial.selected, initial.excluded),
   });
   expect(next).toEqual(selectShown);
+  for (const mode of ['include', 'exclude']) {
+    const action = {id: 'whole', mode, checked: true};
+    const inherited = {view, states: inheritedTreeSelection(view, initial.selected, initial.excluded)};
+    const choice = updateTreeSelection(view, initial.selected, initial.excluded, action, inherited);
+    expect(choice).toEqual(shownFixture[mode + 'Parent']);
+    const states = inheritedTreeSelection(view, choice.selected, choice.excluded);
+    expect(updateTreeSelection(view, choice.selected, choice.excluded, {...action, checked: false}, {view, states})).toEqual(initial);
+  }
   expect(updateTreeSelection(view, next.selected, next.excluded, {kind: 'clearShown'})).toEqual(clearShown);
 });
 
@@ -204,6 +212,28 @@ it.each([false, true])('keeps scoped branch selection with draft row projection 
     await click(button('Reset'));
     expect(form.selectedIds).toEqual([]);
     if (projectRows) expect(form.choice.rows).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it.each(['include', 'exclude'])('writes loaded one-way child IDs into the draft on a parent %s click', async mode => {
+  const {nodes, spec, initial} = shownFixture;
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  let form = {selectedIds: initial.selected, excludedIds: initial.excluded};
+  const context = {signals: {collection: signal(nodes), input: signal({}), control: signal({loaded: true})}, handlers: {dataSource: {
+    getFormData: () => form,
+    setEditedFormData: ({values}) => { form = values; },
+  }}};
+  try {
+    await act(async () => root.render(<TreeEditor container={{treeEditor: spec}} context={context}/>));
+    const name = mode === 'include' ? 'Complete match' : 'Exclude Complete match';
+    const label = [...host.querySelectorAll('label')].find(item => item.textContent.trim() === name);
+    await act(async () => label.querySelector('input').click());
+    const expected = shownFixture[mode + 'Parent'];
+    expect(form).toEqual({selectedIds: expected.selected, excludedIds: expected.excluded});
   } finally {
     await act(async () => root.unmount());
     host.remove();
