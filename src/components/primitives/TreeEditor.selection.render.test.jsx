@@ -125,6 +125,59 @@ it('uses the settled datasource search for shown actions and retains choices out
   }
 });
 
+it('clears the opposite side and completes only the required signed branches before applying all', async () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const requests = [];
+  const input = signal({filter: {Search: 'sought'}});
+  const collection = signal([
+    {id: 'partial', name: 'Partial branch', expandable: true},
+    {id: 'whole', name: 'Complete branch', expandable: true, allowed: true},
+  ]);
+  let form = {selectedIds: ['kept-target'], excludedIds: ['earlier-exclude'], unrelated: true};
+  const childSource = {handlers: {dataSource: {fetchRecords: request => new Promise(resolve => {
+    requests.push({...request, resolve});
+  })}}};
+  const context = {
+    metadata: {dataSource: {children: {selectors: {data: 'data.nodes'}}}},
+    signals: {collection, input, control: signal({loaded: true})},
+    Context: ref => ref === 'children' ? childSource : context,
+    handlers: {dataSource: {getFormData: () => form, setEditedFormData: ({values}) => { form = values; }}},
+  };
+  const eligible = {source: 'row', field: 'allowed', equals: true};
+  const container = {treeEditor: {
+    dataSourceRef: 'roots', selectionMode: 'includeExclude',
+    lazyChildren: {dataSourceRef: 'children', parentParameter: 'ParentID', hasChildrenField: 'expandable'},
+    selectionPolicy: {allActions: true, bindDraft: true, inheritSelection: true, searchFilterField: 'Search',
+      includeWhen: eligible, excludeWhen: eligible},
+  }};
+  const button = label => [...host.querySelectorAll('button')].find(item => item.textContent === label);
+  const click = label => act(async () => button(label).click());
+  try {
+    await act(async () => root.render(<TreeEditor container={container} context={context}/>));
+    await click('Target All');
+    expect(requests.map(request => request.parameters)).toEqual([{ParentID: 'partial'}]);
+    expect(form.excludedIds).toEqual(['earlier-exclude']);
+    await act(async () => { input.value = {filter: {Search: 'new filter'}}; });
+    expect(requests[0].signal.aborted).toBe(true);
+    await act(async () => requests[0].resolve({data: {nodes: [{id: 'stale', allowed: true}]}}));
+    expect(form).toEqual({selectedIds: ['kept-target'], excludedIds: ['earlier-exclude'], unrelated: true});
+    await click('Target All');
+    await act(async () => requests[1].resolve({data: {nodes: [{id: 'new-child', name: 'Current child', allowed: true}]}}));
+    expect(form).toEqual({selectedIds: ['kept-target', 'new-child', 'whole'], excludedIds: [], unrelated: true});
+    await click('Exclude All');
+    expect(requests).toHaveLength(2);
+    expect(form).toEqual({selectedIds: [], excludedIds: ['new-child', 'whole'], unrelated: true});
+    await act(async () => { collection.value = []; });
+    expect(button('Exclude All').disabled).toBe(true);
+    await click('Clear All');
+    expect(form).toEqual({selectedIds: [], excludedIds: [], unrelated: true});
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it.each([false, true])('keeps scoped branch selection with draft row projection %s', async (projectRows) => {
   const requests = [];
   const rootRows = [{key: {id: 'root-4'}, name: 'Root', branch: true, allowed: true, detail: {values: ['root']}}];

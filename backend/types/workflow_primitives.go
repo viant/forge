@@ -261,6 +261,7 @@ type TreeEditorSelectionPolicy struct {
 	IncludeWhen           map[string]interface{}   `json:"includeWhen,omitempty" yaml:"includeWhen,omitempty"`
 	ExcludeWhen           map[string]interface{}   `json:"excludeWhen,omitempty" yaml:"excludeWhen,omitempty"`
 	ShownActions          bool                     `json:"shownActions,omitempty" yaml:"shownActions,omitempty"`
+	AllActions            bool                     `json:"allActions,omitempty" yaml:"allActions,omitempty"`
 	SearchFilterField     string                   `json:"searchFilterField,omitempty" yaml:"searchFilterField,omitempty"`
 	BindDraft             bool                     `json:"bindDraft,omitempty" yaml:"bindDraft,omitempty"`
 	DraftRows             *TreeEditorDraftRows     `json:"draftRows,omitempty" yaml:"draftRows,omitempty"`

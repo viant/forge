@@ -1,5 +1,5 @@
 import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
-import {resolveSelector, resolveSelectorParts} from '../../utils/selector.js';
+import {resolveSelector, resolveSelectorParts, setSelector} from '../../utils/selector.js';
 import {snapshotResourceValue} from './resourceModel.js';
 
 export function matchesTreeSearch(row, spec, search) {
@@ -129,6 +129,47 @@ export function updateTreeSelection(view, selected, excluded, action, inherited)
     }
   }
   return {selected: [...include], excluded: [...exclude]};
+}
+
+export async function completeTreeSelection(rows, view, spec, context, query, side, load, ancestors = new Set()) {
+  const childField = spec.childrenField || 'children';
+  const completed = await Promise.all(rows.map(async (row, index) => {
+    const entry = view.roots[index];
+    if (!entry.id || ancestors.has(entry.id)) return null;
+    if (entry[side]) return row;
+    const loaded = resolveSelector(row, childField);
+    const children = Array.isArray(loaded) ? loaded
+      : resolveSelector(row, spec.lazyChildren.hasChildrenField) === true ? await load(row) : [];
+    if (children === null) return null;
+    if (!children.length) return row;
+    const nextAncestors = new Set(ancestors).add(entry.id);
+    const childView = treeSelectionView(children, spec, context, query);
+    const branch = await completeTreeSelection(children, childView, spec, context, query, side, load, nextAncestors);
+    return branch === null ? null : setSelector(row, childField, branch);
+  }));
+  return completed.includes(null) ? null : completed;
+}
+
+export function setAllTreeSelection(view, selected, excluded, side) {
+  const ids = new Set(side === 'include' ? selected : excluded);
+  const clearDescendants = node => {
+    for (const child of node.children) {
+      ids.delete(child.id);
+      clearDescendants(child);
+    }
+  };
+  const add = nodes => {
+    for (const node of nodes) {
+      if (node[side]) {
+        ids.add(node.id);
+        clearDescendants(node);
+      } else {
+        add(node.children);
+      }
+    }
+  };
+  add(view.roots);
+  return side === 'include' ? {selected: [...ids], excluded: []} : {selected: [], excluded: [...ids]};
 }
 
 export function leafSelectionIndex(view) {

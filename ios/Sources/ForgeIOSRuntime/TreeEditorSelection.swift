@@ -7,6 +7,7 @@ public struct TreeEditorSelectionPolicy: Codable, Sendable {
     public let storeOppositeChildren: Bool?
     public let bindDraft: Bool?
     public let shownActions: Bool?
+    public let allActions: Bool?
     public let searchFilterField: String?
     public let draftRows: TreeEditorDraftRows?
     public let leafSelection: TreeEditorLeafSelectionPolicy?
@@ -29,11 +30,13 @@ package enum TreeSelectionSide: String, Sendable { case include, exclude }
 package struct TreeShownScope: Sendable {
     package let visible: Set<String>
     fileprivate let matching: Set<String>
+    package func matches(_ key: String) -> Bool { matching.contains(key) }
 }
 
 package enum TreeSelectionEdit: Sendable {
     case toggle(String, TreeSelectionSide, Bool)
     case shown(TreeShownScope, select: Bool, expectedInput: InputState?)
+    case all(TreeShownScope, TreeSelectionSide?, expectedInput: InputState?)
 }
 
 package struct TreeSelectionState {
@@ -94,7 +97,7 @@ package struct TreeSelectionHierarchy {
                 nodes.append(Node(id: id, parent: parent, end: offset + 1, include: allowed(include, row), exclude: allowed(exclude, row),
                                   isLeaf: childItems == nil, group: leafPolicy.flatMap { field($0.exclusiveGroupField) },
                                   branch: leafPolicy.flatMap { field($0.exclusiveBranchField) },
-                                  row: policy?.draftRows != nil || policy?.shownActions == true ? row : nil))
+                                  row: policy?.draftRows != nil || policy?.shownActions == true || policy?.allActions == true ? row : nil))
                 visit(childItems?.compactMap(\.objectValue) ?? [], parent: offset)
                 nodes[offset].end = nodes.count
             }
@@ -226,6 +229,34 @@ package struct TreeSelectionHierarchy {
         }
     }
 
+    package func canChoose(_ id: String, side: TreeSelectionSide) -> Bool {
+        guard let index = offsets[id] else { return false }
+        return side == .include ? nodes[index].include : nodes[index].exclude
+    }
+
+    package func setAll(_ scope: TreeShownScope, side: TreeSelectionSide?, selected: inout Set<String>, excluded: inout Set<String>) {
+        guard !leafSelection else { return }
+        guard let side else {
+            selected.removeAll()
+            excluded.removeAll()
+            return
+        }
+        var ids = side == .include ? selected : excluded
+        var index = 0
+        while index < nodes.count {
+            let node = nodes[index]
+            if scope.matching.contains(node.id), side == .include ? node.include : node.exclude {
+                ids.insert(node.id)
+                for child in nodes[(index + 1)..<node.end] where scope.visible.contains(child.id) { ids.remove(child.id) }
+                index = node.end
+            } else {
+                index += 1
+            }
+        }
+        selected = side == .include ? ids : []
+        excluded = side == .exclude ? ids : []
+    }
+
     package func editShown(_ scope: TreeShownScope, select: Bool, selected: inout Set<String>, excluded: inout Set<String>) {
         guard !leafSelection else { return }
         if !select {
@@ -321,7 +352,8 @@ extension TreeEditorSpec {
     }
 
     package var usesTreeSelectionPolicy: Bool {
-        selectionPolicy?.usesHierarchy == true || selectionPolicy?.shownActions == true || (lazyChildren != nil && selectionPolicy != nil) ||
+        selectionPolicy?.usesHierarchy == true || selectionPolicy?.shownActions == true || selectionPolicy?.allActions == true ||
+            (lazyChildren != nil && selectionPolicy != nil) ||
             (selectionPolicy?.bindDraft == true && selectionPolicy?.draftRows != nil)
     }
 
@@ -356,6 +388,12 @@ extension DataSourceRuntime {
 
     func editTreeSelection(_ ref: String, spec: TreeEditorSpec, hierarchy: TreeSelectionHierarchy,
                            edit: TreeSelectionEdit, lifetime: DialogReceiptLifetime?) -> [String: JSONValue]? {
+        func matches(_ expected: InputState?) -> Bool {
+            guard let expected else { return true }
+            let status = control(dataSourceID: ref)
+            return input(dataSourceID: ref) == expected && !expected.fetch && !expected.refresh &&
+                !status.loading && status.error == nil && !status.inactive
+        }
         func apply() -> SubmittedFormPatchDisposition {
             let current = form(dataSourceID: ref)
             var selected = spec.treeIDs(in: current, side: .include)
@@ -365,12 +403,11 @@ extension DataSourceRuntime {
             case .toggle(let key, let side, let checked):
                 hierarchy.toggle(key, side: side, checked: checked, selected: &selected, excluded: &excluded)
             case .shown(let scope, let select, let expectedInput):
-                if let expectedInput {
-                    let status = control(dataSourceID: ref)
-                    guard input(dataSourceID: ref) == expectedInput, !expectedInput.fetch, !expectedInput.refresh,
-                          !status.loading, status.error == nil, !status.inactive else { return .unchanged }
-                }
+                guard matches(expectedInput) else { return .unchanged }
                 hierarchy.editShown(scope, select: select, selected: &selected, excluded: &excluded)
+            case .all(let scope, let side, let expectedInput):
+                guard matches(expectedInput) else { return .unchanged }
+                hierarchy.setAll(scope, side: side, selected: &selected, excluded: &excluded)
             }
             guard before != (selected, excluded) else { return .unchanged }
             let rows = spec.draftRows.map { binding in

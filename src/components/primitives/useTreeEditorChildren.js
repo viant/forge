@@ -52,42 +52,53 @@ export function useTreeEditorChildren(spec, context, rootContext, roots, query) 
     return visit(roots);
   }, [binding, scope, roots, identity, childPath, loadedCount]);
 
+  const isCurrent = () => {
+    if (scope.abort.signal.aborted || (metadataSignal?.peek() || context.metadata) !== metadata) return false;
+    const input = rootContext.signals?.input?.peek?.() ?? rootInput;
+    return JSON.stringify([input?.parameters, input?.filter]) === rootRequestScope &&
+      JSON.stringify(readParameters()) === signature;
+  };
+
   const load = async node => {
     if (!binding || resolveSelector(node, binding.hasChildrenField) !== true) return;
     const parent = resolveSelector(node, identity);
     const id = String(parent ?? '');
     const previous = scope.branches.get(id);
-    if (!id || previous?.loading || previous?.rows) return;
+    if (!id || !isCurrent()) return null;
+    if (previous?.rows) return previous.rows;
+    if (previous?.pending) return previous.pending;
     const signal = scope.abort.signal;
-    const current = () => {
-      if (signal.aborted || (metadataSignal?.peek() || context.metadata) !== metadata) return false;
-      const input = rootContext.signals?.input?.peek?.() ?? rootInput;
-      return JSON.stringify([input?.parameters, input?.filter]) === rootRequestScope &&
-        JSON.stringify(readParameters()) === signature;
-    };
-    scope.branches.set(id, {loading: true});
-    publish();
-    try {
-      if (!schema || !binding.parentParameter || typeof reader?.fetchRecords !== 'function') {
-        throw new Error('Tree children datasource is unavailable.');
+    const pending = Promise.resolve().then(async () => {
+      if (!isCurrent()) return null;
+      try {
+        if (!schema || !binding.parentParameter || typeof reader?.fetchRecords !== 'function') {
+          throw new Error('Tree children datasource is unavailable.');
+        }
+        const required = binding.parameters?.filter(parameter => parameter.required === true);
+        if (!hasResolvedDependencies(required, {...parameters})) throw new Error('Tree children scope is unavailable.');
+        const input = setSelector(parameters, binding.parentParameter, parent);
+        const response = await reader.fetchRecords({parameters: input, signal, cache: {bypassCache: true}, pageSize: null});
+        if (!isCurrent()) return null;
+        const records = isDeferredCacheHitEnvelope(response) ? null : extractData(schema.selectors, undefined, response, true).records;
+        if (!Array.isArray(records) || records.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
+          throw new Error('The tree children datasource did not return records.');
+        }
+        scope.branches.set(id, {rows: records});
+        scope.loadedCount++;
+        publish();
+        return records;
+      } catch (error) {
+        if (isCurrent()) {
+          scope.branches.set(id, {error: formatDataSourceError(error) || 'Could not load children.'});
+          publish();
+        }
+        return null;
       }
-      const required = binding.parameters?.filter(parameter => parameter.required === true);
-      if (!hasResolvedDependencies(required, {...parameters})) throw new Error('Tree children scope is unavailable.');
-      const input = setSelector(parameters, binding.parentParameter, parent);
-      const response = await reader.fetchRecords({parameters: input, signal, cache: {bypassCache: true}, pageSize: null});
-      if (!current()) return;
-      const records = isDeferredCacheHitEnvelope(response) ? null : extractData(schema.selectors, undefined, response, true).records;
-      if (!Array.isArray(records) || records.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
-        throw new Error('The tree children datasource did not return records.');
-      }
-      scope.branches.set(id, {rows: records});
-      scope.loadedCount++;
-    } catch (error) {
-      if (!current()) return;
-      scope.branches.set(id, {error: formatDataSourceError(error) || 'Could not load children.'});
-    }
+    });
+    scope.branches.set(id, {loading: true, pending});
     publish();
+    return pending;
   };
 
-  return {nodes, load, scope, branches: scope.branches};
+  return {nodes, load, isCurrent, scope, branches: scope.branches};
 }

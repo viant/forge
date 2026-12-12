@@ -32,7 +32,7 @@ private fun TreeEditorSpec.selectedSelector() = selectedField ?: "selectedIds"
 private fun TreeEditorSpec.excludedSelector() = excludedField ?: "excludedIds"
 
 internal val TreeEditorSpec.usesTreeSelectionPolicy: Boolean
-    get() = selectionPolicy?.usesHierarchy == true || selectionPolicy?.shownActions == true ||
+    get() = selectionPolicy?.usesHierarchy == true || selectionPolicy?.shownActions == true || selectionPolicy?.allActions == true ||
         (lazyChildren != null && selectionPolicy != null) ||
         (selectionPolicy?.bindDraft == true && selectionPolicy.draftRows != null)
 
@@ -83,7 +83,7 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, private val
                     exclude != null && evaluateDashboardCondition(exclude, row = row), offset + 1,
                     childItems == null, leafPolicy?.let { field(it.exclusiveGroupField) },
                     leafPolicy?.let { field(it.exclusiveBranchField) },
-                    row.takeIf { policy?.draftRows != null || policy?.shownActions == true })
+                    row.takeIf { policy?.draftRows != null || policy?.shownActions == true || policy?.allActions == true })
                 offsets[id] = offset
                 nodes += node
                 visit(childItems?.map(JsonUtil::asStringMap).orEmpty(), offset)
@@ -192,6 +192,31 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, private val
 
     fun canSelectShown(scope: TreeShownScope): Boolean = scope.matching.any { id ->
         offsets[id]?.let { nodes[it].include || nodes[it].exclude } == true
+    }
+
+    fun canChoose(id: String, side: TreeSelectionSide): Boolean = offsets[id]?.let {
+        if (side == TreeSelectionSide.Include) nodes[it].include else nodes[it].exclude
+    } ?: false
+
+    fun setAll(selection: TreeSelection, scope: TreeShownScope, side: TreeSelectionSide?): TreeSelection {
+        if (leafPolicy != null) return selection
+        if (side == null) return TreeSelection()
+        val ids = (if (side == TreeSelectionSide.Include) selection.selected else selection.excluded).toMutableSet()
+        var index = 0
+        while (index < nodes.size) {
+            val node = nodes[index]
+            if (node.id in scope.matching && (if (side == TreeSelectionSide.Include) node.include else node.exclude)) {
+                ids.add(node.id)
+                for (child in index + 1 until node.end) {
+                    val id = nodes[child].id
+                    if (id in scope.visible) ids.remove(id)
+                }
+                index = node.end
+            } else {
+                index++
+            }
+        }
+        return if (side == TreeSelectionSide.Include) TreeSelection(selected = ids) else TreeSelection(excluded = ids)
     }
 
     fun editShown(selection: TreeSelection, scope: TreeShownScope, select: Boolean): TreeSelection {

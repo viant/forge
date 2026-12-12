@@ -33,6 +33,7 @@ import com.viant.forgeandroid.runtime.ForgeRuntime
 import com.viant.forgeandroid.runtime.JsonUtil
 import com.viant.forgeandroid.runtime.SelectorUtil
 import com.viant.forgeandroid.runtime.TreeEditorSpec
+import com.viant.forgeandroid.runtime.TreeEditorLazyChildren
 import com.viant.forgeandroid.runtime.TreeSelection
 import com.viant.forgeandroid.runtime.TreeSelectionHierarchy
 import com.viant.forgeandroid.runtime.TreeSelectionSide
@@ -50,6 +51,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 
 @Composable
 internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, container: ContainerDef, inheritedDataSourceRef: String?) {
@@ -76,7 +79,11 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
         remember(roots, search, parameters, rootInput?.parameters, rootInput?.filter, metadata, lazy, dialog) { LazyTreeScope() }
     } else null
     val branchJobs = rememberCoroutineScope()
-    DisposableEffect(branchScope) { onDispose { branchScope?.cancel() } }
+    var allJob by remember(context.collection) { mutableStateOf<Job?>(null) }
+    var allError by remember(context.collection) { mutableStateOf<String?>(null) }
+    DisposableEffect(branchScope) {
+        onDispose { branchScope?.cancel(); allJob?.cancel() }
+    }
     val branchRows = branchScope?.branches?.toMap().orEmpty()
     val loadedBranches = branchRows.filterValues { it is LazyTreeBranch.Loaded }
     val nodes = remember(roots, loadedBranches, spec) { mergeTreeBranches(roots, loadedBranches, spec) }
@@ -105,6 +112,13 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
         else SelectorUtil.resolve(rootInput?.filter.orEmpty(), searchFilterField) as? String
     val shownActionsReady = searchFilterField == null || (rootInput?.fetch == false && !rootInput.refresh &&
         rootControl?.resolved == true && !rootControl.loading && !rootControl.inactive && rootControl.error == null)
+    fun isCurrent(): Boolean {
+        if (dialog?.isCurrent() == false) return false
+        if (searchFilterField == null) return true
+        val status = context.control.peek()
+        return shownActionsReady && context.input.peek() == rootInput &&
+            status.resolved && !status.loading && !status.inactive && status.error == null
+    }
 
     LaunchedEffect(context.collection, context.dataSource.autoFetch, container.fetchData) {
         if (container.fetchData != false && context.dataSource.autoFetch != false) context.fetchCollection()
@@ -118,7 +132,7 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
     }
     fun load(row: AndroidTreeRow) {
         val parent = row.parentInput ?: return
-        if (lazy == null || branchScope == null || branchScope.branches[row.id] is LazyTreeBranch.Loaded || row.id in branchScope.jobs) return
+        if (allJob != null || lazy == null || branchScope == null || branchScope.branches[row.id] is LazyTreeBranch.Loaded || row.id in branchScope.jobs) return
         branchScope.branches[row.id] = LazyTreeBranch.Loading
         val job = branchJobs.launch(start = CoroutineStart.LAZY) {
             try {
@@ -138,7 +152,7 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
     }
     fun edit(id: String, side: TreeSelectionSide, checked: Boolean) {
         val tree = hierarchy ?: return
-        if (dialog?.isCurrent() == false) return
+        if (allJob != null || dialog?.isCurrent() == false) return
         if (bindDraft) {
             context.form.update { current ->
                 if (dialog?.isCurrent() == false) return@update current
@@ -152,14 +166,7 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
     }
     fun editShown(scope: TreeShownScope, select: Boolean) {
         val tree = hierarchy ?: return
-        fun isCurrent(): Boolean {
-            if (dialog?.isCurrent() == false) return false
-            if (searchFilterField == null) return true
-            val status = context.control.peek()
-            return shownActionsReady && context.input.peek() == rootInput &&
-                status.resolved && !status.loading && !status.inactive && status.error == null
-        }
-        if (!isCurrent()) return
+        if (allJob != null || !isCurrent()) return
         if (bindDraft) {
             context.form.update { current ->
                 if (!isCurrent()) return@update current
@@ -171,10 +178,59 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
             localSelection = tree.editShown(localSelection ?: selection, scope, select)
         }
     }
+    fun setAll(side: TreeSelectionSide?) {
+        val tree = hierarchy ?: return
+        if (allJob != null || !isCurrent() || (side != null && branchScope?.jobs?.isNotEmpty() == true)) return
+        allError = null
+        val job = branchJobs.launch(start = CoroutineStart.LAZY) {
+            try {
+                val complete = if (side != null && lazy != null) {
+                    val rows = completeTreeBranches(nodes, tree, tree.shownScope(search), spec, lazy, side, search) { parent ->
+                        runtime.readTreeEditorChildren(context, lazy, parent) { isCurrent() }
+                    }
+                    TreeSelectionHierarchy(rows, spec)
+                } else tree
+                if (!isCurrent()) return@launch
+                val scope = complete.shownScope(search)
+                if (bindDraft) {
+                    context.form.update { current ->
+                        if (!isCurrent()) return@update current
+                        val previous = TreeSelection.readForm(current, spec)
+                        val next = complete.setAll(previous, scope, side)
+                        if (next == previous) current else complete.writeForm(next, current)
+                    }
+                } else {
+                    localSelection = complete.setAll(localSelection ?: selection, scope, side)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (isCurrent()) allError = error.localizedMessage ?: "Could not load all targeting values."
+            } finally {
+                allJob = null
+            }
+        }
+        allJob = job
+        job.start()
+    }
     val rows = remember(nodes, spec, expanded, search) { flattenTree(nodes, spec, expanded, search) }
     val bodyModifier = if (inherited) Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()) else Modifier
     Column(modifier = bodyModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (searchFilterField == null && spec.searchable != false) OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("Search") }, modifier = Modifier.fillMaxWidth())
+        if (spec.selectionPolicy?.allActions == true && spec.selectionPolicy.leafSelection == null) {
+            val ready = shownActionsReady && allJob == null
+            val canChooseAll = ready && rows.isNotEmpty() && branchScope?.jobs?.isNotEmpty() != true
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { setAll(null) }, enabled = ready &&
+                    (selection.selected.isNotEmpty() || selection.excluded.isNotEmpty())) { Text("Clear All") }
+                Button(onClick = { setAll(TreeSelectionSide.Include) }, enabled = canChooseAll) { Text("Target All") }
+                if (spec.selectionMode.equals("includeExclude", true)) {
+                    Button(onClick = { setAll(TreeSelectionSide.Exclude) }, enabled = canChooseAll) { Text("Exclude All") }
+                }
+            }
+            if (allJob != null) Text("Loading targeting values…")
+            allError?.let { Text(it) }
+        }
         if (shownScope != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { editShown(shownScope, select = false) }, enabled = shownActionsReady &&
@@ -198,10 +254,10 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
                 val state = states[row.id]
                 if (state != null) {
                     InheritedTreeCheckbox("Include ${row.label}", state.effective == TreeSelectionSide.Include,
-                        state.mixedInclude, row.matchesSearch && state.canInclude) { edit(row.id, TreeSelectionSide.Include, it) }
+                        state.mixedInclude, allJob == null && row.matchesSearch && state.canInclude) { edit(row.id, TreeSelectionSide.Include, it) }
                     if (spec.selectionPolicy?.leafSelection == null && spec.selectionMode.equals("includeExclude", true)) {
                         InheritedTreeCheckbox("Exclude ${row.label}", state.effective == TreeSelectionSide.Exclude,
-                            state.mixedExclude, row.matchesSearch && state.canExclude) { edit(row.id, TreeSelectionSide.Exclude, it) }
+                            state.mixedExclude, allJob == null && row.matchesSearch && state.canExclude) { edit(row.id, TreeSelectionSide.Exclude, it) }
                     }
                     Text(row.label, modifier = Modifier.weight(1f).padding(top = 12.dp))
                 } else if (spec.selectionMode.equals("includeExclude", true)) {
@@ -245,6 +301,39 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
             )
         }
     }
+}
+
+private suspend fun completeTreeBranches(
+    rows: List<Map<String, Any?>>, hierarchy: TreeSelectionHierarchy, scope: TreeShownScope, spec: TreeEditorSpec,
+    binding: TreeEditorLazyChildren, side: TreeSelectionSide, search: String, ancestors: Set<String> = emptySet(),
+    load: suspend (Any) -> List<Map<String, Any?>>,
+): List<Map<String, Any?>> {
+    val result = mutableListOf<Map<String, Any?>>()
+    val field = spec.childrenField ?: "children"
+    for (row in rows) {
+        coroutineContext.ensureActive()
+        val id = treeSelectionIdentity(row, spec) ?: continue
+        if (id in ancestors) continue
+        if (id in scope.matching && hierarchy.canChoose(id, side)) {
+            result += row
+            continue
+        }
+        val children = when {
+            SelectorUtil.resolve(row, field) is List<*> -> treeSelectionChildren(row, spec)
+            SelectorUtil.resolve(row, binding.hasChildrenField) == true -> {
+                val parent = SelectorUtil.resolve(row, spec.identityField ?: "id") ?: continue
+                load(parent)
+            }
+            else -> {
+                result += row
+                continue
+            }
+        }
+        val childTree = TreeSelectionHierarchy(children, spec)
+        val complete = completeTreeBranches(children, childTree, childTree.shownScope(search), spec, binding, side, search, ancestors + id, load)
+        result += SelectorUtil.setFormFile(row, field, complete) ?: row
+    }
+    return result
 }
 
 @Composable

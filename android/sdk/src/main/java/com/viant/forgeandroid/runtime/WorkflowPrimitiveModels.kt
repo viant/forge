@@ -255,6 +255,7 @@ data class PreparedSelectionDef(
     val leafSelection: TreeEditorLeafSelectionPolicy? = null,
     val draftRows: TreeEditorDraftRows? = null,
     val shownActions: Boolean = false,
+    val allActions: Boolean = false,
     val searchFilterField: String? = null,
 ) {
     internal val usesHierarchy: Boolean get() = inheritSelection == true || leafSelection != null

@@ -20,6 +20,8 @@ struct TreeEditorRenderer: View {
     @State private var hierarchy: TreeSelectionHierarchy?
     @State private var boundFormReady = false
     @State private var writingSelection = false
+    @State private var allTask: Task<Void, Never>?
+    @State private var allError: String?
 
     private var spec: TreeEditorSpec { container.treeEditor! }
     private var dataSourceRef: String { spec.dataSourceRef ?? container.dataSourceRef ?? "" }
@@ -41,6 +43,20 @@ struct TreeEditorRenderer: View {
         VStack(alignment: .leading, spacing: 10) {
             if searchFilterField == nil && spec.searchable != false {
                 TextField("Search", text: $search).textFieldStyle(.roundedBorder)
+            }
+            if spec.selectionPolicy?.allActions == true, spec.selectionPolicy?.leafSelection == nil {
+                HStack {
+                    Button("Clear All") { setAll(nil) }
+                        .disabled(!shownActionsReady || (selected.isEmpty && excluded.isEmpty))
+                    Button("Target All") { setAll(.include) }
+                        .disabled(!shownActionsReady || rows.isEmpty || !branchTasks.isEmpty)
+                    if spec.selectionMode?.lowercased() == "includeexclude" {
+                        Button("Exclude All") { setAll(.exclude) }
+                            .disabled(!shownActionsReady || rows.isEmpty || !branchTasks.isEmpty)
+                    }
+                }
+                if allTask != nil { ProgressView("Loading targeting values…") }
+                if let allError { Text(allError).foregroundStyle(.secondary) }
             }
             if spec.selectionPolicy?.shownActions == true, spec.selectionPolicy?.leafSelection == nil, let hierarchy {
                 let scope = hierarchy.shownScope(search: search)
@@ -124,8 +140,8 @@ struct TreeEditorRenderer: View {
         .task(id: "\(window.windowID)#\(dataSourceRef)") { await observeRootScope() }
         .task(id: "\(window.windowID)#\(dataSourceRef)#\(searchFilterField ?? "")") { await observeSearchControl() }
         .task(id: window.windowID) { await observeAuthorization() }
-        .onChange(of: search) { _ in clearBranches() }
-        .onDisappear { clearBranches() }
+        .onChange(of: search) { _ in allTask?.cancel(); clearBranches() }
+        .onDisappear { allTask?.cancel(); clearBranches() }
         .accessibilityIdentifier("forge-tree-editor")
     }
 
@@ -145,6 +161,73 @@ struct TreeEditorRenderer: View {
             selected = nextSelected
             excluded = nextExcluded
         }
+    }
+
+    private func setAll(_ side: TreeSelectionSide?) {
+        guard shownActionsReady, side == nil || branchTasks.isEmpty, let hierarchy else { return }
+        allError = nil
+        writingSelection = true
+        let expectedInput = searchFilterField == nil ? nil : rootInput
+        allTask = Task {
+            defer { writingSelection = false; allTask = nil }
+            do {
+                let scope = hierarchy.shownScope(search: search)
+                let completed: TreeSelectionHierarchy
+                if let side, let binding = spec.lazyChildren {
+                    let complete = try await completeBranches(nodes, hierarchy: hierarchy, scope: scope, binding: binding, side: side)
+                    completed = TreeSelectionHierarchy(complete, spec: spec)
+                } else {
+                    completed = hierarchy
+                }
+                guard !Task.isCancelled else { return }
+                let resultScope = completed.shownScope(search: search)
+                if spec.selectionPolicy?.bindDraft == true {
+                    await runtime.editTreeSelection(windowID: window.windowID, ref: dataSourceRef, spec: spec, hierarchy: completed,
+                                                    edit: .all(resultScope, side, expectedInput: expectedInput), dialog: dialogPresentation)
+                } else {
+                    var nextSelected = selected, nextExcluded = excluded
+                    completed.setAll(resultScope, side: side, selected: &nextSelected, excluded: &nextExcluded)
+                    selected = nextSelected
+                    excluded = nextExcluded
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled { allError = error.localizedDescription }
+            }
+        }
+    }
+
+    private func completeBranches(_ items: [[String: JSONValue]], hierarchy: TreeSelectionHierarchy, scope: TreeShownScope,
+                                  binding: TreeEditorLazyChildren, side: TreeSelectionSide,
+                                  ancestors: Set<String> = []) async throws -> [[String: JSONValue]] {
+        var result: [[String: JSONValue]] = []
+        let field = spec.childrenField ?? "children"
+        for row in items {
+            try Task.checkCancellation()
+            guard let id = treeIdentity(row, spec: spec), !ancestors.contains(id) else { continue }
+            if scope.matches(id) && hierarchy.canChoose(id, side: side) {
+                result.append(row)
+                continue
+            }
+            let children: [[String: JSONValue]]
+            if let loaded = resourceResolveValue(.object(row), path: field)?.arrayValue {
+                children = loaded.compactMap(\.objectValue)
+            } else if resourceResolveValue(.object(row), path: binding.hasChildrenField)?.boolValue == true,
+                      let parent = resourceResolveValue(.object(row), path: spec.identityField ?? "id") {
+                children = try await runtime.readTreeEditorChildren(windowID: window.windowID, rootRef: dataSourceRef,
+                                                                    binding: binding, parent: parent, dialog: dialogPresentation)
+            } else {
+                result.append(row)
+                continue
+            }
+            let childTree = TreeSelectionHierarchy(children, spec: spec)
+            let childScope = childTree.shownScope(search: search)
+            let complete = try await completeBranches(children, hierarchy: childTree, scope: childScope, binding: binding, side: side,
+                                                        ancestors: ancestors.union([id]))
+            result.append(SelectorUtil.setting(.array(complete.map(JSONValue.object)), in: .object(row), selector: field)?.objectValue ?? row)
+        }
+        return result
     }
 
     private func inheritedChoice(_ row: TreeEditorRow, side: TreeSelectionSide, state: TreeSelectionState) -> some View {
@@ -200,6 +283,7 @@ struct TreeEditorRenderer: View {
     }
 
     private func loadChildren(_ row: TreeEditorRow) {
+        guard allTask == nil else { return }
         guard let binding = spec.lazyChildren, let parent = row.parentInput else { return }
         if case .loaded = branches[row.id] { return }
         guard branchTasks[row.id] == nil else { return }
@@ -256,7 +340,7 @@ struct TreeEditorRenderer: View {
         for await _ in updates {
             let next = await runtime.treeChildrenParameters(windowID: window.windowID, rootRef: dataSourceRef, binding: binding)
             guard !Task.isCancelled else { return }
-            if next != scope { clearBranches(); scope = next }
+            if next != scope { allTask?.cancel(); clearBranches(); scope = next }
         }
     }
 
@@ -267,7 +351,7 @@ struct TreeEditorRenderer: View {
         let inputs = await runtime.dataSourceInputUpdates(windowID: window.windowID, dataSourceRef: dataSourceRef)
         for await next in inputs {
             guard !Task.isCancelled else { return }
-            if next.parameters != rootInput.parameters || next.filter != rootInput.filter { clearBranches() }
+            if next.parameters != rootInput.parameters || next.filter != rootInput.filter { allTask?.cancel(); clearBranches() }
             rootInput = next
         }
     }
@@ -289,6 +373,7 @@ struct TreeEditorRenderer: View {
         for await metadata in revisions {
             guard !Task.isCancelled else { return }
             if metadata?.authorizationSnapshot != authorization {
+                allTask?.cancel()
                 clearBranches()
                 authorization = metadata?.authorizationSnapshot
             }
@@ -306,7 +391,7 @@ struct TreeEditorRenderer: View {
         hydrateTreeState()
         let stream = await runtime.dataSourceCollectionUpdates(windowID: window.windowID, dataSourceRef: dataSourceRef)
         for await next in stream {
-            if next != roots { roots = next; nodes = next; clearBranches() }
+            if next != roots { allTask?.cancel(); roots = next; nodes = next; clearBranches() }
             hydrateTreeState()
         }
     }

@@ -1,0 +1,24 @@
+{
+  "spec": {
+    "selectionMode": "includeExclude",
+    "selectionPolicy": {
+      "allActions": true,
+      "bindDraft": true,
+      "inheritSelection": true,
+      "searchFilterField": "Search",
+      "includeWhen": {"source": "row", "field": "include", "equals": true},
+      "excludeWhen": {"source": "row", "field": "exclude", "equals": true}
+    }
+  },
+  "rows": [
+    {"id": "partial", "name": "Navigation branch", "children": [
+      {"id": "match", "name": "Current match", "include": true, "exclude": true}
+    ]},
+    {"id": "whole", "name": "Complete match", "include": true, "exclude": true, "children": [
+      {"id": "redundant", "name": "Existing child", "include": true, "exclude": true}
+    ]}
+  ],
+  "initial": {"selected": ["hidden-target", "redundant"], "excluded": ["hidden-exclusion"]},
+  "targetAll": {"selected": ["hidden-target", "match", "whole"], "excluded": []},
+  "excludeAll": {"selected": [], "excluded": ["match", "whole"]}
+}
