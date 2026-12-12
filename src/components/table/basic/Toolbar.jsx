@@ -717,8 +717,13 @@ const Toolbar = ({
             : (align === 'right' ? { marginLeft: "var(--forge-toolbar-item-gap, 10px)" } : { marginRight: "var(--forge-toolbar-item-gap, 10px)" });
 
         const ActionComponent = item.variant ? ForgeButton : Button;
+        const clickAction = events.onClick && (({event}) => (events.onClick.operate || events.onClick)(event));
+        const actions = clickAction && {
+            click: clickAction,
+            ...(item.properties?.allowOwnedForm === true && {openForm: clickAction}),
+        };
         const button = (
-                <NativeControlTarget context={guardContext} item={{...item,type:'button'}} disabled={effectiveDisabled} readOnly={isReadonly===true} actions={events.onClick?{click:({event})=>(events.onClick.operate || events.onClick)(event)}:{}}><ActionComponent
+                <NativeControlTarget context={guardContext} item={{...item,type:'button'}} disabled={effectiveDisabled} readOnly={isReadonly===true} actions={actions || {}}><ActionComponent
                     key={item.id}
                     icon={toolbarItemIcon(item.icon)}
                     {...events}
