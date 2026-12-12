@@ -1,5 +1,6 @@
 import {activeWindows,getMetadataSignal,getInputSignal,getFormSignal,getSelectionSignal,getCollectionSignal,getControlSignal,getViewSignal,getFormStatusSignal,getDialogSignal} from '../store/signals.js';
 import {getOperationRegistryEpoch} from './controlActions.js';
+import {getSensitiveStateFields} from './sensitiveFields.js';
 const secret=/password|passwd|secret|token|credential|authorization|cookie|apikey|privatekey|localStateOwner|authorityBinding|executionProof|dependencyPins/i;
 // Only the hash leaves this helper. Sensitive fields are excluded entirely.
 function safe(value,seen=new WeakSet(),sensitive=new Set()) {
@@ -10,16 +11,15 @@ function safe(value,seen=new WeakSet(),sensitive=new Set()) {
   if(typeof value!=='object')return null;
   if(seen.has(value))return null;seen.add(value);
   if(Array.isArray(value))return value.map(item=>safe(item,seen,sensitive));
-  return Object.fromEntries(Object.keys(value).sort().filter(key=>!secret.test(key) && !sensitive.has(key)).map(key=>[key,safe(value[key],seen,sensitive)]));
+  return Object.fromEntries(Object.keys(value).sort().filter(key=>!secret.test(key) && !sensitive.has(key.toLowerCase())).map(key=>[key,safe(value[key],seen,sensitive)]));
 }
 const revisionCache = new Map();
-const sensitivityCache = new WeakMap();
 activeWindows.subscribe(windows=>{const active=new Set((windows || []).map(window=>window.windowId));for(const key of revisionCache.keys())if(!active.has(key))revisionCache.delete(key);});
 const objectIdentities=new WeakMap();let nextObjectIdentity=0;
 const objectIdentity=value=>{if(!objectIdentities.has(value))objectIdentities.set(value,++nextObjectIdentity);return objectIdentities.get(value);};
 function collectionStructure(value,sensitive) {
   if(!Array.isArray(value))return value;
-  return JSON.stringify(value.map(row=>row && typeof row==='object'?[objectIdentity(row),Object.keys(row).sort().filter(key=>!secret.test(key)&&!sensitive.has(key)).map(key=>[key,row[key]&&typeof row[key]==='object'?objectIdentity(row[key]):safe(row[key])])]:safe(row)));
+  return JSON.stringify(value.map(row=>row && typeof row==='object'?[objectIdentity(row),Object.keys(row).sort().filter(key=>!secret.test(key)&&!sensitive.has(key.toLowerCase())).map(key=>[key,row[key]&&typeof row[key]==='object'?objectIdentity(row[key]):safe(row[key])])]:safe(row)));
 }
 // Metadata publication preserves loaded rows and request lifecycle state. Its
 // internal fence still guards every current edit/input and registered capability.
@@ -29,14 +29,7 @@ export function getOperationRevision(windowId,purpose='operation') {
   const window=(activeWindows.peek()||[]).find(item=>item.windowId===windowId);
   if(!window)throw new Error(`window not found: ${windowId}`);
   const metadata=getMetadataSignal(windowId).peek() || {};
-  const cachedSensitivity=sensitivityCache.get(metadata);
-  const sensitive=cachedSensitivity || new Set(),seen=new WeakSet();
-  const visit=node=>{if(!node || typeof node!=='object' || seen.has(node))return;seen.add(node);
-    if(node.sensitive===true || node.properties?.sensitive===true || /password/i.test(`${node.widget || ''} ${node.type || ''} ${node.properties?.type || ''} ${node.properties?.inputType || ''}`)) {
-      for(const name of [node.dataField,node.bindingPath,node.id])if(typeof name==='string')sensitive.add(name.split('.').at(-1));
-    }
-    for(const value of Object.values(node))visit(value);
-  };if(!cachedSensitivity){visit(metadata);sensitivityCache.set(metadata,sensitive);}
+  const sensitive = getSensitiveStateFields(metadata);
   // Small mutable form/input snapshots are compared by value, including in-place
   // edits; large collection and definition payloads retain identity-based reuse.
   const small = value => JSON.stringify(safe(value,new WeakSet(),sensitive));

@@ -1,6 +1,7 @@
 import {listRegisteredControlActions} from './controlActions.js';
 import {getOperationRevision} from './operationRevision.js';
 import {buildSemanticUIContext} from './semanticContext.js';
+import {getSensitiveStateFields, isSensitiveControl} from './sensitiveFields.js';
 import {snapshotWindowResourceLocator} from '../../runtime/windowResourceLocator.js';
 import {
   activeWindows,
@@ -61,7 +62,7 @@ function toJSONValue(value, options, seen, depth) {
   const truncated = keys.length > maxKeys;
   const limit = truncated ? keys.slice(0, maxKeys) : keys;
   for (const key of limit) {
-    if(key==='localStateOwner')continue;
+    if (key === 'localStateOwner' || options?.sensitiveFields?.has(key.toLowerCase())) continue;
     out[key] = toJSONValue(value[key], options, seen, depth + 1);
   }
   if (truncated) {
@@ -75,7 +76,7 @@ function safeJSON(value, options) {
   return toJSONValue(value, options, new WeakSet(), 0);
 }
 
-function toSerializableDefinition(value, seen = new WeakSet()) {
+function toSerializableDefinition(value, seen = new WeakSet(), sensitiveFields) {
   if (value === null || value === undefined) return value;
   const type = typeof value;
   if (type === 'function' || type === 'symbol' || type === 'undefined') {
@@ -85,14 +86,14 @@ function toSerializableDefinition(value, seen = new WeakSet()) {
   if (seen.has(value)) return undefined;
   seen.add(value);
   if (Array.isArray(value)) {
-    const items = value.map(entry => toSerializableDefinition(entry, seen)).filter(entry => entry !== undefined);
+    const items = value.map(entry => toSerializableDefinition(entry, seen, sensitiveFields)).filter(entry => entry !== undefined);
     seen.delete(value);
     return items;
   }
   const result = {};
   for (const [key, entry] of Object.entries(value)) {
-    if(key==='localStateOwner')continue;
-    const next = toSerializableDefinition(entry, seen);
+    if (key === 'localStateOwner' || sensitiveFields?.has(key.toLowerCase())) continue;
+    const next = toSerializableDefinition(entry, seen, sensitiveFields);
     if (next !== undefined) {
       result[key] = next;
     }
@@ -108,6 +109,7 @@ export function snapshotForRestore(snapshot) {
   let liveWindows;
   return {...snapshot, windows: snapshot.windows.map(win => {
     if (!win?.windowKey?.startsWith('report://')) return win;
+    const sensitiveFields = getSensitiveStateFields(getMetadataSignal(win.windowId).peek());
     const inputs = {};
     const summary = win.viewState?.report;
     if (summary?.resourceUri === win.windowKey) {
@@ -116,7 +118,7 @@ export function snapshotForRestore(snapshot) {
         const incompleteView = containsSnapshotSerializationMarker(win.viewState);
         for (const key of ['parameters', 'draftParameters']) {
           if (report[key] && (incompleteView || !summary[key] || containsSnapshotSerializationMarker(summary[key], true))) {
-            inputs[key] = toSerializableDefinition(report[key]);
+            inputs[key] = toSerializableDefinition(report[key], new WeakSet(), sensitiveFields);
           }
         }
       }
@@ -126,7 +128,7 @@ export function snapshotForRestore(snapshot) {
       if (!liveWindows) liveWindows = new Map((activeWindows.peek() || []).map(w => [w.windowId, w]));
       const live = liveWindows.get(win.windowId);
       if (live?.windowKey === win.windowKey && live.parameters) {
-        inputs.launchParameters = toSerializableDefinition(live.parameters);
+        inputs.launchParameters = toSerializableDefinition(live.parameters, new WeakSet(), sensitiveFields);
       }
     }
     return Object.keys(inputs).length ? {...win, reportRestoreInputs: {resourceUri: win.windowKey, ...inputs}} : win;
@@ -253,7 +255,7 @@ function getWindowMetadataSummary(windowId, options) {
           scope: String(item?.scope || (item?.type === 'quickSearch' ? 'filter' : '')).trim() || null,
           dataSourceRef,
           bindingPath: String(item?.bindingPath || item?.path || '').trim() || null,
-          ...((item?.sensitive === true || item?.secret === true || item?.properties?.sensitive === true || item?.properties?.secret === true || item?.properties?.format === 'password' || item?.type === 'password' || item?.properties?.type === 'password' || item?.properties?.inputType === 'password') ? {sensitive: true} : {}),
+          ...(isSensitiveControl(item) ? {sensitive: true} : {}),
           dataField: String(item?.dataField || (item?.type === 'quickSearch' ? item?.properties?.field : '') || '').trim() || null,
           options: Array.isArray(item?.options)
             ? item.options.map((option) => ({
@@ -410,12 +412,13 @@ export function buildUISnapshot(options = {}) {
     focusedControl: focused || null,
     windows: windows.map((w) => {
       const metaSummary = getWindowMetadataSummary(w.windowId, options);
-      const dialogStates = getDialogStates(w.windowId, metaSummary, options);
+      const stateOptions = {...options, sensitiveFields: getSensitiveStateFields(getMetadataSignal(w.windowId).peek())};
+      const dialogStates = getDialogStates(w.windowId, metaSummary, stateOptions);
 
       const dataSourceRefs = metaSummary.loaded ? metaSummary.dataSourceRefs : [];
       const dataSources = {};
       for (const ref of dataSourceRefs) {
-        dataSources[ref] = getDataSourceSnapshot(w.windowId, ref, options);
+        dataSources[ref] = getDataSourceSnapshot(w.windowId, ref, stateOptions);
       }
 
       const state = {
@@ -428,15 +431,15 @@ export function buildUISnapshot(options = {}) {
         region: w.region || null,
         workspaceSharePct: w.workspaceSharePct ?? null,
         workspaceMinHeight: w.workspaceMinHeight ?? null,
-        workspaceObject: safeJSON(w.workspaceObject || null, options),
-        navigation: safeJSON(w.navigation || null, options),
-        navigationTrail: safeJSON(w.navigationTrail || null, options),
-        mcpUI: safeJSON(w.mcpUI || null, options),
+        workspaceObject: safeJSON(w.workspaceObject || null, stateOptions),
+        navigation: safeJSON(w.navigation || null, stateOptions),
+        navigationTrail: safeJSON(w.navigationTrail || null, stateOptions),
+        mcpUI: safeJSON(w.mcpUI || null, stateOptions),
         workspaceCollapsed: w.workspaceCollapsed === true,
         parentKey: w.parentKey,
-        parameters: safeJSON(w.parameters, options),
-        windowForm: safeJSON(getFormSignal(`${w.windowId}:windowForm`).peek() || {}, options),
-        viewState: safeJSON(getViewSignal(w.windowId).peek() || {}, options),
+        parameters: safeJSON(w.parameters, stateOptions),
+        windowForm: safeJSON(getFormSignal(`${w.windowId}:windowForm`).peek() || {}, stateOptions),
+        viewState: safeJSON(getViewSignal(w.windowId).peek() || {}, stateOptions),
         inTab: w.inTab !== false,
         isModal: !!w.isModal,
         isMinimized: !!w.isMinimized,

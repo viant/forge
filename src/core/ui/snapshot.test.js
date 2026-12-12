@@ -277,3 +277,38 @@ console.log('Toolbar quick searches expose their active datasource and filter fi
   activeWindows.value = [{windowId, windowKey: 'report://example/replacement', parameters: {ids: [9]}}];
   assert.equal(snapshotForRestore(diagnostic).windows[0].reportRestoreInputs, undefined);
 }
+
+{
+  const windowId = 'sensitive-draft';
+  const draftId = `${windowId}DSdraft`;
+  const draftValue = 'synthetic-draft-value';
+  const requestValue = 'synthetic-request-value';
+  activeWindows.value = [{windowId, windowKey: 'fixture'}];
+  getMetadataSignal(windowId).value = {
+    dataSource: {draft: {}},
+    view: {content: {id: 'fixture'}},
+    dialogs: [{id: 'create', content: {items: [{
+      id: 'credential', type: 'password', dataField: 'security.initialPassword',
+    }]}}],
+  };
+  getFormSignal(draftId).value = {security: {initialPassword: draftValue, username: 'fixture-user'}};
+  getInputSignal(draftId).value = {parameters: {data: [{InitialPassword: requestValue, username: 'fixture-user'}]}};
+  const window = buildUISnapshot().windows[0];
+  assert.deepEqual(window.dataSources.draft.form, {security: {username: 'fixture-user'}});
+  assert.deepEqual(window.dataSources.draft.input.parameters, {data: [{username: 'fixture-user'}]});
+  assert.equal(getFormSignal(draftId).peek().security.initialPassword, draftValue);
+  assert.equal(getInputSignal(draftId).peek().parameters.data[0].InitialPassword, requestValue);
+}
+
+{
+  const windowId = 'sensitive-report';
+  const windowKey = 'report://example/sensitive';
+  const ids = Array.from({length: 120}, (_, i) => i + 1);
+  const parameters = {ids, accessValue: 'synthetic-report-credential'};
+  activeWindows.value = [{windowId, windowKey, parameters}];
+  getMetadataSignal(windowId).value = {view: {content: {items: [{id: 'accessValue', sensitive: true}]}}};
+  getViewSignal(windowId).value = {report: {resourceUri: windowKey, parameters}};
+  const window = snapshotForRestore(buildUISnapshot()).windows[0];
+  assert.deepEqual(window.reportRestoreInputs.parameters, {ids});
+  assert.deepEqual(window.reportRestoreInputs.launchParameters, {ids});
+}
