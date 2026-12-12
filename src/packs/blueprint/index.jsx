@@ -1512,7 +1512,8 @@ export function registerPack() {
     });
 
     /* -------------------- Radio group ------------------------------- */
-    registerWidget('radio', ({ value, onChange, readOnly, disabled, options = [], appearance, ...rest }) => {
+    registerWidget('radio', ({ value, onChange, readOnly, disabled, options = [], context, appearance, ...rest }) => {
+        const visibleOptions = permittedOptions(options, context);
         if (String(appearance || '').toLowerCase() === 'segmented') {
             return (
                 <div
@@ -1525,17 +1526,17 @@ export function registerPack() {
                     aria-describedby={rest['aria-describedby']}
                     data-forge-type={rest['data-forge-type']}
                 >
-                    {options.map((opt) => {
+                    {visibleOptions.map((opt) => {
                         const isActive = String(value) === String(opt.value);
                         return (
                             <button
                                 key={opt.value}
                                 type="button"
-                                disabled={disabled || readOnly}
+                                disabled={disabled || readOnly || opt.disabled}
                                 aria-pressed={isActive}
                                 className="forge-segmented-control__option"
                                 data-forge-type={rest['data-forge-type']}
-                                onClick={() => !disabled && !readOnly && onChange?.(opt.value)}
+                                onClick={() => !disabled && !readOnly && !opt.disabled && onChange?.(opt.value)}
                             >
                                 {opt.label || opt.value}
                             </button>
@@ -1551,11 +1552,12 @@ export function registerPack() {
                 selectedValue={`${value}`}
                 onChange={(e) => onChange?.(e)}
             >
-                {options.map((opt) => (
+                {visibleOptions.map((opt) => (
                     <Radio
                         key={opt.value}
                         className="forge-blueprint-radio-compat"
                         label={opt.label}
+                        disabled={opt.disabled}
                         value={opt.value}
                     />
                 ))}

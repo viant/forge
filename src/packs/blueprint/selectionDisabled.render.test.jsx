@@ -68,3 +68,39 @@ for (const appearance of ['checkboxes', 'pills', undefined]) {
         }
     });
 }
+
+for (const appearance of ['', 'segmented']) {
+    it(`honors individual radio option conditions in the ${appearance || 'standard'} appearance`, async () => {
+        globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+        const host = document.createElement('div');
+        document.body.append(host);
+        const root = createRoot(host);
+        const Radio = getWidget('radio');
+        const change = vi.fn();
+        const options = [
+            {value: 'a', label: 'Alpha', disabledWhen: {source: 'form', field: 'locked', equals: true}},
+            {value: 'b', label: 'Beta'},
+            {value: 'c', label: 'Gamma', disabled: true},
+        ];
+        const render = locked => root.render(<Radio appearance={appearance} value="a" options={options}
+            context={{handlers: {dataSource: {peekFormData: () => ({locked})}}}} onChange={change}/>);
+        const controls = () => host.querySelectorAll(appearance ? 'button' : 'input[type=radio]');
+        try {
+            await act(async () => render(true));
+            const [alpha, beta, gamma] = controls();
+            expect(alpha.disabled).toBe(true);
+            expect(appearance ? alpha.getAttribute('aria-pressed') === 'true' : alpha.checked).toBe(true);
+            expect(gamma.disabled).toBe(true);
+            await act(async () => alpha.click());
+            expect(change).not.toHaveBeenCalled();
+            await act(async () => beta.click());
+            expect(change).toHaveBeenCalledTimes(1);
+            await act(async () => render(false));
+            expect(controls()[0].disabled).toBe(false);
+            expect(controls()[2].disabled).toBe(true);
+        } finally {
+            await act(async () => root.unmount());
+            host.remove();
+        }
+    });
+}
