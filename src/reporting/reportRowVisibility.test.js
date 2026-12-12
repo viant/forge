@@ -47,3 +47,28 @@ for(const invalid of [null,[],{exclude:[]},{exclude:[{field:'category',values:[{
 }
 assert.equal(normalizeReportBlockRuntime({unrecognized:true}),null);
 console.log('authored row visibility survives JSON/lowering and remains post-calculation in fill and print');
+
+const collectionFields = [
+  {id:'legendColor',kind:'rowCalc',label:'Color key',dataType:'string',dependencies:['category'],expr:'if(category = "Unknown", "Fallback", category)'},
+  {id:'legendLabel',kind:'rowCalc',label:'Display label',dataType:'string',dependencies:['category'],expr:'if(category = "A", "Area A", category)'},
+  {id:'legendEligible',kind:'rowCalc',label:'Legend eligibility',dataType:'number',dependencies:['amount'],expr:'if(amount >= 0.0001, 1, 0)'},
+];
+const collection = {
+  id:'legend',kind:'collectionBlock',title:'Legend',datasetRef:'primary',layout:'list',rowLimit:10,
+  itemTitleField:'legendColor',itemTitleDisplayKey:'legendLabel',valueField:'amount',
+  markerColors:{A:'#003366',Fallback:'#999999'},
+  runtime:{rowVisibility:{exclude:[{field:'legendEligible',values:[0,null]}]}},
+};
+const collectionDocument = buildReportBuilderReportDocument({
+  container:{id:'summary',dataSourceRef:'records'},
+  config:{...config,calculatedFields:collectionFields},
+  state:{selectedDimensions:['category'],selectedMeasures:['amount'],reportDocumentBlocks:[collection]},
+  additionalBlocks:[collection],
+});
+const collectionSpec = lowerReportDocumentToReportSpec(JSON.parse(JSON.stringify(collectionDocument)));
+assert.deepEqual(collectionSpec.calculatedFields.map(field=>field.id).sort(), ['legendColor','legendEligible','legendLabel']);
+assert.deepEqual(collectionSpec.datasets.find(dataset=>dataset.id==='primary').request.measures,{amount:true});
+const collectionFill = buildReportFillFromReportSpec(collectionSpec,{primary:{rows,hasMore:false}});
+assert.deepEqual(collectionFill.blocks.find(block=>block.id==='legend').content.items.map(item=>[item.title,item.value,item.markerColor]),[
+  ['Area A',20,'#003366'], ['Unknown',80,'#999999'],
+]);

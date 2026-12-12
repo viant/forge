@@ -58234,7 +58234,7 @@ ${indent}${end}`;
       return true;
     };
     (Array.isArray(blocks) ? blocks : []).forEach((block) => {
-      var _a5, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s;
+      var _a5, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u;
       const normalizedBlock = block && typeof block === "object" && !Array.isArray(block) ? block : null;
       if (!normalizedBlock) {
         return;
@@ -58245,6 +58245,9 @@ ${indent}${end}`;
       if (!request || typeof request !== "object" || Array.isArray(request)) {
         return;
       }
+      for (const exclusion of ((_b = (_a5 = normalizedBlock.runtime) == null ? void 0 : _a5.rowVisibility) == null ? void 0 : _b.exclude) || []) {
+        enableField(exclusion.field, normalizedDatasetRef, request);
+      }
       switch (normalizeString32(normalizedBlock == null ? void 0 : normalizedBlock.kind)) {
         case "chartBlock":
           for (const action of resolveReportRuntimeExternalActions(normalizedBlock)) {
@@ -58252,10 +58255,10 @@ ${indent}${end}`;
               throw new Error("External chart destination field must be declared by its dataset.");
             }
           }
-          for (const field2 of chartTooltipFields((_a5 = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _a5.tooltip)) enableField(field2, normalizedDatasetRef, request);
-          if ((_b = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _b.twoSetOverlap) for (const field2 of overlapFields(normalizedBlock.chartSpec.twoSetOverlap)) enableField(field2, normalizedDatasetRef, request);
-          if ((_c = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _c.categoryRange) for (const field2 of [normalizedBlock.chartSpec.categoryRange.categoryField, ...categoryRangeFields(normalizedBlock.chartSpec.categoryRange)]) enableField(field2, normalizedDatasetRef, request);
-          if ((_d = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _d.center) {
+          for (const field2 of chartTooltipFields((_c = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _c.tooltip)) enableField(field2, normalizedDatasetRef, request);
+          if ((_d = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _d.twoSetOverlap) for (const field2 of overlapFields(normalizedBlock.chartSpec.twoSetOverlap)) enableField(field2, normalizedDatasetRef, request);
+          if ((_e = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _e.categoryRange) for (const field2 of [normalizedBlock.chartSpec.categoryRange.categoryField, ...categoryRangeFields(normalizedBlock.chartSpec.categoryRange)]) enableField(field2, normalizedDatasetRef, request);
+          if ((_f = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _f.center) {
             const center = normalizedBlock.chartSpec.center, ref = center.datasetRef || normalizedDatasetRef;
             const target = nextSpec.datasets.find((entry) => normalizeString32(entry.id) === ref);
             if (!target) throw new Error(`Donut center dataset '${ref}' is unavailable.`);
@@ -58264,12 +58267,12 @@ ${indent}${end}`;
               if (!catalog || !["measure", "calculated"].includes(catalog.kind) || !enableField(field2, ref, target.request)) throw new Error("Donut center fields must be declared measures of their dataset.");
             }
           }
-          if (isScenarioType((_e = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _e.type)) for (const key2 of scenarioFields(normalizedBlock.chartSpec.type, normalizedBlock.chartSpec[scenarioKey(normalizedBlock.chartSpec.type)])) enableField(key2, normalizedDatasetRef, request);
-          for (const key2 of ["rowField", "columnField", "valueField"]) enableField((_g = (_f = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _f.heatmap) == null ? void 0 : _g[key2], normalizedDatasetRef, request);
-          enableField((_i = (_h = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _h.sliceLabel) == null ? void 0 : _i.field, normalizedDatasetRef, request);
-          enableField((_j = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _j.xField, normalizedDatasetRef, request);
-          normalizeString32((_k = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _k.seriesField) && enableField(normalizedBlock.chartSpec.seriesField, normalizedDatasetRef, request);
-          (Array.isArray((_l = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _l.yFields) ? normalizedBlock.chartSpec.yFields : []).forEach((fieldKey) => enableField(fieldKey, normalizedDatasetRef, request));
+          if (isScenarioType((_g = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _g.type)) for (const key2 of scenarioFields(normalizedBlock.chartSpec.type, normalizedBlock.chartSpec[scenarioKey(normalizedBlock.chartSpec.type)])) enableField(key2, normalizedDatasetRef, request);
+          for (const key2 of ["rowField", "columnField", "valueField"]) enableField((_i = (_h = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _h.heatmap) == null ? void 0 : _i[key2], normalizedDatasetRef, request);
+          enableField((_k = (_j = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _j.sliceLabel) == null ? void 0 : _k.field, normalizedDatasetRef, request);
+          enableField((_l = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _l.xField, normalizedDatasetRef, request);
+          normalizeString32((_m = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _m.seriesField) && enableField(normalizedBlock.chartSpec.seriesField, normalizedDatasetRef, request);
+          (Array.isArray((_n = normalizedBlock == null ? void 0 : normalizedBlock.chartSpec) == null ? void 0 : _n.yFields) ? normalizedBlock.chartSpec.yFields : []).forEach((fieldKey) => enableField(fieldKey, normalizedDatasetRef, request));
           break;
         case "kpiBlock":
           enableField(normalizedBlock == null ? void 0 : normalizedBlock.valueField, normalizedDatasetRef, request);
@@ -58284,7 +58287,7 @@ ${indent}${end}`;
           }
           {
             const secondaryRef = normalizeString32(normalizedBlock == null ? void 0 : normalizedBlock.secondaryDatasetRef) || normalizedDatasetRef;
-            const secondaryRequest = (_m = nextSpec.datasets.find((entry) => normalizeString32(entry == null ? void 0 : entry.id) === secondaryRef)) == null ? void 0 : _m.request;
+            const secondaryRequest = (_o = nextSpec.datasets.find((entry) => normalizeString32(entry == null ? void 0 : entry.id) === secondaryRef)) == null ? void 0 : _o.request;
             if (secondaryRequest) enableField(normalizedBlock == null ? void 0 : normalizedBlock.secondaryField, secondaryRef, secondaryRequest);
           }
           break;
@@ -58292,6 +58295,18 @@ ${indent}${end}`;
           (Array.isArray(normalizedBlock == null ? void 0 : normalizedBlock.items) ? normalizedBlock.items : []).forEach((item) => {
             enableField(item == null ? void 0 : item.valueField, normalizedDatasetRef, request);
           });
+          break;
+        case "collectionBlock":
+          for (const field2 of [
+            normalizedBlock.itemTitleField,
+            normalizedBlock.itemTitleDisplayKey,
+            normalizedBlock.valueField,
+            normalizedBlock.secondaryField,
+            normalizedBlock.secondaryDisplayKey,
+            normalizedBlock.toneField
+          ]) {
+            enableField(field2, normalizedDatasetRef, request);
+          }
           break;
         case "tableBlock":
           tableAnalyticsFields(normalizedBlock).forEach((field2) => enableField(field2, normalizedDatasetRef, request));
@@ -58304,10 +58319,10 @@ ${indent}${end}`;
           });
           break;
         case "geoMapBlock":
-          enableField((_n = normalizedBlock == null ? void 0 : normalizedBlock.geo) == null ? void 0 : _n.key, normalizedDatasetRef, request);
-          enableField((_o = normalizedBlock == null ? void 0 : normalizedBlock.geo) == null ? void 0 : _o.labelKey, normalizedDatasetRef, request);
-          enableField((_q = (_p = normalizedBlock == null ? void 0 : normalizedBlock.geo) == null ? void 0 : _p.metric) == null ? void 0 : _q.key, normalizedDatasetRef, request);
-          enableField((_s = (_r = normalizedBlock == null ? void 0 : normalizedBlock.geo) == null ? void 0 : _r.color) == null ? void 0 : _s.field, normalizedDatasetRef, request);
+          enableField((_p = normalizedBlock == null ? void 0 : normalizedBlock.geo) == null ? void 0 : _p.key, normalizedDatasetRef, request);
+          enableField((_q = normalizedBlock == null ? void 0 : normalizedBlock.geo) == null ? void 0 : _q.labelKey, normalizedDatasetRef, request);
+          enableField((_s = (_r = normalizedBlock == null ? void 0 : normalizedBlock.geo) == null ? void 0 : _r.metric) == null ? void 0 : _s.key, normalizedDatasetRef, request);
+          enableField((_u = (_t = normalizedBlock == null ? void 0 : normalizedBlock.geo) == null ? void 0 : _t.color) == null ? void 0 : _u.field, normalizedDatasetRef, request);
           break;
         default:
           break;

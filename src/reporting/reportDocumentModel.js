@@ -651,6 +651,9 @@ function augmentReportRequestForAuthoredBlocks(baseSpec, blocks, config, express
     if (!request || typeof request !== "object" || Array.isArray(request)) {
       return;
     }
+    for (const exclusion of normalizedBlock.runtime?.rowVisibility?.exclude || []) {
+      enableField(exclusion.field, normalizedDatasetRef, request);
+    }
     switch (normalizeString(normalizedBlock?.kind)) {
       case "chartBlock":
         for (const action of resolveReportRuntimeExternalActions(normalizedBlock)) {
@@ -700,6 +703,15 @@ function augmentReportRequestForAuthoredBlocks(baseSpec, blocks, config, express
         (Array.isArray(normalizedBlock?.items) ? normalizedBlock.items : []).forEach((item) => {
           enableField(item?.valueField, normalizedDatasetRef, request);
         });
+        break;
+      case "collectionBlock":
+        for (const field of [
+          normalizedBlock.itemTitleField, normalizedBlock.itemTitleDisplayKey,
+          normalizedBlock.valueField, normalizedBlock.secondaryField,
+          normalizedBlock.secondaryDisplayKey, normalizedBlock.toneField,
+        ]) {
+          enableField(field, normalizedDatasetRef, request);
+        }
         break;
       case "tableBlock":
         tableAnalyticsFields(normalizedBlock).forEach(field=>enableField(field,normalizedDatasetRef,request));

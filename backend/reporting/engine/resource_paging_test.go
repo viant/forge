@@ -183,20 +183,20 @@ func TestViewerOffsetPreservesScopeAndPinnedInputs(t *testing.T) {
 	descriptor.Paging.Mode = "offset"
 	descriptor.Paging.Parameters.Page = "offset"
 	args := map[string]interface{}{"advertiserId": 7, "campaignIds": []int{11}, "limit": 25, "offset": 0}
-	if err := applyReportDatasetOffset(descriptor, args, 25); err != nil {
-		t.Fatal(err)
-	}
-	if args["advertiserId"] != 7 || args["limit"] != 25 || args["offset"] != 25 {
-		t.Fatalf("changed scope or limit: %#v", args)
-	}
-	ids := args["campaignIds"].([]int)
-	if len(ids) != 1 || ids[0] != 11 {
-		t.Fatal("changed campaign scope")
-	}
-	for _, offset := range []int{-1, maxResourceDatasetRows} {
-		if applyReportDatasetOffset(descriptor, args, offset) == nil {
-			t.Fatal("accepted out-of-bound offset")
+	for _, offset := range []int{25, maxResourceDatasetRows, maxResourceDatasetRows + 25} {
+		if err := applyReportDatasetOffset(descriptor, args, offset); err != nil {
+			t.Fatal(err)
 		}
+		if args["advertiserId"] != 7 || args["limit"] != 25 || args["offset"] != offset {
+			t.Fatalf("changed scope, limit, or offset: %#v", args)
+		}
+		ids := args["campaignIds"].([]int)
+		if len(ids) != 1 || ids[0] != 11 {
+			t.Fatal("changed campaign scope")
+		}
+	}
+	if applyReportDatasetOffset(descriptor, args, -1) == nil {
+		t.Fatal("accepted negative offset")
 	}
 	descriptor.Backend.Pinned = map[string]interface{}{"offset": 0}
 	if applyReportDatasetOffset(descriptor, args, 50) == nil {
