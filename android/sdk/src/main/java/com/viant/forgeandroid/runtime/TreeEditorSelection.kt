@@ -32,7 +32,8 @@ private fun TreeEditorSpec.selectedSelector() = selectedField ?: "selectedIds"
 private fun TreeEditorSpec.excludedSelector() = excludedField ?: "excludedIds"
 
 internal val TreeEditorSpec.usesTreeSelectionPolicy: Boolean
-    get() = selectionPolicy?.usesHierarchy == true || (lazyChildren != null && selectionPolicy != null) ||
+    get() = selectionPolicy?.usesHierarchy == true || selectionPolicy?.shownActions == true ||
+        (lazyChildren != null && selectionPolicy != null) ||
         (selectionPolicy?.bindDraft == true && selectionPolicy.draftRows != null)
 
 internal fun TreeEditorSpec.matchesTreeSearch(row: Map<String, Any?>, label: String, query: String): Boolean =
@@ -43,6 +44,8 @@ internal fun TreeEditorSpec.matchesTreeSearch(row: Map<String, Any?>, label: Str
 
 internal fun TreeEditorSpec.isTreeRowInitiallyExpanded(row: Map<String, Any?>, depth: Int, defaultDepth: Int): Boolean =
     initialExpandedField?.let { SelectorUtil.resolve(row, it) == true } ?: (depth < (defaultExpandedDepth ?: defaultDepth))
+
+internal data class TreeShownScope(val visible: Set<String>, val matching: Set<String>)
 
 internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, private val spec: TreeEditorSpec) {
     private data class Node(
@@ -79,7 +82,8 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, private val
                 val node = Node(id, parent, include != null && evaluateDashboardCondition(include, row = row),
                     exclude != null && evaluateDashboardCondition(exclude, row = row), offset + 1,
                     childItems == null, leafPolicy?.let { field(it.exclusiveGroupField) },
-                    leafPolicy?.let { field(it.exclusiveBranchField) }, row.takeIf { policy?.draftRows != null })
+                    leafPolicy?.let { field(it.exclusiveBranchField) },
+                    row.takeIf { policy?.draftRows != null || policy?.shownActions == true })
                 offsets[id] = offset
                 nodes += node
                 visit(childItems?.map(JsonUtil::asStringMap).orEmpty(), offset)
@@ -150,6 +154,70 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, private val
         }
         // A direct click on a mixed row first clears both sides of its subtree.
         if (checked && !mixed) (if (side == TreeSelectionSide.Include) selected else excluded).add(id)
+        return TreeSelection(selected, excluded)
+    }
+
+    fun shownScope(search: String): TreeShownScope {
+        val query = search.trim()
+        if (query.isEmpty()) return TreeShownScope(offsets.keys, offsets.keys)
+        val matching = mutableSetOf<String>()
+        val visible = mutableSetOf<String>()
+        var visibleUntil = 0
+        for ((index, node) in nodes.withIndex()) {
+            val row = node.row
+            if (row != null) {
+                val label = SelectorUtil.resolve(row, spec.labelField ?: "name")?.toString() ?: node.id
+                if (spec.matchesTreeSearch(row, label, query)) {
+                    matching += node.id
+                    visible += node.id
+                    if (spec.lazyChildren != null) visibleUntil = maxOf(visibleUntil, node.end)
+                }
+            }
+            if (index < visibleUntil) visible += node.id
+        }
+        for (node in nodes.asReversed()) {
+            if (node.id in visible) node.parent?.let { visible += nodes[it].id }
+        }
+        return TreeShownScope(visible, matching)
+    }
+
+    fun canSelectShown(scope: TreeShownScope): Boolean = scope.matching.any { id ->
+        offsets[id]?.let { nodes[it].include || nodes[it].exclude } == true
+    }
+
+    fun editShown(selection: TreeSelection, scope: TreeShownScope, select: Boolean): TreeSelection {
+        if (leafPolicy != null) return selection
+        if (!select) return TreeSelection(selection.selected - scope.visible, selection.excluded - scope.visible)
+        val selected = selection.selected.toMutableSet()
+        val excluded = selection.excluded.toMutableSet()
+        val inherited = if (spec.selectionPolicy?.inheritSelection == true) states(selection) else null
+        var index = 0
+        while (index < nodes.size) {
+            val node = nodes[index]
+            if (node.id !in scope.matching || (!node.include && !node.exclude)) {
+                index++
+                continue
+            }
+            val end = if (independent) index + 1 else node.end
+            val include = node.include
+            val state = inherited?.get(node.id)
+            if (inherited == null || (if (include) state?.canInclude else state?.canExclude) == true) {
+                selected.remove(node.id)
+                excluded.remove(node.id)
+                (if (include) selected else excluded).add(node.id)
+                for (childIndex in index + 1 until end) {
+                    val child = nodes[childIndex]
+                    if (child.id !in scope.visible) continue
+                    selected.remove(child.id)
+                    excluded.remove(child.id)
+                    if (child.id in scope.matching) {
+                        if (include && !child.include && child.exclude) excluded.add(child.id)
+                        if (!include && child.include && !child.exclude) selected.add(child.id)
+                    }
+                }
+            }
+            index = end
+        }
         return TreeSelection(selected, excluded)
     }
 

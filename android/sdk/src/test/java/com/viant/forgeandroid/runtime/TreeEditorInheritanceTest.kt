@@ -19,6 +19,27 @@ import kotlin.test.assertTrue
 
 class TreeEditorInheritanceTest {
     @Test
+    fun shownActionsKeepTheSharedOffscreenChoicesAndOneWayExceptions() {
+        val raw = Json.parseToJsonElement(File("../../testdata/tree-editor/shown-selection.json").readText())
+        val fixture = JsonUtil.asStringMap(JsonUtil.elementToAny(raw))
+        val spec = JsonUtil.json.decodeFromString<TreeEditorSpec>(JsonUtil.anyToElement(fixture.getValue("spec")).toString())
+        assertEquals("Search", spec.selectionPolicy?.searchFilterField)
+        val tree = TreeSelectionHierarchy((fixture["nodes"] as List<*>).map(JsonUtil::asStringMap), spec)
+        fun expected(key: String): TreeSelection {
+            val row = JsonUtil.asStringMap(fixture[key])
+            fun ids(field: String) = (row[field] as List<*>).map { it.toString() }.toSet()
+            return TreeSelection(ids("selected"), ids("excluded"))
+        }
+        val results = tree.shownScope("")
+        assertTrue(tree.canSelectShown(results))
+        val selected = tree.editShown(expected("initial"), results, select = true)
+        assertEquals(expected("selectShown"), selected)
+        assertEquals(expected("clearShown"), tree.editShown(selected, results, select = false))
+        val localMatch = tree.shownScope("Preferred choice")
+        assertEquals(TreeSelection(setOf("earlier", "allowed")), tree.editShown(expected("initial"), localMatch, select = true))
+    }
+
+    @Test
     fun configuredTreePresentationExpandsMarkedRowsAndFindsCodes() {
         val spec = JsonUtil.json.decodeFromString<TreeEditorSpec>(
             """{"defaultExpandedDepth":2,"initialExpandedField":"detail.open","searchFields":["detail.code"]}""",

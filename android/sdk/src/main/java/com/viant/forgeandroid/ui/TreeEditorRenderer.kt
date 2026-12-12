@@ -36,6 +36,7 @@ import com.viant.forgeandroid.runtime.TreeEditorSpec
 import com.viant.forgeandroid.runtime.TreeSelection
 import com.viant.forgeandroid.runtime.TreeSelectionHierarchy
 import com.viant.forgeandroid.runtime.TreeSelectionSide
+import com.viant.forgeandroid.runtime.TreeShownScope
 import com.viant.forgeandroid.runtime.WindowContext
 import com.viant.forgeandroid.runtime.WorkflowPrimitiveRuntime
 import com.viant.forgeandroid.runtime.isTreeRowInitiallyExpanded
@@ -59,14 +60,20 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
     val dialog = LocalDialogPresentation.current
     var search by remember(context.collection) { mutableStateOf("") }
     val lazy = spec.lazyChildren
+    val searchFilterField = spec.selectionPolicy?.searchFilterField
+    val rootInput = if (lazy != null || searchFilterField != null) {
+        context.input.flow.collectAsState(initial = context.input.peek()).value
+    } else null
+    val rootControl = if (searchFilterField != null) {
+        context.control.flow.collectAsState(initial = context.control.peek()).value
+    } else null
     val branchScope = if (lazy != null) {
         val windowForm by window.windowFormSignal().flow.collectAsState(initial = window.peekWindowForm())
-        val rootInput by context.input.flow.collectAsState(initial = context.input.peek())
         val metadata by window.metadata.flow.collectAsState(initial = window.metadata.peek())
-        val parameters = remember(windowForm, rootInput.parameters, rootInput.filter, metadata, lazy) {
+        val parameters = remember(windowForm, rootInput?.parameters, rootInput?.filter, metadata, lazy) {
             runtime.treeChildrenParameters(context, lazy)
         }
-        remember(roots, search, parameters, rootInput.parameters, rootInput.filter, metadata, lazy, dialog) { LazyTreeScope() }
+        remember(roots, search, parameters, rootInput?.parameters, rootInput?.filter, metadata, lazy, dialog) { LazyTreeScope() }
     } else null
     val branchJobs = rememberCoroutineScope()
     DisposableEffect(branchScope) { onDispose { branchScope?.cancel() } }
@@ -89,6 +96,15 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
     }
     val states = remember(hierarchy, selection) { hierarchy?.states(selection).orEmpty() }
     var expanded by remember(context.collection, branchScope) { mutableStateOf(emptySet<String>()) }
+    val shownScope = remember(hierarchy, search, spec.selectionPolicy) {
+        if (spec.selectionPolicy?.shownActions == true && spec.selectionPolicy.leafSelection == null) {
+            hierarchy?.shownScope(search)
+        } else null
+    }
+    val activeSearch = if (searchFilterField == null) search
+        else SelectorUtil.resolve(rootInput?.filter.orEmpty(), searchFilterField) as? String
+    val shownActionsReady = searchFilterField == null || (rootInput?.fetch == false && !rootInput.refresh &&
+        rootControl?.resolved == true && !rootControl.loading && !rootControl.inactive && rootControl.error == null)
 
     LaunchedEffect(context.collection, context.dataSource.autoFetch, container.fetchData) {
         if (container.fetchData != false && context.dataSource.autoFetch != false) context.fetchCollection()
@@ -134,10 +150,39 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
             localSelection = tree.toggle(localSelection ?: selection, id, side, checked)
         }
     }
+    fun editShown(scope: TreeShownScope, select: Boolean) {
+        val tree = hierarchy ?: return
+        fun isCurrent(): Boolean {
+            if (dialog?.isCurrent() == false) return false
+            if (searchFilterField == null) return true
+            val status = context.control.peek()
+            return shownActionsReady && context.input.peek() == rootInput &&
+                status.resolved && !status.loading && !status.inactive && status.error == null
+        }
+        if (!isCurrent()) return
+        if (bindDraft) {
+            context.form.update { current ->
+                if (!isCurrent()) return@update current
+                val previous = TreeSelection.readForm(current, spec)
+                val next = tree.editShown(previous, scope, select)
+                if (next == previous) current else tree.writeForm(next, current)
+            }
+        } else {
+            localSelection = tree.editShown(localSelection ?: selection, scope, select)
+        }
+    }
     val rows = remember(nodes, spec, expanded, search) { flattenTree(nodes, spec, expanded, search) }
     val bodyModifier = if (inherited) Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()) else Modifier
     Column(modifier = bodyModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (spec.searchable != false) OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("Search") }, modifier = Modifier.fillMaxWidth())
+        if (searchFilterField == null && spec.searchable != false) OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("Search") }, modifier = Modifier.fillMaxWidth())
+        if (shownScope != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { editShown(shownScope, select = false) }, enabled = shownActionsReady &&
+                    shownScope.visible.any { it in selection.selected || it in selection.excluded }) { Text("Clear All Shown") }
+                Button(onClick = { editShown(shownScope, select = true) }, enabled = shownActionsReady &&
+                    !activeSearch.isNullOrBlank() && hierarchy?.canSelectShown(shownScope) == true) { Text("Select All Shown") }
+            }
+        }
         if (rows.isEmpty()) Text(spec.emptyMessage ?: "No items")
         rows.forEach { row ->
             Row(modifier = Modifier.fillMaxWidth().padding(start = (row.depth * 16).dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

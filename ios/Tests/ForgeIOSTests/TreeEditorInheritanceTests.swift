@@ -2,6 +2,45 @@ import XCTest
 @testable import ForgeIOSRuntime
 
 final class TreeEditorInheritanceTests: XCTestCase {
+    func testShownActionsUseTheCurrentSearchAndKeepOutOfScopeDraftIDs() async throws {
+        struct Choice: Decodable { let selected: [String]; let excluded: [String] }
+        struct Scenario: Decodable {
+            let spec: TreeEditorSpec
+            let nodes: [[String: JSONValue]]
+            let initial, selectShown, clearShown: Choice
+        }
+        let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
+        let fixture = try JSONDecoder().decode(Scenario.self, from: Data(contentsOf:
+            root.appendingPathComponent("testdata/tree-editor/shown-selection.json")))
+        let spec = fixture.spec
+        XCTAssertEqual(spec.selectionPolicy?.searchFilterField, "Search")
+        let hierarchy = TreeSelectionHierarchy(fixture.nodes, spec: spec)
+        let shown = hierarchy.shownScope(search: "")
+        XCTAssertTrue(hierarchy.canSelectShown(shown))
+        let runtime = DataSourceRuntime()
+        let input = InputState(filter: ["Search": .string("producer term")])
+        await runtime.setForm(dataSourceID: "draft", values: [
+            "selectedIds": .array(fixture.initial.selected.map(JSONValue.string)), "unrelated": .bool(true),
+        ])
+        await runtime.setInput(dataSourceID: "draft", input: InputState(filter: ["Search": .string("newer search")], fetch: true))
+        let late = await runtime.editTreeSelection("draft", spec: spec, hierarchy: hierarchy,
+            edit: .shown(shown, select: true, expectedInput: input), lifetime: nil)
+        XCTAssertNil(late)
+
+        await runtime.setInput(dataSourceID: "draft", input: input)
+        let selected = await runtime.editTreeSelection("draft", spec: spec, hierarchy: hierarchy,
+            edit: .shown(shown, select: true, expectedInput: input), lifetime: nil)
+        let selectedForm = try XCTUnwrap(selected)
+        XCTAssertEqual(spec.treeIDs(in: selectedForm, side: .include), Set(fixture.selectShown.selected))
+        XCTAssertEqual(spec.treeIDs(in: selectedForm, side: .exclude), Set(fixture.selectShown.excluded))
+        XCTAssertEqual(selectedForm["unrelated"], .bool(true))
+        let cleared = await runtime.editTreeSelection("draft", spec: spec, hierarchy: hierarchy,
+            edit: .shown(shown, select: false, expectedInput: input), lifetime: nil)
+        let clearedForm = try XCTUnwrap(cleared)
+        XCTAssertEqual(spec.treeIDs(in: clearedForm, side: .include), Set(fixture.clearShown.selected))
+        XCTAssertEqual(spec.treeIDs(in: clearedForm, side: .exclude), Set(fixture.clearShown.excluded))
+    }
+
     func testConfiguredTreePresentationExpandsMarkedRowsAndFindsCodes() throws {
         let spec = try JSONDecoder().decode(TreeEditorSpec.self, from: Data(#"""
         {"defaultExpandedDepth":2,"initialExpandedField":"detail.open","searchFields":["detail.code"]}

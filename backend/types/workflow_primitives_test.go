@@ -319,6 +319,24 @@ func TestLeafSelectionContractRoundTrip(t *testing.T) {
 	}
 }
 
+func TestTreeEditorDatasourceSearchContractRoundTrip(t *testing.T) {
+	var authored TreeEditorSpec
+	if err := yaml.Unmarshal([]byte("selectionPolicy:\n  shownActions: true\n  searchFilterField: match.term\n"), &authored); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(authored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compiled TreeEditorSpec
+	if err := json.Unmarshal(raw, &compiled); err != nil {
+		t.Fatal(err)
+	}
+	if policy := compiled.SelectionPolicy; policy == nil || !policy.ShownActions || policy.SearchFilterField != "match.term" {
+		t.Fatalf("lost the datasource search binding: %s", raw)
+	}
+}
+
 func TestTreeEditorLazyChildrenContractRoundTrip(t *testing.T) {
 	const source = `identityField: key.id
 lazyChildren:

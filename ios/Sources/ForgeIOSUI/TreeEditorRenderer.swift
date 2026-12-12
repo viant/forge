@@ -14,6 +14,8 @@ struct TreeEditorRenderer: View {
     @State private var excluded: Set<String> = []
     @State private var expanded: Set<String> = []
     @State private var search = ""
+    @State private var rootInput = InputState()
+    @State private var rootControl = ControlState(loading: true)
     @Environment(\.forgeDialogPresentation) private var dialogPresentation
     @State private var hierarchy: TreeSelectionHierarchy?
     @State private var boundFormReady = false
@@ -22,12 +24,32 @@ struct TreeEditorRenderer: View {
     private var spec: TreeEditorSpec { container.treeEditor! }
     private var dataSourceRef: String { spec.dataSourceRef ?? container.dataSourceRef ?? "" }
     private var rows: [TreeEditorRow] { flattenTree(nodes, spec: spec, expanded: expanded, search: search) }
+    private var searchFilterField: String? { spec.selectionPolicy?.searchFilterField }
+    private var activeSearch: String {
+        guard let searchFilterField else { return search.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return (SelectorUtil.resolve(JSONValue.object(rootInput.filter), selector: searchFilterField) as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+    private var shownActionsReady: Bool {
+        !writingSelection && (spec.selectionPolicy?.bindDraft != true || boundFormReady) &&
+            (searchFilterField == nil || (!rootInput.fetch && !rootInput.refresh &&
+                !rootControl.loading && !rootControl.inactive && rootControl.error == nil))
+    }
 
     var body: some View {
         let states = hierarchy?.states(selected: selected, excluded: excluded)
         VStack(alignment: .leading, spacing: 10) {
-            if spec.searchable != false {
+            if searchFilterField == nil && spec.searchable != false {
                 TextField("Search", text: $search).textFieldStyle(.roundedBorder)
+            }
+            if spec.selectionPolicy?.shownActions == true, spec.selectionPolicy?.leafSelection == nil, let hierarchy {
+                let scope = hierarchy.shownScope(search: search)
+                HStack {
+                    Button("Clear All Shown") { editShown(scope, select: false) }
+                        .disabled(!shownActionsReady || (scope.visible.isDisjoint(with: selected) && scope.visible.isDisjoint(with: excluded)))
+                    Button("Select All Shown") { editShown(scope, select: true) }
+                        .disabled(!shownActionsReady || activeSearch.isEmpty || !hierarchy.canSelectShown(scope))
+                }
             }
             if rows.isEmpty {
                 Text(spec.emptyMessage ?? "No items").foregroundStyle(.secondary)
@@ -100,10 +122,29 @@ struct TreeEditorRenderer: View {
         }
         .task(id: dialogPresentation?.presentation) { await observeChildScope() }
         .task(id: "\(window.windowID)#\(dataSourceRef)") { await observeRootScope() }
+        .task(id: "\(window.windowID)#\(dataSourceRef)#\(searchFilterField ?? "")") { await observeSearchControl() }
         .task(id: window.windowID) { await observeAuthorization() }
         .onChange(of: search) { _ in clearBranches() }
         .onDisappear { clearBranches() }
         .accessibilityIdentifier("forge-tree-editor")
+    }
+
+    private func editShown(_ scope: TreeShownScope, select: Bool) {
+        guard shownActionsReady, let hierarchy else { return }
+        if spec.selectionPolicy?.bindDraft == true {
+            let expectedInput = searchFilterField == nil ? nil : rootInput
+            writingSelection = true
+            Task {
+                defer { writingSelection = false }
+                await runtime.editTreeSelection(windowID: window.windowID, ref: dataSourceRef, spec: spec, hierarchy: hierarchy,
+                                                edit: .shown(scope, select: select, expectedInput: expectedInput), dialog: dialogPresentation)
+            }
+        } else {
+            var nextSelected = selected, nextExcluded = excluded
+            hierarchy.editShown(scope, select: select, selected: &nextSelected, excluded: &nextExcluded)
+            selected = nextSelected
+            excluded = nextExcluded
+        }
     }
 
     private func inheritedChoice(_ row: TreeEditorRow, side: TreeSelectionSide, state: TreeSelectionState) -> some View {
@@ -221,12 +262,22 @@ struct TreeEditorRenderer: View {
 
     @MainActor
     private func observeRootScope() async {
-        guard spec.lazyChildren != nil else { return }
-        var input = await runtime.dataSourceInputState(windowID: window.windowID, dataSourceRef: dataSourceRef)
+        guard spec.lazyChildren != nil || searchFilterField != nil else { return }
+        rootInput = await runtime.dataSourceInputState(windowID: window.windowID, dataSourceRef: dataSourceRef)
         let inputs = await runtime.dataSourceInputUpdates(windowID: window.windowID, dataSourceRef: dataSourceRef)
         for await next in inputs {
             guard !Task.isCancelled else { return }
-            if next.parameters != input.parameters || next.filter != input.filter { clearBranches(); input = next }
+            if next.parameters != rootInput.parameters || next.filter != rootInput.filter { clearBranches() }
+            rootInput = next
+        }
+    }
+
+    @MainActor
+    private func observeSearchControl() async {
+        guard searchFilterField != nil else { return }
+        for await next in await runtime.dataSourceControlUpdates(windowID: window.windowID, dataSourceRef: dataSourceRef) {
+            guard !Task.isCancelled else { return }
+            rootControl = next
         }
     }
 

@@ -52,6 +52,13 @@ export default function TreeEditor({container, context}) {
   const [excluded, setExcluded] = React.useState(() => sourceExcluded.map(String));
   const [dirty, setDirty] = React.useState(false);
   const [query, setQuery] = React.useState('');
+  const searchFilterField = spec.selectionPolicy?.searchFilterField;
+  const searchInput = searchFilterField && dataContext?.signals?.input?.value;
+  const searchControl = searchFilterField && dataContext?.signals?.control?.value;
+  const remoteQuery = searchFilterField && resolveSelector(searchInput?.filter, searchFilterField);
+  const searchActive = searchFilterField ? typeof remoteQuery === 'string' && remoteQuery.trim() !== '' : query.trim() !== '';
+  const canActOnTree = !searchFilterField || (searchControl?.loaded === true && !searchControl.loading &&
+    !searchControl.stale && !searchControl.error && !searchControl.inactive && !searchInput?.fetch && !searchInput?.refresh);
   const lazy = useTreeEditorChildren(spec, context, dataContext, roots, query);
   const {nodes} = lazy;
   const {descendants, initiallyExpanded} = React.useMemo(() => {
@@ -124,6 +131,7 @@ export default function TreeEditor({container, context}) {
     handler?.setEditedFormData?.({values: next});
   };
   const actOnShown = action => {
+    if (!canActOnTree) return;
     setDirty(true);
     publishSelection(updateTreeSelection(selectionView, selected, excluded, action, inherited));
   };
@@ -166,10 +174,10 @@ export default function TreeEditor({container, context}) {
   if (!nodes.length) return <EmptyState icon="lucide:git-compare" title={spec.emptyMessage || 'No options available'}/>;
   return (
     <div className="forge-tree-editor" data-forge-primitive="treeEditor">
-      {spec.searchable !== false ? <InputGroup leftIcon={<StudioIcon name={"search"} className="bp6-icon"/>} value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search options" aria-label="Search tree options"/> : null}
+      {!searchFilterField && spec.searchable !== false ? <InputGroup leftIcon={<StudioIcon name={"search"} className="bp6-icon"/>} value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search options" aria-label="Search tree options"/> : null}
       {!leafPolicy && spec.selectionPolicy?.shownActions ? <div className="forge-tree-editor__actions">
-        <Button disabled={!hasShownSelection} onClick={() => actOnShown({kind: 'clearShown'})}>Clear All Shown</Button>
-        <Button disabled={!query.trim() || !hasSelectableShown} onClick={() => actOnShown({kind: 'selectShown'})}>Select All Shown</Button>
+        <Button disabled={!canActOnTree || !hasShownSelection} onClick={() => actOnShown({kind: 'clearShown'})}>Clear All Shown</Button>
+        <Button disabled={!canActOnTree || !searchActive || !hasSelectableShown} onClick={() => actOnShown({kind: 'selectShown'})}>Select All Shown</Button>
       </div> : null}
       <div className="forge-tree-editor__nodes"><TreeNodes nodes={filteredNodes} spec={spec} selected={selected} excluded={excluded} onToggle={toggle} descendants={descendants} expanded={expanded} onExpand={toggleExpanded} selectionView={selectionView} inherited={inherited} lazy={lazy}/></div>
       <div className="forge-tree-editor__actions">

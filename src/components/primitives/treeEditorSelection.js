@@ -101,13 +101,14 @@ export function updateTreeSelection(view, selected, excluded, action, inherited)
     const visit = children => {
       for (const child of children) {
         clear(child.id);
-        if (!inherited && checked && !child[mode] && child[opposite]) {
+        if ((!inherited || action.kind === 'selectShown') && checked && !child[mode] && child[opposite]) {
           (opposite === 'include' ? include : exclude).add(child.id);
         }
         visit(child.children);
       }
     };
-    visit((inherited?.view.byId.get(node.id) || node).children);
+    const descendants = action.kind === 'selectShown' ? node.children : (inherited?.view.byId.get(node.id) || node).children;
+    visit(descendants);
   };
 
   if (action.kind === 'clearShown') {

@@ -6,10 +6,21 @@ import {expect, it} from 'vitest';
 import TreeEditor from './TreeEditor.jsx';
 import {inheritedTreeSelection, leafSelectionIndex, leafTreeSelection, treeSelectionView, updateLeafTreeSelection, updateTreeSelection} from './treeEditorSelection.js';
 import fixture from '../../../testdata/tree-editor/inherited-selection.json';
+import shownFixture from '../../../testdata/tree-editor/shown-selection.json';
 
 import leafFixture from '../../../testdata/tree-editor/leaf-selection.json';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+it('matches shared shown-selection actions and keeps loaded one-way exceptions', () => {
+  const {nodes, spec, initial, selectShown, clearShown} = shownFixture;
+  const view = treeSelectionView(nodes, spec, {}, '');
+  const next = updateTreeSelection(view, initial.selected, initial.excluded, {kind: 'selectShown'}, {
+    view, states: inheritedTreeSelection(view, initial.selected, initial.excluded),
+  });
+  expect(next).toEqual(selectShown);
+  expect(updateTreeSelection(view, next.selected, next.excluded, {kind: 'clearShown'})).toEqual(clearShown);
+});
 
 it('opens the marked category and keeps an ID match selectable', async () => {
   const host = document.body.appendChild(document.createElement('div'));
@@ -44,6 +55,62 @@ it('opens the marked category and keeps an ID match selectable', async () => {
     expect(host.textContent).not.toContain('First item');
     await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent === 'Select All Shown').click());
     expect(form.selectedIds).toEqual(['b']);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('uses the settled datasource search for shown actions and retains choices outside its results', async () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const originalRows = [{id: 'retained', name: 'Earlier result', include: true}];
+  const searchRows = [{id: 'partial', name: 'Navigation', children: [
+    {id: 'allow', name: 'First choice', include: true},
+    {id: 'deny', name: 'Second choice', exclude: true},
+  ]}];
+  const signals = {
+    collection: signal(originalRows),
+    input: signal({filter: {Search: ''}}),
+    control: signal({loaded: true}),
+  };
+  let form = {selectedIds: ['retained'], excludedIds: [], unrelated: true};
+  const context = {signals, handlers: {dataSource: {
+    getFormData: () => form,
+    setEditedFormData: ({values}) => { form = values; },
+  }}};
+  const container = {treeEditor: {
+    searchable: false,
+    selectionMode: 'includeExclude',
+    selectionPolicy: {
+      bindDraft: true, inheritSelection: true, shownActions: true, searchFilterField: 'Search',
+      includeWhen: {source: 'row', field: 'include', equals: true},
+      excludeWhen: {source: 'row', field: 'exclude', equals: true},
+    },
+  }};
+  const button = label => [...host.querySelectorAll('button')].find(item => item.textContent === label);
+  try {
+    await act(async () => root.render(<TreeEditor container={container} context={context}/>));
+    expect(button('Select All Shown').disabled).toBe(true);
+    await act(async () => { signals.input.value = {filter: {Search: 'provider hint'}, fetch: true}; });
+    expect(button('Select All Shown').disabled).toBe(true);
+    expect(button('Clear All Shown').disabled).toBe(true);
+    await act(async () => {
+      signals.input.value = {filter: {Search: 'provider hint'}};
+      signals.control.value = {loaded: true, loading: true};
+    });
+    expect(button('Select All Shown').disabled).toBe(true);
+    await act(async () => {
+      signals.collection.value = searchRows;
+      signals.control.value = {loaded: true};
+    });
+    expect(button('Select All Shown').disabled).toBe(false);
+    await act(async () => button('Select All Shown').click());
+    expect(form).toEqual({selectedIds: ['retained', 'allow'], excludedIds: ['deny'], unrelated: true});
+    await act(async () => button('Clear All Shown').click());
+    expect(form).toEqual({selectedIds: ['retained'], excludedIds: [], unrelated: true});
+    await act(async () => { signals.control.value = {loaded: true, error: 'Read failed', stale: true}; });
+    expect(button('Select All Shown').disabled).toBe(true);
   } finally {
     await act(async () => root.unmount());
     host.remove();
