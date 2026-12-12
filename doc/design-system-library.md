@@ -358,3 +358,12 @@ Check default, hover, pressed, open, selected, disabled, validation and keyboard
 states wherever the component supports them. Compare each component with its
 own catalog specification on the actual consumer in both color modes; retain
 the native pointer and inset keyboard-focus behavior and every other theme.
+
+### Navigation flyout sizing
+
+NavigationFlyout's content fills the complete anchored panel, including when
+its trigger makes the panel wider than the preferred menu width. The heading
+and options share that content width; menu options retain their normal inset,
+row height, typography and states in both modes. The host's compact workspace
+rail remains the same width inside its existing phone drawer; its own native
+modal lifecycle and conversation-history width stay with Agently.

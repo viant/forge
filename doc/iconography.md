@@ -76,3 +76,12 @@ Baseline and a contrasting future-theme identity. Native namespace, connector,
 SQL workbench and editor tests retain producer-owned actions. Actual AI Studio
 Light/Dark and 390px form captures qualify rendered coverage separately from
 source-only and data-dependent paths.
+
+## Additional navigation glyphs
+
+The existing Icon registry includes `lucide:chart-no-axes-column`,
+`lucide:key-round` and `lucide:users-round`. They use the same Lucide stroke,
+currentColor, semantic sizing, accessibility and Light/Dark states as every
+other named icon. Hosts supply destination labels and icon names through their
+navigation metadata; these glyphs introduce no application-specific behavior.
+The Icon catalog lists them through its existing `iconNames` source.
