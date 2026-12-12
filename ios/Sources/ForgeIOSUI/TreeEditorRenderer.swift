@@ -266,7 +266,7 @@ struct TreeEditorRenderer: View {
         var initialExcluded: Set<String> = []
         walkTree(nodes, spec: spec) { row, depth in
             guard let key = treeIdentity(row, spec: spec) else { return }
-            if depth < (spec.defaultExpandedDepth ?? 0) { initialExpanded.insert(key) }
+            if spec.isTreeRowInitiallyExpanded(row, depth: depth) { initialExpanded.insert(key) }
             if let field = spec.selectedField, row[field]?.boolValue == true { initialSelected.insert(key) }
             if let field = spec.excludedField, row[field]?.boolValue == true { initialExcluded.insert(key) }
         }
@@ -302,7 +302,7 @@ private func flattenTree(_ nodes: [[String: JSONValue]], spec: TreeEditorSpec, e
             guard let id = treeIdentity(row, spec: spec) else { continue }
             let label = treeLabel(row, spec: spec)
             let children = treeChildren(row, spec: spec)
-            let matches = query.isEmpty || label.localizedCaseInsensitiveContains(query)
+            let matches = spec.matchesTreeSearch(row, label: label, query: query)
             let parentInput = spec.lazyChildren.flatMap { binding -> JSONValue? in
                 guard resourceResolveValue(.object(row), path: binding.hasChildrenField)?.boolValue == true else { return nil }
                 return resourceResolveValue(.object(row), path: spec.identityField ?? "id")

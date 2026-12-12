@@ -2,6 +2,20 @@ import XCTest
 @testable import ForgeIOSRuntime
 
 final class TreeEditorInheritanceTests: XCTestCase {
+    func testConfiguredTreePresentationExpandsMarkedRowsAndFindsCodes() throws {
+        let spec = try JSONDecoder().decode(TreeEditorSpec.self, from: Data(#"""
+        {"defaultExpandedDepth":2,"initialExpandedField":"detail.open","searchFields":["detail.code"]}
+        """#.utf8))
+        let preset: [String: JSONValue] = ["detail": .object(["open": .bool(true), "code": .string("AB-713")])]
+        let other: [String: JSONValue] = ["detail": .object(["open": .string("true"), "code": .number(439)])]
+        XCTAssertTrue(spec.isTreeRowInitiallyExpanded(preset, depth: 0))
+        XCTAssertFalse(spec.isTreeRowInitiallyExpanded(other, depth: 0))
+        XCTAssertTrue(spec.matchesTreeSearch(preset, label: "First item", query: "ab-713"))
+        XCTAssertTrue(spec.matchesTreeSearch(other, label: "Second item", query: "439"))
+        XCTAssertFalse(spec.matchesTreeSearch(other, label: "Second item", query: "713"))
+        XCTAssertTrue(TreeEditorSpec(defaultExpandedDepth: 1).isTreeRowInitiallyExpanded(other, depth: 0))
+        XCTAssertFalse(TreeEditorSpec().matchesTreeSearch(preset, label: "First item", query: "713"))
+    }
     func testLazyBranchSelectionKeepsEachExplicitIdentity() throws {
         let spec = try JSONDecoder().decode(TreeEditorSpec.self, from: Data(#"""
         {"identityField":"id.id","lazyChildren":{"dataSourceRef":"children","parentParameter":"ParentID","hasChildrenField":"branch"},

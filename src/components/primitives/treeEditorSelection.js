@@ -2,6 +2,15 @@ import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
 import {resolveSelector, resolveSelectorParts} from '../../utils/selector.js';
 import {snapshotResourceValue} from './resourceModel.js';
 
+export function matchesTreeSearch(row, spec, search) {
+  if (!search) return true;
+  if (String(resolveSelector(row, spec.labelField || 'name') ?? '').toLowerCase().includes(search)) return true;
+  return spec.searchFields?.some(field => {
+    const value = resolveSelector(row, field);
+    return (typeof value === 'string' || typeof value === 'number') && String(value).toLowerCase().includes(search);
+  }) ?? false;
+}
+
 function isRowPredicate(condition) {
   if (!condition || condition.dataSourceRef) return false;
   const children = [...(condition.all ?? []), ...(condition.any ?? []), ...(condition.not ? [condition.not] : [])];
@@ -16,7 +25,7 @@ export function treeSelectionView(nodes, spec, context, query) {
   const canExclude = isRowPredicate(policy.excludeWhen);
   const visit = rows => (rows || []).map(row => {
     const id = String(resolveSelector(row, spec.identityField || 'id') ?? '');
-    const matches = !search || String(resolveSelector(row, spec.labelField || 'name') ?? '').toLowerCase().includes(search);
+    const matches = matchesTreeSearch(row, spec, search);
     const children = resolveSelector(row, spec.childrenField || 'children');
     const entry = {
       id,

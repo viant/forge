@@ -61,12 +61,14 @@ treeEditor:
   childrenField: children
   identityField: id
   labelField: name
+  searchFields: [detail.code]
   selectionMode: includeExclude
   selectedField: targeting.include
   excludedField: targeting.exclude
   searchable: true
   collapsible: true
   defaultExpandedDepth: 2
+  initialExpandedField: detail.open
   cascade: descendants
   selectionPolicy:
     inheritSelection: true
@@ -185,6 +187,9 @@ scheduleEditor:
 	}
 	if container.TreeEditor.Searchable == nil || !*container.TreeEditor.Searchable || container.TreeEditor.DefaultExpandedDepth != 2 {
 		t.Fatal("tree scale metadata missing")
+	}
+	if tree := container.TreeEditor; tree.InitialExpandedField != "detail.open" || len(tree.SearchFields) != 1 || tree.SearchFields[0] != "detail.code" {
+		t.Fatalf("tree row presentation selectors missing: %#v", tree)
 	}
 	if policy := container.TreeEditor.SelectionPolicy; policy == nil || !policy.InheritSelection || !policy.BindDraft {
 		t.Fatal("inherited tree draft metadata missing")

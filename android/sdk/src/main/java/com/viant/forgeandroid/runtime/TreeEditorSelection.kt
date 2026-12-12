@@ -35,6 +35,15 @@ internal val TreeEditorSpec.usesTreeSelectionPolicy: Boolean
     get() = selectionPolicy?.usesHierarchy == true || (lazyChildren != null && selectionPolicy != null) ||
         (selectionPolicy?.bindDraft == true && selectionPolicy.draftRows != null)
 
+internal fun TreeEditorSpec.matchesTreeSearch(row: Map<String, Any?>, label: String, query: String): Boolean =
+    query.isBlank() || label.contains(query, ignoreCase = true) || searchFields.any { field ->
+        val value = SelectorUtil.resolve(row, field)
+        (value is String || value is Number) && value.toString().contains(query, ignoreCase = true)
+    }
+
+internal fun TreeEditorSpec.isTreeRowInitiallyExpanded(row: Map<String, Any?>, depth: Int, defaultDepth: Int): Boolean =
+    initialExpandedField?.let { SelectorUtil.resolve(row, it) == true } ?: (depth < (defaultExpandedDepth ?: defaultDepth))
+
 internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, private val spec: TreeEditorSpec) {
     private data class Node(
         val id: String,

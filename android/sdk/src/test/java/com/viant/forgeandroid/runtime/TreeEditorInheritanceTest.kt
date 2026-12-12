@@ -13,9 +13,26 @@ import okhttp3.mockwebserver.MockWebServer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class TreeEditorInheritanceTest {
+    @Test
+    fun configuredTreePresentationExpandsMarkedRowsAndFindsCodes() {
+        val spec = JsonUtil.json.decodeFromString<TreeEditorSpec>(
+            """{"defaultExpandedDepth":2,"initialExpandedField":"detail.open","searchFields":["detail.code"]}""",
+        )
+        val preset = mapOf("detail" to mapOf("open" to true, "code" to "AB-713"))
+        val other = mapOf("detail" to mapOf("open" to "true", "code" to 439))
+        assertTrue(spec.isTreeRowInitiallyExpanded(preset, 0, 0))
+        assertFalse(spec.isTreeRowInitiallyExpanded(other, 0, 0))
+        assertTrue(spec.matchesTreeSearch(preset, "First item", "ab-713"))
+        assertTrue(spec.matchesTreeSearch(other, "Second item", "439"))
+        assertFalse(spec.matchesTreeSearch(other, "Second item", "713"))
+        assertTrue(TreeEditorSpec(defaultExpandedDepth = 1).isTreeRowInitiallyExpanded(other, 0, 0))
+        assertFalse(TreeEditorSpec().matchesTreeSearch(preset, "First item", "713"))
+    }
     @Test
     fun readsTheScopedBranchAndKeepsParentAndChildChoicesIndependent() = runBlocking {
         MockWebServer().use { server ->

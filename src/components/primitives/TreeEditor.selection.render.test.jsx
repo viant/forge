@@ -11,6 +11,45 @@ import leafFixture from '../../../testdata/tree-editor/leaf-selection.json';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+it('opens the marked category and keeps an ID match selectable', async () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const rows = [
+    {id:'group-1', name:'First group', detail:{open:true}, children:[{id:'a', name:'First item', detail:{code:713}, allowed:true}]},
+    {id:'group-2', name:'Second group', detail:{open:'true'}, children:[{id:'b', name:'Second item', detail:{code:'BX-439'}, allowed:true}]},
+  ];
+  let form = {selectedIds: []};
+  const context = {
+    signals: {collection: signal(rows)},
+    handlers: {dataSource: {getFormData: () => form, setEditedFormData: ({values}) => { form = values; }}},
+  };
+  const container = {treeEditor: {
+    defaultExpandedDepth: 2,
+    initialExpandedField: 'detail.open',
+    searchFields: ['detail.code'],
+    selectionPolicy: {bindDraft: true, shownActions: true, includeWhen: {source:'row', field:'allowed', equals:true}},
+  }};
+  try {
+    await act(async () => root.render(<TreeEditor container={container} context={context}/>));
+    expect(host.querySelector('[aria-label="Collapse First group"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Expand Second group"]')).not.toBeNull();
+    expect(host.textContent).not.toContain('Second item');
+
+    const input = host.querySelector('[aria-label="Search tree options"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'bx-439');
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    expect(host.textContent).toContain('Second item');
+    expect(host.textContent).not.toContain('First item');
+    await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent === 'Select All Shown').click());
+    expect(form.selectedIds).toEqual(['b']);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it.each([false, true])('keeps scoped branch selection with draft row projection %s', async (projectRows) => {
   const requests = [];
   const rootRows = [{key: {id: 'root-4'}, name: 'Root', branch: true, allowed: true, detail: {values: ['root']}}];

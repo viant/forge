@@ -662,6 +662,7 @@ public final class TreeEditorSpec: Codable, @unchecked Sendable {
     public let childrenField: String?
     public let identityField: String?
     public let labelField: String?
+    public let searchFields: [String]?
     public let selectionMode: String?
     public let selectionPolicy: TreeEditorSelectionPolicy?
     public let selectedField: String?
@@ -669,16 +670,18 @@ public final class TreeEditorSpec: Codable, @unchecked Sendable {
     public let searchable: Bool?
     public let collapsible: Bool?
     public let defaultExpandedDepth: Int?
+    public let initialExpandedField: String?
     public let cascade: String?
     public let emptyMessage: String?
     public let mutation: MutationCommandDef?
 
-    public init(dataSourceRef: String? = nil, childrenField: String? = nil, identityField: String? = nil, labelField: String? = nil, selectionMode: String? = nil, selectionPolicy: TreeEditorSelectionPolicy? = nil, selectedField: String? = nil, excludedField: String? = nil, searchable: Bool? = nil, collapsible: Bool? = nil, defaultExpandedDepth: Int? = nil, cascade: String? = nil, emptyMessage: String? = nil, mutation: MutationCommandDef? = nil, lazyChildren: TreeEditorLazyChildren? = nil) {
+    public init(dataSourceRef: String? = nil, childrenField: String? = nil, identityField: String? = nil, labelField: String? = nil, selectionMode: String? = nil, selectionPolicy: TreeEditorSelectionPolicy? = nil, selectedField: String? = nil, excludedField: String? = nil, searchable: Bool? = nil, collapsible: Bool? = nil, defaultExpandedDepth: Int? = nil, cascade: String? = nil, emptyMessage: String? = nil, mutation: MutationCommandDef? = nil, lazyChildren: TreeEditorLazyChildren? = nil, searchFields: [String]? = nil, initialExpandedField: String? = nil) {
         self.dataSourceRef = dataSourceRef
         self.lazyChildren = lazyChildren
         self.childrenField = childrenField
         self.identityField = identityField
         self.labelField = labelField
+        self.searchFields = searchFields
         self.selectionMode = selectionMode
         self.selectionPolicy = selectionPolicy
         self.selectedField = selectedField
@@ -686,6 +689,7 @@ public final class TreeEditorSpec: Codable, @unchecked Sendable {
         self.searchable = searchable
         self.collapsible = collapsible
         self.defaultExpandedDepth = defaultExpandedDepth
+        self.initialExpandedField = initialExpandedField
         self.cascade = cascade
         self.emptyMessage = emptyMessage
         self.mutation = mutation

@@ -209,6 +209,25 @@ package struct TreeSelectionHierarchy {
 }
 
 extension TreeEditorSpec {
+    package func matchesTreeSearch(_ row: [String: JSONValue], label: String, query: String) -> Bool {
+        if query.isEmpty || label.localizedCaseInsensitiveContains(query) { return true }
+        return searchFields?.contains { field in
+            guard let value = resourceResolveValue(.object(row), path: field) else { return false }
+            switch value {
+            case .string, .number:
+                return primitiveIdentityString(value)?.localizedCaseInsensitiveContains(query) ?? false
+            default:
+                return false
+            }
+        } ?? false
+    }
+
+    package func isTreeRowInitiallyExpanded(_ row: [String: JSONValue], depth: Int) -> Bool {
+        if let initialExpandedField {
+            return resourceResolveValue(.object(row), path: initialExpandedField)?.boolValue == true
+        }
+        return depth < (defaultExpandedDepth ?? 0)
+    }
     package var usesIndependentTreeSelection: Bool {
         lazyChildren != nil && selectionPolicy?.usesHierarchy != true
     }

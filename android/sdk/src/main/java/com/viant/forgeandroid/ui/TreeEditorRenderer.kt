@@ -38,6 +38,8 @@ import com.viant.forgeandroid.runtime.TreeSelectionHierarchy
 import com.viant.forgeandroid.runtime.TreeSelectionSide
 import com.viant.forgeandroid.runtime.WindowContext
 import com.viant.forgeandroid.runtime.WorkflowPrimitiveRuntime
+import com.viant.forgeandroid.runtime.isTreeRowInitiallyExpanded
+import com.viant.forgeandroid.runtime.matchesTreeSearch
 import com.viant.forgeandroid.runtime.treeSelectionChildren
 import com.viant.forgeandroid.runtime.treeSelectionIdentity
 import com.viant.forgeandroid.runtime.readTreeEditorChildren
@@ -255,7 +257,7 @@ private fun flattenTree(nodes: List<Map<String, Any?>>, spec: TreeEditorSpec, ex
             val label = if (selectorAware) SelectorUtil.resolve(row, spec.labelField ?: "name")?.toString() ?: id
                         else row[spec.labelField ?: "label"]?.toString() ?: id
             val children = if (selectorAware) treeSelectionChildren(row, spec) else treeChildren(row, spec)
-            val matches = query.isBlank() || label.contains(query, true)
+            val matches = spec.matchesTreeSearch(row, label, query)
             val parent = spec.lazyChildren?.let { binding ->
                 if (SelectorUtil.resolve(row, binding.hasChildrenField) == true) SelectorUtil.resolve(row, spec.identityField ?: "id") else null
             }
@@ -280,7 +282,7 @@ private fun hydrateTree(nodes: List<Map<String, Any?>>, spec: TreeEditorSpec): T
             if (id == null) return@forEach
             if (spec.selectedField?.let { row[it] == true } == true) selected += id
             if (spec.excludedField?.let { row[it] == true } == true) excluded += id
-            if (depth < (spec.defaultExpandedDepth ?: if (inherited) 1 else 0)) expanded += id
+            if (spec.isTreeRowInitiallyExpanded(row, depth, if (inherited) 1 else 0)) expanded += id
             visit(if (selectorAware) treeSelectionChildren(row, spec) else treeChildren(row, spec), depth + 1)
         }
     }

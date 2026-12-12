@@ -5,7 +5,7 @@ import EmptyState from '../EmptyState.jsx';
 import {useSignals} from '@preact/signals-react/runtime';
 import {resolveSelector, setSelector} from '../../utils/selector.js';
 import {toggleTreeSelection} from './workflowModels.js';
-import {inheritedTreeSelection, leafSelectionIndex, leafTreeSelection, projectTreeDraftRows, treeSelectionView, updateLeafTreeSelection, updateTreeSelection} from './treeEditorSelection.js';
+import {inheritedTreeSelection, leafSelectionIndex, leafTreeSelection, matchesTreeSearch, projectTreeDraftRows, treeSelectionView, updateLeafTreeSelection, updateTreeSelection} from './treeEditorSelection.js';
 import MutationCommand from './MutationCommand.jsx';
 import {useTreeEditorChildren} from './useTreeEditorChildren.js';
 
@@ -61,7 +61,10 @@ export default function TreeEditor({container, context}) {
     const visit = (items, depth) => (items || []).flatMap((node) => {
       const id = String(resolveSelector(node, spec.identityField || 'id') ?? '');
       const children = resolveSelector(node, spec.childrenField || 'children') || [];
-      if (depth < Number(spec.defaultExpandedDepth || 1)) open.add(id);
+      const shouldExpand = spec.initialExpandedField
+        ? resolveSelector(node, spec.initialExpandedField) === true
+        : depth < Number(spec.defaultExpandedDepth || 1);
+      if (shouldExpand) open.add(id);
       const nested = visit(children, depth + 1);
       result.set(id, inheritSelection ? [] : nested.map((entry) => entry.id));
       if (inheritSelection) return [];
@@ -69,7 +72,7 @@ export default function TreeEditor({container, context}) {
     });
     visit(nodes, 0);
     return {descendants: result, initiallyExpanded: open};
-  }, [nodes, spec.childrenField, spec.identityField, spec.defaultExpandedDepth, spec.selectionPolicy?.inheritSelection]);
+  }, [nodes, spec.childrenField, spec.identityField, spec.defaultExpandedDepth, spec.initialExpandedField, spec.selectionPolicy?.inheritSelection]);
   const [expanded, setExpanded] = React.useState(initiallyExpanded);
   React.useEffect(() => { if (!spec.lazyChildren) setExpanded(initiallyExpanded); }, [initiallyExpanded, spec.lazyChildren]);
   React.useEffect(() => { if (spec.lazyChildren) setExpanded(new Set()); }, [lazy.scope, spec.lazyChildren]);
@@ -77,13 +80,12 @@ export default function TreeEditor({container, context}) {
     const normalized = query.trim().toLowerCase();
     if (!normalized) return nodes;
     const filter = (items, parentMatches = false) => (items || []).map((node) => {
-      const label = String(resolveSelector(node, spec.labelField || 'name') ?? '').toLowerCase();
-      const matches = parentMatches || label.includes(normalized);
+      const matches = parentMatches || matchesTreeSearch(node, spec, normalized);
       const children = filter(resolveSelector(node, spec.childrenField || 'children') || [], Boolean(spec.lazyChildren && matches));
       return matches || children.length ? setSelector(node, spec.childrenField || 'children', children) : null;
     }).filter(Boolean);
     return filter(nodes);
-  }, [nodes, query, spec.childrenField, spec.labelField, spec.lazyChildren]);
+  }, [nodes, query, spec.childrenField, spec.labelField, spec.searchFields, spec.lazyChildren]);
   const leafPolicy = spec.selectionPolicy?.leafSelection;
   const fullSelectionView = React.useMemo(() => spec.selectionPolicy?.inheritSelection || leafPolicy
     ? treeSelectionView(nodes, spec, dataContext, '') : null, [nodes, spec, dataContext, leafPolicy]);

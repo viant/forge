@@ -537,7 +537,7 @@ is complete; the consumer must not use that producer for replacement writes.
 | `assignmentPicker` | `availableDataSourceRef`, `assignedDataSourceRef` | `identityFields`, `labelField`, `allowMultiple`, `assign`, `unassign` | identity-safe dual-list selection, duplicate suppression, assign/unassign lifecycle |
 | `mutationCommand` | `dataSourceRef` | `commandId`, `label`, `intent`, `confirm`, `parameters`, typed `payload`, `validateWhen`, `invalidMessage`, `timeoutMs`, `invocationParameter`, lifecycle states, `reconcile`, `refresh` | standalone trigger and writer/sync presentation; optional resource-model payload preparation; composes `MutationCommand` with `CommandExecutor` |
 | `statusWorkflow` | `stateField`, `transitions` | transition `from`, `to`, `availableWhen`, `confirm`, `command` | expose legal transitions only; writer still revalidates state |
-| `treeEditor` | `dataSourceRef` | child/identity/label fields, include/exclude fields, `searchable`, `collapsible`, `defaultExpandedDepth`, `cascade`, `selectionPolicy`, `lazyChildren`, `mutation` | hydrate/reset selections, search/expand hierarchy, descendant cascade, on-demand branch reads, include/exclude accessibility |
+| `treeEditor` | `dataSourceRef` | child/identity/label fields, include/exclude fields, `searchable`, `searchFields`, `collapsible`, `defaultExpandedDepth`, `initialExpandedField`, `cascade`, `selectionPolicy`, `lazyChildren`, `mutation` | hydrate/reset selections, search/expand hierarchy, descendant cascade, on-demand branch reads, include/exclude accessibility |
 | `wizard` | `steps` | `stateKey`, step `containerId`, `visibleWhen`, `validWhen`, `submit` | reactive step validity, step-ID persistence, focus/announcement, submit lifecycle |
 | `uploadCollection` | `upload` | `accept`, `multiple`, limits, `transport: mcpBlob`, blob/metadata fields | validate files, encode actual bytes plus filename/MIME, lock pending input, submit one writer |
 | `derivedDataSource` | `sources`, `pipeline` | `version`, `maxRows`, projections, group measures, join type/cardinality | bounded declarative client composition; reject malformed/oversized plans and propagate source state |
@@ -551,6 +551,10 @@ is complete; the consumer must not use that producer for replacement writes.
 ## Structured workflows
 
 - `treeEditor`: hierarchical selection with optional descendant cascade and `includeExclude` mode.
+
+Set `searchFields` to include additional string or numeric row values in the local search. Use selectors such as `detail.code`. Search still includes the rendered label, and matching IDs do not change the label or the selection identity.
+
+For a tree that already has its children, set `initialExpandedField` to the selector for a boolean on each row. Rows marked `true` open initially, and other rows start collapsed. This setting takes precedence over `defaultExpandedDepth`. Lazy branches still load when expanded.
 
 On the web, `treeEditor.selectionPolicy` can bind `includeWhen` and `excludeWhen` to predicates on each producer row. An omitted predicate disables that side. Choosing a parent retains that parent and any visible descendants that allow only the opposite side. The editor leaves selections outside the filtered projection intact.
 
