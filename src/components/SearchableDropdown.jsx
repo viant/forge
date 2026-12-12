@@ -1,6 +1,7 @@
 import React from 'react';
 import {InputGroup, MenuItem, mergeRefs} from '@blueprintjs/core';
-import {QueryList, Select} from '@blueprintjs/select';
+import {QueryList} from '@blueprintjs/select';
+import Select from './Select.jsx';
 import Button from './Button.jsx';
 import Icon from './Icon.jsx';
 import Popover from './Popover.jsx';

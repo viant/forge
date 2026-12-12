@@ -70,3 +70,146 @@ it('single-select uses the native start-aligned frame, protects long labels and 
   expect(host.querySelector('button').classList.contains('bp6-align-right')).toBe(true);
  }finally{await act(async()=>root.unmount());host.remove();}
 });
+
+
+// Independently authored neutral choices exercise the real Blueprint QueryList.
+import {ForgeThemeProvider, ForgeThemeBoundary} from '../../components/ThemeBoundary.jsx';
+import SearchableDropdown from '../../components/SearchableDropdown.jsx';
+
+const scrollChoices = count => Array.from({length:count}, (_,index) => ({value:String(index),label:`Choice ${String(index).padStart(3,'0')}`}));
+const settleSelect = () => act(async () => {await new Promise(resolve => setTimeout(resolve,340));});
+function menuGeometry(menu) {
+ menu.style.padding='8px';
+ Object.defineProperties(menu,{clientHeight:{configurable:true,value:240},offsetTop:{configurable:true,value:0}});
+ [...menu.children].forEach((row,index)=>Object.defineProperties(row,{offsetTop:{configurable:true,value:index*40},offsetHeight:{configurable:true,value:40}}));
+}
+for (const kind of ['widget','searchable']) {
+ it(`${kind} keeps manual list scroll across fresh option objects and appended pages`,async()=>{
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+  const Widget=getWidget('select');
+  const render=options=><ForgeThemeProvider themeId="sample-brand" componentSystem="shared"><ForgeThemeBoundary>
+   {kind==='widget'?<Widget value="30" options={options} filterable aria-label="Choice" popoverProps={{transitionDuration:0}}/>:
+    <SearchableDropdown label="Choice" value="30" items={options}><button>Choice</button></SearchableDropdown>}
+  </ForgeThemeBoundary></ForgeThemeProvider>;
+  try {
+   await act(async()=>root.render(render(scrollChoices(80))));
+   await act(async()=>host.querySelector('button').click());await settleSelect();
+   const menu=document.querySelector('[role="listbox"]');expect(menu).not.toBeNull();menuGeometry(menu);menu.scrollTop=2400;
+   await act(async()=>root.render(render(scrollChoices(80))));await settleSelect();
+   expect(document.querySelector('[role="listbox"]')).toBe(menu);expect(menu.scrollTop).toBe(2400);
+   menuGeometry(menu);menu.scrollTop=2600;
+   await act(async()=>root.render(render(scrollChoices(100))));await settleSelect();
+   expect(document.querySelector('[role="listbox"]')).toBe(menu);expect(menu.scrollTop).toBe(2600);
+  } finally {await act(async()=>root.unmount());host.remove();}
+ });
+ it(`${kind} reopens with the committed option active instead of the first option`,async()=>{
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const Widget=getWidget('select');
+  try {
+   const options=scrollChoices(80);
+   await act(async()=>root.render(<ForgeThemeProvider themeId="sample-brand" componentSystem="shared"><ForgeThemeBoundary>
+    {kind==='widget'?<Widget value="30" options={options} filterable aria-label="Choice" popoverProps={{transitionDuration:0}}/>:
+     <SearchableDropdown label="Choice" value="30" items={options}><button>Choice</button></SearchableDropdown>}
+   </ForgeThemeBoundary></ForgeThemeProvider>));
+   const trigger=host.querySelector('button');await act(async()=>trigger.click());await settleSelect();
+   expect(document.querySelector('[role="listbox"] .bp6-active')?.textContent).toContain('Choice 030');
+   await act(async()=>trigger.click());await settleSelect();
+   await act(async()=>trigger.click());await settleSelect();
+   expect(document.querySelector('[role="listbox"] .bp6-active')?.textContent).toContain('Choice 030');
+  } finally {await act(async()=>root.unmount());host.remove();}
+ });
+}
+
+
+for (const mode of ['light','dark']) {
+ it(`keeps pointer hover separate from selection and native arrow activity (${mode})`,async()=>{
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const Widget=getWidget('select');
+  document.documentElement.classList.add('bp6-focus-disabled');
+  const onChange=vi.fn();
+  try {
+   await act(async()=>root.render(<ForgeThemeProvider themeId="sample-brand" mode={mode} componentSystem="shared"><ForgeThemeBoundary><Widget value="30" options={scrollChoices(80)} filterable aria-label="Choice" onChange={onChange} popoverProps={{transitionDuration:0}}/></ForgeThemeBoundary></ForgeThemeProvider>));
+   await act(async()=>host.querySelector('button').click());await settleSelect();
+   const menu=document.querySelector('[role="listbox"]');expect(menu.querySelector('.bp6-active')).toBeNull();
+   expect(menu.querySelector('[aria-selected="true"]')?.textContent).toContain('Choice 030');
+   const search=document.querySelector('[role="searchbox"]');
+   await act(async()=>search.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true})));await settleSelect();
+   expect(menu.querySelector('.bp6-active')?.textContent).toContain('Choice 031');
+   expect(menu.querySelector('[aria-selected="true"]')?.textContent).toContain('Choice 030');
+   await act(async()=>{search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));search.dispatchEvent(new KeyboardEvent('keyup',{key:'Enter',bubbles:true}));});
+   expect(onChange).toHaveBeenCalledWith('31');
+  } finally {await act(async()=>root.unmount());host.remove();document.documentElement.classList.remove('bp6-focus-disabled');}
+ });
+}
+
+
+it('multi-select has no false pointer highlight and retains native arrow movement',async()=>{
+ globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const Widget=getWidget('multiSelect');
+ document.documentElement.classList.add('bp6-focus-disabled');
+ try {
+  await act(async()=>root.render(<ForgeThemeProvider themeId="sample-brand" componentSystem="shared"><ForgeThemeBoundary><Widget value={[]} options={scrollChoices(12)} aria-label="Choices" popoverProps={{transitionDuration:0}}/></ForgeThemeBoundary></ForgeThemeProvider>));
+  const trigger=host.querySelector('[aria-label="Choices"]');expect(trigger).not.toBeNull();
+  await act(async()=>trigger.click());await settleSelect();
+  const menu=document.querySelector('[role="listbox"]');expect(menu).not.toBeNull();expect(menu.querySelector('.bp6-active')).toBeNull();
+  await act(async()=>menu.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true})));await settleSelect();
+  expect(menu.querySelector('.bp6-active')?.textContent).toContain('Choice');
+ } finally {await act(async()=>root.unmount());host.remove();document.documentElement.classList.remove('bp6-focus-disabled');}
+});
+
+
+for (const widget of ['select','multiSelect']) {
+ it(`${widget} shows decorative Skeleton options only while its existing request is pending`,async()=>{
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const Widget=getWidget(widget);
+  const render=(status,options)=><ForgeThemeProvider themeId="sample-brand" componentSystem="shared"><ForgeThemeBoundary><Widget value={widget==='select'?'2':[]} options={options} optionsFetchStatus={status} filterable aria-label="Loading choices" popoverProps={{transitionDuration:0}}/></ForgeThemeBoundary></ForgeThemeProvider>;
+  try {
+   await act(async()=>root.render(render('loading',[])));
+   await act(async()=>host.querySelector('[aria-label="Loading choices"]').click());await settleSelect();
+   const menu=document.querySelector('[role="listbox"]');expect(menu).not.toBeNull();
+   expect(menu.getAttribute('aria-busy')).toBe('true');
+   expect(menu.querySelectorAll('.forge-select-loading-row[aria-hidden="true"]')).toHaveLength(3);
+   expect(menu.querySelectorAll('.soft-skeleton-line')).toHaveLength(3);
+   expect(menu.querySelector('[role="option"]')).toBeNull();
+   expect(document.querySelector('[role="status"]').textContent).toBe('Loading options…');
+   await act(async()=>root.render(render(undefined,scrollChoices(6))));await settleSelect();
+   expect(document.querySelector('[role="listbox"]')).toBe(menu);
+   expect(menu.hasAttribute('aria-busy')).toBe(false);
+   expect(menu.querySelector('.soft-skeleton')).toBeNull();
+   expect(menu.textContent).toContain('Choice 002');
+   expect(document.querySelector('[role="status"]')).toBeNull();
+   await act(async()=>root.render(render('error',[])));
+   expect(menu.querySelector('.soft-skeleton')).toBeNull();
+   expect(menu.textContent).toContain('Options could not be loaded');
+   await act(async()=>root.render(render(undefined,[])));
+   expect(menu.querySelector('.soft-skeleton')).toBeNull();
+   expect(menu.textContent).not.toContain('Loading options');
+  } finally {await act(async()=>root.unmount());host.remove();}
+ });
+ it(`${widget} keeps loaded options, scroll and search focus while another page loads`,async()=>{
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const Widget=getWidget(widget);
+  const onScroll=vi.fn(),onChange=vi.fn();
+  const getAnimations=Element.prototype.getAnimations,animate=Element.prototype.animate;
+  Element.prototype.getAnimations=()=>[];Element.prototype.animate=()=>({});
+  const render=(status,count)=><ForgeThemeProvider themeId="sample-brand" componentSystem="shared"><ForgeThemeBoundary><Widget value={widget==='select'?'2':[]} options={scrollChoices(count)} optionsFetchStatus={status} filterable aria-label="Loading choices" onChange={onChange} menuProps={{onScroll}} popoverProps={{transitionDuration:0}}/></ForgeThemeBoundary></ForgeThemeProvider>;
+  try {
+   await act(async()=>root.render(render(undefined,40)));
+   await act(async()=>host.querySelector('[aria-label="Loading choices"]').click());await settleSelect();
+   const menu=document.querySelector('[role="listbox"]'),search=document.querySelector('input[role="searchbox"],.bp6-multi-select-popover input');
+   if(search)await act(async()=>search.focus());await settleSelect();const focused=document.activeElement;menuGeometry(menu);menu.scrollTop=1000;
+   await act(async()=>root.render(render('loading',40)));
+   expect(document.querySelector('[role="listbox"]')).toBe(menu);expect(menu.scrollTop).toBe(1000);expect(document.activeElement).toBe(focused);
+   expect(menu.textContent).toContain('Choice 039');expect(menu.querySelector('.soft-skeleton')).toBeNull();
+   const more=menu.nextElementSibling;expect(more.classList.contains('forge-select-loading-more')).toBe(true);
+   expect(more.getAttribute('aria-hidden')).toBe('true');expect(more.querySelectorAll('.soft-skeleton-line')).toHaveLength(1);
+   expect(menu.children).toHaveLength(40);
+   await act(async()=>menu.dispatchEvent(new Event('scroll')));expect(onScroll).toHaveBeenCalledTimes(1);
+   menuGeometry(menu);
+   await act(async()=>root.render(render(undefined,60)));await settleSelect();
+   expect(document.querySelector('[role="listbox"]')).toBe(menu);expect(menu.scrollTop).toBe(1000);expect(document.activeElement).toBe(focused);
+   expect(document.querySelector('.forge-select-loading-more')).toBeNull();expect(menu.querySelector('.soft-skeleton')).toBeNull();expect(menu.textContent).toContain('Choice 059');expect(onChange).not.toHaveBeenCalled();
+  } finally {await act(async()=>root.unmount());host.remove();Element.prototype.getAnimations=getAnimations;Element.prototype.animate=animate;}
+ });
+}

@@ -1,6 +1,6 @@
 import React from 'react';
 import {Button as BlueprintButton, MenuItem} from '@blueprintjs/core';
-import {Select} from '@blueprintjs/select';
+import Select from './Select.jsx';
 import Icon from './Icon.jsx';
 import {typographyProps} from './Typography.jsx';
 import {anchoredPopoverProps} from './anchoredPopoverProps.js';

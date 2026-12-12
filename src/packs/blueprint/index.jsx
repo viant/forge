@@ -49,7 +49,7 @@ import {
     FileInput,
 } from '@blueprintjs/core';
 import TextLookup from './TextLookup.jsx';
-import { Select, MultiSelect } from '@blueprintjs/select';
+import Select, {MultiSelect} from '../../components/Select.jsx';
 import { DateInput3 } from '@blueprintjs/datetime2';
 import { NumericInput } from '@blueprintjs/core';
 
@@ -926,16 +926,17 @@ export function registerPack() {
             ) : noResults;
             return (
                 <Select
-                    {...(themed && !isFieldTrack && resolvedFilterable ? {itemsEqual:'value', initialActiveItem:selected, resetOnClose:true} : {})}
+                    itemsEqual="value" initialActiveItem={selected}
                     {...selectRest}
+                    optionsFetchStatus={optionsFetchStatus}
                     items={visibleOptions}
                     fill={resolvedFill}
                     itemRenderer={isFieldTrack ? defaultItemRenderer : (itemRenderer || defaultItemRenderer)}
                     filterable={resolvedFilterable}
                     itemListPredicate={itemListPredicate}
                     itemPredicate={resolvedItemPredicate}
-                    noResults={optionsFetchStatus === 'loading' || optionsFetchStatus === 'error'
-                        ? <MenuItem disabled text={optionsFetchStatus === 'loading' ? 'Loading options…' : 'Options could not be loaded. Open again to retry.'}/>
+                    noResults={optionsFetchStatus === 'error'
+                        ? <MenuItem disabled text="Options could not be loaded. Open again to retry."/>
                         : resolvedNoResults}
                     disabled={unavailable}
                     inputProps={resolvedInputProps}
@@ -1099,7 +1100,9 @@ export function registerPack() {
 
             return (
                 <MultiSelect
+                    initialActiveItem={availableOptions.find((option,index)=>!itemDisabled(option,index))}
                     {...rest}
+                    optionsFetchStatus={optionsFetchStatus}
                     items={availableOptions}
                     itemDisabled={itemDisabled}
                     selectedItems={selectedItems}
@@ -1117,8 +1120,8 @@ export function registerPack() {
                     </div> : rest.customTarget}
                     popoverTargetProps={themed ? {id,tabIndex:unavailable?-1:0,'aria-label':ariaLabel,'aria-labelledby':ariaLabelledBy,
                         'aria-describedby':rest['aria-describedby'],'aria-required':rest['aria-required'],'aria-invalid':rest['aria-invalid'],...rest.popoverTargetProps} : rest.popoverTargetProps}
-                    noResults={optionsFetchStatus === 'loading' || optionsFetchStatus === 'error'
-                        ? <MenuItem disabled text={optionsFetchStatus === 'loading' ? 'Loading options…' : 'Options could not be loaded. Open again to retry.'}/>
+                    noResults={optionsFetchStatus === 'error'
+                        ? <MenuItem disabled text="Options could not be loaded. Open again to retry."/>
                         : !themed || rest.noResults !== undefined ? rest.noResults : <MenuItem disabled roleStructure="listoption" text={availableOptions.length?'No matching options':'All options selected'}/>}
                     itemRenderer={(item, { handleClick, handleFocus, id:itemId, modifiers, ref }) => (
                         <MenuItem
