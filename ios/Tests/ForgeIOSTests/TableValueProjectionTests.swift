@@ -2,6 +2,30 @@ import XCTest
 @testable import ForgeIOSRuntime
 
 final class TableValueProjectionTests: XCTestCase {
+    func testListBadgeLabelsUseTheAuthoredFieldAndVisibility() throws {
+        let source = Data(#"""
+        {"id":"name","badges":[
+            {"field":"details.labels","each":true},
+            {"field":"details.labels","each":true,"equals":"Priority","valueMap":{"Priority":"Approved"},
+             "visibleWhen":{"source":"authorization","field":"principal.roles","contains":"ROLE_APPROVER"}},
+            {"field":"details.labels","label":"Existing scalar badge"}
+        ]}
+        """#.utf8)
+        let column = try JSONDecoder().decode(ColumnDef.self, from: source)
+        let reloaded = try JSONDecoder().decode(ColumnDef.self, from: JSONEncoder().encode(column))
+        let row: [String:JSONValue] = ["name": .string("Deal"), "details": .object([
+            "labels": .array([.string(" Priority "), .string("Priority"), .string(""), .number(15), .string("Seasonal")])
+        ])]
+        func labels(roles: [String]) -> [String] {
+            reloaded.listBadgeLabels(row: row) { condition in
+                DashboardRuntime.evaluateDashboardCondition(condition, authorization: ["principal": ["roles": roles]])
+            }
+        }
+        XCTAssertEqual(labels(roles: []), ["Priority", "Priority", "Seasonal"])
+        XCTAssertEqual(labels(roles: ["ROLE_APPROVER"]), ["Priority", "Priority", "Seasonal", "Approved"])
+        XCTAssertTrue(reloaded.listBadgeLabels(row: ["details": .object(["labels": .string("Seasonal")])]) { _ in true }.isEmpty)
+    }
+
     func testPrincipalColumnProjectsBothUserAndGroupNames() throws {
         let column = try JSONDecoder().decode(ColumnDef.self, from: Data(#"{"id":"contactName","on":[{"event":"onValue","handler":"principal"}]}"#.utf8))
         let code = "({principal: ({row}) => row.contactName || row.groupName || '—'})"

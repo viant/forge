@@ -866,6 +866,8 @@ class DataSourceRuntime(
                 authorization = metadata.authorizationSnapshot
             )
             applyLifecycleEffects(source, projection.effects, lifecyclePath)
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
             println("Forge datasource lifecycle hook failed [$handler]: ${error.message}")
         }
@@ -903,6 +905,8 @@ class DataSourceRuntime(
                     current = transformed.mapNotNull { JsonUtil.elementToAny(it) as? Map<*, *> }
                         .map { row -> row.entries.associate { it.key.toString() to it.value } }
                 }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 println("Forge datasource onFetch hook failed [$handler]: ${error.message}")
             }
@@ -928,6 +932,7 @@ class DataSourceRuntime(
     ) {
         val current = source.input.peek().reviewedWriter?.current
         effects.forEach { effect ->
+                currentCoroutineContext().ensureActive()
                 if (current?.invoke() == false) return
                 if (effect.kind == "windowFormPatch") {
                     val live = registeredSource(source.window.windowId, source.instanceRef) ?: return
@@ -939,8 +944,6 @@ class DataSourceRuntime(
                 }
                 val ref = effect.ref ?: return@forEach
                 val target = source.window.contextOrNull(ref) ?: return@forEach
-        } catch (error: CancellationException) {
-            throw error
                 when (effect.kind) {
                     "form" -> (JsonUtil.elementToAny(effect.value) as? Map<*, *>)?.let { value ->
                         target.setForm(value.entries.associate { it.key.toString() to it.value })
@@ -977,8 +980,6 @@ class DataSourceRuntime(
             putAll(query)
             putAll(ctx.input.peek().filter)
         }
-            } catch (error: CancellationException) {
-                throw error
 
         if (mergedFilter.isNotEmpty() || payload["page"] != null) {
             val nextInput = ctx.input.peek().copy(
@@ -1004,7 +1005,6 @@ class DataSourceRuntime(
     @Suppress("UNCHECKED_CAST")
     private fun applyInitialSelection(ctx: DataSourceContext, payload: Map<String, Any?>) {
         if (ctx.peekSelection().selected != null) {
-                currentCoroutineContext().ensureActive()
             return
         }
         val seed = (payload["selection"] as? Map<String, Any?>)

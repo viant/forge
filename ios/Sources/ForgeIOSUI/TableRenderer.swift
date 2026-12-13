@@ -622,7 +622,10 @@ public struct TableRenderer: View {
             let override = projection.indices.contains(indexed.originalIndex) ? projection[indexed.originalIndex] : [:]
             return columns.contains { column in
                 let value = tableSortValue(row: indexed.row, key: columnKey(column))
-                return tableTextMatchesOrderedWords(tableCellPresentation(value, column: column, override: override[columnKey(column)]), terms: terms)
+                let text = tableCellPresentation(value, column: column, override: override[columnKey(column)])
+                if tableTextMatchesOrderedWords(text, terms: terms) { return true }
+                let badges = listBadgeLabels(row: indexed.row, column: column)
+                return !badges.isEmpty && tableTextMatchesOrderedWords(([text] + badges).joined(separator: " "), terms: terms)
             } || extraFields.contains { key in
                 tableTextMatchesOrderedWords(NativeWidgetContract.text(tableSortValue(row: indexed.row, key: key)), terms: terms)
             }
@@ -649,6 +652,7 @@ public struct TableRenderer: View {
                 guard (try? ClientFilterRuntime.matches(actual, expected: expected, operation: definition["operator"]?.stringValue ?? "equal")) == true else { return false }
             }
         }
+        if visibleSearch { return true }
         guard clientFiltering, !searchText.isEmpty,
               let search = table.toolbar?.items.first(where: { $0.type?.lowercased() == "quicksearch" }),
               let identifier = search.properties["field"]?.stringValue else { return true }
@@ -686,7 +690,6 @@ public struct TableRenderer: View {
                         Text(step.title ?? "Step").font(.subheadline.weight(.semibold))
                         if let body = step.body, !body.isEmpty {
                             Text(body).font(.caption).foregroundStyle(.secondary)
-        if visibleSearch { return true }
                         }
                     }
                 }
@@ -1656,6 +1659,40 @@ public struct TableRenderer: View {
     @ViewBuilder
     private func valueLabel(row: [String: JSONValue], column: ColumnDef, fallback: String? = nil, font: Font, color: Color) -> some View {
         let text = presentedCellText(row: row, column: column, fallback: fallback)
+        let badges = listBadgeLabels(row: row, column: column)
+        if badges.isEmpty {
+            cellLabel(text, row: row, column: column, font: font, color: color)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                cellLabel(text, row: row, column: column, font: font, color: color)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) { cellBadges(badges) }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 4) { cellBadges(badges) }
+                }
+            }
+        }
+    }
+
+    private func listBadgeLabels(row: [String: JSONValue], column: ColumnDef) -> [String] {
+        column.listBadgeLabels(row: row) { condition in
+            workflowConditionAllows(condition, row: row, form: toolbarForm, metrics: metrics,
+                                    windowForm: toolbarWindowForm, collection: rows, authorization: authorizationSnapshot)
+        }
+    }
+
+    private func cellBadges(_ labels: [String]) -> some View {
+        ForEach(labels.indices, id: \.self) { index in
+            Text(labels[index])
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.secondary.opacity(0.12), in: Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private func cellLabel(_ text: String, row: [String: JSONValue], column: ColumnDef, font: Font, color: Color) -> some View {
         if let fraction = dataBarFraction(row: row, column: column) {
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 9)
@@ -1757,6 +1794,7 @@ private struct TableToolbarActionButton: View {
     let context: ExecutionContext?
     let stateKey: String
     let externallyDisabled: Bool
+    let actionArguments: () -> [String: JSONValue]
 
     @State private var isVisible: Bool
 
@@ -1766,6 +1804,7 @@ private struct TableToolbarActionButton: View {
         self.context = context
         self.stateKey = stateKey
         self.externallyDisabled = externallyDisabled
+        self.actionArguments = actionArguments
         _isVisible = State(initialValue: !item.on.contains { $0.event == "onVisible" })
     }
 
@@ -1774,6 +1813,7 @@ private struct TableToolbarActionButton: View {
             if isVisible {
                 Button {
                     guard let runtime, !externallyDisabled else { return }
+                    let arguments = actionArguments()
                     Task {
                         for execution in item.on where execution.event == "onClick" {
                             _ = await runtime.execute(execution, context: context, args: arguments)
@@ -1862,7 +1902,6 @@ private func tableToolbarBackground(_ item: ToolbarItemDef) -> Color {
     item.style["backgroundColor"]?.stringValue.flatMap(tableColor) ?? tableToolbarForeground(item).opacity(0.12)
 }
 
-    let actionArguments: () -> [String: JSONValue]
 private func tableToolbarBorder(_ item: ToolbarItemDef) -> Color {
     item.style["borderColor"]?.stringValue.flatMap(tableColor) ?? tableToolbarForeground(item).opacity(0.18)
 }
@@ -1872,7 +1911,6 @@ extension TableRenderer {
         targetContext: ForgeTargetContext?,
         horizontalSizeClass: UserInterfaceSizeClass?,
         containerKind: String? = nil,
-        self.actionArguments = actionArguments
         hasProvidedRows: Bool = false
     ) -> TablePresentationMode {
         if hasProvidedRows,
@@ -1881,7 +1919,6 @@ extension TableRenderer {
         }
         if let formFactor = targetContext?.formFactor.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !formFactor.isEmpty {
             if formFactor == "tablet" || formFactor == "desktop" {
-                    let arguments = actionArguments()
                 return .regularGrid
             }
             return .compactCards
@@ -2145,6 +2182,16 @@ struct IndexedTableRow: Identifiable, Equatable {
     var id: Int { originalIndex }
 }
 
+func tableTextMatchesOrderedWords(_ text: String, terms: [String]) -> Bool {
+    let normalized = text.uppercased()
+    var start = normalized.startIndex
+    for term in terms {
+        guard let range = normalized.range(of: term, options: .literal, range: start..<normalized.endIndex) else { return false }
+        start = range.upperBound
+    }
+    return true
+}
+
 func sortedTableRows(
     rows: [[String: JSONValue]],
     sortColumnKey: String?,
@@ -2251,16 +2298,6 @@ func plannerTableDefaultSelectedIndexes(
 }
 
 func plannerTableRowsWithSelection(
-func tableTextMatchesOrderedWords(_ text: String, terms: [String]) -> Bool {
-    let normalized = text.uppercased()
-    var start = normalized.startIndex
-    for term in terms {
-        guard let range = normalized.range(of: term, options: .literal, range: start..<normalized.endIndex) else { return false }
-        start = range.upperBound
-    }
-    return true
-}
-
     rows: [[String: JSONValue]],
     selectedRowIndexes: Set<Int>,
     selectionField: String

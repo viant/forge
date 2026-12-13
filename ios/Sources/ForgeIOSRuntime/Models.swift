@@ -4663,6 +4663,36 @@ public struct TerminalDef: Codable, Sendable {
     }
 }
 
+public struct TableCellBadgeDef: Codable, Sendable {
+    public let field: String?
+    public let each: Bool?
+    public let label: String?
+    public let equals: JSONValue?
+    public let valueMap: [String: JSONValue]?
+    public let hideLabel: Bool?
+    public let visibleWhen: DashboardConditionDef?
+}
+
+package extension ColumnDef {
+    var listBadges: [TableCellBadgeDef] {
+        ([badge].compactMap { $0 } + badges).filter { $0.each == true && $0.hideLabel != true }
+    }
+
+    func listBadgeLabels(row: [String: JSONValue], allows: (DashboardConditionDef) -> Bool) -> [String] {
+        listBadges.flatMap { badge -> [String] in
+            guard let field = badge.field, !field.isEmpty,
+                  badge.visibleWhen.map(allows) ?? true,
+                  let values = resourceResolveValue(.object(row), path: field)?.arrayValue else { return [] }
+            return values.compactMap { value in
+                guard let label = value.stringValue, !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      badge.equals == nil || badge.equals == value else { return nil }
+                let text = (badge.valueMap?[label]?.stringValue ?? badge.label ?? label).trimmingCharacters(in: .whitespacesAndNewlines)
+                return text.isEmpty ? nil : text
+            }
+        }
+    }
+}
+
 public struct ColumnDef: Codable, Sendable, Identifiable {
     public let id: String?
     public let name: String?
@@ -4678,6 +4708,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
     public let frozen: Bool?
     public let icon: String?
     public let cellVisual: JSONValue?
+    public let badge: TableCellBadgeDef?
+    public let badges: [TableCellBadgeDef]
     public let editor: JSONValue?
     package let editorDisablement: (condition: DashboardConditionDef, usesWindowForm: Bool)?
     public let on: [ExecutionDef]
@@ -4699,6 +4731,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
         case frozen
         case icon
         case cellVisual
+        case badge
+        case badges
         case editor
         case on
         case target
@@ -4720,6 +4754,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
         frozen: Bool? = nil,
         icon: String? = nil,
         cellVisual: JSONValue? = nil,
+        badge: TableCellBadgeDef? = nil,
+        badges: [TableCellBadgeDef] = [],
         editor: JSONValue? = nil,
         on: [ExecutionDef] = [],
         target: JSONValue? = nil,
@@ -4739,6 +4775,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
         self.frozen = frozen
         self.icon = icon
         self.cellVisual = cellVisual
+        self.badge = badge
+        self.badges = badges
         self.editor = editor
         self.editorDisablement = Self.decodeEditorDisablement(editor)
         self.on = on
@@ -4764,6 +4802,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
             self.frozen = nil
             self.icon = nil
             self.cellVisual = nil
+            self.badge = nil
+            self.badges = []
             self.editor = nil
             self.editorDisablement = nil
             self.on = []
@@ -4789,6 +4829,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
         frozen = try container.decodeIfPresent(Bool.self, forKey: .frozen)
         icon = try container.decodeIfPresent(String.self, forKey: .icon)
         cellVisual = try container.decodeIfPresent(JSONValue.self, forKey: .cellVisual)
+        badge = try? container.decode(TableCellBadgeDef.self, forKey: .badge)
+        badges = (try? container.decode([TableCellBadgeDef].self, forKey: .badges)) ?? []
         editor = try container.decodeIfPresent(JSONValue.self, forKey: .editor)
         editorDisablement = Self.decodeEditorDisablement(editor)
         on = try container.decodeIfPresent([ExecutionDef].self, forKey: .on) ?? []
@@ -4826,6 +4868,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
         try container.encodeIfPresent(frozen, forKey: .frozen)
         try container.encodeIfPresent(icon, forKey: .icon)
         try container.encodeIfPresent(cellVisual, forKey: .cellVisual)
+        try container.encodeIfPresent(badge, forKey: .badge)
+        if !badges.isEmpty { try container.encode(badges, forKey: .badges) }
         try container.encodeIfPresent(editor, forKey: .editor)
         try container.encode(on, forKey: .on)
         try container.encodeIfPresent(target, forKey: .target)

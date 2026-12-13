@@ -1180,6 +1180,17 @@ data class ToolbarItemDef(
 )
 
 @Serializable
+data class TableCellBadgeDef(
+    val field: String? = null,
+    val each: Boolean = false,
+    val label: String? = null,
+    val equals: JsonElement? = null,
+    val valueMap: Map<String, JsonElement> = emptyMap(),
+    val hideLabel: Boolean = false,
+    val visibleWhen: DashboardConditionDef? = null,
+)
+
+@Serializable
 data class ColumnDef(
     val id: String? = null,
     val name: String? = null,
@@ -1199,7 +1210,9 @@ data class ColumnDef(
     val on: List<ExecutionDef> = emptyList(),
     val target: JsonElement? = null,
     val targetOverrides: Map<String, JsonElement> = emptyMap(),
-    val valueMap: Map<String, JsonElement> = emptyMap()
+    val valueMap: Map<String, JsonElement> = emptyMap(),
+    val badge: TableCellBadgeDef? = null,
+    val badges: List<TableCellBadgeDef> = emptyList(),
 )
 
 @Serializable

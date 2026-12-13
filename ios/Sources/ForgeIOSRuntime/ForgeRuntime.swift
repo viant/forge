@@ -1093,6 +1093,13 @@ public actor ForgeRuntime {
         }
     }
 
+    private func ownsLifecycleWindowForm(windowID: String, sourceID: String, generation: UInt64,
+                                         authorization: [String: JSONValue]) async -> Bool {
+        let metadata = await windowMetadata(id: windowID)
+        return !Task.isCancelled && windowState(id: windowID) != nil &&
+            dataSourceFetchGenerations[sourceID] == generation && metadata?.authorizationSnapshot == authorization
+    }
+
     // MARK: - Handler registry
 
     public func registerHandler(_ name: String, _ handler: @escaping ForgeHandler) {
@@ -1157,13 +1164,6 @@ public actor ForgeRuntime {
         }
         guard await current(), await dialogState(windowID: windowID, dialogID: dialogID).open == false else { return }
         let destination = dialog.content?.dataSourceRef ?? dialog.dataSourceRef ?? source
-    private func ownsLifecycleWindowForm(windowID: String, sourceID: String, generation: UInt64,
-                                         authorization: [String: JSONValue]) async -> Bool {
-        let metadata = await windowMetadata(id: windowID)
-        return !Task.isCancelled && windowState(id: windowID) != nil &&
-            dataSourceFetchGenerations[sourceID] == generation && metadata?.authorizationSnapshot == authorization
-    }
-
         let input = scope.resolvedParameters(parameters, target: destination)
         guard let payload = await openDialogAwaitResult(windowID: windowID, dialogID: dialogID, parameters: input, selectionMode: "single"),
               let record = payload["selected"]?.objectValue ?? payload["selection"]?.arrayValue?.first?.objectValue ?? (payload.isEmpty ? nil : payload),

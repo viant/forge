@@ -22,6 +22,32 @@ import kotlin.test.assertTrue
 
 class TableRendererTest {
     @Test
+    fun listBadgesRespectVisibilityAndParticipateInTheVisibleCellSearch() {
+        val column = com.viant.forgeandroid.runtime.JsonUtil.json.decodeFromString<ColumnDef>(
+            """{"id":"name","badges":[
+                {"field":"details.labels","each":true},
+                {"field":"details.labels","each":true,"equals":"Priority","valueMap":{"Priority":"Approved"},
+                 "visibleWhen":{"source":"authorization","field":"principal.roles","contains":"ROLE_APPROVER"}},
+                {"field":"details.labels","label":"Existing scalar badge"}
+            ]}""",
+        )
+        val row = mapOf("name" to "Deal", "details" to mapOf("labels" to listOf(" Priority ", "Priority", "", 15, "Seasonal")))
+        val allowed: TableBadgeCondition = { condition, record ->
+            com.viant.forgeandroid.runtime.evaluateDashboardCondition(condition,
+                authorization = mapOf("principal" to mapOf("roles" to listOf("ROLE_APPROVER"))), row = record)
+        }
+        assertEquals(listOf("Priority", "Priority", "Seasonal"), tableListBadgeLabels(column, row) { _, _ -> false })
+        assertEquals(listOf("Priority", "Priority", "Seasonal", "Approved"), tableListBadgeLabels(column, row, allowed))
+        assertTrue(tableListBadgeLabels(column, mapOf("details" to mapOf("labels" to "Seasonal")), allowed).isEmpty())
+        val rows = sortedTableRows(listOf(row), null, true)
+        val table = TableDef(columns = listOf(column))
+        val hidden = visibleTableSearchIndex(rows, table, emptyList())
+        val visible = visibleTableSearchIndex(rows, table, emptyList(), allowed)
+        assertEquals(emptyList(), applyTableQuickSearch(rows, "Search", "Deal Approved", false, hidden))
+        assertEquals(rows, applyTableQuickSearch(rows, "Search", "Deal Seasonal Approved", false, visible))
+    }
+
+    @Test
     fun `visible quick search uses ordered terms in formatted cells and always includes declared identities`() {
         val rows = sortedTableRows(listOf(
             mapOf("id" to 17, "name" to "Red summer blue", "state" to 1, "description" to "private description"),

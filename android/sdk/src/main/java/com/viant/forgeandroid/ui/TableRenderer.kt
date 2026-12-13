@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import com.viant.forgeandroid.runtime.ColumnDef
 import com.viant.forgeandroid.runtime.ClientFilterRuntime
 import com.viant.forgeandroid.runtime.DataSourceContext
+import com.viant.forgeandroid.runtime.DashboardConditionDef
+import com.viant.forgeandroid.runtime.evaluateDashboardCondition
 import com.viant.forgeandroid.runtime.ForgeRuntime
 import com.viant.forgeandroid.runtime.JsonUtil
 import com.viant.forgeandroid.runtime.SelectionState
@@ -68,6 +72,7 @@ import com.viant.forgeandroid.runtime.SelectorUtil
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import com.viant.forgeandroid.runtime.TableDef
+import com.viant.forgeandroid.runtime.TableCellBadgeDef
 import com.viant.forgeandroid.runtime.TableEmptyStateDef
 import com.viant.forgeandroid.runtime.formatDashboardValue
 import kotlinx.coroutines.launch
@@ -123,6 +128,28 @@ fun TableRenderer(
         if (sourceRows == rows) projectedDisplayValues = projected
     }
     val visibleSearch = clientFilter && quickSearchItem?.properties?.get("searchVisibleColumns") == JsonPrimitive(true)
+    val hasBadgeConditions = remember(effectiveTable.columns) {
+        effectiveTable.columns.any { column -> column.listBadges.any { it.visibleWhen != null } }
+    }
+    val badgeAuthorization = if (hasBadgeConditions) {
+        val metadata by context.window.metadata.flow.collectAsState(initial = context.window.metadata.peek())
+        remember(metadata?.authorizationSnapshot) {
+            metadata?.authorizationSnapshot.orEmpty().mapValues { JsonUtil.elementToAny(it.value) }
+        }
+    } else emptyMap()
+    val badgeInputs = if (hasBadgeConditions) {
+        listOf(badgeAuthorization, input, selection, windowForm, form, metrics, datasourceRows)
+    } else emptyList()
+    val allowsBadge = remember(badgeInputs) {
+        val inputValues = mapOf("filter" to input.filter, "parameters" to input.parameters, "page" to input.page)
+        val selectionValues = mapOf("selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex)
+        val predicate: TableBadgeCondition = { condition, row ->
+            evaluateDashboardCondition(condition, metrics = metrics, filters = input.filter, form = form,
+                windowForm = windowForm, collection = datasourceRows, input = inputValues,
+                selectionValues = selectionValues, authorization = badgeAuthorization, row = row)
+        }
+        predicate
+    }
     val baseSortedRows = remember(rows, sortColumnId, sortAscending, projectedDisplayValues) {
         sortedTableRows(rows, sortColumnId, sortAscending, projectedDisplayValues)
     }
@@ -132,8 +159,8 @@ fun TableRenderer(
     } else baseSortedRows
     val alwaysSearchFields = (quickSearchItem?.properties?.get("alwaysSearchFields") as? JsonArray)
         ?.mapNotNull { (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content }.orEmpty()
-    val searchIndex = if (visibleSearch) remember(rows, projectedDisplayValues, effectiveTable.columns, alwaysSearchFields) {
-        visibleTableSearchIndex(baseSortedRows, effectiveTable, alwaysSearchFields)
+    val searchIndex = if (visibleSearch) remember(rows, projectedDisplayValues, effectiveTable.columns, alwaysSearchFields, allowsBadge) {
+        visibleTableSearchIndex(baseSortedRows, effectiveTable, alwaysSearchFields, allowsBadge)
     } else null
     val sortedRows = applyTableQuickSearch(clientSortedRows, quickSearchField, quickSearchQuery, authoredRemoteSearch, searchIndex)
     val refreshFeedback = tableRefreshFeedback(control.loading, control.error)
@@ -154,6 +181,7 @@ fun TableRenderer(
                 tb,
                 table = table,
                 rows = sortedRows.map { it.displayRow },
+                filteredRows = if (tb.items.any { it.properties["includeFilteredRows"] == JsonPrimitive(true) }) sortedRows.map { it.row } else emptyList(),
                 hiddenColumnKeys = hiddenColumnKeys,
                 onHiddenColumnKeysChange = { hiddenColumnKeys = it },
                 hiddenItemIds = if (showMetadataEmptyState) table.emptyState?.hideToolbarItems.orEmpty().toSet() else emptySet()
@@ -169,7 +197,6 @@ fun TableRenderer(
                     },
                     enabled = !refreshFeedback.busy
                 ) {
-                filteredRows = if (tb.items.any { it.properties["includeFilteredRows"] == JsonPrimitive(true) }) sortedRows.map { it.row } else emptyList(),
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh table")
                 }
             }
@@ -196,6 +223,7 @@ fun TableRenderer(
                     table = effectiveTable,
                     rows = sortedRows,
                     selection = selection,
+                    allowsBadge = allowsBadge,
                     onSelect = { row, rowIndex ->
                         coroutineScope.launch { context.toggleSelection(row, rowIndex, selectionModeOverride) }
                     }
@@ -233,7 +261,7 @@ fun TableRenderer(
                                 val displayRow = indexed.displayRow
                                 val rowIndex = indexed.originalIndex
                                 val isSelected = tableRowIsSelected(selection, row, rowIndex)
-                                DesktopTableRow(runtime, context, effectiveTable, row, displayRow, indexed.projectedFields, rowIndex, displayIndex, isSelected, form, metrics, windowForm) {
+                                DesktopTableRow(runtime, context, effectiveTable, row, displayRow, indexed.projectedFields, rowIndex, displayIndex, isSelected, form, metrics, windowForm, allowsBadge) {
                                     coroutineScope.launch { context.toggleSelection(row, rowIndex, selectionModeOverride) }
                                 }
                             }
@@ -263,8 +291,42 @@ internal fun applyTableQuickSearch(
     searchIndex: Map<Int, List<String>>? = null
 ): List<IndexedTableRow> {
     if (authoredRemoteSearch || field == null || query.isBlank()) return rows
+    if (searchIndex != null) {
+        val terms = query.trim().uppercase().split(Regex("\\s+"))
+        return rows.filter { row -> searchIndex[row.originalIndex].orEmpty().any { matchesOrderedWords(it, terms) } }
+    }
     return rows.filter { row ->
         resolveTableField(row.displayRow, field)?.toString().orEmpty().contains(query, ignoreCase = true)
+    }
+}
+
+private fun matchesOrderedWords(text: String, terms: List<String>): Boolean {
+    var start = 0
+    for (term in terms) {
+        val match = text.indexOf(term, start)
+        if (match < 0) return false
+        start = match + term.length
+    }
+    return true
+}
+
+internal fun visibleTableSearchIndex(
+    rows: List<IndexedTableRow>,
+    table: TableDef,
+    alwaysSearchFields: List<String>,
+    allowsBadge: TableBadgeCondition = { _, _ -> false },
+): Map<Int, List<String>> {
+    val controlTypes = setOf("checkbox", "radio", "switch", "button", "icon")
+    val columns = displayColumns(table).filterNot { it.type?.lowercase() in controlTypes }
+    return rows.associate { row ->
+        val cells = columns.mapNotNull { column ->
+            val key = tableColumnKey(column) ?: return@mapNotNull null
+            val text = formatTableValue(resolveTableField(row.displayRow, key), column, key in row.projectedFields)
+            val badges = tableListBadgeLabels(column, row.row, allowsBadge)
+            if (badges.isEmpty()) text.uppercase() else (listOf(text) + badges).joinToString(" ").uppercase()
+        }
+        val extra = alwaysSearchFields.map { resolveTableField(row.row, it)?.toString().orEmpty().uppercase() }
+        row.originalIndex to (cells + extra)
     }
 }
 
@@ -304,6 +366,7 @@ private fun CompactTabularTable(
     table: TableDef,
     rows: List<IndexedTableRow>,
     selection: SelectionState,
+    allowsBadge: TableBadgeCondition,
     onSelect: (Map<String, Any?>, Int) -> Unit
 ) {
     val columns = displayColumns(table)
@@ -348,42 +411,11 @@ private fun CompactTabularTable(
                         modifier = Modifier
                             .width(compactTableColumnWidth(column, index))
                             .padding(end = 10.dp)
-    if (searchIndex != null) {
-        val terms = query.trim().uppercase().split(Regex("\\s+"))
-        return rows.filter { row -> searchIndex[row.originalIndex].orEmpty().any { matchesOrderedWords(it, terms) } }
-    }
                     )
                 }
             }
         }
         rows.forEach { indexed ->
-private fun matchesOrderedWords(text: String, terms: List<String>): Boolean {
-    var start = 0
-    for (term in terms) {
-        val match = text.indexOf(term, start)
-        if (match < 0) return false
-        start = match + term.length
-    }
-    return true
-}
-
-internal fun visibleTableSearchIndex(
-    rows: List<IndexedTableRow>,
-    table: TableDef,
-    alwaysSearchFields: List<String>
-): Map<Int, List<String>> {
-    val controlTypes = setOf("checkbox", "radio", "switch", "button", "icon")
-    val columns = displayColumns(table).filterNot { it.type?.lowercase() in controlTypes }
-    return rows.associate { row ->
-        val cells = columns.mapNotNull { column ->
-            val key = tableColumnKey(column) ?: return@mapNotNull null
-            formatTableValue(resolveTableField(row.displayRow, key), column, key in row.projectedFields).uppercase()
-        }
-        val extra = alwaysSearchFields.map { resolveTableField(row.row, it)?.toString().orEmpty().uppercase() }
-        row.originalIndex to (cells + extra)
-    }
-}
-
             val selected = tableRowIsSelected(selection, indexed.row, indexed.originalIndex)
             Row(
                 modifier = Modifier
@@ -399,6 +431,7 @@ internal fun visibleTableSearchIndex(
                         value = SelectorUtil.resolve(indexed.displayRow, key),
                         projected = key in indexed.projectedFields,
                         column = column,
+                        labels = tableListBadgeLabels(column, indexed.row, allowsBadge),
                         emphasized = index == 0,
                         width = compactTableColumnWidth(column, index)
                     )
@@ -410,6 +443,7 @@ internal fun visibleTableSearchIndex(
                             value = SelectorUtil.resolve(indexed.displayRow, key),
                             projected = key in indexed.projectedFields,
                             column = column,
+                            labels = tableListBadgeLabels(column, indexed.row, allowsBadge),
                             emphasized = index == 0,
                             width = compactTableColumnWidth(column, index)
                         )
@@ -428,6 +462,7 @@ private fun CompactTabularCell(
     projected: Boolean,
     value: Any?,
     column: ColumnDef,
+    labels: List<String>,
     emphasized: Boolean,
     width: androidx.compose.ui.unit.Dp
 ) {
@@ -443,18 +478,38 @@ private fun CompactTabularCell(
         )
         return
     }
-    Text(
-        text = formatTableValue(value, column, projected).ifBlank { "-" },
-        style = MaterialTheme.typography.bodyMedium,
-        fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .width(width)
-            .padding(end = 10.dp)
-    )
+    TableCellWithLabels(labels, Modifier.width(width).padding(end = 10.dp)) {
+        Text(
+            text = formatTableValue(value, column, projected).ifBlank { "-" },
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = it,
+        )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TableCellWithLabels(labels: List<String>, modifier: Modifier, content: @Composable (Modifier) -> Unit) {
+    if (labels.isEmpty()) {
+        content(modifier)
+    } else {
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            content(Modifier)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (label in labels) Text(
+                    label,
+                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(99.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
 private fun compactTableColumnWidth(column: ColumnDef, index: Int) =
     (column.width?.coerceIn(72, 220) ?: if (index == 0) 180 else 120).dp
 
@@ -793,6 +848,7 @@ private fun DesktopTableRow(
     form: Map<String, Any?>,
     metrics: Map<String, Any?>,
     windowForm: Map<String, Any?>,
+    allowsBadge: TableBadgeCondition,
     onToggleSelection: () -> Unit
 ) {
     val uriHandler = LocalUriHandler.current
@@ -846,7 +902,8 @@ private fun DesktopTableRow(
                             windowForm = windowForm
                         )
                     )
-                    ValueColumnCell(value = value, linkTarget = linkTarget, onOpenLink = openLink)
+                    ValueColumnCell(value = value, linkTarget = linkTarget, onOpenLink = openLink,
+                        labels = tableListBadgeLabels(col, row, allowsBadge))
                 }
             }
         }
@@ -905,21 +962,37 @@ private fun RowScope.ValueColumnCell(
     value: String,
     linkTarget: ResolvedLinkTarget? = null,
     onOpenLink: ((ResolvedLinkTarget) -> Unit)? = null,
+    labels: List<String> = emptyList(),
     weight: Float = 1f
 ) {
-    Text(
-        text = value.ifBlank { "-" },
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (linkTarget != null) MaterialTheme.colorScheme.primary else Color.Unspecified,
-        textDecoration = if (linkTarget != null) TextDecoration.Underline else null,
-        modifier = Modifier
-            .weight(weight)
-            .widthIn(min = 128.dp)
-            .padding(end = 12.dp)
-            .then(if (linkTarget != null && onOpenLink != null) Modifier.clickable { onOpenLink(linkTarget) } else Modifier)
-    )
+    TableCellWithLabels(labels, Modifier.weight(weight).widthIn(min = 128.dp).padding(end = 12.dp)) {
+        Text(
+            text = value.ifBlank { "-" },
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (linkTarget != null) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            textDecoration = if (linkTarget != null) TextDecoration.Underline else null,
+            modifier = it.then(if (linkTarget != null && onOpenLink != null) Modifier.clickable { onOpenLink(linkTarget) } else Modifier),
+        )
+    }
 }
 
+internal typealias TableBadgeCondition = (DashboardConditionDef, Map<String, Any?>) -> Boolean
+
+private val ColumnDef.listBadges: List<TableCellBadgeDef>
+    get() = (listOfNotNull(badge) + badges).filter { it.each && !it.hideLabel }
+
+internal fun tableListBadgeLabels(column: ColumnDef, row: Map<String, Any?>, allows: TableBadgeCondition): List<String> =
+    column.listBadges.flatMap { badge ->
+        val field = badge.field?.takeIf(String::isNotEmpty) ?: return@flatMap emptyList()
+        if (badge.visibleWhen?.let { !allows(it, row) } == true) return@flatMap emptyList()
+        val values = SelectorUtil.resolve(row, field) as? List<*> ?: return@flatMap emptyList()
+        values.mapNotNull { item ->
+            val label = (item as? String)?.takeUnless(String::isBlank) ?: return@mapNotNull null
+            if (badge.equals != null && badge.equals != JsonPrimitive(label)) return@mapNotNull null
+            val mapped = (badge.valueMap[label] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            (mapped ?: badge.label ?: label).trim().takeUnless(String::isEmpty)
+        }
+    }
 private fun Int.isEven(): Boolean = this % 2 == 0
 
 internal fun tableRowIsSelected(
