@@ -1623,6 +1623,7 @@ type TableCellBadge struct {
 	Label        string                 `json:"label,omitempty" yaml:"label,omitempty"`
 	Icon         string                 `json:"icon,omitempty" yaml:"icon,omitempty"`
 	Field        string                 `json:"field,omitempty" yaml:"field,omitempty"`
+	Each         bool                   `json:"each,omitempty" yaml:"each,omitempty"`
 	Equals       interface{}            `json:"equals,omitempty" yaml:"equals,omitempty"`
 	Tone         string                 `json:"tone,omitempty" yaml:"tone,omitempty"`
 	ValueMap     map[string]interface{} `json:"valueMap,omitempty" yaml:"valueMap,omitempty"`

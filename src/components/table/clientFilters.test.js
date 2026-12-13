@@ -60,6 +60,22 @@ test('hidden cells cannot match a search', () => {
     assert.deepEqual(searchVisibleColumns(rows, index, 'Scoped', {}), [rows[1]]);
 });
 
+test('visible label badges participate in the name cell search', () => {
+    const rows = [{id: 1, name: 'Inventory', labels: ['Seasonal'], restricted: ['Priority']}];
+    const columns = [{
+        id: 'name',
+        badges: [
+            {field: 'labels', each: true},
+            {field: 'restricted', each: true, visibleWhen: {source: 'authorization', field: 'allowed', equals: true}},
+        ],
+    }];
+    const index = buildVisibleColumnSearchIndex(rows, columns, []);
+    assert.deepEqual(searchVisibleColumns(rows, index, 'inventory seasonal', {}), rows);
+    assert.deepEqual(searchVisibleColumns(rows, index, 'priority', {}), []);
+    const context = {signals: {authorization: {peek: () => ({allowed: true})}}};
+    assert.deepEqual(searchVisibleColumns(rows, index, 'seasonal priority', context), rows);
+});
+
 test('the client table keeps ordinary filters and does not enable visible-column search on a server reader', () => {
     const item = {type: 'quickSearch', properties: {field: 'Search', searchVisibleColumns: true, alwaysSearchFields: ['id']}};
     assert.equal(visibleColumnQuickSearch([item], 'server'), null);

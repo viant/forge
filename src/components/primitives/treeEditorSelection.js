@@ -175,7 +175,7 @@ export async function completeTreeSelection(rows, view, spec, context, query, si
   return completed.includes(null) ? null : completed;
 }
 
-export function setAllTreeSelection(view, selected, excluded, side, disabled) {
+export function setAllTreeSelection(view, selected, excluded, side, disabled, leavesOnly = false) {
   const ids = new Set(side === 'include' ? selected : excluded);
   const clearDescendants = node => {
     for (const child of node.children) {
@@ -185,7 +185,7 @@ export function setAllTreeSelection(view, selected, excluded, side, disabled) {
   };
   const add = nodes => {
     for (const node of nodes) {
-      if (node[side] && !disabled?.has(node.id)) {
+      if (node[side] && !disabled?.has(node.id) && (!leavesOnly || !node.category)) {
         ids.add(node.id);
         clearDescendants(node);
       } else {
@@ -197,17 +197,50 @@ export function setAllTreeSelection(view, selected, excluded, side, disabled) {
   return side === 'include' ? {selected: [...ids], excluded: []} : {selected: [], excluded: [...ids]};
 }
 
-export function leafSelectionIndex(view) {
+export function leafSelectionIndex(view, includeExclusions = false) {
   const entries = new Map();
   const collect = node => {
     const leaves = node.category
       ? node.children.flatMap(collect)
-      : node.include ? [node] : [];
+      : node.include || (includeExclusions && node.exclude) ? [node] : [];
     entries.set(node.id, {...node, leaves});
     return leaves;
   };
   view.roots.forEach(collect);
   return entries;
+}
+
+export function leafCycleStates(index, selected, excluded, disabled) {
+  const targets = new Set(selected), exclusions = new Set(excluded);
+  const states = new Map();
+  for (const [id, node] of index) {
+    const leaves = node.leaves.filter(leaf => !disabled?.has(leaf.id));
+    const includedCount = leaves.filter(leaf => targets.has(leaf.id)).length;
+    const excludedCount = leaves.filter(leaf => exclusions.has(leaf.id)).length;
+    const effective = !node.category && disabled?.has(id)
+      ? (exclusions.has(id) ? 'exclude' : targets.has(id) ? 'include' : null)
+      : leaves.length && includedCount === leaves.length && !excludedCount ? 'include'
+      : leaves.length && excludedCount === leaves.length && !includedCount ? 'exclude' : null;
+    const canInclude = node.include && leaves.some(leaf => leaf.include);
+    const canExclude = node.exclude && leaves.some(leaf => leaf.exclude);
+    const partial = !effective && (includedCount > 0 || excludedCount > 0);
+    const next = !effective && !partial ? (canInclude ? 'include' : 'exclude')
+      : effective === 'include' && canExclude ? 'exclude' : null;
+    states.set(id, {effective, include: canInclude || canExclude, mixedInclude: partial, leaves, next});
+  }
+  return states;
+}
+
+export function cycleLeafTreeSelection(state, selected, excluded) {
+  if (!state?.include) return {selected, excluded};
+  const targets = new Set(selected), exclusions = new Set(excluded);
+  for (const leaf of state.leaves) {
+    targets.delete(leaf.id);
+    exclusions.delete(leaf.id);
+    if (state.next === 'include' && leaf.include) targets.add(leaf.id);
+    if (state.next === 'exclude' && leaf.exclude) exclusions.add(leaf.id);
+  }
+  return {selected: [...targets], excluded: [...exclusions]};
 }
 
 export function leafTreeSelection(index, selected, disabled) {

@@ -28,6 +28,25 @@ export function resolveTableCellBadge(row = {}, badge = null, context = null) {
     if (!badge || typeof badge !== 'object') return null;
     if (badge.visibleWhen && !evaluatePlainVisibleWhen(badge.visibleWhen, context)) return null;
     const actual = badge.field ? resolveSelector(row, badge.field) : undefined;
+    return badgePresentation(badge, actual);
+}
+
+export function resolveTableCellBadges(row, badge, context) {
+    if (badge?.each !== true) {
+        const resolved = resolveTableCellBadge(row, badge, context);
+        return resolved ? [resolved] : [];
+    }
+    if (badge.visibleWhen && !evaluatePlainVisibleWhen(badge.visibleWhen, context || {})) return [];
+    const values = badge.field ? resolveSelector(row, badge.field) : null;
+    if (!Array.isArray(values)) return [];
+    return values.flatMap(value => {
+        if (typeof value !== 'string' || !value.trim()) return [];
+        const resolved = badgePresentation(badge, value, value);
+        return resolved ? [resolved] : [];
+    });
+}
+
+function badgePresentation(badge, actual, fallbackLabel = '') {
     const mapKey = String(actual);
     const hasMappedLabel = !!badge.valueMap && Object.prototype.hasOwnProperty.call(badge.valueMap, mapKey);
     if (badge.equals !== undefined && actual !== badge.equals) return null;
@@ -38,7 +57,7 @@ export function resolveTableCellBadge(row = {}, badge = null, context = null) {
     const mappedTone = badge.toneMap && Object.prototype.hasOwnProperty.call(badge.toneMap, mapKey)
         ? badge.toneMap[mapKey]
         : undefined;
-    const label = String(mappedLabel ?? badge.label ?? '').trim();
+    const label = String(mappedLabel ?? badge.label ?? fallbackLabel).trim();
     const icon = String(badge.icon || '').trim();
     const appearance = badge.appearance === 'status' ? 'status' : undefined;
     if (!label && (!icon || appearance === 'status')) return null;

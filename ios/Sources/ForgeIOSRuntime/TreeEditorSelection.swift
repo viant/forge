@@ -23,8 +23,9 @@ public struct TreeEditorDraftRows: Codable, Sendable {
 }
 
 public struct TreeEditorLeafSelectionPolicy: Codable, Sendable {
-    public let exclusiveGroupField: String
-    public let exclusiveBranchField: String
+    public let exclusiveGroupField: String?
+    public let exclusiveBranchField: String?
+    public let cycleIncludeExclude: Bool?
 }
 
 package enum TreeSelectionSide: String, Sendable { case include, exclude }
@@ -65,6 +66,7 @@ package struct TreeSelectionHierarchy {
     private var nodes: [Node] = []
     private var offsets: [String: Int] = [:]
     private let leafSelection: Bool
+    private var cyclesLeaves: Bool { spec.selectionPolicy?.leafSelection?.cycleIncludeExclude == true }
     private let independent: Bool
     private let spec: TreeEditorSpec
 
@@ -97,8 +99,8 @@ package struct TreeSelectionHierarchy {
                     JSONValue(any: SelectorUtil.resolve(JSONValue.object(row), selector: selector)).flatMap(primitiveIdentityString)
                 }
                 nodes.append(Node(id: id, parent: parent, end: offset + 1, include: allowed(include, row), exclude: allowed(exclude, row),
-                                  isLeaf: childItems == nil, group: leafPolicy.flatMap { field($0.exclusiveGroupField) },
-                                  branch: leafPolicy.flatMap { field($0.exclusiveBranchField) },
+                                  isLeaf: childItems == nil, group: (leafPolicy?.exclusiveGroupField).flatMap(field),
+                                  branch: (leafPolicy?.exclusiveBranchField).flatMap(field),
                                   row: policy?.draftRows != nil || policy?.shownActions == true || policy?.allActions == true ? row : nil))
                 if openedBranches?.contains(id) != false {
                     visit(childItems?.compactMap(\.objectValue) ?? [], parent: offset)
@@ -143,6 +145,11 @@ package struct TreeSelectionHierarchy {
     }
 
     package func states(selected: Set<String>, excluded: Set<String>, disabled: Set<String> = []) -> [String: TreeSelectionState] {
+        if cyclesLeaves {
+            return Dictionary(uniqueKeysWithValues: nodes.indices.map { index in
+                (nodes[index].id, cycleState(index, selected: selected, excluded: excluded, disabled: disabled).state)
+            })
+        }
         if leafSelection {
             let active = activeBranches(selected)
             return Dictionary(uniqueKeysWithValues: nodes.indices.map { index in
@@ -174,6 +181,17 @@ package struct TreeSelectionHierarchy {
 
     package func toggle(_ id: String, side: TreeSelectionSide, checked: Bool, selected: inout Set<String>, excluded: inout Set<String>, disabled: Set<String> = []) {
         guard !disabled.contains(id), let start = offsets[id] else { return }
+        if cyclesLeaves {
+            let edit = cycleState(start, selected: selected, excluded: excluded, disabled: disabled)
+            guard side == .include, edit.state.canInclude else { return }
+            for leaf in edit.leaves {
+                selected.remove(leaf.id)
+                excluded.remove(leaf.id)
+                if edit.next == .include && leaf.include { selected.insert(leaf.id) }
+                if edit.next == .exclude && leaf.exclude { excluded.insert(leaf.id) }
+            }
+            return
+        }
         if leafSelection {
             guard side == .include else { return }
             let result = leafState(at: start, selected: selected, active: activeBranches(selected), disabled: disabled)
@@ -243,7 +261,7 @@ package struct TreeSelectionHierarchy {
     }
 
     package func setAll(_ scope: TreeShownScope, side: TreeSelectionSide?, selected: inout Set<String>, excluded: inout Set<String>, disabled: Set<String> = []) {
-        guard !leafSelection else { return }
+        guard !leafSelection || cyclesLeaves else { return }
         guard let side else {
             selected.formIntersection(disabled)
             excluded.formIntersection(disabled)
@@ -253,7 +271,7 @@ package struct TreeSelectionHierarchy {
         var index = 0
         while index < nodes.count {
             let node = nodes[index]
-            if !disabled.contains(node.id), scope.matching.contains(node.id), side == .include ? node.include : node.exclude {
+            if (!cyclesLeaves || node.isLeaf), !disabled.contains(node.id), scope.matching.contains(node.id), side == .include ? node.include : node.exclude {
                 ids.insert(node.id)
                 for child in nodes[(index + 1)..<node.end] where !disabled.contains(child.id) && scope.visible.contains(child.id) { ids.remove(child.id) }
                 index = node.end
@@ -309,6 +327,31 @@ package struct TreeSelectionHierarchy {
             result[group, default: []].insert(branch)
         }
         return result
+    }
+
+    private func cycleState(_ index: Int, selected: Set<String>, excluded: Set<String>, disabled: Set<String>)
+        -> (state: TreeSelectionState, leaves: [Node], next: TreeSelectionSide?) {
+        let node = nodes[index]
+        let leaves = nodes[index..<node.end].filter { $0.isLeaf && ($0.include || $0.exclude) && !disabled.contains($0.id) }
+        let included = leaves.filter { selected.contains($0.id) }.count
+        let excludedCount = leaves.filter { excluded.contains($0.id) }.count
+        let effective: TreeSelectionSide?
+        if node.isLeaf && disabled.contains(node.id) {
+            effective = excluded.contains(node.id) ? .exclude : selected.contains(node.id) ? .include : nil
+        } else if !leaves.isEmpty && included == leaves.count && excludedCount == 0 {
+            effective = .include
+        } else if !leaves.isEmpty && excludedCount == leaves.count && included == 0 {
+            effective = .exclude
+        } else {
+            effective = nil
+        }
+        let partial = effective == nil && (included > 0 || excludedCount > 0)
+        let canInclude = node.include && leaves.contains { $0.include }
+        let canExclude = node.exclude && leaves.contains { $0.exclude }
+        let next: TreeSelectionSide? = effective == nil && !partial ? (canInclude ? .include : .exclude)
+            : effective == .include && canExclude ? .exclude : nil
+        return (TreeSelectionState(effective: effective, canInclude: !disabled.contains(node.id) && (canInclude || canExclude),
+                                   canExclude: false, mixedInclude: partial), leaves, next)
     }
 
     private func leafState(at index: Int, selected: Set<String>, active: [String: Set<String>], disabled: Set<String>)

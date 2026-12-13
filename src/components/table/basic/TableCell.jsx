@@ -15,7 +15,7 @@ import {useCellEvents} from "../../../hooks/event.js";
 import {resolveTableLink} from "../../../utils/tableLink.js";
 import { resolveLinkTarget } from "../../../utils/linkTarget.js";
 import { evaluatePlainVisibleWhen } from "../../visibleWhen.js";
-import {resolveTableCellBadge} from './tableCellBadge.js';
+import {resolveTableCellBadges} from './tableCellBadge.js';
 import {resolveTableStackedValue} from './tableStackedValue.js';
 import {resolveButtonIcon, resolveButtonPressed, iconColumnAlignment} from './buttonIcon.js';
 import {isolateButtonCellProps} from './buttonCellEvents.js';
@@ -313,8 +313,7 @@ const TableCell = ({
     }
 
     const resolvedBadges = [col.badge, ...(Array.isArray(col.badges) ? col.badges : [])]
-        .map((badge) => resolveTableCellBadge(row, badge, context))
-        .filter(Boolean);
+        .flatMap((badge) => resolveTableCellBadges(row, badge, context));
     const renderBadge = (resolvedBadge, key) => resolvedBadge.appearance === 'status'
         ? <StatusChip key={key}
             tone={statusChipTones.includes(resolvedBadge.tone) ? resolvedBadge.tone : 'neutral'}

@@ -2,6 +2,7 @@ import {resolveKey} from '../../utils/selector.js';
 import {resolveTableCellText} from '../../utils/tableLink.js';
 import {evaluatePlainVisibleWhen, trackVisibleWhen} from '../visibleWhen.js';
 import {formatTableNumber} from './basic/tableNumericFormat.js';
+import {resolveTableCellBadges} from './basic/tableCellBadge.js';
 
 const noSearchFields = Object.freeze([]);
 
@@ -43,15 +44,26 @@ export function visibleColumnQuickSearch(items, filterMode) {
 }
 
 export function buildVisibleColumnSearchIndex(rows, columns, alwaysSearchFields) {
-    const dataColumns = columns.filter(column => column.id && !['checkbox', 'radio', 'switch', 'button', 'icon'].includes(column.type));
+    const dataColumns = columns
+        .filter(column => column.id && !['checkbox', 'radio', 'switch', 'button', 'icon'].includes(column.type))
+        .map(column => ({
+            column,
+            listBadges: [column.badge, ...(Array.isArray(column.badges) ? column.badges : [])]
+                .filter(badge => badge?.each === true && !badge.hideLabel)
+                .map(({visibleWhen, ...badge}) => ({visibleWhen, badge})),
+        }));
     const entries = new Map();
     for (const row of rows) {
-        const cells = dataColumns.map(column => {
+        const cells = dataColumns.map(({column, listBadges}) => {
             const value = resolveKey(row, column.id);
             const text = column.numericFormat && value != null && value !== ''
                 ? formatTableNumber(value, column.numericFormat)
                 : resolveTableCellText({row, column, value, timeZone: column.boundTimeZone});
-            return {column, text: String(text ?? '').toLocaleUpperCase()};
+            const labels = listBadges.length ? listBadges.flatMap(({visibleWhen, badge}) => {
+                const text = resolveTableCellBadges(row, badge).map(({label}) => label).join(' ').toLocaleUpperCase();
+                return text ? [{text, visibleWhen}] : [];
+            }) : noSearchFields;
+            return {column, text: String(text ?? '').toLocaleUpperCase(), labels};
         });
         const extra = alwaysSearchFields.map(field => String(resolveKey(row, field) ?? '').toLocaleUpperCase());
         entries.set(row, {cells, extra});
@@ -75,12 +87,18 @@ export function searchVisibleColumns(rows, index, query, context) {
         const entry = index.get(row);
         if (!entry) return false;
         if (entry.extra.some(matches)) return true;
-        return entry.cells.some(({column, text}) => {
+        return entry.cells.some(({column, text, labels}) => {
             trackVisibleWhen(column.visibleWhen, context);
             trackVisibleWhen(column.hiddenWhen, context);
-            return matches(text)
-                && (!column.visibleWhen || evaluatePlainVisibleWhen(column.visibleWhen, context, row))
-                && (!column.hiddenWhen || !evaluatePlainVisibleWhen(column.hiddenWhen, context, row));
+            if (column.visibleWhen && !evaluatePlainVisibleWhen(column.visibleWhen, context, row)) return false;
+            if (column.hiddenWhen && evaluatePlainVisibleWhen(column.hiddenWhen, context, row)) return false;
+            if (matches(text)) return true;
+            if (!labels.length) return false;
+            const visibleLabels = labels.filter(({visibleWhen}) => {
+                trackVisibleWhen(visibleWhen, context);
+                return !visibleWhen || evaluatePlainVisibleWhen(visibleWhen, context);
+            });
+            return visibleLabels.length > 0 && matches([text, ...visibleLabels.map(label => label.text)].join(' '));
         });
     });
 }

@@ -25,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
@@ -230,10 +231,12 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
         job.start()
     }
     val rows = remember(nodes, spec, expanded, search) { flattenTree(nodes, spec, expanded, search) }
+    val leafPolicy = spec.selectionPolicy?.leafSelection
+    val cyclesLeaves = leafPolicy?.cycleIncludeExclude == true
     val bodyModifier = if (inherited) Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()) else Modifier
     Column(modifier = bodyModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (searchFilterField == null && spec.searchable != false) OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("Search") }, modifier = Modifier.fillMaxWidth())
-        if (spec.selectionPolicy?.allActions == true && spec.selectionPolicy.leafSelection == null) {
+        if (spec.selectionPolicy?.allActions == true && (leafPolicy == null || cyclesLeaves)) {
             val ready = shownActionsReady && allJob == null
             val canChooseAll = ready && rows.isNotEmpty() && branchScope?.jobs?.isNotEmpty() != true
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -272,9 +275,15 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
                 }
                 val state = states[row.id]
                 if (state != null) {
-                    InheritedTreeCheckbox("Include ${row.label}", state.effective == TreeSelectionSide.Include,
-                        state.mixedInclude, allJob == null && (!openedBranchesOnly || shownActionsReady) && row.matchesSearch && state.canInclude) { edit(row.id, TreeSelectionSide.Include, it) }
-                    if (spec.selectionPolicy?.leafSelection == null && spec.selectionMode.equals("includeExclude", true)) {
+                    val isExcluded = cyclesLeaves && state.effective == TreeSelectionSide.Exclude
+                    InheritedTreeCheckbox(
+                        label = if (cyclesLeaves) row.label else "Include ${row.label}",
+                        checked = state.effective == TreeSelectionSide.Include,
+                        mixed = state.mixedInclude || isExcluded,
+                        enabled = allJob == null && (!openedBranchesOnly || shownActionsReady) && row.matchesSearch && state.canInclude,
+                        excluded = isExcluded,
+                    ) { edit(row.id, TreeSelectionSide.Include, it) }
+                    if (leafPolicy == null && spec.selectionMode.equals("includeExclude", true)) {
                         InheritedTreeCheckbox("Exclude ${row.label}", state.effective == TreeSelectionSide.Exclude,
                             state.mixedExclude, allJob == null && (!openedBranchesOnly || shownActionsReady) && row.matchesSearch && state.canExclude) { edit(row.id, TreeSelectionSide.Exclude, it) }
                     }
@@ -356,12 +365,17 @@ private suspend fun completeTreeBranches(
 }
 
 @Composable
-private fun InheritedTreeCheckbox(label: String, checked: Boolean, mixed: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+private fun InheritedTreeCheckbox(
+    label: String, checked: Boolean, mixed: Boolean, enabled: Boolean, excluded: Boolean = false, onChange: (Boolean) -> Unit,
+) {
     TriStateCheckbox(
         state = if (checked) ToggleableState.On else if (mixed) ToggleableState.Indeterminate else ToggleableState.Off,
         enabled = enabled,
         onClick = { onChange(!checked) },
-        modifier = Modifier.semantics { contentDescription = label },
+        modifier = Modifier.semantics {
+            contentDescription = label
+            if (excluded) stateDescription = "Excluded"
+        },
     )
 }
 

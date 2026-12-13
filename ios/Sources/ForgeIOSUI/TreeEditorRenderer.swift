@@ -48,7 +48,8 @@ struct TreeEditorRenderer: View {
             if searchFilterField == nil && spec.searchable != false {
                 TextField("Search", text: $search).textFieldStyle(.roundedBorder)
             }
-            if spec.selectionPolicy?.allActions == true, spec.selectionPolicy?.leafSelection == nil {
+            if spec.selectionPolicy?.allActions == true,
+               spec.selectionPolicy?.leafSelection == nil || spec.selectionPolicy?.leafSelection?.cycleIncludeExclude == true {
                 HStack {
                     Button("Clear All") { setAll(nil) }
                         .disabled(!shownActionsReady || (selected.isSubset(of: disabledIDs) && excluded.isSubset(of: disabledIDs)))
@@ -246,6 +247,8 @@ struct TreeEditorRenderer: View {
     }
 
     private func inheritedChoice(_ row: TreeEditorRow, side: TreeSelectionSide, state: TreeSelectionState) -> some View {
+        let cycles = spec.selectionPolicy?.leafSelection?.cycleIncludeExclude == true
+        let isExcluded = cycles && state.effective == .exclude
         let isOn = state.effective == side
         let mixed = side == .include ? state.mixedInclude : state.mixedExclude
         let title = side == .include ? "Include" : "Exclude"
@@ -266,12 +269,16 @@ struct TreeEditorRenderer: View {
                 excluded = nextExcluded
             }
         } label: {
-            Label(title, systemImage: isOn ? "checkmark.square" : mixed ? "minus.square" : "square")
+            if cycles {
+                Image(systemName: isOn ? "checkmark.square" : mixed || isExcluded ? "minus.square" : "square")
+            } else {
+                Label(title, systemImage: isOn ? "checkmark.square" : mixed ? "minus.square" : "square")
+            }
         }
         .disabled(writingSelection || (followsExpansion && !shownActionsReady) || !row.matchesSearch || !(side == .include ? state.canInclude : state.canExclude)
                   || (observesForm && !boundFormReady))
-        .accessibilityLabel("\(title) \(row.label)")
-        .accessibilityValue(isOn ? "Selected" : mixed ? "Mixed" : "Not selected")
+        .accessibilityLabel(cycles ? row.label : "\(title) \(row.label)")
+        .accessibilityValue(isExcluded ? "Excluded" : isOn ? "Selected" : mixed ? "Mixed" : "Not selected")
     }
 
     private func selectedBinding(_ key: String) -> Binding<Bool> {

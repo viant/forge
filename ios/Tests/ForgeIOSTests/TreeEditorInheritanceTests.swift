@@ -2,6 +2,29 @@ import XCTest
 @testable import ForgeIOSRuntime
 
 final class TreeEditorInheritanceTests: XCTestCase {
+    func testLeafCycleMovesRestoredBranchThroughExcludeAndClear() throws {
+        struct Fixture: Decodable { let nodes: [[String: JSONValue]] }
+        let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: root.appendingPathComponent("testdata/tree-editor/leaf-selection.json")))
+        let spec = try JSONDecoder().decode(TreeEditorSpec.self, from: Data(#"""
+        {"selectionMode":"includeExclude","selectionPolicy":{"allActions":true,"leafSelection":{"cycleIncludeExclude":true},
+          "includeWhen":{"source":"row","field":"eligible","equals":true},
+          "excludeWhen":{"source":"row","field":"eligible","equals":true}}}
+        """#.utf8))
+        let hierarchy = TreeSelectionHierarchy(fixture.nodes, spec: spec)
+        var selected: Set<String> = ["a-1", "a-2", "b-1"]
+        var excluded: Set<String> = []
+        XCTAssertEqual(hierarchy.states(selected: selected, excluded: excluded)["a-medium"]?.effective, .include)
+        hierarchy.toggle("a-medium", side: .include, checked: false, selected: &selected, excluded: &excluded)
+        XCTAssertEqual(selected, ["b-1"])
+        XCTAssertEqual(excluded, ["a-1", "a-2"])
+        hierarchy.toggle("a-medium", side: .include, checked: true, selected: &selected, excluded: &excluded)
+        XCTAssertEqual(selected, ["b-1"])
+        XCTAssertTrue(excluded.isEmpty)
+        hierarchy.setAll(hierarchy.shownScope(search: "High leaf"), side: .include, selected: &selected, excluded: &excluded)
+        XCTAssertEqual(selected, ["b-1", "a-4"])
+    }
+
     func testDisabledIDsFollowTheBoundDraftAcrossLazyBranchesAndBulkEdits() async throws {
         let spec = try JSONDecoder().decode(TreeEditorSpec.self, from: Data(#"""
         {"selectionMode":"includeExclude","lazyChildren":{"dataSourceRef":"children","parentParameter":"parent","hasChildrenField":"branch"},

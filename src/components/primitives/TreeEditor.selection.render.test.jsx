@@ -472,6 +472,49 @@ it('matches the cross-platform exclusive branch fixture', () => {
   }
 });
 
+it('cycles a restored branch through exclusions and keeps bulk edits on eligible leaves', async () => {
+  const spec = {
+    ...leafSelectionSpec,
+    selectionMode: 'includeExclude',
+    selectionPolicy: {
+      ...leafSelectionSpec.selectionPolicy,
+      allActions: true,
+      excludeWhen: leafSelectionSpec.selectionPolicy.includeWhen,
+      leafSelection: {cycleIncludeExclude: true},
+    },
+  };
+  let form = {targets: ['a-1', 'a-2', 'b-1'], exclusions: []};
+  const context = {signals: {collection: signal(leafFixture.nodes)}, handlers: {dataSource: {
+    getFormData: () => form,
+    setEditedFormData: ({values}) => { form = values; },
+  }}};
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const checkbox = label => [...host.querySelectorAll('label')]
+    .find(item => item.textContent.trim() === label)?.querySelector('input');
+  const click = element => act(async () => element.click());
+  const targetAll = () => [...host.querySelectorAll('button')].find(button => button.textContent.trim() === 'Target All');
+  try {
+    await act(async () => root.render(<TreeEditor container={{treeEditor: spec}} context={context}/>));
+    expect(checkbox('Medium A').checked).toBe(true);
+    await click(checkbox('Medium A'));
+    expect(form).toEqual({targets: ['b-1'], exclusions: ['a-1', 'a-2']});
+    expect(checkbox('Medium A').indeterminate).toBe(true);
+    await click(checkbox('Medium A'));
+    expect(form).toEqual({targets: ['b-1'], exclusions: []});
+    await act(async () => {
+      const search = host.querySelector('[aria-label="Search tree options"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'High leaf');
+      search.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    await click(targetAll());
+    expect(form).toEqual({targets: ['b-1', 'a-4'], exclusions: []});
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it('keeps filtered competitors locked and binds only eligible leaves', async () => {
   let form = {targets: [], exclusions: [], unrelated: true};
   const context = {signals: {collection: {value: leafFixture.nodes}}, handlers: {dataSource: {

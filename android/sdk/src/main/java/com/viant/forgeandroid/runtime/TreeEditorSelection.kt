@@ -87,6 +87,7 @@ internal class TreeSelectionHierarchy(
     private val nodes = mutableListOf<Node>()
     private val offsets = mutableMapOf<String, Int>()
     private val leafPolicy = spec.selectionPolicy?.leafSelection
+    private val cyclesLeaves = leafPolicy?.cycleIncludeExclude == true
     private val independent = spec.lazyChildren != null && spec.selectionPolicy?.usesHierarchy != true
 
     init {
@@ -105,8 +106,8 @@ internal class TreeSelectionHierarchy(
                 fun field(selector: String) = SelectorUtil.resolve(row, selector)?.toString()?.takeIf(String::isNotBlank)
                 val node = Node(id, parent, include != null && evaluateDashboardCondition(include, row = row),
                     exclude != null && evaluateDashboardCondition(exclude, row = row), offset + 1,
-                    childItems == null, leafPolicy?.let { field(it.exclusiveGroupField) },
-                    leafPolicy?.let { field(it.exclusiveBranchField) },
+                    childItems == null, leafPolicy?.exclusiveGroupField?.let(::field),
+                    leafPolicy?.exclusiveBranchField?.let(::field),
                     row.takeIf { policy?.draftRows != null || policy?.shownActions == true || policy?.allActions == true })
                 offsets[id] = offset
                 nodes += node
@@ -133,6 +134,9 @@ internal class TreeSelectionHierarchy(
     }
 
     fun states(selection: TreeSelection, disabled: Set<String> = emptySet()): Map<String, TreeSelectionState> {
+        if (cyclesLeaves) {
+            return nodes.indices.associate { index -> nodes[index].id to cycleState(index, selection, disabled).state }
+        }
         if (leafPolicy != null) {
             val active = activeBranches(selection.selected)
             return nodes.indices.associate { index -> nodes[index].id to leafState(index, selection.selected, active, disabled).state }
@@ -154,6 +158,19 @@ internal class TreeSelectionHierarchy(
     fun toggle(selection: TreeSelection, id: String, side: TreeSelectionSide, checked: Boolean, disabled: Set<String> = emptySet()): TreeSelection {
         if (id in disabled) return selection
         val offset = offsets[id] ?: return selection
+        if (cyclesLeaves) {
+            val edit = cycleState(offset, selection, disabled)
+            if (side != TreeSelectionSide.Include || !edit.state.canInclude) return selection
+            val selected = selection.selected.toMutableSet()
+            val excluded = selection.excluded.toMutableSet()
+            for (leaf in edit.leaves) {
+                selected.remove(leaf.id)
+                excluded.remove(leaf.id)
+                if (edit.next == TreeSelectionSide.Include && leaf.include) selected.add(leaf.id)
+                if (edit.next == TreeSelectionSide.Exclude && leaf.exclude) excluded.add(leaf.id)
+            }
+            return TreeSelection(selected, excluded)
+        }
         if (leafPolicy != null) {
             if (side != TreeSelectionSide.Include) return selection
             val result = leafState(offset, selection.selected, activeBranches(selection.selected), disabled)
@@ -231,13 +248,14 @@ internal class TreeSelectionHierarchy(
     } ?: false
 
     fun setAll(selection: TreeSelection, scope: TreeShownScope, side: TreeSelectionSide?, disabled: Set<String> = emptySet()): TreeSelection {
-        if (leafPolicy != null) return selection
+        if (leafPolicy != null && !cyclesLeaves) return selection
         if (side == null) return TreeSelection(selection.selected.intersect(disabled), selection.excluded.intersect(disabled))
         val ids = (if (side == TreeSelectionSide.Include) selection.selected else selection.excluded).toMutableSet()
         var index = 0
         while (index < nodes.size) {
             val node = nodes[index]
-            if (node.id !in disabled && node.id in scope.matching && (if (side == TreeSelectionSide.Include) node.include else node.exclude)) {
+            if ((!cyclesLeaves || node.isLeaf) && node.id !in disabled && node.id in scope.matching &&
+                (if (side == TreeSelectionSide.Include) node.include else node.exclude)) {
                 ids.add(node.id)
                 for (child in index + 1 until node.end) {
                     val id = nodes[child].id
@@ -289,6 +307,35 @@ internal class TreeSelectionHierarchy(
             index = end
         }
         return TreeSelection(selected, excluded)
+    }
+
+    private data class CycleState(val state: TreeSelectionState, val leaves: List<Node>, val next: TreeSelectionSide?)
+
+    private fun cycleState(index: Int, selection: TreeSelection, disabled: Set<String>): CycleState {
+        val node = nodes[index]
+        val leaves = nodes.subList(index, node.end).filter { it.isLeaf && (it.include || it.exclude) && it.id !in disabled }
+        val included = leaves.count { it.id in selection.selected }
+        val excluded = leaves.count { it.id in selection.excluded }
+        val effective = when {
+            node.isLeaf && node.id in disabled -> when (node.id) {
+                in selection.excluded -> TreeSelectionSide.Exclude
+                in selection.selected -> TreeSelectionSide.Include
+                else -> null
+            }
+            leaves.isNotEmpty() && included == leaves.size && excluded == 0 -> TreeSelectionSide.Include
+            leaves.isNotEmpty() && excluded == leaves.size && included == 0 -> TreeSelectionSide.Exclude
+            else -> null
+        }
+        val partial = effective == null && (included > 0 || excluded > 0)
+        val canInclude = node.include && leaves.any { it.include }
+        val canExclude = node.exclude && leaves.any { it.exclude }
+        val next = when {
+            effective == null && !partial -> if (canInclude) TreeSelectionSide.Include else TreeSelectionSide.Exclude
+            effective == TreeSelectionSide.Include && canExclude -> TreeSelectionSide.Exclude
+            else -> null
+        }
+        return CycleState(TreeSelectionState(effective, node.id !in disabled && (canInclude || canExclude), false,
+            mixedInclude = partial), leaves, next)
     }
 
     private data class LeafState(val state: TreeSelectionState, val leaves: Set<String>, val fullySelected: Boolean)

@@ -280,6 +280,7 @@ type TreeEditorDraftRows struct {
 type TreeEditorLeafSelection struct {
 	ExclusiveGroupField  string `json:"exclusiveGroupField,omitempty" yaml:"exclusiveGroupField,omitempty"`
 	ExclusiveBranchField string `json:"exclusiveBranchField,omitempty" yaml:"exclusiveBranchField,omitempty"`
+	CycleIncludeExclude  bool   `json:"cycleIncludeExclude,omitempty" yaml:"cycleIncludeExclude,omitempty"`
 }
 
 type WizardSpec struct {

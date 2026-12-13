@@ -19,6 +19,27 @@ import kotlin.test.assertTrue
 
 class TreeEditorInheritanceTest {
     @Test
+    fun leafCycleMovesRestoredBranchThroughExcludeAndClear() {
+        val fixture = JsonUtil.asStringMap(JsonUtil.elementToAny(Json.parseToJsonElement(
+            File("../../testdata/tree-editor/leaf-selection.json").readText(),
+        )))
+        val spec = JsonUtil.json.decodeFromString<TreeEditorSpec>(
+            """{"selectionMode":"includeExclude","selectionPolicy":{"allActions":true,"leafSelection":{"cycleIncludeExclude":true},
+              "includeWhen":{"source":"row","field":"eligible","equals":true},
+              "excludeWhen":{"source":"row","field":"eligible","equals":true}}}""",
+        )
+        val hierarchy = TreeSelectionHierarchy((fixture.getValue("nodes") as List<*>).map(JsonUtil::asStringMap), spec)
+        val initial = TreeSelection(setOf("a-1", "a-2", "b-1"))
+        assertEquals(TreeSelectionSide.Include, hierarchy.states(initial).getValue("a-medium").effective)
+        val excluded = hierarchy.toggle(initial, "a-medium", TreeSelectionSide.Include, checked = false)
+        assertEquals(TreeSelection(setOf("b-1"), setOf("a-1", "a-2")), excluded)
+        val cleared = hierarchy.toggle(excluded, "a-medium", TreeSelectionSide.Include, checked = true)
+        assertEquals(TreeSelection(setOf("b-1")), cleared)
+        val bulk = hierarchy.setAll(cleared, hierarchy.shownScope("High leaf"), TreeSelectionSide.Include)
+        assertEquals(TreeSelection(setOf("b-1", "a-4")), bulk)
+    }
+
+    @Test
     fun disabledIDsProtectCurrentDraftRowsAcrossLazyBranchesAndBulkEdits() {
         val spec = JsonUtil.json.decodeFromString<TreeEditorSpec>(
             """{"selectionMode":"includeExclude","lazyChildren":{"dataSourceRef":"children","parentParameter":"parent","hasChildrenField":"branch"},

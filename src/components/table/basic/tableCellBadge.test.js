@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
-import {resolveTableCellBadge} from './tableCellBadge.js';
+import {resolveTableCellBadge, resolveTableCellBadges} from './tableCellBadge.js';
 
 const context = {signals: {authorization: {peek: () => ({principal: {features: ['FEATURE_PRIORITY']}})}}};
 const badge = {
@@ -18,6 +18,15 @@ assert.deepEqual(resolveTableCellBadge({planType: 2}, badge, context), {
   label: 'Priority', icon: 'endorsed', tone: 'accent', className: '', tooltip: 'Priority', replaceValue: false, hideLabel: false,
 });
 assert.equal(resolveTableCellBadge({planType: 2}, badge, {signals: {authorization: {peek: () => ({principal: {features: []}})}}}), null);
+
+const listBadge = {field: 'details.labels', each: true, tone: 'accent', visibleWhen: badge.visibleWhen};
+const row = {details: {labels: [' Seasonal ', '', {label: 'ignored'}, 'Priority']}};
+assert.deepEqual(resolveTableCellBadges(row, listBadge, context).map(({label, tone, tooltip}) => [label, tone, tooltip]), [
+  ['Seasonal', 'accent', 'Seasonal'],
+  ['Priority', 'accent', 'Priority'],
+]);
+assert.deepEqual(resolveTableCellBadges(row, listBadge, null), []);
+assert.deepEqual(resolveTableCellBadges({details: {labels: 'Seasonal'}}, listBadge, context), []);
 
 assert.deepEqual(resolveTableCellBadge({status: 4}, {
   field: 'status',
