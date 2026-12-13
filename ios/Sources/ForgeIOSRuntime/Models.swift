@@ -4495,8 +4495,13 @@ public struct ToolbarItemDef: Codable, Sendable, Identifiable {
     public var dataField: String? = nil
     public var properties: [String: JSONValue] = [:]
     public var visibleWhen: DashboardConditionDef? = nil
+    public var hiddenWhen: DashboardConditionDef? = nil
+    public var readOnlyWhen: DashboardConditionDef? = nil
     public var disabledWhen: DashboardConditionDef? = nil
     public var disabled: Bool? = nil
+    public var menuItems: [ToolbarItemDef] = []
+    public var menuItemsFrom: ToolbarMenuItemsSource? = nil
+    public var menuPriority: Int? = nil
     public let id: String?
     public let label: String?
     public let icon: String?
@@ -4513,7 +4518,8 @@ public struct ToolbarItemDef: Codable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case field, value, options
-        case visibleWhen, disabledWhen, disabled
+        case visibleWhen, hiddenWhen, readOnlyWhen, disabledWhen, disabled
+        case menuItems, menuItemsFrom, menuPriority
         case type, scope, dataField, properties
         case id
         case label
@@ -4566,7 +4572,12 @@ public struct ToolbarItemDef: Codable, Sendable, Identifiable {
         value = try container.decodeIfPresent(JSONValue.self, forKey: .value)
         options = try container.decodeIfPresent([JSONValue].self, forKey: .options) ?? []
         visibleWhen = try container.decodeIfPresent(DashboardConditionDef.self, forKey: .visibleWhen)
+        hiddenWhen = try container.decodeIfPresent(DashboardConditionDef.self, forKey: .hiddenWhen)
+        readOnlyWhen = try container.decodeIfPresent(DashboardConditionDef.self, forKey: .readOnlyWhen)
         disabledWhen = try container.decodeIfPresent(DashboardConditionDef.self, forKey: .disabledWhen)
+        menuItems = try container.decodeIfPresent([ToolbarItemDef].self, forKey: .menuItems) ?? []
+        menuItemsFrom = try container.decodeIfPresent(ToolbarMenuItemsSource.self, forKey: .menuItemsFrom)
+        menuPriority = try container.decodeIfPresent(Int.self, forKey: .menuPriority)
         type = try container.decodeIfPresent(String.self, forKey: .type)
         scope = try container.decodeIfPresent(String.self, forKey: .scope)
         dataField = try container.decodeIfPresent(String.self, forKey: .dataField)

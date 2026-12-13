@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -62,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.viant.forgeandroid.runtime.DataSourceContext
+import com.viant.forgeandroid.runtime.DashboardConditionDef
 import com.viant.forgeandroid.runtime.FilterSetDef
 import com.viant.forgeandroid.runtime.ForgeRuntime
 import com.viant.forgeandroid.runtime.JsonUtil
@@ -70,6 +72,8 @@ import com.viant.forgeandroid.runtime.SelectorUtil
 import com.viant.forgeandroid.runtime.SelectionState
 import com.viant.forgeandroid.runtime.ToolbarDef
 import com.viant.forgeandroid.runtime.ToolbarItemDef
+import com.viant.forgeandroid.runtime.hasMenuItems
+import com.viant.forgeandroid.runtime.resolvedMenuItems
 import com.viant.forgeandroid.runtime.TableDef
 import com.viant.forgeandroid.runtime.ColumnDef
 import com.viant.forgeandroid.runtime.formatDashboardValue
@@ -250,8 +254,7 @@ private fun ToolbarGroup(
     val input by context.input.flow.collectAsState(initial = context.input.peek())
     val metadata by context.window.metadata.flow.collectAsState(initial = context.window.metadata.peek())
     val authorization = metadata?.authorizationSnapshot?.mapValues { JsonUtil.elementToAny(it.value) }.orEmpty()
-    fun conditionMatches(item: ToolbarItemDef, disabled: Boolean = false): Boolean {
-        val condition = if (disabled) item.disabledWhen else item.visibleWhen
+    fun conditionMatches(condition: DashboardConditionDef?): Boolean {
         return evaluateDashboardCondition(
             condition = condition,
             metrics = metrics,
@@ -264,9 +267,12 @@ private fun ToolbarGroup(
             authorization = authorization
         )
     }
-    val visibleItems = items.filter { conditionMatches(it) }
+    fun itemVisible(item: ToolbarItemDef) = conditionMatches(item.visibleWhen) &&
+        (item.hiddenWhen == null || !conditionMatches(item.hiddenWhen))
     fun itemDisabled(item: ToolbarItemDef) = item.disabled == true || item.enabled == false ||
-        (item.disabledWhen != null && conditionMatches(item, disabled = true))
+        (item.disabledWhen != null && conditionMatches(item.disabledWhen)) ||
+        (item.readOnlyWhen != null && conditionMatches(item.readOnlyWhen))
+    val visibleItems = items.filter(::itemVisible)
     if (compactPresentation) {
         FlowRow(
             modifier = modifier.fillMaxWidth(),
@@ -280,6 +286,7 @@ private fun ToolbarGroup(
                     item.id.equals("settings", true) && table != null -> ToolbarColumnCustomizer(item, table, hiddenColumnKeys, onHiddenColumnKeysChange, itemDisabled(item))
                     item.id.equals("filterList", true) -> ToolbarFilterControl(item, context, itemDisabled(item))
                     item.type.equals("tableExport", true) && table == null -> Unit
+                    item.hasMenuItems -> ToolbarActionMenu(runtime, context, item, windowForm, actionSize, ::itemVisible, ::itemDisabled)
                     toolbarItemIsAction(item) -> ToolbarAction(runtime, context, item, actionSize, itemDisabled(item)) { onBuiltInAction(item) }
                 }
             }
@@ -297,11 +304,80 @@ private fun ToolbarGroup(
                     item.id.equals("settings", true) && table != null -> ToolbarColumnCustomizer(item, table, hiddenColumnKeys, onHiddenColumnKeysChange, itemDisabled(item))
                     item.id.equals("filterList", true) -> ToolbarFilterControl(item, context, itemDisabled(item))
                     item.type.equals("tableExport", true) && table == null -> Unit
+                    item.hasMenuItems -> ToolbarActionMenu(runtime, context, item, windowForm, actionSize, ::itemVisible, ::itemDisabled)
                     toolbarItemIsAction(item) -> ToolbarAction(runtime, context, item, actionSize, itemDisabled(item)) { onBuiltInAction(item) }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ToolbarActionMenu(
+    runtime: ForgeRuntime,
+    context: DataSourceContext,
+    item: ToolbarItemDef,
+    windowForm: Map<String, Any?>,
+    size: Dp?,
+    isVisible: (ToolbarItemDef) -> Boolean,
+    isDisabled: (ToolbarItemDef) -> Boolean
+) {
+    var expanded by remember(item.id) { mutableStateOf(false) }
+    var path by remember(item.id) { mutableStateOf(emptyList<String>()) }
+    val branch = remember(item, path, windowForm) {
+        path.fold(item as ToolbarItemDef?) { parent, id ->
+            parent?.resolvedMenuItems(windowForm)?.firstOrNull { it.id == id && it.hasMenuItems }
+        }
+    }
+    Box {
+        ToolbarAction(runtime, context, item, size, isDisabled(item), openMenu = {
+            path = emptyList()
+            expanded = true
+        })
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (path.isNotEmpty()) DropdownMenuItem(text = { Text("Back") }, onClick = { path = path.dropLast(1) })
+            if (branch != null && isVisible(branch) && !isDisabled(branch)) {
+                val entries = remember(branch, windowForm) { branch.resolvedMenuItems(windowForm) }
+                for (entry in entries.filter(isVisible)) {
+                    ToolbarActionMenuEntry(runtime, context, entry, isDisabled(entry)) {
+                        if (entry.hasMenuItems && entry.id != null) {
+                            entry.on.filter { it.event == "onOpen" }.forEach { runtime.execute(it, context, toolbarEventArgs(entry)) }
+                            path = path + entry.id
+                        } else {
+                            expanded = false
+                            entry.on.filter { it.event == "onClick" }.forEach { runtime.execute(it, context, toolbarEventArgs(entry)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolbarActionMenuEntry(
+    runtime: ForgeRuntime,
+    context: DataSourceContext,
+    item: ToolbarItemDef,
+    disabled: Boolean,
+    onClick: () -> Unit
+) {
+    val visibleExecutions = item.on.filter { it.event == "onVisible" }
+    val readonlyExecutions = item.on.filter { it.event == "onReadonly" }
+    val windowForm by context.window.windowFormSignal().flow.collectAsState(initial = context.window.peekWindowForm())
+    val form by context.form.flow.collectAsState(initial = context.form.peek())
+    val visible by produceState(visibleExecutions.isEmpty(), item, windowForm, form) {
+        value = visibleExecutions.all { runtime.evaluate(it, context, toolbarEventArgs(item)) != false }
+    }
+    val readonly by produceState(readonlyExecutions.isNotEmpty(), item, windowForm, form) {
+        value = readonlyExecutions.any { runtime.isReadOnly(it, context) || runtime.evaluate(it, context, toolbarEventArgs(item)) == true }
+    }
+    if (visible) DropdownMenuItem(
+        text = { Text(item.label ?: item.id.orEmpty()) },
+        leadingIcon = toolbarIcon(item.icon)?.let { image -> { Icon(image, contentDescription = item.tooltip) } },
+        enabled = !disabled && !readonly,
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -470,6 +546,7 @@ private fun ToolbarAction(
     item: ToolbarItemDef,
     sizeOverride: Dp?,
     externallyDisabled: Boolean,
+    openMenu: (() -> Unit)? = null,
     onBuiltInAction: () -> Unit = {}
 ) {
     val selection by context.selection.flow.collectAsState(initial = SelectionState())
@@ -512,7 +589,10 @@ private fun ToolbarAction(
     }
     val onClick = {
         val executions = item.on.filter { it.event == "onClick" }
-        if (executions.isEmpty() && item.id.equals("refresh", ignoreCase = true)) {
+        if (openMenu != null) {
+            item.on.filter { it.event == "onOpen" }.forEach { runtime.execute(it, context, toolbarEventArgs(item)) }
+            openMenu()
+        } else if (executions.isEmpty() && item.id.equals("refresh", ignoreCase = true)) {
             context.fetchCollection()
         } else if (executions.isEmpty()) {
             onBuiltInAction()
@@ -681,6 +761,7 @@ internal fun toolbarIcon(name: String?): ImageVector? = when (name?.trim()?.lowe
     "refresh" -> Icons.Default.Refresh
     "plus", "add", "new-object" -> Icons.Default.Add
     "edit" -> Icons.Default.Edit
+    "people" -> Icons.Default.People
     "play", "run" -> Icons.Default.PlayArrow
     "trash", "delete" -> Icons.Default.Delete
     "arrow-left", "back" -> Icons.AutoMirrored.Filled.ArrowBack

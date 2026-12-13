@@ -28,6 +28,28 @@ async function openExport(){
  await act(async()=>{submenu.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));await pause(220);});
  expect(action('CSV')).toBeTruthy();expect(action('XLSX')).toBeTruthy();
 }
+it('reactively binds trusted menu actions to loaded window rows without fetching', async () => {
+ const {context,archive} = await mount('light','baseline',[{id:'add',type:'menu',label:'Add',
+  menuItems:[{id:'group',label:'Group',
+   menuItems:[{id:'all',label:'All',menuPriority:-2},{id:'fixed',label:'Alpha 10'}],
+   menuItemsFrom:{field:'choices.rows',on:[{event:'onClick',handler:'example.archive',args:['scope']}]}}]}]);
+ const fetch = vi.spyOn(context.handlers.dataSource,'fetchCollection');
+ await act(async()=>host.querySelector('button[aria-label=Add]').click());
+ await act(async()=>document.querySelector('[role="menuitem"][aria-label="Group"] .bp6-menu-item').click());
+ await act(async()=>{context.signals.windowForm.value = {choices:{rows:[
+  {id:'native',label:'Zebra',priority:-1,tooltip:'Named option',icon:'people'},
+  {id:'fixed',label:'Duplicate'}, {id:'missingLabel'}, {id:'dynamic',label:'alpha 2',value:'accepted-owner',
+   on:[{event:'onClick',handler:'example.hidden'}]},
+ ]}};});
+ const menu = document.querySelector('[aria-label="Group menu"]');
+ expect([...menu.querySelectorAll('[role="menuitem"]')].map(item=>item.textContent)).toEqual(['All','Zebra','alpha 2','Alpha 10']);
+ expect(action('Zebra').getAttribute('title')).toBe('Named option');
+ await act(async()=>action('alpha 2').click());
+ expect(archive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+  execution:expect.objectContaining({args:['scope','dynamic','accepted-owner']}),
+ }));
+ expect(fetch).not.toHaveBeenCalled();
+});
 it.each(['light','dark'])('keeps Actions available, gates Archive by native selection and exports after menu dismissal (%s)',async mode=>{
  const {context,rows,archive}=await mount(mode);
  expect(host.querySelector('button[aria-label=Actions]').disabled).toBe(false);

@@ -1514,6 +1514,12 @@ type Toolbar struct {
 	TargetOverrides map[string]map[string]interface{} `json:"targetOverrides,omitempty" yaml:"targetOverrides,omitempty"`
 }
 
+// ToolbarMenuItemsSource binds a menu to rows already projected into window form.
+type ToolbarMenuItemsSource struct {
+	Field string     `json:"field" yaml:"field"`
+	On    []*Execute `json:"on,omitempty" yaml:"on,omitempty"`
+}
+
 // MediaPreviewValue is a reusable media value; imageCard adds escaped text and
 // an optional external destination around an image. Runtime validates URLs.
 type MediaPreviewValue struct {
@@ -1748,6 +1754,9 @@ type Item struct {
 	On                  []*Execute             `json:"on,omitempty" yaml:"on,omitempty"` // For message-bus events
 	Link                *TableLink             `json:"link,omitempty" yaml:"link,omitempty"`
 	Lookup              *Lookup                `json:"lookup,omitempty" yaml:"lookup,omitempty"`
+
+	MenuItemsFrom *ToolbarMenuItemsSource `json:"menuItemsFrom,omitempty" yaml:"menuItemsFrom,omitempty"`
+	MenuPriority  int                     `json:"menuPriority,omitempty" yaml:"menuPriority,omitempty"`
 }
 
 // Lookup metadata enables text-input widgets to open a search window and map

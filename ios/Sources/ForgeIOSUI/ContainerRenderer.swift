@@ -153,6 +153,11 @@ public struct ContainerRenderer: View {
                     if !message.isEmpty || item.properties["hideWhenEmpty"] != .bool(true) {
                         Text(message).font(.caption).foregroundStyle(.secondary)
                     }
+                } else if item.hasMenuItems {
+                    ToolbarActionMenu(item: item, runtime: runtime, context: window.map {
+                        ExecutionContext(windowID: $0.windowID, dataSourceRef: container.dataSourceRef ?? inheritedDataSourceRef ?? "")
+                    }, windowForm: visibilityWindowForm, state: [.object(visibilityForm), .object(authorizationSnapshot)],
+                       matches: toolbarCondition, symbol: containerToolbarSymbol)
                 } else {
                 Button {
                     guard let runtime, let window else { return }
@@ -211,7 +216,7 @@ public struct ContainerRenderer: View {
     private var observesPrimitiveState: Bool {
         container.visibleWhen != nil
             || container.toolbar?.items.contains(where: { $0.type?.lowercased() == "status" }) == true
-            || container.toolbar?.items.contains(where: { $0.visibleWhen != nil || $0.disabledWhen != nil }) == true
+            || container.toolbar?.items.contains(where: { $0.visibleWhen != nil || $0.disabledWhen != nil || $0.hasMenuItems }) == true
             || container.stableTabs != nil
             || container.dataStateBoundary != nil
             || container.relationDrill != nil
@@ -895,6 +900,7 @@ private func containerToolbarSymbol(_ icon: String?) -> String {
     case "edit": return "pencil"
     case "play", "run": return "play.fill"
     case "trash", "delete": return "trash"
+    case "people": return "person.2"
     case "pdf", "document-pdf": return "doc.richtext"
     default: return "circle"
     }

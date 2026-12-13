@@ -1262,15 +1262,22 @@ public struct TableRenderer: View {
                     TableWindowFormSelector(item: item, runtime: runtime, window: window, dataSourceRef: resolvedDataSourceRef, externallyDisabled: toolbarItemIsDisabled(item))
                 }
                 ForEach(toolbar.items.filter(tableToolbarActionItem)) { item in
-                    TableToolbarActionButton(
-                        item: item,
-                        runtime: runtime,
-                        context: window.map {
-                            ExecutionContext(windowID: $0.windowID, dataSourceRef: container.dataSourceRef ?? "")
-                        },
-                        stateKey: selectedRowIndex.map(String.init) ?? "none",
-                        externallyDisabled: toolbarItemIsDisabled(item)
-                    )
+                    if item.hasMenuItems {
+                        ToolbarActionMenu(item: item, runtime: runtime, context: window.map {
+                            ExecutionContext(windowID: $0.windowID, dataSourceRef: resolvedDataSourceRef)
+                        }, windowForm: toolbarWindowForm, state: [.object(toolbarForm), .object(authorizationSnapshot),
+                            .number(Double(selectedRowIndex ?? -1))], matches: toolbarMenuCondition, symbol: tableToolbarSymbol)
+                    } else {
+                        TableToolbarActionButton(
+                            item: item,
+                            runtime: runtime,
+                            context: window.map {
+                                ExecutionContext(windowID: $0.windowID, dataSourceRef: container.dataSourceRef ?? "")
+                            },
+                            stateKey: selectedRowIndex.map(String.init) ?? "none",
+                            externallyDisabled: toolbarItemIsDisabled(item)
+                        )
+                    }
                 }
             }
         }
@@ -1344,12 +1351,12 @@ public struct TableRenderer: View {
     private func tableToolbarActionItem(_ item: ToolbarItemDef) -> Bool {
         let id = item.id?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         guard !["pagination", "quickfilter", "quickfilterinputs"].contains(id) else { return false }
-        return item.on.contains { $0.event == "onClick" }
+        return item.hasMenuItems || item.on.contains { $0.event == "onClick" }
     }
 
-    private func toolbarItemIsVisible(_ item: ToolbarItemDef) -> Bool {
+    private func toolbarMenuCondition(_ condition: DashboardConditionDef?) -> Bool {
         DashboardRuntime.evaluateDashboardCondition(
-            item.visibleWhen,
+            condition,
             metrics: metrics.mapValues(tableConditionAnyValue),
             filters: input.filter.mapValues(tableConditionAnyValue),
             form: toolbarForm.mapValues(tableConditionAnyValue),
@@ -1360,17 +1367,13 @@ public struct TableRenderer: View {
         )
     }
 
+    private func toolbarItemIsVisible(_ item: ToolbarItemDef) -> Bool {
+        toolbarMenuCondition(item.visibleWhen)
+    }
+
     private func toolbarItemIsDisabled(_ item: ToolbarItemDef) -> Bool {
-        item.disabled == true || item.enabled == false || (item.disabledWhen != nil && DashboardRuntime.evaluateDashboardCondition(
-            item.disabledWhen,
-            metrics: metrics.mapValues(tableConditionAnyValue),
-            filters: input.filter.mapValues(tableConditionAnyValue),
-            form: toolbarForm.mapValues(tableConditionAnyValue),
-            windowForm: toolbarWindowForm.mapValues(tableConditionAnyValue),
-            collection: rows.map { $0.mapValues(tableConditionAnyValue) },
-            selectionValues: tableSelectionConditionValues(toolbarSelection),
-            authorization: authorizationSnapshot.mapValues(tableConditionAnyValue)
-        ))
+        item.disabled == true || item.enabled == false ||
+            (item.disabledWhen.map { toolbarMenuCondition($0) } ?? false)
     }
 
     @ViewBuilder

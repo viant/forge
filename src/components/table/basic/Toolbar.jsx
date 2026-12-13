@@ -9,7 +9,7 @@ import {validateWidgetControlValue} from '../../../core/ui/controlActions.js';
 import {actionIconOnly, actionAccessibleName} from './actionPresentation.js';
 import {useWorkspacePresentation, workspaceToolbarItem} from '../../../core/context/WorkspacePresentation.jsx';
 
-import React from 'react';
+import React, {useMemo} from 'react';
 import ForgeButton from '../../Button.jsx';
 import ForgeIcon from '../../Icon.jsx';
 import {Button, Checkbox, Menu, MenuItem, Switch, Tooltip} from '@blueprintjs/core';
@@ -306,7 +306,7 @@ function ToolbarDrawerFields({branch, context, owner, choose, pending, requireSe
     const branchEvents = useToolbarControlEvents(context, [branch])[branch.id];
     const {visible, unavailable} = toolbarMenuState(branch, context, branchEvents?.stateEvents, hasSelection,
         true, pending || (requireSelection && !hasSelection));
-    return <DrawerFieldMenu context={context} items={visible ? branch.menuItems : []} owner={owner}
+    return <DrawerFieldMenu context={context} items={visible ? branch.menuItems : []} source={visible ? branch.menuItemsFrom : null} owner={owner}
         hasSelection={hasSelection} disabled={unavailable} enforceGuards choose={choose} query={query}/>;
 }
 
@@ -323,16 +323,43 @@ function exportSubmenuAppearance(className) {
     };
 }
 
-export function ToolbarMenuItems({context, items, owner, close, hasSelection, enforceGuards, disabled,
+const emptyMenuItems = [];
+const menuLabelOrder = new Intl.Collator(undefined, {sensitivity: 'base', numeric: true});
+
+function bindMenuItems(items, source, rows) {
+    if (!source) return items;
+    const ids = new Set(items.map(item => item.id));
+    const bound = [...items];
+    for (const row of Array.isArray(rows) ? rows : []) {
+        if (typeof row?.id !== 'string' || !row.id.trim() || ids.has(row.id) ||
+            typeof row.label !== 'string' || !row.label.trim()) continue;
+        ids.add(row.id);
+        const args = [row.id, typeof row.value === 'string' ? row.value : row.id];
+        bound.push({id: row.id, label: row.label, icon: typeof row.icon === 'string' ? row.icon : undefined,
+            tooltip: typeof row.tooltip === 'string' ? row.tooltip : undefined,
+            menuPriority: Number.isSafeInteger(row.priority) ? row.priority : 0, disabled: row.disabled === true,
+            on: source.on?.map(event => ({...event, args: [...(event.args || []), ...args]}))});
+    }
+    return bound.sort((a, b) => (Number(a.menuPriority) || 0) - (Number(b.menuPriority) || 0) ||
+        menuLabelOrder.compare(a.label || a.id, b.label || b.id));
+}
+
+function hasToolbarMenuItems(item) {
+    return item.menuItems?.length > 0 || !!item.menuItemsFrom;
+}
+
+export function ToolbarMenuItems({context, items = emptyMenuItems, source, owner, close, hasSelection, enforceGuards, disabled,
     textOnly, choose, requireSelection, returnFocus, searchTerm, invokeField}) {
     useSignals();
     const drawer = useTableActionDrawer();
-    const menuEvents = useToolbarControlEvents(context, items);
-    const options = items.map(item => {
+    const rows = source?.field ? resolveSelector(context.signals?.windowForm?.value, source.field) : undefined;
+    const menuItems = useMemo(() => bindMenuItems(items, source, rows), [items, source, rows]);
+    const menuEvents = useToolbarControlEvents(context, menuItems);
+    const options = menuItems.map(item => {
         const {events, stateEvents} = menuEvents[item.id] ?? {};
-        const hasChildren = Array.isArray(item.menuItems) && item.menuItems.length > 0;
+        const hasChildren = hasToolbarMenuItems(item);
         const {visible, unavailable} = toolbarMenuState(item, context, stateEvents, hasSelection,
-            enforceGuards || hasChildren, disabled);
+            enforceGuards || !!source || hasChildren, disabled);
         if (!visible) return null;
         const label = item.label || item.id;
         if (searchTerm && !String(label).toLowerCase().includes(searchTerm)) return null;
@@ -361,7 +388,7 @@ export function ToolbarMenuItems({context, items, owner, close, hasSelection, en
             return <AnchoredSubmenu key={id} text={label} icon={icon} {...appearance} title={item.tooltip || label}
                 openOnClick disabled={unavailable} popoverProps={popoverProps}
                 submenuProps={{className: 'forge-toolbar-select-menu', 'aria-label': `${label} menu`}}>
-                <ToolbarMenuItems context={context} items={item.menuItems} owner={id} close={close}
+                <ToolbarMenuItems context={context} items={item.menuItems} source={item.menuItemsFrom} owner={id} close={close}
                     hasSelection={hasSelection} enforceGuards disabled={unavailable} textOnly={textOnly}
                     choose={choose} requireSelection={requireSelection} returnFocus={returnFocus}/>
             </AnchoredSubmenu>;
@@ -427,7 +454,7 @@ export function TableExportControl({context, item, align, disabled = false, rows
 }
 
 function isToolbarActionsMenu(item) {
-    return Array.isArray(item.menuItems) && (item.id === 'actions'
+    return (Array.isArray(item.menuItems) || item.menuItemsFrom) && (item.id === 'actions'
         || String(item.className || '').split(' ').includes('forge-list-page-actions-menu')
         || String(item.label || '').trim().toLowerCase() === 'actions');
 }
@@ -500,10 +527,10 @@ const Toolbar = ({
         if (item.type === 'collectionCount' || item.widget === 'collectionCount') {
             return <CollectionCountStatus key={`collection-count-${item.id}-${align}`} item={item} context={context} align={align}/>;
         }
-        if ((item.type === 'menu' || item.widget === 'menu' || item.type === 'dropdown') && Array.isArray(item.menuItems)) {
+        if ((item.type === 'menu' || item.widget === 'menu' || item.type === 'dropdown') && (Array.isArray(item.menuItems) || item.menuItemsFrom)) {
             const isActionsMenu = isToolbarActionsMenu(item);
             const gatesOnSelection = item.enableWhenSelection === true && !hasSelection;
-            const hasEntries = item.menuItems.length > 0 || Boolean(menuExport && actionsMenu?.id === item.id);
+            const hasEntries = hasToolbarMenuItems(item) || Boolean(menuExport && actionsMenu?.id === item.id);
             const menuDisabled = toolbarItemShouldDisable(item, context, isReadonly)
                 || (gatesOnSelection && (!isActionsMenu || !hasEntries))
                 || disabled;
@@ -517,7 +544,7 @@ const Toolbar = ({
                 <span key={`menu-${item.id}-${align}`} style={spanStyle}>
                     <RegisteredPopover context={context} item={item} disabled={menuDisabled} placement="bottom-start" renderContent={close=>(
                             <Menu className="forge-toolbar-select-menu" aria-label={`${item.label || item.id || 'Actions'} menu`}>
-                                <ToolbarMenuItems context={context} items={item.menuItems} owner={item.id}
+                                <ToolbarMenuItems context={context} items={item.menuItems} source={item.menuItemsFrom} owner={item.id}
                                     close={close} hasSelection={hasSelection} enforceGuards={isActionsMenu}
                                     disabled={menuDisabled || gatesOnSelection} textOnly={isActionsMenu}
                                     requireSelection={item.enableWhenSelection === true} returnFocus={returnFocus}/>

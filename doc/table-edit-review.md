@@ -106,6 +106,18 @@ Selecting a leaf runs its existing `onClick` handler with the authored
 `args`. A parent can require a selection or use the standard visibility and
 disabled conditions. The same menu works across web themes.
 
+Add `menuItemsFrom` to a toolbar or submenu item to combine its authored
+children with an already-loaded window form array. The menu observes the
+array and performs no datasource fetch. Set `field` to its dot-separated
+window form path and declare the executions in `on`. Each row supplies a
+unique string `id` and nonblank string `label`, with optional `value`,
+`icon`, `tooltip`, integer `priority` and Boolean `disabled`. Executions
+receive the ID and value after any authored arguments. A missing value uses
+the ID. Authored entries win on duplicate IDs. Within an opted-in branch,
+the merged items sort by ascending priority (zero by default) and then by
+case-insensitive label with natural numeric ordering. Static entries in that
+branch use `menuPriority`.
+
 ```yaml
 toolbar:
   items:

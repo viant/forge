@@ -8,6 +8,38 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func TestToolbarMenuBindsAnAuthoredSource(t *testing.T) {
+	var toolbar Toolbar
+	if err := yaml.Unmarshal([]byte(`
+items:
+  - id: main
+    type: menu
+    menuItems:
+      - id: group
+        menuItems:
+          - {id: all, label: All, menuPriority: -2}
+        menuItemsFrom:
+          field: choices.rows
+          on: [{event: onClick, handler: example.choose, args: [scope]}]
+`), &toolbar); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(toolbar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Toolbar
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	group := decoded.Items[0].MenuItems[0]
+	source := group.MenuItemsFrom
+	if group.MenuItems[0].MenuPriority != -2 || source == nil || source.Field != "choices.rows" ||
+		len(source.On) != 1 || source.On[0].Handler != "example.choose" {
+		t.Fatalf("menu bindings changed in transport: %s", payload)
+	}
+}
+
 func TestToolbarItemRetainsDirtyValue(t *testing.T) {
 	var actual Item
 	if err := yaml.Unmarshal([]byte(`
