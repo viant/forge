@@ -20,6 +20,7 @@ struct TreeEditorRenderer: View {
     @Environment(\.forgeDialogPresentation) private var dialogPresentation
     @State private var hierarchy: TreeSelectionHierarchy?
     @State private var boundFormReady = false
+    @State private var disabledIDs: Set<String> = []
     @State private var writingSelection = false
     @State private var allTask: Task<Void, Never>?
     @State private var allError: String?
@@ -34,14 +35,15 @@ struct TreeEditorRenderer: View {
         return (SelectorUtil.resolve(JSONValue.object(rootInput.filter), selector: searchFilterField) as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
+    private var observesForm: Bool { spec.selectionPolicy?.bindDraft == true || spec.selectionPolicy?.disabledIdsField != nil }
     private var shownActionsReady: Bool {
-        !writingSelection && (spec.selectionPolicy?.bindDraft != true || boundFormReady) &&
+        !writingSelection && (!observesForm || boundFormReady) &&
             (searchFilterField == nil || (!rootInput.fetch && !rootInput.refresh &&
                 !rootControl.loading && !rootControl.inactive && rootControl.error == nil))
     }
 
     var body: some View {
-        let states = hierarchy?.states(selected: selected, excluded: excluded)
+        let states = hierarchy?.states(selected: selected, excluded: excluded, disabled: disabledIDs)
         VStack(alignment: .leading, spacing: 10) {
             if searchFilterField == nil && spec.searchable != false {
                 TextField("Search", text: $search).textFieldStyle(.roundedBorder)
@@ -49,7 +51,7 @@ struct TreeEditorRenderer: View {
             if spec.selectionPolicy?.allActions == true, spec.selectionPolicy?.leafSelection == nil {
                 HStack {
                     Button("Clear All") { setAll(nil) }
-                        .disabled(!shownActionsReady || (selected.isEmpty && excluded.isEmpty))
+                        .disabled(!shownActionsReady || (selected.isSubset(of: disabledIDs) && excluded.isSubset(of: disabledIDs)))
                     Button("Target All") { setAll(.include) }
                         .disabled(!shownActionsReady || rows.isEmpty || !branchTasks.isEmpty)
                     if spec.selectionMode?.lowercased() == "includeexclude" {
@@ -64,9 +66,9 @@ struct TreeEditorRenderer: View {
                 let scope = hierarchy.shownScope(search: search)
                 HStack {
                     Button("Clear All Shown") { editShown(scope, select: false) }
-                        .disabled(!shownActionsReady || (scope.visible.isDisjoint(with: selected) && scope.visible.isDisjoint(with: excluded)))
+                        .disabled(!shownActionsReady || !scope.visible.contains { !disabledIDs.contains($0) && (selected.contains($0) || excluded.contains($0)) })
                     Button("Select All Shown") { editShown(scope, select: true) }
-                        .disabled(!shownActionsReady || activeSearch.isEmpty || !hierarchy.canSelectShown(scope))
+                        .disabled(!shownActionsReady || activeSearch.isEmpty || !hierarchy.canSelectShown(scope, disabled: disabledIDs))
                 }
             }
             if rows.isEmpty {
@@ -128,13 +130,21 @@ struct TreeEditorRenderer: View {
         }
         .task(id: "\(window.windowID)#\(dataSourceRef)") { await observeNodes() }
         .task(id: "\(window.windowID)#\(dataSourceRef)#\(dialogPresentation?.presentation.uuidString ?? "")") {
-            guard spec.usesTreeSelectionPolicy, spec.selectionPolicy?.bindDraft == true else { return }
+            guard spec.usesTreeSelectionPolicy, observesForm else { return }
             boundFormReady = false
+            var previousDisabled: [JSONValue]?
             let forms = await runtime.dataSourceFormUpdates(windowID: window.windowID, dataSourceRef: dataSourceRef)
             for await form in forms {
                 guard !Task.isCancelled else { return }
-                selected = spec.treeIDs(in: form, side: .include)
-                excluded = spec.treeIDs(in: form, side: .exclude)
+                if spec.selectionPolicy?.bindDraft == true {
+                    selected = spec.treeIDs(in: form, side: .include)
+                    excluded = spec.treeIDs(in: form, side: .exclude)
+                }
+                let values = spec.disabledTreeValues(in: form)
+                if values != previousDisabled {
+                    previousDisabled = values
+                    disabledIDs = TreeEditorSpec.disabledTreeIDs(values)
+                }
                 boundFormReady = true
             }
         }
@@ -162,7 +172,7 @@ struct TreeEditorRenderer: View {
             }
         } else {
             var nextSelected = selected, nextExcluded = excluded
-            hierarchy.editShown(scope, select: select, selected: &nextSelected, excluded: &nextExcluded)
+            hierarchy.editShown(scope, select: select, selected: &nextSelected, excluded: &nextExcluded, disabled: disabledIDs)
             selected = nextSelected
             excluded = nextExcluded
         }
@@ -191,7 +201,7 @@ struct TreeEditorRenderer: View {
                                                     edit: .all(resultScope, side, expectedInput: expectedInput), dialog: dialogPresentation)
                 } else {
                     var nextSelected = selected, nextExcluded = excluded
-                    completed.setAll(resultScope, side: side, selected: &nextSelected, excluded: &nextExcluded)
+                    completed.setAll(resultScope, side: side, selected: &nextSelected, excluded: &nextExcluded, disabled: disabledIDs)
                     selected = nextSelected
                     excluded = nextExcluded
                 }
@@ -251,7 +261,7 @@ struct TreeEditorRenderer: View {
                 }
             } else {
                 var nextSelected = selected, nextExcluded = excluded
-                hierarchy.toggle(row.id, side: side, checked: !isOn, selected: &nextSelected, excluded: &nextExcluded)
+                hierarchy.toggle(row.id, side: side, checked: !isOn, selected: &nextSelected, excluded: &nextExcluded, disabled: disabledIDs)
                 selected = nextSelected
                 excluded = nextExcluded
             }
@@ -259,7 +269,7 @@ struct TreeEditorRenderer: View {
             Label(title, systemImage: isOn ? "checkmark.square" : mixed ? "minus.square" : "square")
         }
         .disabled(writingSelection || (followsExpansion && !shownActionsReady) || !row.matchesSearch || !(side == .include ? state.canInclude : state.canExclude)
-                  || (spec.selectionPolicy?.bindDraft == true && !boundFormReady))
+                  || (observesForm && !boundFormReady))
         .accessibilityLabel("\(title) \(row.label)")
         .accessibilityValue(isOn ? "Selected" : mixed ? "Mixed" : "Not selected")
     }

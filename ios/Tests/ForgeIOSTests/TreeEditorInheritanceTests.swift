@@ -2,6 +2,60 @@ import XCTest
 @testable import ForgeIOSRuntime
 
 final class TreeEditorInheritanceTests: XCTestCase {
+    func testDisabledIDsFollowTheBoundDraftAcrossLazyBranchesAndBulkEdits() async throws {
+        let spec = try JSONDecoder().decode(TreeEditorSpec.self, from: Data(#"""
+        {"selectionMode":"includeExclude","lazyChildren":{"dataSourceRef":"children","parentParameter":"parent","hasChildrenField":"branch"},
+         "selectionPolicy":{"bindDraft":true,"disabledIdsField":"rules.locked","allActions":true,"shownActions":true,
+            "includeWhen":{"source":"row","field":"available","equals":true},"excludeWhen":{"source":"row","field":"available","equals":true}}}
+        """#.utf8))
+        let roots: [[String: JSONValue]] = [["id": .string("parent"), "available": .bool(true), "branch": .bool(true)]]
+        let children: [JSONValue] = [
+            .object(["id": .number(7), "available": .bool(true)]),
+            .object(["id": .string("007"), "available": .bool(true)]),
+            .object(["id": .string("unavailable"), "available": .bool(false)])
+        ]
+        let loaded = [roots[0].merging(["children": .array(children)]) { _, value in value }]
+        let before = TreeSelectionHierarchy(roots, spec: spec)
+        let after = TreeSelectionHierarchy(loaded, spec: spec)
+        let runtime = DataSourceRuntime()
+        let draft: [String: JSONValue] = [
+            "rules": .object(["locked": .array([.number(7), .string("parent"), .string("offscreen")])]),
+            "selectedIds": .array([.string("parent")]), "excludedIds": .array([.string("offscreen")])
+        ]
+        let disabled = TreeEditorSpec.disabledTreeIDs(spec.disabledTreeValues(in: draft))
+        XCTAssertEqual(disabled, ["7", "parent", "offscreen"])
+        XCTAssertFalse(before.canSelectShown(before.shownScope(search: ""), disabled: disabled))
+        let states = after.states(selected: ["parent"], excluded: ["offscreen"], disabled: disabled)
+        XCTAssertEqual(states["parent"]?.effective, .include)
+        XCTAssertEqual(states["parent"]?.canInclude, false)
+        XCTAssertEqual(states["7"]?.canExclude, false)
+        XCTAssertEqual(states["007"]?.canInclude, true)
+        XCTAssertEqual(states["unavailable"]?.canInclude, false)
+
+        await runtime.setForm(dataSourceID: "draft", values: draft)
+        let blocked = await runtime.editTreeSelection("draft", spec: spec, hierarchy: after, key: "7", side: .include, checked: true, lifetime: nil)
+        XCTAssertNil(blocked)
+        let scope = after.shownScope(search: "")
+        for edit: TreeSelectionEdit in [.shown(scope, select: true, expectedInput: nil), .all(scope, .exclude, expectedInput: nil)] {
+            await runtime.setForm(dataSourceID: "draft", values: draft)
+            let result = await runtime.editTreeSelection("draft", spec: spec, hierarchy: after, edit: edit, lifetime: nil)
+            let form = try XCTUnwrap(result)
+            XCTAssertTrue(spec.treeIDs(in: form, side: .include).contains("parent"))
+            XCTAssertTrue(spec.treeIDs(in: form, side: .exclude).contains("offscreen"))
+            let all = spec.treeIDs(in: form, side: .include).union(spec.treeIDs(in: form, side: .exclude))
+            XCTAssertEqual(all, ["007", "parent", "offscreen"])
+            let clear = await runtime.editTreeSelection("draft", spec: spec, hierarchy: after, edit: .all(scope, nil, expectedInput: nil), lifetime: nil)
+            let cleared = try XCTUnwrap(clear)
+            XCTAssertEqual(spec.treeIDs(in: cleared, side: .include), ["parent"])
+            XCTAssertEqual(spec.treeIDs(in: cleared, side: .exclude), ["offscreen"])
+        }
+        var unlocked = draft
+        unlocked["rules"] = .object(["locked": .array([])])
+        await runtime.setForm(dataSourceID: "draft", values: unlocked)
+        let allowed = await runtime.editTreeSelection("draft", spec: spec, hierarchy: after, key: "7", side: .include, checked: true, lifetime: nil)
+        XCTAssertNotNil(allowed)
+    }
+
     func testPrefetchedChoicesFollowOpenedBranchesForParentAndShownActions() throws {
         struct Fixture: Decodable { let spec: TreeEditorSpec; let nodes: [[String: JSONValue]] }
         let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }

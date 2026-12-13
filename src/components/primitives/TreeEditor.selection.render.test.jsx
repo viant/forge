@@ -183,7 +183,7 @@ it.each([false, true])('keeps scoped branch selection with draft row projection 
   const requests = [];
   const rootRows = [{key: {id: 'root-4'}, name: 'Root', branch: true, allowed: true, detail: {values: ['root']}}];
   const windowForm = signal({scope: 17});
-  let form = {selectedIds: [], excludedIds: [], preserved: 3};
+  let form = {selectedIds: [], excludedIds: [], preserved: 3, blocked: ['other-group']};
   const reader = {handlers: {dataSource: {fetchRecords: request => new Promise((resolve, reject) => {
     requests.push({...request, resolve, reject});
   })}}};
@@ -203,7 +203,7 @@ it.each([false, true])('keeps scoped branch selection with draft row projection 
     },
     selectionPolicy: {
       includeWhen: {source: 'row', field: 'allowed', equals: true},
-      bindDraft: true,
+      bindDraft: true, disabledIdsField: 'blocked',
       ...(projectRows && {draftRows: {field: 'choice.rows', projection: ['detail.values', 'name']}}),
     },
   }};
@@ -238,11 +238,13 @@ it.each([false, true])('keeps scoped branch selection with draft row projection 
     expect(requests[2].parameters).toEqual({Scope: 23, Parent: 'root-4'});
     await act(async () => requests[2].resolve({data: {nodes: [
       {key: {id: 'child-6'}, name: 'Child', allowed: true, detail: {values: [11, 12]}, unrelated: 'omit'},
+      {key: {id: 'other-group'}, name: 'Previously chosen elsewhere', allowed: true},
     ]}}));
+    expect(checkbox('Previously chosen elsewhere').disabled).toBe(true);
     await click(checkbox('Child'));
     const rootRecord = {id: 'root-4', values: {'detail.values': ['root'], name: 'Root'}};
     const childRecord = {id: 'child-6', values: {'detail.values': [11, 12], name: 'Child'}};
-    expect(form).toEqual({selectedIds: ['root-4', 'child-6'], excludedIds: [], preserved: 3,
+    expect(form).toEqual({selectedIds: ['root-4', 'child-6'], excludedIds: [], preserved: 3, blocked: ['other-group'],
       ...(projectRows && {choice: {rows: [rootRecord, childRecord]}}),
     });
     await click(checkbox('Root'));
@@ -539,6 +541,41 @@ it('uses only opened branches for prefetched parent and shown edits in the curre
     await act(async () => { signals.input.value = {filter: {Search: 'second'}}; });
     await click(button('Clear All Shown'));
     expect(form).toEqual({selectedIds: ['offscreen'], excludedIds: ['deep']});
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('keeps disabled IDs across loaded branches and bulk changes until the form releases them', async () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const nodes = [{id: 'root', name: 'Root', children: [
+    {id: '7', name: 'Other group', allowed: true}, {id: '9', name: 'Available', allowed: true},
+  ]}];
+  const signals = {collection: signal(nodes), form: signal({blocked:[7], selectedIds:['7'], excludedIds:[]})};
+  const context = {signals, handlers:{dataSource:{
+    getFormData: () => signals.form.value,
+    setEditedFormData: ({values}) => { signals.form.value = values; },
+  }}};
+  const spec = {selectionMode:'includeExclude', selectionPolicy:{
+    disabledIdsField:'blocked', bindDraft:true, allActions:true,
+    includeWhen:{source:'row',field:'allowed',equals:true}, excludeWhen:{source:'row',field:'allowed',equals:true},
+  }};
+  const check = label => [...host.querySelectorAll('label')].find(item => item.textContent.trim() === label)?.querySelector('input');
+  const button = label => [...host.querySelectorAll('button')].find(item => item.textContent.trim() === label);
+  try {
+    await act(async () => root.render(<TreeEditor container={{treeEditor:spec}} context={context}/>));
+    expect(check('Other group').disabled).toBe(true);
+    expect(check('Available').disabled).toBe(false);
+    await act(async () => button('Exclude All').click());
+    expect(signals.form.value.selectedIds).toEqual(['7']);
+    expect(signals.form.value.excludedIds).toEqual(['9']);
+    await act(async () => button('Clear All').click());
+    expect(signals.form.value.selectedIds).toEqual(['7']);
+    expect(signals.form.value.excludedIds).toEqual([]);
+    await act(async () => { signals.form.value = {...signals.form.value, blocked:[]}; });
+    expect(check('Other group').disabled).toBe(false);
   } finally {
     await act(async () => root.unmount());
     host.remove();

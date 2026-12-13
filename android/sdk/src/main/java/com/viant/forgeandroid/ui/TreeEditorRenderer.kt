@@ -43,6 +43,7 @@ import com.viant.forgeandroid.runtime.WorkflowPrimitiveRuntime
 import com.viant.forgeandroid.runtime.isTreeRowInitiallyExpanded
 import com.viant.forgeandroid.runtime.matchesTreeSearch
 import com.viant.forgeandroid.runtime.treeSelectionChildren
+import com.viant.forgeandroid.runtime.disabledTreeIds
 import com.viant.forgeandroid.runtime.treeSelectionIdentity
 import com.viant.forgeandroid.runtime.readTreeEditorChildren
 import com.viant.forgeandroid.runtime.treeChildrenParameters
@@ -101,16 +102,21 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
         if (inherited) TreeSelectionHierarchy(nodes, spec, openedBranches.takeIf { openedBranchesOnly }) else null
     }
     var localSelection by remember(context.form) { mutableStateOf<TreeSelection?>(null) }
-    val boundForm = if (bindDraft) {
+    val boundForm = if (bindDraft || spec.selectionPolicy?.disabledIdsField != null) {
         context.form.flow.collectAsState(initial = context.peekForm()).value
     } else null
     var legacySelection by remember(dataSourceRef) { mutableStateOf(TreeSelection()) }
     val selection = when {
         !inherited -> legacySelection
-        boundForm != null -> remember(boundForm, spec) { TreeSelection.readForm(boundForm, spec) }
+        bindDraft && boundForm != null -> remember(boundForm, spec) { TreeSelection.readForm(boundForm, spec) }
         else -> localSelection ?: TreeSelection(hydrated.first, hydrated.second)
     }
-    val states = remember(hierarchy, selection) { hierarchy?.states(selection).orEmpty() }
+    val disabledField = spec.selectionPolicy?.disabledIdsField
+    val disabledValues = disabledField?.let { SelectorUtil.resolve(boundForm.orEmpty(), it) }
+    val disabledIds = remember(disabledValues, disabledField) { spec.disabledTreeIds(boundForm.orEmpty()) }
+    fun currentDisabled(form: Map<String, Any?>): Set<String> =
+        if (disabledField == null || SelectorUtil.resolve(form, disabledField) == disabledValues) disabledIds else spec.disabledTreeIds(form)
+    val states = remember(hierarchy, selection, disabledIds) { hierarchy?.states(selection, disabledIds).orEmpty() }
     val shownScope = remember(hierarchy, search, spec.selectionPolicy) {
         if (spec.selectionPolicy?.shownActions == true && spec.selectionPolicy.leafSelection == null) {
             hierarchy?.shownScope(search)
@@ -167,11 +173,11 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
             context.form.update { current ->
                 if (dialog?.isCurrent() == false || (openedBranchesOnly && !isCurrent())) return@update current
                 val previous = TreeSelection.readForm(current, spec)
-                val next = tree.toggle(previous, id, side, checked)
+                val next = tree.toggle(previous, id, side, checked, currentDisabled(current))
                 if (next == previous) current else tree.writeForm(next, current)
             }
         } else {
-            localSelection = tree.toggle(localSelection ?: selection, id, side, checked)
+            localSelection = tree.toggle(localSelection ?: selection, id, side, checked, currentDisabled(context.peekForm()))
         }
     }
     fun editShown(scope: TreeShownScope, select: Boolean) {
@@ -181,11 +187,11 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
             context.form.update { current ->
                 if (!isCurrent()) return@update current
                 val previous = TreeSelection.readForm(current, spec)
-                val next = tree.editShown(previous, scope, select)
+                val next = tree.editShown(previous, scope, select, currentDisabled(current))
                 if (next == previous) current else tree.writeForm(next, current)
             }
         } else {
-            localSelection = tree.editShown(localSelection ?: selection, scope, select)
+            localSelection = tree.editShown(localSelection ?: selection, scope, select, currentDisabled(context.peekForm()))
         }
     }
     fun setAll(side: TreeSelectionSide?) {
@@ -206,11 +212,11 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
                     context.form.update { current ->
                         if (!isCurrent()) return@update current
                         val previous = TreeSelection.readForm(current, spec)
-                        val next = complete.setAll(previous, scope, side)
+                        val next = complete.setAll(previous, scope, side, currentDisabled(current))
                         if (next == previous) current else complete.writeForm(next, current)
                     }
                 } else {
-                    localSelection = complete.setAll(localSelection ?: selection, scope, side)
+                    localSelection = complete.setAll(localSelection ?: selection, scope, side, currentDisabled(context.peekForm()))
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -232,7 +238,7 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
             val canChooseAll = ready && rows.isNotEmpty() && branchScope?.jobs?.isNotEmpty() != true
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { setAll(null) }, enabled = ready &&
-                    (selection.selected.isNotEmpty() || selection.excluded.isNotEmpty())) { Text("Clear All") }
+                    (selection.selected.any { it !in disabledIds } || selection.excluded.any { it !in disabledIds })) { Text("Clear All") }
                 Button(onClick = { setAll(TreeSelectionSide.Include) }, enabled = canChooseAll) { Text("Target All") }
                 if (spec.selectionMode.equals("includeExclude", true)) {
                     Button(onClick = { setAll(TreeSelectionSide.Exclude) }, enabled = canChooseAll) { Text("Exclude All") }
@@ -244,9 +250,9 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
         if (shownScope != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { editShown(shownScope, select = false) }, enabled = shownActionsReady &&
-                    shownScope.visible.any { it in selection.selected || it in selection.excluded }) { Text("Clear All Shown") }
+                    shownScope.visible.any { it !in disabledIds && (it in selection.selected || it in selection.excluded) }) { Text("Clear All Shown") }
                 Button(onClick = { editShown(shownScope, select = true) }, enabled = shownActionsReady &&
-                    !activeSearch.isNullOrBlank() && hierarchy?.canSelectShown(shownScope) == true) { Text("Select All Shown") }
+                    !activeSearch.isNullOrBlank() && hierarchy?.canSelectShown(shownScope, disabledIds) == true) { Text("Select All Shown") }
             }
         }
         if (rows.isEmpty()) Text(spec.emptyMessage ?: "No items")

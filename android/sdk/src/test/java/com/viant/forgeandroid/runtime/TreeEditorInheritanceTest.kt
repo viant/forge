@@ -19,6 +19,42 @@ import kotlin.test.assertTrue
 
 class TreeEditorInheritanceTest {
     @Test
+    fun disabledIDsProtectCurrentDraftRowsAcrossLazyBranchesAndBulkEdits() {
+        val spec = JsonUtil.json.decodeFromString<TreeEditorSpec>(
+            """{"selectionMode":"includeExclude","lazyChildren":{"dataSourceRef":"children","parentParameter":"parent","hasChildrenField":"branch"},
+               "selectionPolicy":{"bindDraft":true,"disabledIdsField":"rules.locked","allActions":true,"shownActions":true,
+                 "includeWhen":{"source":"row","field":"available","equals":true},"excludeWhen":{"source":"row","field":"available","equals":true}}}""",
+        )
+        val parent = mapOf("id" to "parent", "available" to true, "branch" to true)
+        val children = listOf(mapOf("id" to 7, "available" to true), mapOf("id" to "007", "available" to true),
+            mapOf("id" to "unavailable", "available" to false))
+        val before = TreeSelectionHierarchy(listOf(parent), spec)
+        val loaded = TreeSelectionHierarchy(listOf(parent + ("children" to children)), spec)
+        val draft = mapOf("rules" to mapOf("locked" to listOf(7.0, "parent", "offscreen")))
+        val disabled = spec.disabledTreeIds(draft)
+        assertEquals(setOf("7", "parent", "offscreen"), disabled)
+        val initial = TreeSelection(setOf("parent"), setOf("offscreen"))
+        assertFalse(before.canSelectShown(before.shownScope(""), disabled))
+        val states = loaded.states(initial, disabled)
+        assertEquals(TreeSelectionSide.Include, states.getValue("parent").effective)
+        assertFalse(states.getValue("parent").canInclude)
+        assertFalse(states.getValue("7").canExclude)
+        assertTrue(states.getValue("007").canInclude)
+        assertFalse(states.getValue("unavailable").canInclude)
+        assertEquals(initial, loaded.toggle(initial, "7", TreeSelectionSide.Include, true, disabled))
+        assertEquals(initial, loaded.toggle(initial, "parent", TreeSelectionSide.Include, false, disabled))
+        val scope = loaded.shownScope("")
+        val selected = loaded.editShown(initial, scope, true, disabled)
+        assertEquals(TreeSelection(setOf("parent", "007"), setOf("offscreen")), selected)
+        val excluded = loaded.setAll(initial, scope, TreeSelectionSide.Exclude, disabled)
+        assertEquals(TreeSelection(setOf("parent"), setOf("offscreen", "007")), excluded)
+        assertEquals(initial, loaded.editShown(selected, scope, false, disabled))
+        assertEquals(initial, loaded.setAll(excluded, scope, null, disabled))
+        val unlocked = spec.disabledTreeIds(mapOf("rules" to mapOf("locked" to emptyList<String>())))
+        assertTrue("7" in loaded.toggle(initial, "7", TreeSelectionSide.Include, true, unlocked).selected)
+    }
+
+    @Test
     fun prefetchedChoicesOnlyParticipateAfterTheirBranchIsOpened() {
         val raw = Json.parseToJsonElement(File("../../testdata/tree-editor/opened-branches.json").readText())
         val fixture = JsonUtil.asStringMap(JsonUtil.elementToAny(raw))

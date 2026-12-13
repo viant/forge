@@ -17,6 +17,30 @@ function isRowPredicate(condition) {
   return children.length ? children.every(isRowPredicate) : condition.source?.toLowerCase() === 'row';
 }
 
+export function treeDisabledIds(values) {
+  if (!Array.isArray(values) || !values.length) return null;
+  const ids = new Set();
+  for (const value of values) {
+    if (typeof value === 'string' || Number.isFinite(value)) ids.add(String(value));
+  }
+  return ids.size ? ids : null;
+}
+
+function retainDisabledIds(next, previous, disabled) {
+  const previousIds = new Set(previous), nextIds = new Set(next);
+  const changed = next.some(id => disabled.has(id) && !previousIds.has(id)) ||
+    previous.some(id => disabled.has(id) && !nextIds.has(id));
+  if (!changed) return next;
+  return [...previous.filter(id => disabled.has(id) || nextIds.has(id)),
+    ...next.filter(id => !disabled.has(id) && !previousIds.has(id))];
+}
+
+export function protectTreeSelection(next, selected, excluded, disabled) {
+  if (!disabled?.size) return next;
+  return {...next, selected: retainDisabledIds(next.selected, selected, disabled),
+    excluded: retainDisabledIds(next.excluded, excluded, disabled)};
+}
+
 export function treeSelectionView(nodes, spec, context, query, openedBranches) {
   const byId = new Map();
   const policy = spec.selectionPolicy;
@@ -85,7 +109,7 @@ export function inheritedTreeSelection(view, selected, excluded) {
   return states;
 }
 
-export function updateTreeSelection(view, selected, excluded, action, inherited) {
+export function updateTreeSelection(view, selected, excluded, action, inherited, disabled) {
   const include = new Set(selected);
   const exclude = new Set(excluded);
   const clear = id => {
@@ -116,14 +140,15 @@ export function updateTreeSelection(view, selected, excluded, action, inherited)
   } else if (action.kind === 'selectShown') {
     const visit = nodes => {
       for (const node of nodes) {
-        if (node.include || node.exclude) assign(node, node.include ? 'include' : 'exclude', true);
-        if (view.independent || (!node.include && !node.exclude)) visit(node.children);
+        const selectable = !disabled?.has(node.id) && (node.include || node.exclude);
+        if (selectable) assign(node, node.include ? 'include' : 'exclude', true);
+        if (view.independent || !selectable) visit(node.children);
       }
     };
     visit(view.roots);
   } else {
     const node = view.byId.get(action.id);
-    if (node?.[action.mode]) {
+    if (node?.[action.mode] && !disabled?.has(node.id)) {
       const current = inherited?.states.get(node.id);
       assign(node, action.mode, action.checked && !current?.mixedInclude && !current?.mixedExclude);
     }
@@ -150,7 +175,7 @@ export async function completeTreeSelection(rows, view, spec, context, query, si
   return completed.includes(null) ? null : completed;
 }
 
-export function setAllTreeSelection(view, selected, excluded, side) {
+export function setAllTreeSelection(view, selected, excluded, side, disabled) {
   const ids = new Set(side === 'include' ? selected : excluded);
   const clearDescendants = node => {
     for (const child of node.children) {
@@ -160,7 +185,7 @@ export function setAllTreeSelection(view, selected, excluded, side) {
   };
   const add = nodes => {
     for (const node of nodes) {
-      if (node[side]) {
+      if (node[side] && !disabled?.has(node.id)) {
         ids.add(node.id);
         clearDescendants(node);
       } else {
@@ -185,7 +210,7 @@ export function leafSelectionIndex(view) {
   return entries;
 }
 
-export function leafTreeSelection(index, selected) {
+export function leafTreeSelection(index, selected, disabled) {
   const selectedIds = new Set(selected);
   const activeBranches = new Map();
   for (const id of selectedIds) {
@@ -198,10 +223,11 @@ export function leafTreeSelection(index, selected) {
   const states = new Map();
   for (const [id, node] of index) {
     const leaves = node.leaves.filter(leaf => {
+      if (disabled?.has(leaf.id)) return false;
       const branches = activeBranches.get(leaf.group);
       return !branches?.size || (branches.size === 1 && branches.has(leaf.branch));
     });
-    const selectedCount = node.leaves.filter(leaf => selectedIds.has(leaf.id)).length;
+    const selectedCount = node.leaves.filter(leaf => selectedIds.has(leaf.id) && !disabled?.has(leaf.id)).length;
     const fullySelected = selectedCount > 0 && selectedCount === leaves.length;
     // A malformed category spanning competing branches cannot pick a tier for the user.
     const groups = new Map();

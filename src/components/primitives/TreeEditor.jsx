@@ -2,14 +2,15 @@ import StudioIcon from '../Icon.jsx';
 import React from 'react';
 import {Button, Checkbox, InputGroup} from '@blueprintjs/core';
 import EmptyState from '../EmptyState.jsx';
+import {formFieldValue} from '../../runtime/formFieldValue.js';
 import {useSignals} from '@preact/signals-react/runtime';
 import {resolveSelector, setSelector} from '../../utils/selector.js';
 import {toggleTreeSelection} from './workflowModels.js';
-import {completeTreeSelection, inheritedTreeSelection, leafSelectionIndex, leafTreeSelection, matchesTreeSearch, projectTreeDraftRows, setAllTreeSelection, treeSelectionView, updateLeafTreeSelection, updateTreeSelection} from './treeEditorSelection.js';
+import {completeTreeSelection, inheritedTreeSelection, leafSelectionIndex, leafTreeSelection, matchesTreeSearch, projectTreeDraftRows, protectTreeSelection, treeDisabledIds, setAllTreeSelection, treeSelectionView, updateLeafTreeSelection, updateTreeSelection} from './treeEditorSelection.js';
 import MutationCommand from './MutationCommand.jsx';
 import {useTreeEditorChildren} from './useTreeEditorChildren.js';
 
-function TreeNodes({nodes, spec, selected, excluded, onToggle, descendants, expanded, onExpand, selectionView, inherited, lazy, pending, level = 0}) {
+function TreeNodes({nodes, spec, selected, excluded, onToggle, descendants, expanded, onExpand, selectionView, inherited, lazy, pending, disabledIds, level = 0}) {
   return (nodes || []).map((node) => {
     const id = String(resolveSelector(node, spec.identityField || 'id') ?? '');
     const children = resolveSelector(node, spec.childrenField || 'children') || [];
@@ -27,12 +28,12 @@ function TreeNodes({nodes, spec, selected, excluded, onToggle, descendants, expa
       <div key={id} className="forge-tree-editor__node" style={{'--forge-tree-depth': level}}>
         <div className="forge-tree-editor__choice">
           {canLoad || (children.length && spec.collapsible !== false) ? <Button minimal small icon={typeof (open ? 'chevron-down' : 'chevron-right') === "string" && (open ? 'chevron-down' : 'chevron-right') ? <StudioIcon name={open ? 'chevron-down' : 'chevron-right'} className="bp6-icon"/> : (open ? 'chevron-down' : 'chevron-right')} aria-label={`${open ? 'Collapse' : 'Expand'} ${String(resolveSelector(node, spec.labelField || 'name') ?? id)}`} aria-expanded={open} onClick={() => onExpand(id, node)}/> : null}
-          <Checkbox disabled={pending || !canInclude} checked={included} indeterminate={!included && (state?.mixedInclude ?? (!spec.lazyChildren && descendantIDs.some(key => selected.includes(key))))} label={String(resolveSelector(node, spec.labelField || 'name') ?? id)} onChange={(event) => onToggle(id, event.currentTarget.checked, 'include')}/>
-          {!spec.selectionPolicy?.leafSelection && spec.selectionMode === 'includeExclude' ? <Checkbox disabled={pending || !canExclude} checked={ignored} indeterminate={!ignored && (state?.mixedExclude ?? (!spec.lazyChildren && descendantIDs.some(key => excluded.includes(key))))} label={`Exclude ${String(resolveSelector(node, spec.labelField || 'name') ?? id)}`} onChange={(event) => onToggle(id, event.currentTarget.checked, 'exclude')}/> : null}
+          <Checkbox disabled={pending || disabledIds?.has(id) || !canInclude} checked={included} indeterminate={!included && (state?.mixedInclude ?? (!spec.lazyChildren && descendantIDs.some(key => selected.includes(key))))} label={String(resolveSelector(node, spec.labelField || 'name') ?? id)} onChange={(event) => onToggle(id, event.currentTarget.checked, 'include')}/>
+          {!spec.selectionPolicy?.leafSelection && spec.selectionMode === 'includeExclude' ? <Checkbox disabled={pending || disabledIds?.has(id) || !canExclude} checked={ignored} indeterminate={!ignored && (state?.mixedExclude ?? (!spec.lazyChildren && descendantIDs.some(key => excluded.includes(key))))} label={`Exclude ${String(resolveSelector(node, spec.labelField || 'name') ?? id)}`} onChange={(event) => onToggle(id, event.currentTarget.checked, 'exclude')}/> : null}
         </div>
         {open && branch?.loading ? <div role="status">Loading children…</div> : null}
         {open && branch?.error ? <div role="alert">{branch.error} <Button small disabled={pending} onClick={() => lazy.load(node)}>Retry</Button></div> : null}
-        {children.length && (open || (spec.collapsible === false && !canLoad)) ? <div className="forge-tree-editor__children"><TreeNodes nodes={children} spec={spec} selected={selected} excluded={excluded} onToggle={onToggle} descendants={descendants} expanded={expanded} onExpand={onExpand} selectionView={selectionView} inherited={inherited} lazy={lazy} pending={pending} level={level + 1}/></div> : null}
+        {children.length && (open || (spec.collapsible === false && !canLoad)) ? <div className="forge-tree-editor__children"><TreeNodes nodes={children} spec={spec} selected={selected} excluded={excluded} onToggle={onToggle} descendants={descendants} expanded={expanded} onExpand={onExpand} selectionView={selectionView} inherited={inherited} lazy={lazy} pending={pending} disabledIds={disabledIds} level={level + 1}/></div> : null}
       </div>
     );
   });
@@ -47,6 +48,9 @@ export default function TreeEditor({container, context}) {
   const sourceSelected = resolveSelector(form, spec.selectedField || 'selectedIds') || [];
   const sourceExcluded = resolveSelector(form, spec.excludedField || 'excludedIds') || [];
   const draftRows = spec.selectionPolicy?.draftRows;
+  const disabledField = spec.selectionPolicy?.disabledIdsField;
+  const disabledValues = disabledField ? formFieldValue(dataContext, disabledField) : null;
+  const disabledIds = React.useMemo(() => treeDisabledIds(disabledValues), [disabledValues]);
   const startingSelection = React.useRef(null);
   const [selected, setSelected] = React.useState(() => sourceSelected.map(String));
   const [excluded, setExcluded] = React.useState(() => sourceExcluded.map(String));
@@ -114,8 +118,8 @@ export default function TreeEditor({container, context}) {
   [filteredNodes, spec, dataContext, query, fullSelectionView, openedBranches]);
   const inherited = React.useMemo(() => fullSelectionView && {
     view: fullSelectionView,
-    states: leafIndex ? leafTreeSelection(leafIndex, selected) : inheritedTreeSelection(fullSelectionView, selected, excluded),
-  }, [fullSelectionView, leafIndex, selected, excluded]);
+    states: leafIndex ? leafTreeSelection(leafIndex, selected, disabledIds) : inheritedTreeSelection(fullSelectionView, selected, excluded),
+  }, [fullSelectionView, leafIndex, selected, excluded, disabledIds]);
   React.useEffect(() => { if (!followExpansion && !spec.lazyChildren && query.trim()) setExpanded(new Set(descendants.keys())); }, [query, descendants, spec.lazyChildren, followExpansion]);
   const sourceSignature = JSON.stringify([sourceSelected, sourceExcluded]);
   React.useEffect(() => {
@@ -129,6 +133,7 @@ export default function TreeEditor({container, context}) {
     };
   }, [dirty, sourceSignature, draftRows?.field]);
   const publishSelection = (values, restoreRows = false, view = fullSelectionView || selectionView) => {
+    values = protectTreeSelection(values, selected, excluded, disabledIds);
     setSelected(values.selected);
     setExcluded(values.excluded);
     if (!spec.selectionPolicy?.bindDraft) return;
@@ -137,7 +142,7 @@ export default function TreeEditor({container, context}) {
     const withIncluded = setSelector(draft, spec.selectedField || 'selectedIds', values.selected);
     const selection = setSelector(withIncluded, spec.excludedField || 'excludedIds', values.excluded);
     const next = draftRows?.field && draftRows.projection?.length
-      ? setSelector(selection, draftRows.field, restoreRows ? values.rows || []
+      ? setSelector(selection, draftRows.field, restoreRows && !disabledIds?.size ? values.rows || []
         : projectTreeDraftRows(view, values, resolveSelector(draft, draftRows.field), draftRows.projection))
       : selection;
     handler?.setEditedFormData?.({values: next});
@@ -145,7 +150,7 @@ export default function TreeEditor({container, context}) {
   const actOnShown = action => {
     if (pendingAll || !canActOnTree) return;
     setDirty(true);
-    publishSelection(updateTreeSelection(selectionView, selected, excluded, action, inherited));
+    publishSelection(updateTreeSelection(selectionView, selected, excluded, action, inherited, disabledIds));
   };
   const actOnAll = async side => {
     if (pendingAll || !canActOnTree) return;
@@ -161,6 +166,10 @@ export default function TreeEditor({container, context}) {
       try {
         const complete = await completeTreeSelection(filteredNodes, view, spec, dataContext, query, side, lazy.load);
         if (!lazy.isCurrent()) return;
+        if (disabledField) {
+          const current = treeDisabledIds(formFieldValue(dataContext, disabledField));
+          if ((current?.size || 0) !== (disabledIds?.size || 0) || [...(current || [])].some(id => !disabledIds?.has(id))) return;
+        }
         if (!complete) {
           const failure = [...lazy.branches.values()].find(branch => branch.error);
           setAllError(failure?.error || 'Could not load all targeting values.');
@@ -172,9 +181,10 @@ export default function TreeEditor({container, context}) {
       }
     }
     setDirty(true);
-    publishSelection(setAllTreeSelection(view, selected, excluded, side), false, view);
+    publishSelection(setAllTreeSelection(view, selected, excluded, side, disabledIds), false, view);
   };
   const toggle = (id, checked, mode) => {
+    if (disabledIds?.has(id)) return;
     if (leafPolicy) {
       if (!selectionView.byId.get(id)?.include) return;
       setDirty(true);
@@ -199,8 +209,8 @@ export default function TreeEditor({container, context}) {
     publishSelection(initial || {selected: sourceSelected.map(String), excluded: sourceExcluded.map(String)}, Boolean(initial));
     setDirty(false);
   };
-  const hasShownSelection = selectionView && [...selected, ...excluded].some(id => selectionView.byId.has(id));
-  const hasSelectableShown = selectionView && [...selectionView.byId.values()].some(node => node.include || node.exclude);
+  const hasShownSelection = selectionView && [...selected, ...excluded].some(id => !disabledIds?.has(id) && selectionView.byId.has(id));
+  const hasSelectableShown = selectionView && [...selectionView.byId.values()].some(node => !disabledIds?.has(node.id) && (node.include || node.exclude));
   const toggleExpanded = (id, node) => {
     if (pendingAll) return;
     const next = new Set(expanded);
@@ -221,7 +231,7 @@ export default function TreeEditor({container, context}) {
     <div className="forge-tree-editor" data-forge-primitive="treeEditor">
       {!searchFilterField && spec.searchable !== false ? <InputGroup leftIcon={<StudioIcon name={"search"} className="bp6-icon"/>} value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search options" aria-label="Search tree options"/> : null}
       {allActions ? <div className="forge-tree-editor__actions">
-        <Button disabled={pendingAll || !canActOnTree || (!selected.length && !excluded.length)} onClick={() => actOnAll()}>Clear All</Button>
+        <Button disabled={pendingAll || !canActOnTree || (!selected.some(id => !disabledIds?.has(id)) && !excluded.some(id => !disabledIds?.has(id)))} onClick={() => actOnAll()}>Clear All</Button>
         <Button disabled={pendingAll || !canActOnTree || !filteredNodes.length} onClick={() => actOnAll('include')}>Target All</Button>
         {spec.selectionMode === 'includeExclude' ? <Button disabled={pendingAll || !canActOnTree || !filteredNodes.length} onClick={() => actOnAll('exclude')}>Exclude All</Button> : null}
       </div> : null}
@@ -232,7 +242,7 @@ export default function TreeEditor({container, context}) {
         <Button disabled={!canActOnTree || !searchActive || !hasSelectableShown} onClick={() => actOnShown({kind: 'selectShown'})}>Select All Shown</Button>
       </div> : null}
       {isEmpty ? <EmptyState icon="lucide:git-compare" title={spec.emptyMessage || 'No options available'}/> :
-        <div className="forge-tree-editor__nodes"><TreeNodes nodes={filteredNodes} spec={spec} selected={selected} excluded={excluded} onToggle={toggle} descendants={descendants} expanded={expanded} onExpand={toggleExpanded} selectionView={selectionView} inherited={inherited} lazy={lazy} pending={pendingAll}/></div>}
+        <div className="forge-tree-editor__nodes"><TreeNodes nodes={filteredNodes} spec={spec} selected={selected} excluded={excluded} onToggle={toggle} descendants={descendants} expanded={expanded} onExpand={toggleExpanded} selectionView={selectionView} inherited={inherited} lazy={lazy} pending={pendingAll} disabledIds={disabledIds}/></div>}
       <div className="forge-tree-editor__actions">
         <Button disabled={pendingAll || !dirty} onClick={reset}>Reset</Button>
         {spec.mutation ? <MutationCommand command={{...spec.mutation, label: 'Save selection', intent: 'primary'}} context={dataContext} disabled={pendingAll || !dirty} extras={{selectedIds: selected, excludedIds: excluded}} onSettled={({status}) => { if (status === 'succeeded') setDirty(false); }}/> : null}
