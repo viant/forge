@@ -72,6 +72,7 @@ it.each([['design-system-2', 'light'], ['contrast-brand', 'dark']])(
         expect(html).not.toContain('Restricted card content');
         expect(html).toContain('Loading related records');
         const doc = new DOMParser().parseFromString(html, 'text/html');
+        expect(doc.querySelector('nav[aria-label="Breadcrumbs"]')?.textContent).toBe('Record breadcrumb');
         const hidden = Array.from(doc.querySelectorAll('span')).find(element => element.textContent === 'Conditionally hidden details');
         expect(hidden?.closest('[hidden]')).toBeTruthy();
         expect(rendered.find(entry => entry.container.id === 'identity')?.context).toBe(related);

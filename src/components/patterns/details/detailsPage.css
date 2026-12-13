@@ -40,8 +40,57 @@
 .forge-details-toolbar:not(:has(> .forge-details-period)) {
     grid-template-columns: minmax(0, 1fr);
 }
-.forge-details-breadcrumbs {
-    min-width: 0;
+.forge-details-breadcrumbs,
+.forge-details-authored-breadcrumbs {
+    min-inline-size: 0;
+}
+
+.forge-details-authored-breadcrumbs [data-forge-part="grid"][data-forge-label-mode="none"] {
+    display: flex !important;
+    flex-wrap: nowrap;
+    align-items: center !important;
+    gap: var(--forge-spacing-2, 8px);
+}
+
+.forge-details-authored-breadcrumbs .forge-grid-control-cell {
+    align-items: center !important;
+    gap: var(--forge-spacing-2, 8px);
+    min-inline-size: 0;
+    padding-block-end: 0 !important;
+    color: var(--forge-text-secondary, CanvasText);
+}
+
+.forge-details-authored-breadcrumbs .forge-grid-control-cell:first-child {
+    flex: none;
+}
+
+.forge-details-authored-breadcrumbs .forge-grid-control-cell + .forge-grid-control-cell::before {
+    content: "";
+    box-sizing: border-box;
+    flex: none;
+    inline-size: var(--forge-spacing-1-5, 6px);
+    block-size: var(--forge-spacing-1-5, 6px);
+    margin-inline-end: var(--forge-spacing-1, 4px);
+    border-block-start: var(--forge-border-width, 1px) solid currentColor;
+    border-inline-end: var(--forge-border-width, 1px) solid currentColor;
+    transform: rotate(45deg);
+}
+
+.forge-details-authored-breadcrumbs:dir(rtl) .forge-grid-control-cell + .forge-grid-control-cell::before {
+    transform: rotate(-45deg);
+}
+
+.forge-details-authored-breadcrumbs .forge-control-wrapper {
+    min-inline-size: 0;
+}
+
+.forge-details-authored-breadcrumbs [aria-current="page"] {
+    display: block;
+    overflow: hidden;
+    color: var(--forge-text, CanvasText);
+    font-weight: var(--forge-type-heading-weight, 700);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .forge-details-period { min-width: 0; }
 .forge-details-period:only-child { max-inline-size: 21.25rem; }
@@ -148,9 +197,34 @@
     margin-block-start: max(0px, calc((var(--forge-control-height, 40px) - var(--forge-type-heading-line-height, 24px)) / 2));
     text-wrap: balance;
 }
+.forge-details-card-heading:has(> h3:only-child),
+.forge-details-card-heading[data-forge-part="grid"][data-forge-label-mode="none"]:has(> .forge-grid-control-cell:only-child h3) {
+    min-block-size: 0;
+}
+.forge-details-card-heading > h3:only-child {
+    margin-block-start: 0;
+}
 .forge-details-card-heading > h3 ~ * {
     max-inline-size: 100%;
     margin-inline-start: auto;
+}
+
+/* The grid provides the heading row and its gap to the following content. */
+.forge-container.forge-details-card-heading:has(> .forge-details-card-heading[data-forge-part="grid"][data-forge-label-mode="none"]) {
+    min-block-size: 0;
+    margin-block-end: 0;
+}
+.forge-details-card-heading[data-forge-part="grid"][data-forge-label-mode="none"] {
+    display: flex !important;
+    align-items: center !important;
+}
+
+/* Native action buttons already render the caption in the button. */
+.forge-details-card-heading[data-forge-label-mode="none"] :is(
+    .bp6-form-group:has(> .bp6-form-content > button[data-forge-widget="button"]),
+    .forge-control-wrapper:has(> button[data-forge-widget="button"])
+) > [data-forge-part="label"] {
+    display: none !important;
 }
 .forge-details-controls {
     gap: var(--forge-spacing-2, 8px);
@@ -171,8 +245,17 @@
     gap: var(--forge-spacing-1, 4px);
 }
 .forge-details-identity {
-    column-gap: var(--forge-spacing-3, 12px);
-    row-gap: var(--forge-spacing-2, 8px);
+    gap: var(--forge-spacing-2, 8px);
+}
+
+.forge-details-identity[data-forge-part="grid"][data-forge-label-mode="none"] {
+    display: flex !important;
+    align-items: baseline !important;
+}
+
+.forge-details-identity > .forge-grid-control-cell {
+    min-inline-size: 0;
+    padding-block-end: 0 !important;
 }
 .forge-details-identity-name {
     display: flex;
@@ -421,6 +504,20 @@
     > .mb-2:has(> .toolbar-container):not(:has(> .toolbar-container > :not(:empty))) {
     display: none;
 }
+/* The Details Page supplies the outer inset for lists inside its tabs. */
+.forge-details-page [role="tabpanel"] .forge-list-page {
+    padding: 0;
+}
+
+/* The tab rail already names the panel. A nested list keeps its period control. */
+.forge-details-page [role="tabpanel"] .forge-list-page__header:not(:has(> .forge-list-page__period)),
+.forge-details-page [role="tabpanel"] .forge-list-page__header > h1 {
+    display: none;
+}
+.forge-details-page [role="tabpanel"] .forge-list-page__header > .forge-list-page__period {
+    margin-inline-start: auto;
+}
+
 .forge-details-sticky-tabs .forge-section-tab-rail.is-compact {
     background: transparent;
 }
@@ -744,7 +841,6 @@
     .forge-details-card {
         padding: var(--forge-spacing-4, 16px);
     }
-    .forge-details-identity > :is(h2, .forge-details-identity-name) { flex-basis: 100%; }
     .forge-details-reach dl { column-gap: var(--forge-spacing-3, 12px); }
 }
 @container (max-width: 370px) {
