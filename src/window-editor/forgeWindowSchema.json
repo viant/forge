@@ -6236,6 +6236,9 @@
         "className": {
           "type": "string"
         },
+        "each": {
+          "type": "boolean"
+        },
         "equals": {},
         "field": {
           "type": "string"
@@ -6839,6 +6842,9 @@
     "TreeEditorLeafSelection": {
       "additionalProperties": true,
       "properties": {
+        "cycleIncludeExclude": {
+          "type": "boolean"
+        },
         "exclusiveBranchField": {
           "type": "string"
         },
@@ -8180,7 +8186,7 @@
   "$ref": "#/$defs/Window",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "x-forge-provenance": {
-    "baseCommit": "b287497456918259aee34151e47109662a789525",
+    "baseCommit": "de5890245a4f7c3dc674e1a9b5ec9073ce66ae46",
     "generator": "scripts/window-schema/main.go",
     "sha256": {
       "choice_browser.go": "935cbeddb231dd329374114c5f38454dc7c44c2ab70a45ea3c0f37ce7f3aee26",
@@ -8225,7 +8231,7 @@
       "host_content.go": "f9f870afe88756eb3abd04b79cc717f60a696a5dc2501dec11ffba0f87dbc0fd",
       "json_metadata_clone.go": "baa9bde7e567774737f28b87c45a2bb145d9c5b2fadc81da3024578b17c6c09c",
       "local_state_owner.go": "987402ce2487f4b7714a3991c405aab0dda74a573d8690f8f6561d4ce020ab8f",
-      "model.go": "3af3a0074f9f633449190a373c44e3b3f7de407ef808bb13ab441ac0a9ee06be",
+      "model.go": "68ecb6b9fecbe07b7ce25106d3d72daedca1be75532b1966223fb6bffdb0f398",
       "mutation_preparation.go": "9f86ffd47e15ea7b0fb85fde00ec0e13e25720fa278501bf45bfd6d4e6ef5a9f",
       "mutation_readback.go": "947e63e5bb42d63420a5dbe5d0309d0b88d2722b1149565ed95a409f4e68e0b0",
       "parameter_editor.go": "a176f3b63d74714d216daf57ba5c3c3ee8e12aaf8ccf2c0ee1b663c95a657bf6",
@@ -8249,7 +8255,7 @@
       "window_reference_manifest.go": "e8245d783f99d3a59143fd1e37e364c040389fa409b457207da567d9112ddb5b",
       "window_resource.go": "a991b091b9b4b45a999cca138fa8f6c0fa90b9ed0dc63bfce2ace576700ca872",
       "window_target_proof.go": "53605c132aae2b8c8d6e377daaae416f347e0ff8c48a39fb2a0f15f95ad5faeb",
-      "workflow_primitives.go": "76f9de31f4d91a17d9128939710410fd7a0c2efaa06ecd68a97f794ced97fd64",
+      "workflow_primitives.go": "fbffef62b91b7ae8bae462dd81a24928fc829c84ac55ed4e748bf33df61e69ba",
       "workspace_summary.go": "d9cf3867d3d3bfa3f65c9fdeccad91d21bd9d2602e066823bb36cbff079c86c1"
     },
     "sourceNote": "Generated from committed canonical Forge authored model and Forge-owned public contracts; SHA-256 identifies every parsed source file."

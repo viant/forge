@@ -736,6 +736,12 @@
         "enforceColumnSize": {
           "type": "boolean"
         },
+        "exportColumns": {
+          "items": {
+            "$ref": "#/$defs/TableExportColumn"
+          },
+          "type": "array"
+        },
         "exportFormat": {
           "type": "string"
         },
@@ -3420,6 +3426,12 @@
             "$ref": "#/$defs/Item"
           },
           "type": "array"
+        },
+        "menuItemsFrom": {
+          "$ref": "#/$defs/ToolbarMenuItemsSource"
+        },
+        "menuPriority": {
+          "type": "integer"
         },
         "minWidth": {},
         "mutationCommand": {
@@ -6224,6 +6236,9 @@
         "className": {
           "type": "string"
         },
+        "each": {
+          "type": "boolean"
+        },
         "equals": {},
         "field": {
           "type": "string"
@@ -6272,6 +6287,27 @@
         "when": {
           "additionalProperties": {},
           "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "TableExportColumn": {
+      "additionalProperties": true,
+      "properties": {
+        "exportFormat": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "valueField": {
+          "type": "string"
         }
       },
       "type": "object"
@@ -6608,7 +6644,7 @@
           "type": "array"
         },
         "optionsDataSourceRef": {
-          "description": "OptionsDataSourceRef names the native source preparing these options.\nIts existing fetch state owns loading, retry and error presentation.",
+          "description": "OptionsDataSourceRef names the native source preparing these options.\nA drawer with no authored choices reads its collection of value/label\npairs. The source's fetch state owns loading and retry presentation.",
           "type": "string"
         },
         "placeholder": {
@@ -6707,6 +6743,21 @@
       },
       "type": "object"
     },
+    "ToolbarMenuItemsSource": {
+      "additionalProperties": true,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "on": {
+          "items": {
+            "$ref": "#/$defs/Execute"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "TreeBrowser": {
       "additionalProperties": true,
       "properties": {
@@ -6752,8 +6803,23 @@
       },
       "type": "object"
     },
+    "TreeEditorDraftRows": {
+      "additionalProperties": true,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "projection": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "TreeEditorLazyChildren": {
-      "additionalProperties": false,
+      "additionalProperties": true,
       "properties": {
         "dataSourceRef": {
           "type": "string"
@@ -6762,25 +6828,23 @@
           "type": "string"
         },
         "parameters": {
-          "type": "array",
           "items": {
             "$ref": "#/$defs/Parameter"
-          }
+          },
+          "type": "array"
         },
         "parentParameter": {
           "type": "string"
         }
       },
-      "required": [
-        "dataSourceRef",
-        "hasChildrenField",
-        "parentParameter"
-      ],
       "type": "object"
     },
     "TreeEditorLeafSelection": {
       "additionalProperties": true,
       "properties": {
+        "cycleIncludeExclude": {
+          "type": "boolean"
+        },
         "exclusiveBranchField": {
           "type": "string"
         },
@@ -6793,8 +6857,17 @@
     "TreeEditorSelectionPolicy": {
       "additionalProperties": true,
       "properties": {
+        "allActions": {
+          "type": "boolean"
+        },
         "bindDraft": {
           "type": "boolean"
+        },
+        "disabledIdsField": {
+          "type": "string"
+        },
+        "draftRows": {
+          "$ref": "#/$defs/TreeEditorDraftRows"
         },
         "excludeWhen": {
           "additionalProperties": {},
@@ -6810,7 +6883,16 @@
         "leafSelection": {
           "$ref": "#/$defs/TreeEditorLeafSelection"
         },
+        "openedBranchesOnly": {
+          "type": "boolean"
+        },
+        "searchFilterField": {
+          "type": "string"
+        },
         "shownActions": {
+          "type": "boolean"
+        },
+        "storeOppositeChildren": {
           "type": "boolean"
         }
       },
@@ -6843,6 +6925,9 @@
         "identityField": {
           "type": "string"
         },
+        "initialExpandedField": {
+          "type": "string"
+        },
         "labelField": {
           "type": "string"
         },
@@ -6851,6 +6936,12 @@
         },
         "mutation": {
           "$ref": "#/$defs/MutationCommand"
+        },
+        "searchFields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "searchable": {
           "type": "boolean"
@@ -7809,6 +7900,10 @@
         "call": {
           "$ref": "#/$defs/github.com~1viant~1forge~1backend~1datasource~1contract.MCPCall"
         },
+        "emptyItemsWhen": {
+          "$ref": "#/$defs/github.com~1viant~1forge~1backend~1datasource~1contract.SeedStringMatch",
+          "description": "EmptyItemsWhen accepts null or absent items on an explicitly matched seed\nresponse. With this option, present items must be an array of objects."
+        },
         "fieldMap": {
           "additionalProperties": {
             "type": "string"
@@ -7930,6 +8025,18 @@
             ]
           },
           "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "github.com/viant/forge/backend/datasource/contract.SeedStringMatch": {
+      "additionalProperties": true,
+      "properties": {
+        "equals": {
+          "type": "string"
+        },
+        "selector": {
+          "type": "string"
         }
       },
       "type": "object"
@@ -8079,7 +8186,7 @@
   "$ref": "#/$defs/Window",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "x-forge-provenance": {
-    "baseCommit": "e9858329b7243a24e1c70d1cdc875a11b34403f2",
+    "baseCommit": "de5890245a4f7c3dc674e1a9b5ec9073ce66ae46",
     "generator": "scripts/window-schema/main.go",
     "sha256": {
       "choice_browser.go": "935cbeddb231dd329374114c5f38454dc7c44c2ab70a45ea3c0f37ce7f3aee26",
@@ -8091,7 +8198,7 @@
       "gate_requirements_editor.go": "94b32304fae82298136f1b9ed5f6d440e427ab74aaccfafca0382721e3edc0a9",
       "github.com/viant/forge/backend/datasource/contract.argument_projection.go": "d516237702990088462ce88689ed3056f8129369354d44e70e6116baaa2c644d",
       "github.com/viant/forge/backend/datasource/contract.backend_json.go": "aa901f5debe6f5c0876faf0188f4355b5b77fd4616c0be6651cc649696e40da7",
-      "github.com/viant/forge/backend/datasource/contract.datasource.go": "b3fb0ae1ec8f865361580f50472d6d8f6886a334bd011d4f440ea02c614e0add",
+      "github.com/viant/forge/backend/datasource/contract.datasource.go": "79bb927f4af8cfbb9e44e26cc940b44c18a7c61ae3475c616e1199cc4469ce72",
       "github.com/viant/forge/backend/datasource/contract.denial.go": "33f9f5fd666591f7b90392b410efe982051197652fa18881f8f2a238b7e24d05",
       "github.com/viant/forge/backend/datasource/contract.method_variants.go": "e4aa1178a31ee0f8ebd15dfd83c512dc8a8d84afb8ba5e6a856cc993870e682c",
       "github.com/viant/forge/backend/datasource/contract.operation.go": "92f01c7ca32a99ceaebde0e5aba2a3ba97168465f65003bca44344bc6dcdb99a",
@@ -8102,7 +8209,7 @@
       "github.com/viant/forge/backend/provider/contract.knowledge.go": "196d16a5bbb85094cfe75e56bd8868b6b1356c28b9b60b0a84d31affd7af7dca",
       "github.com/viant/forge/backend/provider/contract.lifecycle.go": "ca3e7148d07bfb7f5678f61304779d2ddc8fa2620c6bb0253f5075a54bc6a707",
       "github.com/viant/forge/backend/provider/contract.mcp_app.go": "a52f98962f47f5766d96a451465297f2728a32504509514dbd511b4ab74a134d",
-      "github.com/viant/forge/backend/provider/contract.methods.go": "e32d0d495084be5ecbba8d9cb9938647cc54acef511a33baabb5e3b6b9e74d15",
+      "github.com/viant/forge/backend/provider/contract.methods.go": "2d745065249a651c756edf0b1b823d4e499a9fd0fb23fb67313c2c2b0857de94",
       "github.com/viant/forge/backend/provider/contract.model.go": "2702d8112fd7358428c57bdbd897998b712c01fb1bbd32b8bee57e17a249d02c",
       "github.com/viant/forge/backend/provider/contract.namespace_sync.go": "4a113c3b2523b2c8c63cb3d3077879b8d239c975c9c53ef783abc05d7f4e5769",
       "github.com/viant/forge/backend/provider/contract.routing_guide.go": "8425e1f70dfcc7018ce2c885e82ca64b08e6cff4749e85fa900f501d46edc84b",
@@ -8124,7 +8231,7 @@
       "host_content.go": "f9f870afe88756eb3abd04b79cc717f60a696a5dc2501dec11ffba0f87dbc0fd",
       "json_metadata_clone.go": "baa9bde7e567774737f28b87c45a2bb145d9c5b2fadc81da3024578b17c6c09c",
       "local_state_owner.go": "987402ce2487f4b7714a3991c405aab0dda74a573d8690f8f6561d4ce020ab8f",
-      "model.go": "a3035e6afafc229b81e0a3235970770b27466d0fccf7eed6eaf3b302c1c5d616",
+      "model.go": "68ecb6b9fecbe07b7ce25106d3d72daedca1be75532b1966223fb6bffdb0f398",
       "mutation_preparation.go": "9f86ffd47e15ea7b0fb85fde00ec0e13e25720fa278501bf45bfd6d4e6ef5a9f",
       "mutation_readback.go": "947e63e5bb42d63420a5dbe5d0309d0b88d2722b1149565ed95a409f4e68e0b0",
       "parameter_editor.go": "a176f3b63d74714d216daf57ba5c3c3ee8e12aaf8ccf2c0ee1b663c95a657bf6",
@@ -8148,7 +8255,7 @@
       "window_reference_manifest.go": "e8245d783f99d3a59143fd1e37e364c040389fa409b457207da567d9112ddb5b",
       "window_resource.go": "a991b091b9b4b45a999cca138fa8f6c0fa90b9ed0dc63bfce2ace576700ca872",
       "window_target_proof.go": "53605c132aae2b8c8d6e377daaae416f347e0ff8c48a39fb2a0f15f95ad5faeb",
-      "workflow_primitives.go": "2d3dd338af16dadb2ae41b0e0b14eda79ade3b131099d017a269347118db0bb2",
+      "workflow_primitives.go": "fbffef62b91b7ae8bae462dd81a24928fc829c84ac55ed4e748bf33df61e69ba",
       "workspace_summary.go": "d9cf3867d3d3bfa3f65c9fdeccad91d21bd9d2602e066823bb36cbff079c86c1"
     },
     "sourceNote": "Generated from committed canonical Forge authored model and Forge-owned public contracts; SHA-256 identifies every parsed source file."
