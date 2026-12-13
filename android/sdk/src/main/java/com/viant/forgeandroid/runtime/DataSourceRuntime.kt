@@ -846,21 +846,12 @@ class DataSourceRuntime(
     ) {
         val handler = execution.handler ?: return
         try {
-            val snapshots = JsonObject(metadata.dataSources.keys.associateWith { ref ->
-                val context = source.window.contextOrNull(ref)
-                JsonObject(
-                    mapOf(
-                        "form" to JsonUtil.anyToElement(context?.form?.peek().orEmpty()),
-                        "collection" to JsonUtil.anyToElement(context?.collection?.peek().orEmpty())
-                    )
-                )
-            })
             val projection = DataSourceHookProjection.invoke(
                 code = code,
                 functionName = handler,
                 namespace = metadata.actionNamespace(handler),
                 source = source.dataSourceRef,
-                snapshots = snapshots,
+                snapshots = lifecycleSnapshots(source, metadata),
                 windowForm = source.window.windowFormSignal().peek(),
                 collection = collection,
                 authorization = metadata.authorizationSnapshot
@@ -916,11 +907,16 @@ class DataSourceRuntime(
 
     private fun lifecycleSnapshots(source: DataSourceContext, metadata: WindowMetadata): JsonObject =
         JsonObject(metadata.dataSources.keys.associateWith { ref ->
-            val context = source.window.contextOrNull(ref)
+            val context = if (ref == source.dataSourceRef) source else source.window.contextOrNull(ref)
+            val selection = context?.selection?.peek() ?: SelectionState()
             JsonObject(
                 mapOf(
                     "form" to JsonUtil.anyToElement(context?.form?.peek().orEmpty()),
-                    "collection" to JsonUtil.anyToElement(context?.collection?.peek().orEmpty())
+                    "collection" to JsonUtil.anyToElement(context?.collection?.peek().orEmpty()),
+                    "input" to JsonUtil.anyToElement(context?.input?.peek()?.bindingValues().orEmpty()),
+                    "control" to JsonUtil.anyToElement(context?.control?.peek()?.bindingValues().orEmpty()),
+                    "selection" to JsonUtil.anyToElement(mapOf(
+                        "selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex))
                 )
             )
         })
@@ -945,6 +941,13 @@ class DataSourceRuntime(
                 val ref = effect.ref ?: return@forEach
                 val target = source.window.contextOrNull(ref) ?: return@forEach
                 when (effect.kind) {
+                    "selection" -> {
+                        val live = registeredSource(source.window.windowId, source.instanceRef) ?: return
+                        if (live.input.peek() !== source.input.peek() ||
+                            live.window.metadata.peek()?.authorizationSnapshot != source.window.metadata.peek()?.authorizationSnapshot) return
+                        val value = JsonUtil.elementToAny(effect.value) as? Map<*, *> ?: return@forEach
+                        target.setSelection(projectedSelection(value))
+                    }
                     "form" -> (JsonUtil.elementToAny(effect.value) as? Map<*, *>)?.let { value ->
                         target.setForm(value.entries.associate { it.key.toString() to it.value })
                     }

@@ -2,6 +2,33 @@ import XCTest
 @testable import ForgeIOSRuntime
 
 final class DataSourceHookProjectionTests: XCTestCase {
+    func testFetchHooksReadBoundInputAndRestoreTheScopedSelection() async throws {
+        let payload = #"""
+        {"namespace":"Test",
+         "actions":{"code":"({decorate:({context,collection})=>{const id=context.signals.input.peek().parameters.Id;const policy=context.Context('policy');return policy.signals.control.value.loaded?collection.map(row=>({...row,scoped:row.id===id})):collection;},restore:({context,collection})=>{const rows=collection.filter(row=>row.scoped);context.handlers.dataSource.setSelected({selection:rows,selected:rows[0]});context.handlers.dataSource.setFormData({values:{ready:context.handlers.dataSource.peekSelection().selection.length===1}});}})"},
+         "dataSource":{"policy":{"autoSelect":false},"source":{"autoSelect":false,"selectionMode":"multi",
+           "on":[{"event":"onFetch","handler":"Test.decorate"},{"event":"onSuccess","handler":"Test.restore"}]}}}
+        """#
+        let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(payload.utf8))
+        let runtime = ForgeRuntime()
+        let window = await runtime.openWindowInline(key: "scoped", title: "Scoped", metadata: metadata)
+        await runtime.registerDataSourceLoader { request in
+            if request.dataSourceRef == "policy" { return .init(rows: [["allowed": .bool(true)]]) }
+            XCTAssertEqual(request.input.parameters["Id"], .number(7))
+            return .init(rows: [["id": .number(5)], ["id": .number(7)]])
+        }
+        await runtime.refreshDataSourceCollection(windowID: window.id, dataSourceRef: "policy")
+        await runtime.setDataSourceInputParameters(windowID: window.id, dataSourceRef: "source", parameters: ["Id": .number(7)])
+        await runtime.refreshDataSourceCollection(windowID: window.id, dataSourceRef: "source")
+
+        let rows = await runtime.dataSourceCollection(windowID: window.id, dataSourceRef: "source")
+        let selection = await runtime.dataSourceSelectionState(windowID: window.id, dataSourceRef: "source")
+        let form = await runtime.dataSourceForm(windowID: window.id, dataSourceRef: "source")
+        XCTAssertEqual(rows.compactMap { $0["scoped"] }, [.bool(false), .bool(true)])
+        XCTAssertEqual(selection.selection, [["id": .number(7), "scoped": .bool(true)]])
+        XCTAssertEqual(form["ready"], .bool(true))
+    }
+
     func testFetchHookPublishesWindowFormToTheOriginatingWindow() async throws {
         let source = #"""
         {

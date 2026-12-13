@@ -24,6 +24,37 @@ class DataSourceHookRuntimeTest {
     private val server = MockWebServer()
 
     @Test
+    fun fetchHooksReadBoundInputAndRestoreTheScopedSelection() = runBlocking {
+        val metadata = JsonUtil.json.decodeFromString(WindowMetadata.serializer(), """
+            {"namespace":"Test",
+             "actions":{"code":"({decorate:({context,collection})=>{const id=context.signals.input.peek().parameters.Id;const policy=context.Context('policy');return policy.signals.control.value.loaded?collection.map(row=>({...row,scoped:row.id===id})):collection;},restore:({context,collection})=>{const rows=collection.filter(row=>row.scoped);context.handlers.dataSource.setSelected({selection:rows,selected:rows[0]});context.handlers.dataSource.setFormData({values:{ready:context.handlers.dataSource.peekSelection().selection.length===1}});}})"},
+             "dataSource":{"policy":{"autoSelect":false},"source":{"autoSelect":false,"selectionMode":"multi",
+               "on":[{"event":"onFetch","handler":"Test.decorate"},{"event":"onSuccess","handler":"Test.restore"}]}}}
+        """.trimIndent())
+        val runtime = ForgeRuntime(emptyMap(), CoroutineScope(Dispatchers.Unconfined))
+        val state = runtime.openWindowInline("scoped", metadata = metadata)
+        val window = runtime.windowContext(state.windowId)
+        runtime.registerDataSourceLoader { request ->
+            if (request.dataSourceRef == "policy") ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("allowed" to true)))
+            else {
+                assertEquals(7, (request.input.parameters["Id"] as Number).toInt())
+                ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("id" to 5), mapOf("id" to 7)))
+            }
+        }
+        val policy = window.context("policy")
+        policy.fetchCollection()
+        withTimeout(5_000) { policy.control.flow.first { it.resolved } }
+        val source = window.context("source")
+        source.setInputParameters(mapOf("Id" to 7))
+        source.fetchCollection()
+
+        withTimeout(5_000) { source.control.flow.first { it.resolved } }
+        assertEquals(listOf(false, true), source.collection.peek().map { it["scoped"] })
+        assertEquals(listOf(7), source.selection.peek().selection.map { (it["id"] as Number).toInt() })
+        assertEquals(true, source.peekForm()["ready"])
+    }
+
+    @Test
     fun fetchHookPublishesWindowFormToTheOriginatingWindow() = runBlocking {
         val metadata = JsonUtil.json.decodeFromString(WindowMetadata.serializer(), """
             {

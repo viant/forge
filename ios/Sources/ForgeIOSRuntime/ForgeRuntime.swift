@@ -991,20 +991,15 @@ public actor ForgeRuntime {
                 _ = await execute(hook, context: ExecutionContext(windowID: windowID, dataSourceRef: dataSourceRef))
                 continue
             }
-            guard let code = metadata.actions?.code else { continue }
-            var snapshots: [String: JSONValue] = [:]
-            for ref in metadata.dataSources.keys {
-                let id = WindowIdentity(windowID: windowID).dataSourceID(ref: ref)
-                snapshots[ref] = .object([
-                    "form": .object(await dataSourceRuntime.form(dataSourceID: id)),
-                    "collection": .array(await dataSourceRuntime.collection(dataSourceID: id).map(JSONValue.object))
-                ])
-            }
+            guard let code = metadata.actions?.code,
+                  let scope = await mutationScope(windowID: windowID, source: dataSourceRef),
+                  scope.metadata.authorizationSnapshot == metadata.authorizationSnapshot else { continue }
             guard await current?() != false, dataSourceFetchGenerations[sourceID] == generation, !Task.isCancelled else { return }
             do {
                 let projection = try DataSourceHookProjection.invoke(code: code, function: hook.action,
-                    namespace: metadata.actionNamespace(for: hook.action), source: dataSourceRef, snapshots: snapshots, collection: rows,
-                    windowForm: await windowFormJSONValue(windowID: windowID), authorization: metadata.authorizationSnapshot)
+                    namespace: metadata.actionNamespace(for: hook.action), source: dataSourceRef, snapshots: [:], collection: rows,
+                    windowForm: scope.windowForm, authorization: metadata.authorizationSnapshot,
+                    snapshot: { scope.actionState($0, includeFetchFlags: true) })
                 await applyDataSourceLifecycleEffects(
                     projection.effects, windowID: windowID, metadata: metadata,
                     sourceID: sourceID, generation: generation, path: path, current: current
@@ -1025,19 +1020,14 @@ public actor ForgeRuntime {
         var transformedRows = rows
         for hook in hooks {
             guard await current?() != false, dataSourceFetchGenerations[sourceID] == generation, !Task.isCancelled else { return rows }
-            var snapshots: [String: JSONValue] = [:]
-            for ref in metadata.dataSources.keys {
-                let id = WindowIdentity(windowID: windowID).dataSourceID(ref: ref)
-                snapshots[ref] = .object([
-                    "form": .object(await dataSourceRuntime.form(dataSourceID: id)),
-                    "collection": .array(await dataSourceRuntime.collection(dataSourceID: id).map(JSONValue.object))
-                ])
-            }
+            guard let scope = await mutationScope(windowID: windowID, source: dataSourceRef),
+                  scope.metadata.authorizationSnapshot == metadata.authorizationSnapshot else { return rows }
             do {
                 let projection = try DataSourceHookProjection.invoke(
                     code: code, function: hook.action, namespace: metadata.actionNamespace(for: hook.action),
-                    source: dataSourceRef, snapshots: snapshots, collection: transformedRows,
-                    windowForm: await windowFormJSONValue(windowID: windowID), authorization: metadata.authorizationSnapshot
+                    source: dataSourceRef, snapshots: [:], collection: transformedRows,
+                    windowForm: scope.windowForm, authorization: metadata.authorizationSnapshot,
+                    snapshot: { scope.actionState($0, includeFetchFlags: true) }
                 )
                 guard await current?() != false, dataSourceFetchGenerations[sourceID] == generation, !Task.isCancelled else { return rows }
                 await applyDataSourceLifecycleEffects(
@@ -1074,6 +1064,13 @@ public actor ForgeRuntime {
             guard let ref = object["ref"]?.stringValue,
                   metadata.dataSources[ref] != nil else { continue }
             switch object["kind"]?.stringValue {
+            case "selection":
+                let source = ExecutionContext(windowID: windowID, dataSourceRef: ref)
+                guard await applyProjectedUIEffects([effect], context: source, metadata: metadata, current: { [weak self] in
+                    guard let self, await current?() != false else { return false }
+                    return await self.ownsLifecycleWindowForm(windowID: windowID, sourceID: sourceID,
+                                                               generation: generation, authorization: metadata.authorizationSnapshot)
+                }) else { return }
             case "form":
                 if let value = object["value"]?.objectValue {
                     await setDataSourceForm(windowID: windowID, dataSourceRef: ref, values: value)

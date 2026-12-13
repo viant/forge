@@ -5,6 +5,14 @@ import kotlinx.serialization.json.*
 data class DataSourceLifecycleEffect(val kind: String, val ref: String?, val value: JsonElement)
 data class DataSourceLifecycleProjection(val effects: List<DataSourceLifecycleEffect>, val result: JsonElement?)
 
+internal fun projectedSelection(value: Map<*, *>): SelectionState {
+    val rows = (value["selection"] as? List<*>).orEmpty().mapNotNull {
+        JsonUtil.asStringMap(it).takeIf { row -> row.isNotEmpty() }
+    }
+    val selected = JsonUtil.asStringMap(value["selected"]).takeIf { it.isNotEmpty() } ?: rows.lastOrNull()
+    return SelectionState(selected = selected, selection = rows, rowIndex = (value["rowIndex"] as? Number)?.toInt() ?: -1)
+}
+
 /** Executes synchronous metadata lifecycle hooks against snapshots and returns ordered effects. */
 object DataSourceHookProjection {
     suspend fun invoke(
@@ -40,11 +48,12 @@ object DataSourceHookProjection {
                     if (Object.keys(patch).length) effects.push({kind:'windowFormPatch', value:patch});
                   }
                 };
-                const contexts = {};
+                const contexts = Object.create(null);
                 const contextFor = ref => {
                   if (!Object.prototype.hasOwnProperty.call(snapshots, ref)) return undefined;
                   if (contexts[ref]) return contexts[ref];
                   const state = snapshots[ref];
+                  const read = key => ({get value() { return state[key] || {}; }, peek: () => state[key] || {}});
                   const form = { peek: () => state.form || {} };
                   Object.defineProperty(form, 'value', {
                     get: () => state.form || {},
@@ -56,11 +65,14 @@ object DataSourceHookProjection {
                     authorization,
                     signals: {form, windowForm:windowFormSignal,
                       authorization: {value: authorization, peek: () => authorization},
+                      input: read('input'), control: read('control'), selection: read('selection'),
                       collection: {get value() { return state.collection || []; }, peek: () => state.collection || []}},
                     handlers: {dataSource: {
                       getFormData: () => state.form || {},
                       setFormData: payload => { form.value = payload?.values ?? payload ?? {}; return true; },
                       getCollection: () => state.collection || [],
+                      peekSelection: () => state.selection || {},
+                      setSelected: value => { state.selection = value || {}; effects.push({kind:'selection', ref, value:state.selection}); return true; },
                       setInputParameters: value => { state.input = value; effects.push({kind:'input', ref, value}); },
                       fetchCollection: options => { effects.push({kind:'fetch', ref, value: options || {}}); }
                     }}

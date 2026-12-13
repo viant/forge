@@ -513,10 +513,7 @@ class ForgeRuntime(
                     target?.collection?.set(rows.mapNotNull { JsonUtil.asStringMap(it).takeIf { row -> row.isNotEmpty() } })
                 }
                 "selection" -> (value as? Map<*, *>)?.let { payload ->
-                    val mapped = payload.entries.associate { it.key.toString() to it.value }
-                    val rows = (mapped["selection"] as? List<*>)?.mapNotNull { JsonUtil.asStringMap(it).takeIf { row -> row.isNotEmpty() } }.orEmpty()
-                    val selected = JsonUtil.asStringMap(mapped["selected"]).takeIf { it.isNotEmpty() } ?: rows.lastOrNull()
-                    target?.setSelection(SelectionState(selected = selected, selection = rows, rowIndex = (mapped["rowIndex"] as? Number)?.toInt() ?: -1))
+                    target?.setSelection(projectedSelection(payload))
                 }
                 "windowForm" -> (value as? Map<*, *>)?.let { setWindowFormValues(source.window.windowId, it.entries.associate { entry -> entry.key.toString() to entry.value }, bumpPrefillRevision = false) }
                 "windowFormPatch" -> (value as? Map<*, *>)?.let { setWindowFormValues(source.window.windowId, it.entries.associate { entry -> entry.key.toString() to entry.value }, bumpPrefillRevision = false) }
