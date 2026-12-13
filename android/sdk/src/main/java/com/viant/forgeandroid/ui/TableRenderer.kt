@@ -65,6 +65,8 @@ import com.viant.forgeandroid.runtime.ForgeRuntime
 import com.viant.forgeandroid.runtime.JsonUtil
 import com.viant.forgeandroid.runtime.SelectionState
 import com.viant.forgeandroid.runtime.SelectorUtil
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import com.viant.forgeandroid.runtime.TableDef
 import com.viant.forgeandroid.runtime.TableEmptyStateDef
 import com.viant.forgeandroid.runtime.formatDashboardValue
@@ -120,11 +122,20 @@ fun TableRenderer(
         }
         if (sourceRows == rows) projectedDisplayValues = projected
     }
-    val baseSortedRows = sortedTableRows(rows, sortColumnId, sortAscending, projectedDisplayValues)
+    val visibleSearch = clientFilter && quickSearchItem?.properties?.get("searchVisibleColumns") == JsonPrimitive(true)
+    val baseSortedRows = remember(rows, sortColumnId, sortAscending, projectedDisplayValues) {
+        sortedTableRows(rows, sortColumnId, sortAscending, projectedDisplayValues)
+    }
     val clientSortedRows = if (clientFilter) {
-        applyClientTableFilters(baseSortedRows, quickFilterSetForTable(context), input.filter)
+        val filters = if (visibleSearch && quickSearchField != null) input.filter - quickSearchField else input.filter
+        applyClientTableFilters(baseSortedRows, quickFilterSetForTable(context), filters)
     } else baseSortedRows
-    val sortedRows = applyTableQuickSearch(clientSortedRows, quickSearchField, quickSearchQuery, authoredRemoteSearch)
+    val alwaysSearchFields = (quickSearchItem?.properties?.get("alwaysSearchFields") as? JsonArray)
+        ?.mapNotNull { (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content }.orEmpty()
+    val searchIndex = if (visibleSearch) remember(rows, projectedDisplayValues, effectiveTable.columns, alwaysSearchFields) {
+        visibleTableSearchIndex(baseSortedRows, effectiveTable, alwaysSearchFields)
+    } else null
+    val sortedRows = applyTableQuickSearch(clientSortedRows, quickSearchField, quickSearchQuery, authoredRemoteSearch, searchIndex)
     val refreshFeedback = tableRefreshFeedback(control.loading, control.error)
     val showMetadataEmptyState = table.emptyState != null && sortedRows.isEmpty() &&
         !control.loading && control.error.isNullOrBlank()
@@ -158,6 +169,7 @@ fun TableRenderer(
                     },
                     enabled = !refreshFeedback.busy
                 ) {
+                filteredRows = if (tb.items.any { it.properties["includeFilteredRows"] == JsonPrimitive(true) }) sortedRows.map { it.row } else emptyList(),
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh table")
                 }
             }
@@ -247,7 +259,8 @@ internal fun applyTableQuickSearch(
     rows: List<IndexedTableRow>,
     field: String?,
     query: String,
-    authoredRemoteSearch: Boolean
+    authoredRemoteSearch: Boolean,
+    searchIndex: Map<Int, List<String>>? = null
 ): List<IndexedTableRow> {
     if (authoredRemoteSearch || field == null || query.isBlank()) return rows
     return rows.filter { row ->
@@ -335,11 +348,42 @@ private fun CompactTabularTable(
                         modifier = Modifier
                             .width(compactTableColumnWidth(column, index))
                             .padding(end = 10.dp)
+    if (searchIndex != null) {
+        val terms = query.trim().uppercase().split(Regex("\\s+"))
+        return rows.filter { row -> searchIndex[row.originalIndex].orEmpty().any { matchesOrderedWords(it, terms) } }
+    }
                     )
                 }
             }
         }
         rows.forEach { indexed ->
+private fun matchesOrderedWords(text: String, terms: List<String>): Boolean {
+    var start = 0
+    for (term in terms) {
+        val match = text.indexOf(term, start)
+        if (match < 0) return false
+        start = match + term.length
+    }
+    return true
+}
+
+internal fun visibleTableSearchIndex(
+    rows: List<IndexedTableRow>,
+    table: TableDef,
+    alwaysSearchFields: List<String>
+): Map<Int, List<String>> {
+    val controlTypes = setOf("checkbox", "radio", "switch", "button", "icon")
+    val columns = displayColumns(table).filterNot { it.type?.lowercase() in controlTypes }
+    return rows.associate { row ->
+        val cells = columns.mapNotNull { column ->
+            val key = tableColumnKey(column) ?: return@mapNotNull null
+            formatTableValue(resolveTableField(row.displayRow, key), column, key in row.projectedFields).uppercase()
+        }
+        val extra = alwaysSearchFields.map { resolveTableField(row.row, it)?.toString().orEmpty().uppercase() }
+        row.originalIndex to (cells + extra)
+    }
+}
+
             val selected = tableRowIsSelected(selection, indexed.row, indexed.originalIndex)
             Row(
                 modifier = Modifier

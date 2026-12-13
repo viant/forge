@@ -478,7 +478,7 @@ const Toolbar = ({
 
     const sharedDesignSystem=usesSharedDesignSystem(useForgeTheme());
     const workspace = useWorkspacePresentation();
-    const toolbarEvents = useToolbarControlEvents(context, toolbarItems);
+    const toolbarEvents = useToolbarControlEvents(context, toolbarItems, exportRows);
     const { signals } = context;
     const { control, formStatus } = signals;
     const disabled = control.value?.inactive || false;

@@ -157,6 +157,16 @@ Bind those filter inputs to the datasource's search term and field list. Forge
 intersects the declared IDs with the displayed columns, refreshes the first
 page when that set changes during a search, and clears both values together.
 The producer owns matching and field admission.
+
+For a datasource with `filterMode: client`, set
+`quickSearch.properties.searchVisibleColumns: true` to search the formatted
+text of visible data columns in the loaded collection. A cell matches when it
+contains every whitespace-delimited term in order, ignoring case.
+`quickSearch.properties.alwaysSearchFields` may list additional fields already
+present in those records, such as a row ID. A toolbar button with
+`properties.includeFilteredRows: true` receives the filtered raw records in
+`filteredRows`, before client pagination. Typing uses the current collection.
+
 Enter commits immediately. Escape, or the magnifying-glass close action, clears
 and closes search. Committing resets pagination to page 1. `field` identifies the
 datasource filter key; the backend determines matching semantics such as contains.

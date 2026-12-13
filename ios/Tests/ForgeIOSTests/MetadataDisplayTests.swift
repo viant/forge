@@ -3,6 +3,13 @@ import XCTest
 @testable import ForgeIOSUI
 
 final class MetadataDisplayTests: XCTestCase {
+    func testVisibleTableSearchUsesOrderedLiteralWords() {
+        XCTAssertTrue(tableTextMatchesOrderedWords("Red summer Blue", terms: ["RED", "BLUE"]))
+        XCTAssertFalse(tableTextMatchesOrderedWords("Blue in red", terms: ["RED", "BLUE"]))
+        XCTAssertTrue(tableTextMatchesOrderedWords("$4.25 floor", terms: ["$4.25", "FLOOR"]))
+        XCTAssertFalse(tableTextMatchesOrderedWords("$4X25 floor", terms: ["$4.25", "FLOOR"]))
+    }
+
     func testMappedLabelKeepsTypedValuesAndExplicitEmptyTextAfterTargetDecoding() throws {
         let data = Data(#"{"type":"label","scope":"metrics","dataField":"kind","valueMap":{"1":"One","true":"Yes","2.5":"Fraction","0.000001":"Small","1e-7":"Exponent","a,1":"List"},"emptyText":"—"}"#.utf8)
         let item = try JSONDecoder().decode(ItemDef.self, from: data)

@@ -33,7 +33,7 @@ import {resolveClientPagination, usesClientPaginationInfo} from './clientPaginat
 import {requestServerTableSort} from './serverSort.js';
 import {useSignals} from '@preact/signals-react/runtime';
 import {useTableColumnTimeZones, withBoundColumnTimeZones} from './columnFormatting.js';
-import {applyClientFilters} from './clientFilters.js';
+import {applyClientFilters, buildVisibleColumnSearchIndex, searchVisibleColumns, visibleColumnQuickSearch} from './clientFilters.js';
 import {resetPaginationScroll} from './paginationScroll.js';
 import PaginationBar from './basic/PaginationBar.jsx';
 import {canNavigateNext, resolvePaginationState} from './basic/PaginationState.js';
@@ -246,51 +246,6 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         }}
     }),`${loading}:${!!error}:${selectionEnabled}:${queryDisabled}`);
 
-    const filterSets = container.table?.filterSets || handlers?.dataSource?.getFilterSets?.()
-        || handlers?.dataSource?.getFilterSet?.()
-        || [...(dataSource?.filterSet || [])];
-    const activeFilterSet = filterSets.find((entry) => entry?.default) || filterSets[0];
-    const currentFilter = context?.signals?.input?.value?.filter || {};
-    const displayedCollection = dataSource?.filterMode === 'client'
-        ? applyClientFilters(collection, activeFilterSet, currentFilter)
-        : collection;
-    const pagingEnabled = dataSource?.paging?.enabled || false;
-    const pagingSize = Number(context?.signals?.input?.value?.pageSize || dataSource?.paging?.size || 0);
-    const clientPagination = pagingEnabled
-        && String(dataSource?.paginationMode || '').toLowerCase() === 'client'
-        && pagingSize > 0;
-    const requestedClientPage = Number(context?.signals?.input?.value?.page || 1);
-    const clientPageState = resolveClientPagination(displayedCollection, requestedClientPage, pagingSize, clientPagination && !listPage);
-    const clientPage = clientPageState.page;
-    const pageScrollStateRef = useRef({
-        page: requestedClientPage,
-        collection,
-        pending: false,
-    });
-    const toolbarContext = useMemo(() => {
-        if (!usesClientPaginationInfo({filterMode: dataSource?.filterMode, pagingEnabled, clientPagination})) return context;
-        return {
-            ...context,
-            handlers: {
-                ...context.handlers,
-                dataSource: {
-                    ...context.handlers.dataSource,
-                    getCollectionInfo: () => {
-                        const sourceRows = context?.signals?.collection?.value || [];
-                        const liveRows = dataSource?.filterMode === 'client'
-                            ? applyClientFilters(sourceRows, activeFilterSet, context?.signals?.input?.value?.filter || {})
-                            : sourceRows;
-                        return {
-                            pageCount: clientPagination ? Math.max(1, Math.ceil(liveRows.length / pagingSize)) : (liveRows.length ? 1 : 0),
-                            recordCount: liveRows.length,
-                        };
-                    },
-                },
-            },
-        };
-    }, [context, dataSource?.filterMode, pagingEnabled, clientPagination, pagingSize, activeFilterSet]);
-
-
     const handleShowFullContent = (content) => {
         setPopupContent(content);
         setIsDialogOpen(true);
@@ -365,6 +320,61 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
             events.onInit.execute({});
         }
     }, []);
+
+    const columnTimeZones = useTableColumnTimeZones(columnsToUse, context);
+    const exportColumns = useMemo(() => withBoundColumnTimeZones(columnsToUse, columnTimeZones), [columnsToUse, columnTimeZones]);
+
+    const filterSets = container.table?.filterSets || handlers?.dataSource?.getFilterSets?.()
+        || handlers?.dataSource?.getFilterSet?.()
+        || [...(dataSource?.filterSet || [])];
+    const activeFilterSet = filterSets.find((entry) => entry?.default) || filterSets[0];
+    const currentFilter = context?.signals?.input?.value?.filter || {};
+    const search = visibleColumnQuickSearch(container.table?.toolbar?.items, dataSource?.filterMode);
+    const searchField = search?.field;
+    const alwaysSearchFields = search?.alwaysSearchFields;
+    const searchIndex = useMemo(
+        () => searchField ? buildVisibleColumnSearchIndex(collection || [], exportColumns, alwaysSearchFields) : null,
+        [collection, exportColumns, searchField, alwaysSearchFields]
+    );
+    const clientRows = dataSource?.filterMode === 'client'
+        ? applyClientFilters(collection, activeFilterSet, currentFilter, searchField)
+        : collection;
+    const displayedCollection = searchVisibleColumns(clientRows, searchIndex, currentFilter[searchField], context);
+    const pagingEnabled = dataSource?.paging?.enabled || false;
+    const pagingSize = Number(context?.signals?.input?.value?.pageSize || dataSource?.paging?.size || 0);
+    const clientPagination = pagingEnabled
+        && String(dataSource?.paginationMode || '').toLowerCase() === 'client'
+        && pagingSize > 0;
+    const requestedClientPage = Number(context?.signals?.input?.value?.page || 1);
+    const clientPageState = resolveClientPagination(displayedCollection, requestedClientPage, pagingSize, clientPagination && !listPage);
+    const clientPage = clientPageState.page;
+    const pageScrollStateRef = useRef({
+        page: requestedClientPage,
+        collection,
+        pending: false,
+    });
+    const toolbarContext = useMemo(() => {
+        if (!usesClientPaginationInfo({filterMode: dataSource?.filterMode, pagingEnabled, clientPagination})) return context;
+        return {
+            ...context,
+            handlers: {
+                ...context.handlers,
+                dataSource: {
+                    ...context.handlers.dataSource,
+                    getCollectionInfo: () => {
+                        const sourceRows = context?.signals?.collection?.value || [];
+                        const liveRows = searchField ? displayedCollection : dataSource?.filterMode === 'client'
+                            ? applyClientFilters(sourceRows, activeFilterSet, context?.signals?.input?.value?.filter || {})
+                            : sourceRows;
+                        return {
+                            pageCount: clientPagination ? Math.max(1, Math.ceil(liveRows.length / pagingSize)) : (liveRows.length ? 1 : 0),
+                            recordCount: liveRows.length,
+                        };
+                    },
+                },
+            },
+        };
+    }, [context, dataSource?.filterMode, pagingEnabled, clientPagination, pagingSize, activeFilterSet, searchField, displayedCollection]);
 
     // A server-sorted page retains producer order, including while its
     // replacement is pending. Client sorting applies only to client sources.
@@ -524,9 +534,6 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
             resizeObserver.disconnect();
         };
     }, [listPage]);
-
-    const columnTimeZones = useTableColumnTimeZones(columnsToUse, context);
-    const exportColumns = useMemo(() => withBoundColumnTimeZones(columnsToUse, columnTimeZones), [columnsToUse, columnTimeZones]);
 
     // Use useMemo to compute preparedData from the active server/client page.
     const preparedData = useMemo(() => {

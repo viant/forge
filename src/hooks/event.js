@@ -598,7 +598,7 @@ export const useColumnsHandlers = (context, columns = []) => {
 };
 
 
-export const useToolbarControlEvents = (context, items = []) => {
+export const useToolbarControlEvents = (context, items = [], filteredRows) => {
     const {signals} = context;
     const {message} = signals;
     const result = {};
@@ -630,6 +630,9 @@ export const useToolbarControlEvents = (context, items = []) => {
 
         const events = {};
         const stateEvents = {};
+        const eventArgs = (key, event) => ({context, event, item,
+            ...(key === 'onClick' && item.properties?.includeFilteredRows === true && {filteredRows}),
+        });
         for (const key in handlers) {
             const handler = handlers[key];
             if (handler && handler.isDefined()) {
@@ -638,11 +641,11 @@ export const useToolbarControlEvents = (context, items = []) => {
                     continue;
                 }
                 if (["onClick", "onChange", "onSelection", "onOpen"].includes(key)) {
-                    events[key] = event => handler.execute({context, event, item});
+                    events[key] = event => handler.execute(eventArgs(key, event));
                 }
             }
         }
-        for(const [key,callback]of Object.entries(events))callback.operate=event=>handlers[key].executeStrict({context,event,item});
+        for(const [key,callback]of Object.entries(events))callback.operate=event=>handlers[key].executeStrict(eventArgs(key,event));
         result[item.id] = {events, stateEvents};
     });
 

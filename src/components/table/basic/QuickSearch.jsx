@@ -28,7 +28,9 @@ export function updateQuickSearch(context, field, value, fieldsParameter, fields
 
 export default function QuickSearch({context, item, columns = [], disabled = false, onCommit}) {
     useSignals();
-    const fieldAppearance = usesSharedDesignSystem(useForgeTheme()) && item?.appearance === 'field';
+    const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
+    const fieldAppearance = item?.appearance === 'field'
+        && (sharedDesignSystem || item?.properties?.searchVisibleColumns === true);
     const windowFormBinding = item?.scope === 'windowForm';
     const binding = windowFormBinding || onCommit ? undefined : item?.properties?.visibleFields;
     const field = String(binding?.queryParameter || item?.dataField || item?.properties?.field || '').trim();

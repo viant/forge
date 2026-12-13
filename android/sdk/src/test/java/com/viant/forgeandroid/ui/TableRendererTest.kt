@@ -22,6 +22,23 @@ import kotlin.test.assertTrue
 
 class TableRendererTest {
     @Test
+    fun `visible quick search uses ordered terms in formatted cells and always includes declared identities`() {
+        val rows = sortedTableRows(listOf(
+            mapOf("id" to 17, "name" to "Red summer blue", "state" to 1, "description" to "private description"),
+            mapOf("id" to 52, "name" to "Blue red", "state" to 2),
+            mapOf("id" to 71, "name" to "Red", "state" to 3)
+        ), null, true)
+        val table = TableDef(columns = listOf(ColumnDef(id = "name"), ColumnDef(id = "state", valueMap = mapOf("1" to JsonPrimitive("Floor price"), "3" to JsonPrimitive("Blue")))))
+        val index = visibleTableSearchIndex(rows, table, listOf("id"))
+        fun matched(query: String) = applyTableQuickSearch(rows, "Search", query, false, index).map { it.row["id"] }
+        assertEquals(listOf(17), matched("red blue"))
+        assertEquals(listOf(52), matched("blue red"))
+        assertEquals(listOf(17), matched("floor price"))
+        assertEquals(listOf(17), matched("17"))
+        assertEquals(emptyList(), matched("private description"))
+    }
+
+    @Test
     fun `authored remote search keeps producer rows and allows clearing after empty results`() {
         val rows = sortedTableRows(listOf(mapOf("id" to 1, "description" to "matching details")), null, true)
         assertEquals(rows, applyTableQuickSearch(rows, "Search", "matching", authoredRemoteSearch = true))

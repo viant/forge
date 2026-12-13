@@ -93,7 +93,9 @@ public struct TableRenderer: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let filteredRows = filteredSortedRows
+        let visibleRows = visiblePage(filteredRows)
+        return VStack(alignment: .leading, spacing: 8) {
             if let title = resolvedTableTitle {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
@@ -106,7 +108,7 @@ public struct TableRenderer: View {
                     return (!empty || authoredSearchField(item) != nil) && !explicitlyHidden && toolbarItemIsVisible(item)
                 }
                 if !items.isEmpty {
-                    tableToolbar(ToolbarDef(items: items))
+                    tableToolbar(ToolbarDef(items: items), filteredRows: filteredRows)
                 }
             }
             if !(rows.isEmpty && table.emptyState != nil),
@@ -134,10 +136,10 @@ public struct TableRenderer: View {
                     }
                 }
                 if !(rows.isEmpty && table.emptyState != nil) {
-                    paginationFooter
+                    paginationFooter(rowCount: filteredRows.count)
                 }
             } else {
-                contentTable
+                contentTable(visibleRows: visibleRows, rowCount: filteredRows.count)
             }
         }
         .padding(10)
@@ -154,7 +156,7 @@ public struct TableRenderer: View {
         .task(id: "\(tableTaskKey):projection:\(projectionRevision)") {
             await projectDisplayValues()
         }
-        .fileExporter(isPresented: $exportingCSV, document: TableCSVDocument(text: visiblePageCSV), contentType: .commaSeparatedText, defaultFilename: tableCSVFilename(table.toolbar)) { result in
+        .fileExporter(isPresented: $exportingCSV, document: TableCSVDocument(text: visiblePageCSV(visibleRows)), contentType: .commaSeparatedText, defaultFilename: tableCSVFilename(table.toolbar)) { result in
             if case .failure = result { exportError = "The CSV could not be exported." }
         }
         .sheet(item: $filterDraft) { draft in
@@ -606,20 +608,39 @@ public struct TableRenderer: View {
         )
     }
 
-    private var visibleSortedRows: [IndexedTableRow] {
-        let sorted = sortedTableRows(rows: rows, sortColumnKey: sortColumnKey, ascending: sortAscending).filter { matchesSearch($0.row) }
-        guard clientPaging, paging?.enabled != false else { return sorted }
-        return clientTablePage(sorted, page: effectiveClientPage, size: paging?.size ?? 10)
+    private var filteredSortedRows: [IndexedTableRow] {
+        let sorted = sortedTableRows(rows: rows, sortColumnKey: sortColumnKey, ascending: sortAscending)
+        let search = clientFiltering ? table.toolbar?.items.first { $0.type?.lowercased() == "quicksearch" } : nil
+        let visibleSearch = search?.properties["searchVisibleColumns"]?.boolValue == true
+        let terms = visibleSearch ? searchText.uppercased().split(whereSeparator: \.isWhitespace).map(String.init) : []
+        let columns = terms.isEmpty ? [] : displayColumns.filter { !["checkbox", "radio", "switch", "button", "icon"].contains($0.type?.lowercased() ?? "") }
+        let extraFields = search?.properties["alwaysSearchFields"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        let projection = !terms.isEmpty && projectedSourceRows == rows ? projectedValues : []
+        return sorted.filter { indexed in
+            guard matchesSearch(indexed.row, visibleSearch: visibleSearch) else { return false }
+            guard !terms.isEmpty else { return true }
+            let override = projection.indices.contains(indexed.originalIndex) ? projection[indexed.originalIndex] : [:]
+            return columns.contains { column in
+                let value = tableSortValue(row: indexed.row, key: columnKey(column))
+                return tableTextMatchesOrderedWords(tableCellPresentation(value, column: column, override: override[columnKey(column)]), terms: terms)
+            } || extraFields.contains { key in
+                tableTextMatchesOrderedWords(NativeWidgetContract.text(tableSortValue(row: indexed.row, key: key)), terms: terms)
+            }
+        }
     }
 
-    private var effectiveClientPage: Int {
+    private func visiblePage(_ filteredRows: [IndexedTableRow]) -> [IndexedTableRow] {
+        guard clientPaging, paging?.enabled != false else { return filteredRows }
+        return clientTablePage(filteredRows, page: boundedClientPage(rowCount: filteredRows.count), size: paging?.size ?? 10)
+    }
+
+    private func boundedClientPage(rowCount: Int) -> Int {
         let size = max(1, paging?.size ?? 10)
-        let count = rows.filter(matchesSearch).count
-        let pages = max(1, count / size + (count % size == 0 ? 0 : 1))
+        let pages = max(1, rowCount / size + (rowCount % size == 0 ? 0 : 1))
         return min(max(1, clientPage), pages)
     }
 
-    private func matchesSearch(_ row: [String: JSONValue]) -> Bool {
+    private func matchesSearch(_ row: [String: JSONValue], visibleSearch: Bool) -> Bool {
         if clientFiltering {
             for definition in filterDefinition?.selectedFilterFields ?? [] {
                 guard let id = definition["id"]?.stringValue, let expected = activeFilters[id] else { continue }
@@ -665,6 +686,7 @@ public struct TableRenderer: View {
                         Text(step.title ?? "Step").font(.subheadline.weight(.semibold))
                         if let body = step.body, !body.isEmpty {
                             Text(body).font(.caption).foregroundStyle(.secondary)
+        if visibleSearch { return true }
                         }
                     }
                 }
@@ -693,9 +715,9 @@ public struct TableRenderer: View {
         .padding(18)
     }
 
-    private var contentTable: some View {
+    private func contentTable(visibleRows: [IndexedTableRow], rowCount: Int) -> some View {
         Group {
-            if clientFiltering && !searchText.isEmpty && !rows.contains(where: matchesSearch) {
+            if clientFiltering && !searchText.isEmpty && rowCount == 0 {
                 Text("No rows match your search.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -704,13 +726,13 @@ public struct TableRenderer: View {
             switch presentationMode {
             case .compactCards:
                 VStack(spacing: 8) {
-                    compactCardTable
-                    paginationFooter
+                    compactCardTable(sortedRows: visibleRows)
+                    paginationFooter(rowCount: rowCount)
                 }
             case .regularGrid:
                 VStack(spacing: 0) {
-                    regularGridTable
-                    paginationFooter
+                    regularGridTable(sortedRows: visibleRows)
+                    paginationFooter(rowCount: rowCount)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                         .background(Color.forgeSecondarySystemBackground)
@@ -750,9 +772,8 @@ public struct TableRenderer: View {
         .padding(.vertical, 24)
     }
 
-    private var compactCardTable: some View {
-        let sortedRows = visibleSortedRows
-        return Group {
+    private func compactCardTable(sortedRows: [IndexedTableRow]) -> some View {
+        Group {
             if forgeEmbeddedNonScrolling {
                 VStack(alignment: .leading, spacing: 12) {
                     compactSortControls
@@ -834,16 +855,15 @@ public struct TableRenderer: View {
     }
 
     @ViewBuilder
-    private var regularGridTable: some View {
+    private func regularGridTable(sortedRows: [IndexedTableRow]) -> some View {
         if isPlannerTable {
-            legacyRegularGridTable
+            legacyRegularGridTable(sortedRows: sortedRows)
         } else {
-            frozenGridTable
+            frozenGridTable(sortedRows: sortedRows)
         }
     }
 
-    private var frozenGridTable: some View {
-        let sortedRows = visibleSortedRows
+    private func frozenGridTable(sortedRows: [IndexedTableRow]) -> some View {
         let frozen = frozenIdentityColumn
         let scrollingColumns = frozen.map { identity in
             displayColumns.filter { $0.identityKey != identity.identityKey }
@@ -958,9 +978,8 @@ public struct TableRenderer: View {
         } else { content.onTapGesture { handleRowSelection(row: row, rowIndex: index) } }
     }
 
-    private var legacyRegularGridTable: some View {
-        let sortedRows = visibleSortedRows
-        return ScrollView(.horizontal, showsIndicators: false) {
+    private func legacyRegularGridTable(sortedRows: [IndexedTableRow]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 headerRow
                 Divider()
@@ -1103,8 +1122,10 @@ public struct TableRenderer: View {
     }
 
     @ViewBuilder
-    private var paginationFooter: some View {
-        if let state = tablePaginationState(paging: paging, metrics: clientPaging ? ["totalCount": .number(Double(rows.filter(matchesSearch).count))] : metrics, input: clientPaging ? InputState(page: effectiveClientPage) : input) {
+    private func paginationFooter(rowCount: Int) -> some View {
+        if let state = tablePaginationState(paging: paging,
+                                            metrics: clientPaging ? ["totalCount": .number(Double(rowCount))] : metrics,
+                                            input: clientPaging ? InputState(page: boundedClientPage(rowCount: rowCount)) : input) {
             HStack(spacing: 8) {
                 Button {
                     setPage(1)
@@ -1198,7 +1219,7 @@ public struct TableRenderer: View {
     }
 
     @ViewBuilder
-    private func tableToolbar(_ toolbar: ToolbarDef) -> some View {
+    private func tableToolbar(_ toolbar: ToolbarDef, filteredRows: [IndexedTableRow]) -> some View {
         HStack(spacing: 4) {
         if clientFiltering, let fields = filterDefinition?.selectedFilterFields, !fields.isEmpty,
            let filterItem = toolbar.items.first(where: { $0.id?.lowercased() == "filterlist" }) {
@@ -1275,7 +1296,11 @@ public struct TableRenderer: View {
                                 ExecutionContext(windowID: $0.windowID, dataSourceRef: container.dataSourceRef ?? "")
                             },
                             stateKey: selectedRowIndex.map(String.init) ?? "none",
-                            externallyDisabled: toolbarItemIsDisabled(item)
+                            externallyDisabled: toolbarItemIsDisabled(item),
+                            actionArguments: {
+                                item.properties["includeFilteredRows"]?.boolValue == true
+                                    ? ["filteredRows": .array(filteredRows.map { .object($0.row) })] : [:]
+                            }
                         )
                     }
                 }
@@ -1338,9 +1363,9 @@ public struct TableRenderer: View {
         } == true
     }
 
-    private var visiblePageCSV: String {
+    private func visiblePageCSV(_ visibleRows: [IndexedTableRow]) -> String {
         let header = displayColumns.map { plannerCSVCell($0.displayLabel) }.joined(separator: ",")
-        let records = visibleSortedRows.map { indexed in
+        let records = visibleRows.map { indexed in
             displayColumns.map { column in
                 plannerCSVCell(displayValue(projectedValue(row: indexed.row, column: column), column: column))
             }.joined(separator: ",")
@@ -1735,7 +1760,7 @@ private struct TableToolbarActionButton: View {
 
     @State private var isVisible: Bool
 
-    init(item: ToolbarItemDef, runtime: ForgeRuntime?, context: ExecutionContext?, stateKey: String, externallyDisabled: Bool = false) {
+    init(item: ToolbarItemDef, runtime: ForgeRuntime?, context: ExecutionContext?, stateKey: String, externallyDisabled: Bool = false, actionArguments: @escaping () -> [String: JSONValue] = { [:] }) {
         self.item = item
         self.runtime = runtime
         self.context = context
@@ -1751,7 +1776,7 @@ private struct TableToolbarActionButton: View {
                     guard let runtime, !externallyDisabled else { return }
                     Task {
                         for execution in item.on where execution.event == "onClick" {
-                            _ = await runtime.execute(execution, context: context)
+                            _ = await runtime.execute(execution, context: context, args: arguments)
                         }
                     }
                 } label: {
@@ -1837,6 +1862,7 @@ private func tableToolbarBackground(_ item: ToolbarItemDef) -> Color {
     item.style["backgroundColor"]?.stringValue.flatMap(tableColor) ?? tableToolbarForeground(item).opacity(0.12)
 }
 
+    let actionArguments: () -> [String: JSONValue]
 private func tableToolbarBorder(_ item: ToolbarItemDef) -> Color {
     item.style["borderColor"]?.stringValue.flatMap(tableColor) ?? tableToolbarForeground(item).opacity(0.18)
 }
@@ -1846,6 +1872,7 @@ extension TableRenderer {
         targetContext: ForgeTargetContext?,
         horizontalSizeClass: UserInterfaceSizeClass?,
         containerKind: String? = nil,
+        self.actionArguments = actionArguments
         hasProvidedRows: Bool = false
     ) -> TablePresentationMode {
         if hasProvidedRows,
@@ -1854,6 +1881,7 @@ extension TableRenderer {
         }
         if let formFactor = targetContext?.formFactor.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !formFactor.isEmpty {
             if formFactor == "tablet" || formFactor == "desktop" {
+                    let arguments = actionArguments()
                 return .regularGrid
             }
             return .compactCards
@@ -2223,6 +2251,16 @@ func plannerTableDefaultSelectedIndexes(
 }
 
 func plannerTableRowsWithSelection(
+func tableTextMatchesOrderedWords(_ text: String, terms: [String]) -> Bool {
+    let normalized = text.uppercased()
+    var start = normalized.startIndex
+    for term in terms {
+        guard let range = normalized.range(of: term, options: .literal, range: start..<normalized.endIndex) else { return false }
+        start = range.upperBound
+    }
+    return true
+}
+
     rows: [[String: JSONValue]],
     selectedRowIndexes: Set<Int>,
     selectionField: String

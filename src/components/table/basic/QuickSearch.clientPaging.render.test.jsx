@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React,{act}from'react';
 import{createRoot}from'react-dom/client';
-import{expect,it,vi}from'vitest';
+import{afterEach,beforeEach,expect,it,vi}from'vitest';
 import WindowContent from'../../WindowContent.jsx';
 import{SettingProvider}from'../../../core/context/Setting.jsx';
 import{getWindowContext}from'../../../core/context/registry.js';
@@ -9,6 +9,68 @@ import{removeSignalsForKey}from'../../../core/store/signals.js';
 import{signal}from'@preact/signals-react';
 import QuickSearch,{updateQuickSearch}from'./QuickSearch.jsx';
 import'../../../packs/blueprint/index.jsx';
+
+beforeEach(() => {
+ vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+ vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+it('searches the loaded visible columns and provides all matching rows to an action without a new request', async () => {
+ const windowId = 'visible-column-quick-search';
+ const host = document.createElement('div');
+ document.body.append(host);
+ const root = createRoot(host);
+ const rows = [
+  {id: 101, name: 'Red and blue', note: 'ordinary'},
+  {id: 202, name: 'Other', note: 'Red before Blue'},
+  {id: 303, name: 'Blue', note: 'Red'},
+  {id: 404, name: 'Red', note: 'Blue'},
+ ];
+ const transport = vi.fn(async () => ({data: rows, meta: {cnt: rows.length, pageCnt: 1}}));
+ const metadata = {
+  dataSource: {rows: {id: 'rows', service: {uri: 'mcp://fixture/rows'}, uniqueKey: [{field: 'id'}],
+   selectors: {data: 'data', dataInfo: 'meta'}, filterMode: 'client', paginationMode: 'client', paging: {enabled: true, size: 1}}},
+  namespace: 'fixture',
+  actions: {code: `({capture: ({context, filteredRows}) => {
+   context.handlers.dataSource.setFormField({item: {dataField: 'captured'}, value: filteredRows.map(row => row.id)});
+  }})`},
+  view: {content: {id: 'items', dataSourceRef: 'rows', fetchData: true, table: {
+   selectionEnabled: false,
+   columns: [{id: 'name', name: 'Name'}, {id: 'note', name: 'Description'}],
+   toolbar: {items: [
+    {id: 'search', type: 'quickSearch', appearance: 'field', properties: {
+     field: 'Search', label: 'Search rows', searchVisibleColumns: true, alwaysSearchFields: ['id'],
+    }},
+    {id: 'capture', type: 'button', label: 'Capture rows', properties: {includeFilteredRows: true},
+     on: [{event: 'onClick', handler: 'fixture.capture'}]},
+   ]},
+  }}},
+ };
+ const settle = async callback => act(async () => { callback(); for (let index = 0; index < 40; index++) await Promise.resolve(); });
+ const visibleNames = () => [...host.querySelectorAll('td[data-col="name"]')].map(cell => cell.textContent.trim());
+ try {
+  await settle(() => root.render(<SettingProvider endpoints={{}} connectorConfig={{window: {service: {uri: '/window'}}}}
+   services={{dataConnectorTransport: transport}}><WindowContent window={{windowId, windowKey: 'fixture'}} selectedMetadata={metadata}/></SettingProvider>));
+  await vi.waitFor(async () => {
+   await settle(() => {});
+   expect(transport).toHaveBeenCalledTimes(1);
+  });
+  const context = getWindowContext(windowId).Context('rows');
+  expect(host.querySelector('input[placeholder="Search rows"]')).not.toBeNull();
+  await settle(() => updateQuickSearch(context, 'Search', 'red blue'));
+  expect(visibleNames()).toEqual(['Red and blue']);
+  await settle(() => [...host.querySelectorAll('button')].find(button => button.textContent.trim() === 'Capture rows').click());
+  expect(context.signals.form.peek().captured).toEqual([101, 202]);
+  await settle(() => updateQuickSearch(context, 'Search', '202'));
+  expect(visibleNames()).toEqual(['Other']);
+  expect(transport).toHaveBeenCalledTimes(1);
+ } finally {
+  await settle(() => root.unmount());
+  host.remove();
+  removeSignalsForKey(windowId);
+ }
+});
 
 it.each(['server','client'])('search and clear with %s filtering and client pagination retain the fetch decision',async filterMode=>{
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;

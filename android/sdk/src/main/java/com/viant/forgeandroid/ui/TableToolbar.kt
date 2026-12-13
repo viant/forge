@@ -92,7 +92,8 @@ fun TableToolbar(
     rows: List<Map<String, Any?>> = emptyList(),
     hiddenColumnKeys: Set<String> = emptySet(),
     onHiddenColumnKeysChange: (Set<String>) -> Unit = {},
-    hiddenItemIds: Set<String> = emptySet()
+    hiddenItemIds: Set<String> = emptySet(),
+    filteredRows: List<Map<String, Any?>> = emptyList()
 ) {
     val androidContext = LocalContext.current
     val items = toolbar.items.filterNot { it.id in hiddenItemIds || it.type == "pagination" || it.id == "pagination" }
@@ -114,7 +115,7 @@ fun TableToolbar(
     ) {
         val compact = maxWidth < 600.dp
         if (compactPresentation) {
-            ToolbarGroup(runtime, context, items, table, hiddenColumnKeys, onHiddenColumnKeysChange, spacing = itemSpacing, actionSize = itemSize, onBuiltInAction = builtInAction)
+            ToolbarGroup(runtime, context, items, table, hiddenColumnKeys, onHiddenColumnKeysChange, spacing = itemSpacing, actionSize = itemSize, onBuiltInAction = builtInAction, filteredRows = filteredRows)
         } else if (compact && center.isNotEmpty()) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -125,21 +126,21 @@ fun TableToolbar(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ToolbarGroup(runtime, context, left, table, hiddenColumnKeys, onHiddenColumnKeysChange, spacing = itemSpacing, actionSize = itemSize, onBuiltInAction = builtInAction)
-                    ToolbarGroup(runtime, context, right, table, hiddenColumnKeys, onHiddenColumnKeysChange, spacing = itemSpacing, actionSize = itemSize, onBuiltInAction = builtInAction)
+                    ToolbarGroup(runtime, context, left, table, hiddenColumnKeys, onHiddenColumnKeysChange, spacing = itemSpacing, actionSize = itemSize, onBuiltInAction = builtInAction, filteredRows = filteredRows)
+                    ToolbarGroup(runtime, context, right, table, hiddenColumnKeys, onHiddenColumnKeysChange, spacing = itemSpacing, actionSize = itemSize, onBuiltInAction = builtInAction, filteredRows = filteredRows)
                 }
-                ToolbarGroup(runtime, context, center, table, hiddenColumnKeys, onHiddenColumnKeysChange, Modifier.fillMaxWidth(), itemSpacing, itemSize, builtInAction)
+                ToolbarGroup(runtime, context, center, table, hiddenColumnKeys, onHiddenColumnKeysChange, Modifier.fillMaxWidth(), itemSpacing, itemSize, builtInAction, filteredRows)
             }
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ToolbarGroup(runtime, context, left, table, hiddenColumnKeys, onHiddenColumnKeysChange, spacing = itemSpacing, actionSize = itemSize, onBuiltInAction = builtInAction)
+                ToolbarGroup(runtime, context, left, table, hiddenColumnKeys, onHiddenColumnKeysChange, spacing = itemSpacing, actionSize = itemSize, onBuiltInAction = builtInAction, filteredRows = filteredRows)
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    ToolbarGroup(runtime, context, center, table, hiddenColumnKeys, onHiddenColumnKeysChange, spacing = itemSpacing, actionSize = itemSize, onBuiltInAction = builtInAction)
+                    ToolbarGroup(runtime, context, center, table, hiddenColumnKeys, onHiddenColumnKeysChange, spacing = itemSpacing, actionSize = itemSize, onBuiltInAction = builtInAction, filteredRows = filteredRows)
                 }
-                ToolbarGroup(runtime, context, right, table, hiddenColumnKeys, onHiddenColumnKeysChange, spacing = itemSpacing, actionSize = itemSize, onBuiltInAction = builtInAction)
+                ToolbarGroup(runtime, context, right, table, hiddenColumnKeys, onHiddenColumnKeysChange, spacing = itemSpacing, actionSize = itemSize, onBuiltInAction = builtInAction, filteredRows = filteredRows)
             }
         }
     }
@@ -243,7 +244,8 @@ private fun ToolbarGroup(
     modifier: Modifier = Modifier,
     spacing: Dp = 6.dp,
     actionSize: Dp? = null,
-    onBuiltInAction: (ToolbarItemDef) -> Unit = {}
+    onBuiltInAction: (ToolbarItemDef) -> Unit = {},
+    filteredRows: List<Map<String, Any?>> = emptyList()
 ) {
     val compactPresentation = LocalForgePresentationDensity.current == ForgePresentationDensity.Compact
     val selection by context.selection.flow.collectAsState(initial = SelectionState())
@@ -287,7 +289,7 @@ private fun ToolbarGroup(
                     item.id.equals("filterList", true) -> ToolbarFilterControl(item, context, itemDisabled(item))
                     item.type.equals("tableExport", true) && table == null -> Unit
                     item.hasMenuItems -> ToolbarActionMenu(runtime, context, item, windowForm, actionSize, ::itemVisible, ::itemDisabled)
-                    toolbarItemIsAction(item) -> ToolbarAction(runtime, context, item, actionSize, itemDisabled(item)) { onBuiltInAction(item) }
+                    toolbarItemIsAction(item) -> ToolbarAction(runtime, context, item, actionSize, itemDisabled(item), filteredRows = filteredRows) { onBuiltInAction(item) }
                 }
             }
         }
@@ -305,7 +307,7 @@ private fun ToolbarGroup(
                     item.id.equals("filterList", true) -> ToolbarFilterControl(item, context, itemDisabled(item))
                     item.type.equals("tableExport", true) && table == null -> Unit
                     item.hasMenuItems -> ToolbarActionMenu(runtime, context, item, windowForm, actionSize, ::itemVisible, ::itemDisabled)
-                    toolbarItemIsAction(item) -> ToolbarAction(runtime, context, item, actionSize, itemDisabled(item)) { onBuiltInAction(item) }
+                    toolbarItemIsAction(item) -> ToolbarAction(runtime, context, item, actionSize, itemDisabled(item), filteredRows = filteredRows) { onBuiltInAction(item) }
                 }
             }
         }
@@ -547,6 +549,7 @@ private fun ToolbarAction(
     sizeOverride: Dp?,
     externallyDisabled: Boolean,
     openMenu: (() -> Unit)? = null,
+    filteredRows: List<Map<String, Any?>> = emptyList(),
     onBuiltInAction: () -> Unit = {}
 ) {
     val selection by context.selection.flow.collectAsState(initial = SelectionState())
@@ -597,7 +600,10 @@ private fun ToolbarAction(
         } else if (executions.isEmpty()) {
             onBuiltInAction()
         } else {
-            executions.forEach { execution -> runtime.execute(execution, context, toolbarEventArgs(item)) }
+            val eventArgs = toolbarEventArgs(item).let { args ->
+                if (item.properties["includeFilteredRows"] == JsonPrimitive(true)) args + ("filteredRows" to filteredRows) else args
+            }
+            executions.forEach { execution -> runtime.execute(execution, context, eventArgs) }
         }
     }
     val description = item.ariaLabel ?: item.tooltip ?: item.label ?: item.id ?: "Action"
@@ -712,7 +718,13 @@ internal suspend fun commitToolbarQuickSearch(
         val filter = context.peekFilter()
         val next = filter.toMutableMap()
         if (value.isBlank()) next.remove(field) else next[field] = value
-        if (next != filter) setToolbarFilter(context, next)
+        if (next != filter) {
+            if (context.dataSource.filterMode.equals("client", true) && item.properties["searchVisibleColumns"] == JsonPrimitive(true)) {
+                context.setFilter(next, resetPage = true, fetch = false)
+            } else {
+                setToolbarFilter(context, next)
+            }
+        }
     }
 }
 
