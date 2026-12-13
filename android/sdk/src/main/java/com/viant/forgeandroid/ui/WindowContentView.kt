@@ -298,7 +298,7 @@ private fun splitFractions(count: Int): List<Float> {
     return List(count) { even }
 }
 
-private fun containerOwnsScrollSpace(container: com.viant.forgeandroid.runtime.ContainerDef): Boolean {
+internal fun containerOwnsScrollSpace(container: com.viant.forgeandroid.runtime.ContainerDef): Boolean {
     val mode = (container.scrollMode ?: "").trim().lowercase()
     if (mode == "self" || mode == "content") {
         return true
