@@ -38,3 +38,43 @@ it('fails closed for missing references, isolates other forms and preserves lega
  await settle(()=>{f.form.value={title:'a',count:99,enabled:false}});expect(saves()[1].disabled).toBe(false);expect(g.form.peek().count).toBe(0);
  await settle(()=>root.render(editor(f,{validation:undefined})));expect(saves()[0].disabled).toBe(false);expect(f.writes).toHaveLength(0);
 });
+
+it('uses shared review controls only for a dirty draft and preserves validation and submit authority', async () => {
+    const original = {title: 'ok', count: 0, enabled: false, writable: true};
+    const f = fixture('review', original);
+    const status = f.context.signals.formStatus;
+    f.context.handlers.dataSource.peekFormData = () => f.form.peek();
+    status.value = {dirty: false, version: 1};
+    f.context.handlers.dataSource.resetFormDirty = () => {status.value = {dirty: false, version: 2};};
+    const container = {
+        id: 'review-editor', appearance: 'edit-review',
+        draftForm: {
+            submit: {dataSourceRef: 'writer'},
+            submitWhen: {source: 'form', field: 'writable', equals: true},
+            validation: {schemaRef: 'draft'},
+        },
+    };
+    const button = name => [...host.querySelectorAll('button')].find(entry => entry.textContent === name);
+    await settle(() => root.render(<DraftForm container={container} context={f.context}><input aria-label="Record title"/></DraftForm>));
+    expect(host.querySelector('[data-forge-component="table-edit-review"]')).toBeNull();
+    expect(button('Save')).toBeUndefined();
+    expect(button('Reset')).toBeUndefined();
+
+    await settle(() => {
+        f.form.value = {...original, title: 'too long'};
+        status.value = {dirty: true, version: 1};
+    });
+    expect(button('Apply changes').disabled).toBe(true);
+    expect(button('Revert all').disabled).toBe(false);
+    expect(host.querySelector('[data-forge-part="validation-message"]').textContent).toMatch(/title/);
+    await settle(() => button('Apply changes').click());
+    expect(f.writes).toHaveLength(0);
+
+    await settle(() => {f.form.value = {...original, title: 'a', writable: false};});
+    expect(button('Apply changes')).toBeUndefined();
+    expect(button('Revert all').disabled).toBe(false);
+    await settle(() => button('Revert all').click());
+    expect(f.form.peek()).toEqual(original);
+    expect(host.querySelector('[data-forge-component="table-edit-review"]')).toBeNull();
+    expect(f.writes).toHaveLength(0);
+});

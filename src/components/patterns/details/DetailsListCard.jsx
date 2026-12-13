@@ -1,14 +1,17 @@
 import React, {useId} from 'react';
 import {Tab, TabPanel, Tabs} from '@blueprintjs/core';
 import BasicTable from '../../table/Basic.jsx';
+import {hasContainerClass} from '../../containerClasses.js';
 import {DetailsCardTitle, DetailsSegmentedTabs} from './DetailsPagePattern.jsx';
 
 export function DetailsListCard({title, controls, children, overview = false, className}) {
     const headingId = useId();
+    const settingsSection = hasContainerClass({className}, 'forge-details-editor-section');
+    const heading = title && <DetailsCardTitle id={headingId} typeRole={settingsSection ? 'section' : 'heading'}>{title}</DetailsCardTitle>;
     return <section className={['forge-details-card', overview && 'forge-details-orders', className].filter(Boolean).join(' ')}
         aria-labelledby={title && headingId}>
-        {(title || controls) && <header className="forge-details-card-heading">
-            {title && <DetailsCardTitle id={headingId}>{title}</DetailsCardTitle>}
+        {settingsSection && !controls ? heading : (title || controls) && <header className="forge-details-card-heading">
+            {heading}
             {controls}
         </header>}
         {children}

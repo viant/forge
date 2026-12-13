@@ -3,6 +3,7 @@ import {Tab, Tabs} from '@blueprintjs/core';
 import SectionTabRail from '../../SectionTabRail.jsx';
 import Typography from '../../Typography.jsx';
 import {DetailsPageHeader} from './DetailsPageHeader.jsx';
+import '../recordPageInsets.css';
 import './detailsPage.css';
 
 export function DetailsPagePattern({header, children, className = '', ...attributes}) {
@@ -36,8 +37,8 @@ export function DetailsSections({items, active, onChange, label, notification, c
     </>;
 }
 
-export function DetailsCardTitle({children, id}) {
-    return <Typography as="h3" typeRole="heading" id={id}>{children}</Typography>;
+export function DetailsCardTitle({children, id, typeRole = 'heading'}) {
+    return <Typography as="h3" typeRole={typeRole} id={id}>{children}</Typography>;
 }
 
 export function DetailsSegmentedTabs({id, label, value, options, onChange}) {

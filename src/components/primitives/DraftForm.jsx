@@ -5,17 +5,22 @@ import React from 'react';
 import {createPortal} from 'react-dom';
 import {Button} from '@blueprintjs/core';
 import ForgeButton from '../Button.jsx';
+import TableEditReview from '../TableEditReview.jsx';
 import {useInlineDrawerEditor} from '../table/TableActionDrawer.jsx';
 import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
 import MutationCommand, {useMutationCommandState} from './MutationCommand.jsx';
+import {resetMutationCommandState} from './primitiveMutation.js';
 import {usePredicateSignals} from './usePredicateSignals.js';
 import {useDraftLifecycle} from './useDraftLifecycle.js';
-import {draftSnapshot, resetDraft, validateDraft, retainedDraftBaseline, retainDraftBaseline} from './draftFormModel.js';
+import {draftChangeCount, draftSnapshot, resetDraft, validateDraft, retainedDraftBaseline, retainDraftBaseline} from './draftFormModel.js';
 
 export default function DraftForm({container, context, children}) {
   const spec = container.draftForm || {};
   const operationRoot = React.useRef(null);
   const inlineDrawer = useInlineDrawerEditor();
+  const editReview = !inlineDrawer && container.appearance === 'edit-review';
+  const actionLabel = inlineDrawer ? 'Apply' : editReview ? 'Apply changes' : spec.saveLabel || spec.submit?.label || 'Save';
+  const resetLabel = editReview ? 'Revert all' : spec.resetLabel || 'Reset';
   const ref = spec.dataSourceRef || container.dataSourceRef;
   const dataContext = !ref || context.identity?.dataSourceRef === ref ? context : context.Context?.(ref) || context;
   usePredicateSignals(dataContext, [spec.dirtyWhen, spec.validWhen, spec.submitWhen]);
@@ -27,7 +32,7 @@ export default function DraftForm({container, context, children}) {
   const [baseline, setBaseline] = React.useState(() => retainedDraftBaseline(baselineOwner,snapshot));
   const acceptedBaseline = React.useRef({owner: baselineOwner, version: undefined});
   const [confirmReset, setConfirmReset] = React.useState(false);
-  const command = {...spec.submit, synchronizeForm: true, commandId: spec.submit?.commandId || `${container.id || 'draft'}:submit`, label: inlineDrawer ? 'Apply' : spec.saveLabel || spec.submit?.label || 'Save'};
+  const command = {...spec.submit, synchronizeForm: true, commandId: spec.submit?.commandId || `${container.id || 'draft'}:submit`, label: actionLabel};
   const commandState = useMutationCommandState(dataContext, command);
   const busy = commandState.guarded === true;
   React.useEffect(() => {
@@ -43,8 +48,19 @@ export default function DraftForm({container, context, children}) {
   const dirty = spec.dirtyWhen ? evaluatePlainVisibleWhen(spec.dirtyWhen, dataContext) : typeof formStatus.dirty === 'boolean' ? formStatus.dirty : snapshot !== baseline;
   const validationMessage = validateDraft(spec, dataContext, form);
   const valid = !validationMessage && (!spec.validWhen || evaluatePlainVisibleWhen(spec.validWhen, dataContext));
+  const canSubmit = Boolean(spec.submit && (!spec.submitWhen || evaluatePlainVisibleWhen(spec.submitWhen, dataContext)));
+  const reviewPhase = commandState.phase === 'succeeded' && !dirty && !commandState.warnings?.length
+    ? 'succeeded' : ['pending', 'synchronizing'].includes(commandState.phase) ? 'pending' : 'idle';
+  const changeCount = editReview && dirty ? draftChangeCount(form, retainedDraftBaseline(baselineOwner, baseline)) : 0;
+  React.useEffect(() => {
+    if (editReview && dirty && commandState.phase === 'succeeded' && !commandState.warnings?.length) {
+      // A new edit starts a fresh review cycle and dismisses the previous success.
+      resetMutationCommandState(dataContext, command);
+    }
+  }, [editReview, dirty, commandState, dataContext, command]);
   const reset = () => {
     if (!resetDraft(dataContext, retainedDraftBaseline(baselineOwner, baseline), busy)) return;
+    if (editReview) resetMutationCommandState(dataContext, command);
     if (spec.onReset && typeof dataContext?.lookupHandler === 'function') {
       const handler = dataContext.lookupHandler(spec.onReset);
       if (typeof handler === 'function') handler({context: dataContext, values: JSON.parse(retainedDraftBaseline(baselineOwner, baseline))});
@@ -53,14 +69,17 @@ export default function DraftForm({container, context, children}) {
   const resetControlId=`${container.id || 'draft'}:reset`;
   const operationMeta={windowId:context?.identity?.windowId,dataSourceRef:dataContext?.identity?.dataSourceRef,controlId:resetControlId};
   const requestReset=()=>spec.confirmDiscard?setConfirmReset(true):reset();
-  useRegisteredControlActions(operationMeta,()=>({visible:!inlineDrawer&&isLiveControlVisible(operationRoot.current),disabled:!dirty||busy,readOnly:false,actions:{click:requestReset}}),`${dirty}:${busy}`);
+  useRegisteredControlActions(operationMeta,()=>({visible:!inlineDrawer&&(!editReview||dirty)&&isLiveControlVisible(operationRoot.current),disabled:!dirty||busy,readOnly:false,actions:{click:requestReset}}),`${dirty}:${busy}`);
   useRegisteredControlActions({...operationMeta,controlId:`${resetControlId}:confirm`},()=>({visible:confirmReset&&isLiveControlVisible(operationRoot.current),disabled:!confirmReset||busy,readOnly:false,actions:{click:()=>{setConfirmReset(false);reset();}}}),`${confirmReset}:${busy}`);
   useRegisteredControlActions({...operationMeta,controlId:`${resetControlId}:cancel`},()=>({visible:confirmReset&&isLiveControlVisible(operationRoot.current),disabled:!confirmReset,readOnly:false,actions:{click:()=>setConfirmReset(false)}}),`${confirmReset}`);
   useRegisteredControlActions({...operationMeta,controlId:`${container.id || 'draft'}:retry`},()=>({visible:lifecycle.status==='failed'&&isLiveControlVisible(operationRoot.current),disabled:lifecycle.status!=='failed'||busy,readOnly:false,actions:{click:lifecycle.retry}}),`${lifecycle.status}:${busy}`);
-  const submit = spec.submit && (!spec.submitWhen || evaluatePlainVisibleWhen(spec.submitWhen, dataContext)) ? <MutationCommand command={command} context={dataContext} extras={{data: form}} disabled={!dirty || !valid || !lifecycle.ready}
+  const renderReview = ({invoke, disabled} = {}) => <TableEditReview label="Review form changes"
+    changeCount={changeCount} phase={reviewPhase} onRevert={requestReset} revertDisabled={busy}
+    onApply={invoke} applyDisabled={disabled} hideApply={!canSubmit}/>;
+  const submit = canSubmit ? <MutationCommand command={command} context={dataContext} extras={{data: form}} disabled={!dirty || !valid || !lifecycle.ready}
       dialogId={inlineDrawer?.dialogId} closeOnSuccess={inlineDrawer?.closeOnSuccess}
       renderTrigger={inlineDrawer ? ({invoke, disabled, pending}) => <ForgeButton variant="primary"
-        disabled={disabled} loading={pending} onClick={invoke}>Apply</ForgeButton> : undefined}
+        disabled={disabled} loading={pending} onClick={invoke}>Apply</ForgeButton> : editReview ? renderReview : undefined}
       onSettled={({status, warnings = []}) => {
         if (status !== 'succeeded' || warnings.length) return;
         // A child editor is locked for the full command, including synchronization.
@@ -72,11 +91,11 @@ export default function DraftForm({container, context, children}) {
         }
       }}/>: null;
   const body = children ? <fieldset className="forge-draft-form__fields" data-forge-part="draft-fields" disabled={busy}>{children}</fieldset> : null;
-  return <div ref={operationRoot} className={`forge-draft-form${inlineDrawer || children ? ' forge-draft-form--editor' : ''}`} data-forge-primitive="draftForm" aria-busy={busy || undefined}>
-    {inlineDrawer ? inlineDrawer.footerTarget && createPortal(submit,inlineDrawer.footerTarget) :
-    <div className="forge-draft-form__actions" data-forge-part="draft-actions">
+  return <div ref={operationRoot} className={`forge-draft-form${inlineDrawer || editReview || children ? ' forge-draft-form--editor' : ''}`} data-forge-primitive="draftForm" aria-busy={busy || undefined}>
+    {inlineDrawer && inlineDrawer.footerTarget && createPortal(submit,inlineDrawer.footerTarget)}
+    {!inlineDrawer && !editReview && <div className="forge-draft-form__actions" data-forge-part="draft-actions">
       {submit}
-      <Button data-forge-part="button" disabled={!dirty || busy} onClick={requestReset}>{spec.resetLabel || 'Reset'}</Button>
+      <Button data-forge-part="button" disabled={!dirty || busy} onClick={requestReset}>{resetLabel}</Button>
       <span className="forge-draft-form__status" aria-live="polite">{dirty ? 'Unsaved changes' : 'No unsaved changes'}</span>
       {dirty && validationMessage ? <span data-forge-part="validation-message" role="status">{validationMessage}</span> : null}
     </div>}
@@ -85,6 +104,10 @@ export default function DraftForm({container, context, children}) {
     {spec.lifecycle && lifecycle.status === 'loading' ? <span role="status">Loading defaults…</span> : null}
     {spec.lifecycle && lifecycle.status === 'failed' ? <div role="alert">{lifecycle.error}<ForgeButton variant="ghost" disabled={busy} onClick={lifecycle.retry}>Try again</ForgeButton></div> : null}
     {body}
-    <Alert isOpen={confirmReset} intent="warning" confirmButtonText={spec.resetLabel || 'Reset'} cancelButtonText="Cancel" onCancel={() => setConfirmReset(false)} onConfirm={() => { setConfirmReset(false); reset(); }}>{spec.confirmDiscard}</Alert>
+    {editReview && dirty && validationMessage && <span data-forge-part="validation-message" role="status">{validationMessage}</span>}
+    {editReview && <div className="forge-draft-form__review" data-review-phase={reviewPhase}>
+      {canSubmit ? submit : renderReview()}
+    </div>}
+    <Alert isOpen={confirmReset} intent="warning" confirmButtonText={resetLabel} cancelButtonText="Cancel" onCancel={() => setConfirmReset(false)} onConfirm={() => { setConfirmReset(false); reset(); }}>{spec.confirmDiscard}</Alert>
   </div>;
 }

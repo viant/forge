@@ -11,6 +11,19 @@ import {DetailsSummarySurface} from './DetailsSummaryCard.jsx';
 const breadcrumbsRole = 'details-breadcrumbs';
 const periodRole = 'details-period';
 
+function breadcrumbContainer(region) {
+    const items = region.items?.map((item, index, entries) => {
+        if (index === 0 && item.type === 'button' && item.hideLabel) {
+            return {...item, properties: {variant: item.variant ?? 'ghost', size: 'compact', ...item.properties}};
+        }
+        if (index === entries.length - 1 && item.type === 'label') {
+            return {...item, properties: {'aria-current': 'page', ...item.properties}};
+        }
+        return item;
+    });
+    return {...region, role: undefined, items};
+}
+
 function DetailsRegion({region, context, isActive, dataSourceFetchMode, dataSourceRef}) {
     useSignals();
     const reference = region.dataSourceRef || dataSourceRef;
@@ -18,12 +31,16 @@ function DetailsRegion({region, context, isActive, dataSourceFetchMode, dataSour
         ? resolveChildContext(context, reference) : context;
     trackContainerVisibility(region, regionContext);
     const visible = !isDataSourceBindingContainer(region) && isContainerVisible(region, regionContext);
-    const isHeaderSlot = region.role === breadcrumbsRole || region.role === periodRole;
-    return <div className="forge-details-authored-region" hidden={!visible}>
-        <ScopedChildContainer container={isHeaderSlot ? {...region, role: undefined} : region}
+    const child = region.role === breadcrumbsRole ? breadcrumbContainer(region)
+        : region.role === periodRole ? {...region, role: undefined} : region;
+    const Region = region.role === breadcrumbsRole ? 'nav' : 'div';
+    return <Region className={region.role === breadcrumbsRole
+        ? 'forge-details-authored-breadcrumbs' : 'forge-details-authored-region'}
+        aria-label={region.role === breadcrumbsRole ? 'Breadcrumbs' : undefined} hidden={!visible}>
+        <ScopedChildContainer container={child}
             context={context} dataSourceRef={reference} isActive={isActive}
             dataSourceFetchMode={dataSourceFetchMode} sizingMode={region.sizingMode || 'content'}/>
-    </div>;
+    </Region>;
 }
 
 function renderRegion(region, scope) {

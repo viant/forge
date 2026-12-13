@@ -18,9 +18,12 @@ import './tableEditReview.css';
  * @param {boolean} [props.applyDisabled] Producer-owned apply availability.
  * @param {string} [props.validationMessage] Existing validation guidance.
  * @param {string} [props.failureMessage] Formatted save failure.
+ * @param {string} [props.label] Accessible label for a non-table review region.
+ * @param {boolean} [props.hideApply] The producer does not offer apply in this context.
  */
 export default function TableEditReview({changeCount, onRevert, onApply, phase = 'idle',
-    revertDisabled = false, applyDisabled = false, validationMessage, successTarget, failureMessage}) {
+    revertDisabled = false, applyDisabled = false, validationMessage, successTarget, failureMessage,
+    label = 'Review table changes', hideApply = false}) {
     const messageId = useId();
     const [feedbackDismissed, setFeedbackDismissed] = useState(false);
     const applying = phase === 'pending';
@@ -37,7 +40,7 @@ export default function TableEditReview({changeCount, onRevert, onApply, phase =
     }, [phase, settled]);
     if (!feedback && (settled || !changeCount)) return null;
     const review = <div className="forge-table-edit-review" data-forge-component="table-edit-review"
-        data-edit-phase={displayedPhase} role="region" aria-label="Review table changes">
+        data-edit-phase={displayedPhase} role="region" aria-label={label}>
         {!settled && <>
             <span className="forge-table-edit-review__status" {...typographyProps('body')}
                 role="status" aria-live="polite">
@@ -48,8 +51,8 @@ export default function TableEditReview({changeCount, onRevert, onApply, phase =
             </span>
             <Button variant="ghost" disabled={applying || revertDisabled}
                 onClick={onRevert}>Revert all</Button>
-            <Button variant="primary" loading={applying} disabled={applyDisabled}
-                onClick={onApply} aria-describedby={validationMessage ? messageId : undefined}>Apply changes</Button>
+            {!hideApply && <Button variant="primary" loading={applying} disabled={applyDisabled}
+                onClick={onApply} aria-describedby={validationMessage ? messageId : undefined}>Apply changes</Button>}
         </>}
         {feedbackVisible && <span className={`forge-table-edit-review__feedback forge-table-edit-review__feedback--${phase}`}
             {...typographyProps('body')} aria-hidden="true">

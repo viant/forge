@@ -21,6 +21,8 @@ import DisabledActionShell from './DisabledActionShell.jsx';
 import ForgeButton from './Button.jsx';
 import Icon from './Icon.jsx';
 import FullScreenPattern from './patterns/FullScreenPattern.jsx';
+import {DetailsSettingsDrawerBody} from './patterns/details/DetailsSettingsEditDrawer.jsx';
+import {hasContainerClass} from './containerClasses.js';
 import {InlineDrawerFooterTarget, TableActionDrawerEditor, useTableActionDrawer} from './table/TableActionDrawer.jsx';
 import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter, listPageDrawerSizes} from './table/ListPageDrawer.jsx';
 import {fullScreenFormErrors, fullScreenSectionErrorCount, withFullScreenErrors} from './fullScreenFormValidation.js';
@@ -699,14 +701,13 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     })) : [];
 
     if (useDrawer) {
+        const settingsDrawer = !inlineDrawer && hasContainerClass({className: bodyClassName}, 'forge-details-drawer-body');
+        const fields = <>{sourceMounts}{quickSearch}{renderContent(content)}</>;
         const drawerContent = <>
-            <ListPageDrawerBody>
-                <div className={`forge-drawer-scroll ${inlineDrawer ? focusClassName : ''}`.trimEnd()}>
-                    {sourceMounts}
-                    {quickSearch}
-                    {renderContent(content)}
-                </div>
-            </ListPageDrawerBody>
+            {settingsDrawer ? <DetailsSettingsDrawerBody>{fields}</DetailsSettingsDrawerBody> :
+                <ListPageDrawerBody>
+                    <div className={`forge-drawer-scroll ${inlineDrawer ? focusClassName : ''}`.trimEnd()}>{fields}</div>
+                </ListPageDrawerBody>}
             <ListPageDrawerFooter actions={inlineDrawer ? <>{footer}<InlineDrawerFooterTarget/></> : footer}/>
         </>;
         if (inlineDrawer) return <TableActionDrawerEditor close={handleClose} closeDisabled={closeDisabled} dialogId={dialog.id}>
@@ -716,7 +717,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
             isCloseButtonShown={!closeDisabled} canEscapeKeyClose={!closeDisabled} canOutsideClickClose={!closeDisabled}
             size={Object.hasOwn(listPageDrawerSizes, dialog.properties?.drawerSize)
                 ? listPageDrawerSizes[dialog.properties.drawerSize] : listPageDrawerSizes.compact}
-            className={focusClassName} portalClassName={dialog.properties?.portalClassName}>
+            className={settingsDrawer ? `${focusClassName} forge-details-drawer` : focusClassName} portalClassName={dialog.properties?.portalClassName}>
             {drawerContent}
         </ListPageDrawer>;
     }

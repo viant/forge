@@ -1,0 +1,14 @@
+/* List and Details use the same outer inset. Embedded lists own their override. */
+.forge-list-page,
+.forge-details-page {
+    box-sizing: border-box;
+    padding: calc(var(--forge-spacing-4, 16px) * 2);
+    padding-block-end: var(--forge-spacing-4, 16px);
+}
+
+@media (max-width: 600px) {
+    .forge-list-page,
+    .forge-details-page {
+        padding: var(--forge-spacing-4, 16px);
+    }
+}
