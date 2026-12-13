@@ -305,6 +305,8 @@ class DataSourceRuntime(
                 recordsConfirmed = rows != null || (cause != null && !receivedResponse)))
             return false
         }
+        fun canPublishSuccess() = admitEffects() &&
+            (requestedInput.preparedDispatchId != null || live.input.peek() === requestedInput)
         if (!admitEffects()) return
         var checkedRefreshInputs: Map<String, Any?>? = null
         if (refreshOwner != null && requestedInput.checkRefreshDependencies &&
@@ -362,11 +364,13 @@ class DataSourceRuntime(
                 currentCoroutineContext().ensureActive()
                 if (!admitEffects()) return
                 ctx.metrics.set(loaderResult.metrics)
-                trigger(ctx, "onFetch", mapOf("collection" to data), currentPath)
-                trigger(ctx, "onSuccess", mapOf("collection" to data), currentPath)
-                if (!admitEffects()) return
-                finishFetch(ctx, rows = data, metrics = loaderResult.metrics, invocationEvidence = evidence)
-                if (parentRead != null && data == modeled) settleParentRead(live, parentRead, data, loaderResult.admittedParentInputs, fromLoader = true)
+                val result = mapOf("collection" to data)
+                trigger(ctx, "onFetch", result, currentPath)
+                publishSuccessfulFetch(ctx, result, currentPath, current = ::canPublishSuccess) {
+                    finishFetch(ctx, rows = data, metrics = loaderResult.metrics, invocationEvidence = evidence)
+                    if (parentRead != null && data == modeled)
+                        settleParentRead(live, parentRead, data, loaderResult.admittedParentInputs, fromLoader = true)
+                }
                 return
             }
 
@@ -410,20 +414,18 @@ class DataSourceRuntime(
             }
             currentCoroutineContext().ensureActive()
             if (!admitEffects()) return
-            if (dataInfo.isNotEmpty()) {
-                ctx.metrics.set(dataInfo)
-            } else {
-                ctx.metrics.set(extractPagingMetrics(response, ctx.dataSource))
-            }
-            trigger(ctx, "onFetch", mapOf("collection" to data, "response" to response), currentPath)
-            trigger(ctx, "onSuccess", mapOf("collection" to data, "response" to response), currentPath)
-            if (!admitEffects()) return
+            val metrics = dataInfo.ifEmpty { extractPagingMetrics(response, ctx.dataSource) }
+            ctx.metrics.set(metrics)
+            val result = mapOf("collection" to data, "response" to response)
+            trigger(ctx, "onFetch", result, currentPath)
             // The datasource still exposes object rows. A correlated command receipt may also contain JSON scalars.
             val invocationRows = if (requireRecords && rawRows is List<*> && rawRows.any { it !is Map<*, *> }) rawRows else data
-            finishFetch(ctx, rows = invocationRows, metrics = if (dataInfo.isNotEmpty()) dataInfo else extractPagingMetrics(response, ctx.dataSource),
-                recordsConfirmed = rawRows is List<*>, invocationEvidence = evidence)
-            if (parentRead != null && rawRows is List<*> && rawRows.size == 1 && rawRows[0] is Map<*, *> && data == modeled)
-                settleParentRead(live, parentRead, data, admittedInputs, fromLoader = false)
+            publishSuccessfulFetch(ctx, result, currentPath, current = ::canPublishSuccess) {
+                finishFetch(ctx, rows = invocationRows, metrics = metrics,
+                    recordsConfirmed = rawRows is List<*>, invocationEvidence = evidence)
+                if (parentRead != null && rawRows is List<*> && rawRows.size == 1 && rawRows[0] is Map<*, *> && data == modeled)
+                    settleParentRead(live, parentRead, data, admittedInputs, fromLoader = false)
+            }
         } catch (e: CancellationException) {
             failPrepared(ctx, "The prepared report query was cancelled.")
             throw e
@@ -451,6 +453,22 @@ class DataSourceRuntime(
 
     private fun failPrepared(ctx: DataSourceContext, message: String) {
         ctx.input.peek().preparedDispatchId?.let { preparedCompletions[it]?.result?.completeExceptionally(IllegalStateException(message)) }
+    }
+
+    private suspend fun publishSuccessfulFetch(
+        source: DataSourceContext,
+        result: Map<String, Any?>,
+        path: List<String>,
+        current: () -> Boolean,
+        finish: () -> Unit,
+    ) {
+        val prepared = source.input.peek().preparedDispatchId != null
+        if (!current()) return
+        // A dependent read started by an ordinary success hook sees the settled parent.
+        if (!prepared) finish()
+        trigger(source, "onSuccess", result, path)
+        // Command callers receive the physical receipt after the lifecycle effects.
+        if (prepared && current()) finish()
     }
 
     private fun finishFetch(ctx: DataSourceContext, error: String? = null, rows: List<*> = emptyList<Any?>(), metrics: Map<String, Any?> = emptyMap(), cause: Throwable? = null, recordsConfirmed: Boolean = true, invocationEvidence: JsonArray? = null) {

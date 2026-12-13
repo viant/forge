@@ -48,7 +48,8 @@ class DataSourceHookRuntimeTest {
         source.setInputParameters(mapOf("Id" to 7))
         source.fetchCollection()
 
-        withTimeout(5_000) { source.control.flow.first { it.resolved } }
+        withTimeout(5_000) { source.form.flow.first { it["ready"] == true } }
+        assertTrue(source.control.peek().resolved)
         assertEquals(listOf(false, true), source.collection.peek().map { it["scoped"] })
         assertEquals(listOf(7), source.selection.peek().selection.map { (it["id"] as Number).toInt() })
         assertEquals(true, source.peekForm()["ready"])
@@ -208,7 +209,7 @@ class DataSourceHookRuntimeTest {
             """
             {
               "namespace":"Test",
-              "actions":{"code":"({load: ({context}) => {const target=context.Context('labels'); target.handlers.dataSource.setInputParameters({Id:7}); target.handlers.dataSource.fetchCollection();}, apply: ({context,collection}) => {const source=context.Context('source'); source.signals.form.value={summary:collection[0].label}; source.handlers.dataSource.fetchCollection();}})"},
+              "actions":{"code":"({load: ({context}) => {const control=context.signals.control.peek(); if (!control.loaded || control.loading) return; const target=context.Context('labels'); target.handlers.dataSource.setInputParameters({Id:7}); target.handlers.dataSource.fetchCollection();}, apply: ({context,collection}) => {const source=context.Context('source'); if (!source.signals.control.peek().loaded || !context.signals.control.peek().loaded) return; source.signals.form.value={summary:collection[0].label}; source.handlers.dataSource.fetchCollection();}})"},
               "dataSource":{
                 "source":{"on":[{"event":"onSuccess","handler":"Test.load"}]},
                 "labels":{"on":[{"event":"onSuccess","handler":"Test.apply"}]}
