@@ -569,7 +569,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
             return;
         }
         const selectionMode = selectionModeOverride || String(dsCtx?.dataSource?.selectionMode || "").trim().toLowerCase() || "single";
-        if (selectionMode === "multi") {
+        if (selectionMode === "multi" || selectionMode === "none") {
             return;
         }
         const collection = Array.isArray(dsCtx.signals.collection.value) ? dsCtx.signals.collection.value : [];

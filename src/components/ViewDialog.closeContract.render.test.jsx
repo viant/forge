@@ -9,6 +9,41 @@ import {getWindowContext} from '../core/context/registry.js';
 import {removeSignalsForKey} from '../core/store/signals.js';
 import '../packs/blueprint/index.jsx';
 
+it.each(['none', 'single'])('honors %s selection when a dialog receives one row', async selectionMode => {
+ const windowId = 'dialog-one-row-' + selectionMode;
+ const host = document.body.appendChild(document.createElement('div'));
+ const root = createRoot(host);
+ const metadata = {
+  namespace: 'fixture',
+  dataSource: {draft: {id:'draft', cardinality:'collection', selectionMode, autoFetch:false, autoSelect:false, backend:{kind:'inline', rows:[]}}},
+  view: {content:{id:'root', dataSourceRef:'draft', fetchData:false}},
+  dialogs: [{id:'edit', title:'Edit draft', dataSourceRef:'draft', fetchOnOpen:false,
+   content:{id:'fields', fetchData:false, items:[{id:'label', type:'label', value:'Choices'}]},
+   actions:[{id:'cancel', label:'Cancel', close:true}]}],
+ };
+ const draft = {savedChoices:['child']};
+ const row = {id:'parent', name:'Parent'};
+ try {
+  await act(async () => root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}}>
+   <WindowContent window={{windowId, windowKey:'fixture'}} selectedMetadata={metadata}/>
+  </SettingProvider>));
+  const context = getWindowContext(windowId);
+  const reader = context.Context('draft').handlers.dataSource;
+  await act(async () => context.handlers.window.openDialog({execution:{args:['edit', {awaitResult:false}]}}));
+  expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+  await act(async () => {
+   reader.setFormData({values:draft});
+   reader.setCollection([row]);
+  });
+  expect(reader.peekSelection().selected).toEqual(selectionMode === 'none' ? null : row);
+  expect(reader.peekFormData()).toEqual(selectionMode === 'none' ? draft : row);
+ } finally {
+  await act(async () => root.unmount());
+  host.remove();
+  removeSignalsForKey(windowId);
+ }
+});
+
 it('honors the metadata close guard and invokes onClose for dialog chrome',async()=>{
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;HTMLElement.prototype.scrollIntoView ||= function(){};
  const windowId='dialog-close-contract',host=document.createElement('div');document.body.append(host);const root=createRoot(host);
