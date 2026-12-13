@@ -3,6 +3,9 @@
 .forge-details-page {
     box-sizing: border-box;
     padding: calc(var(--forge-spacing-4, 16px) * 2);
+}
+
+.forge-details-page {
     padding-block-end: var(--forge-spacing-4, 16px);
 }
 

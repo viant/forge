@@ -83,9 +83,9 @@ own selection, visibility and panel loading. For a standalone settings card
 in a tab, place it in a one-column grid and use `forge-details-advanced` on
 the card. The card follows the available width up to the shared 44rem limit.
 
-List and Details Pages share the same outer inset. On wide layouts the
-top and sides use twice spacing-4, and the bottom uses spacing-4. Phone
-layouts use spacing-4 on all sides. The header and tabs
+List and Details Pages share their top and side insets. Wide layouts
+use twice spacing-4, and phone layouts use spacing-4. The Details Page
+also uses spacing-4 at the bottom. The header and tabs
 share the active theme's canvas. Spacing under the tab rail uses spacing-4.
 Cards use spacing-6 on wide layouts and spacing-4 in narrow containers.
 A title-only card header uses the title's natural height. Tab labels stay in
