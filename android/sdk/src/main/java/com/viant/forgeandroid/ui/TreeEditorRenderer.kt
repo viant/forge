@@ -64,7 +64,8 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
     var search by remember(context.collection) { mutableStateOf("") }
     val lazy = spec.lazyChildren
     val searchFilterField = spec.selectionPolicy?.searchFilterField
-    val rootInput = if (lazy != null || searchFilterField != null) {
+    val openedBranchesOnly = lazy == null && spec.selectionPolicy?.openedBranchesOnly == true
+    val rootInput = if (lazy != null || searchFilterField != null || openedBranchesOnly) {
         context.input.flow.collectAsState(initial = context.input.peek()).value
     } else null
     val rootControl = if (searchFilterField != null) {
@@ -89,12 +90,20 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
     val nodes = remember(roots, loadedBranches, spec) { mergeTreeBranches(roots, loadedBranches, spec) }
     val inherited = spec.usesTreeSelectionPolicy
     val bindDraft = inherited && spec.selectionPolicy?.bindDraft == true
-    val hierarchy = remember(nodes, spec) { if (inherited) TreeSelectionHierarchy(nodes, spec) else null }
+    val hydrated = remember(nodes, spec) { hydrateTree(nodes, spec) }
+    val resultScope = if (openedBranchesOnly) {
+        remember(context.collection, roots, spec, rootInput?.parameters, rootInput?.filter, dialog?.id) { Any() }
+    } else null
+    val initialBranches = if (openedBranchesOnly) hydrated.third else emptySet()
+    var expanded by remember(context.collection, branchScope, resultScope) { mutableStateOf(initialBranches) }
+    var openedBranches by remember(resultScope) { mutableStateOf(initialBranches) }
+    val hierarchy = remember(nodes, spec, openedBranches) {
+        if (inherited) TreeSelectionHierarchy(nodes, spec, openedBranches.takeIf { openedBranchesOnly }) else null
+    }
     var localSelection by remember(context.form) { mutableStateOf<TreeSelection?>(null) }
     val boundForm = if (bindDraft) {
         context.form.flow.collectAsState(initial = context.peekForm()).value
     } else null
-    val hydrated = remember(nodes, spec) { hydrateTree(nodes, spec) }
     var legacySelection by remember(dataSourceRef) { mutableStateOf(TreeSelection()) }
     val selection = when {
         !inherited -> legacySelection
@@ -102,7 +111,6 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
         else -> localSelection ?: TreeSelection(hydrated.first, hydrated.second)
     }
     val states = remember(hierarchy, selection) { hierarchy?.states(selection).orEmpty() }
-    var expanded by remember(context.collection, branchScope) { mutableStateOf(emptySet<String>()) }
     val shownScope = remember(hierarchy, search, spec.selectionPolicy) {
         if (spec.selectionPolicy?.shownActions == true && spec.selectionPolicy.leafSelection == null) {
             hierarchy?.shownScope(search)
@@ -114,6 +122,8 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
         rootControl?.resolved == true && !rootControl.loading && !rootControl.inactive && rootControl.error == null)
     fun isCurrent(): Boolean {
         if (dialog?.isCurrent() == false) return false
+        if (openedBranchesOnly && (context.collection.peek() != roots || context.input.peek().parameters != rootInput?.parameters ||
+                context.input.peek().filter != rootInput?.filter)) return false
         if (searchFilterField == null) return true
         val status = context.control.peek()
         return shownActionsReady && context.input.peek() == rootInput &&
@@ -128,7 +138,7 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
             legacySelection = TreeSelection(legacySelection.selected.ifEmpty { hydrated.first },
                 legacySelection.excluded.ifEmpty { hydrated.second })
         }
-        if (lazy == null && expanded.isEmpty()) expanded = hydrated.third
+        if (lazy == null && !openedBranchesOnly && expanded.isEmpty()) expanded = hydrated.third
     }
     fun load(row: AndroidTreeRow) {
         val parent = row.parentInput ?: return
@@ -152,10 +162,10 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
     }
     fun edit(id: String, side: TreeSelectionSide, checked: Boolean) {
         val tree = hierarchy ?: return
-        if (allJob != null || dialog?.isCurrent() == false) return
+        if (allJob != null || dialog?.isCurrent() == false || (openedBranchesOnly && !isCurrent())) return
         if (bindDraft) {
             context.form.update { current ->
-                if (dialog?.isCurrent() == false) return@update current
+                if (dialog?.isCurrent() == false || (openedBranchesOnly && !isCurrent())) return@update current
                 val previous = TreeSelection.readForm(current, spec)
                 val next = tree.toggle(previous, id, side, checked)
                 if (next == previous) current else tree.writeForm(next, current)
@@ -247,17 +257,20 @@ internal fun TreeEditorRenderer(runtime: ForgeRuntime, window: WindowContext, co
                     val action = if (open) "Collapse" else "Expand"
                     Button(onClick = {
                         expanded = if (open) expanded - row.id else expanded + row.id
-                        if (!open) load(row)
+                        if (!open) {
+                            if (openedBranchesOnly && row.id !in openedBranches) openedBranches += row.id
+                            load(row)
+                        }
                     },
                         modifier = Modifier.semantics { contentDescription = "$action ${row.label}" }) { Text(if (open) "−" else "+") }
                 }
                 val state = states[row.id]
                 if (state != null) {
                     InheritedTreeCheckbox("Include ${row.label}", state.effective == TreeSelectionSide.Include,
-                        state.mixedInclude, allJob == null && row.matchesSearch && state.canInclude) { edit(row.id, TreeSelectionSide.Include, it) }
+                        state.mixedInclude, allJob == null && (!openedBranchesOnly || shownActionsReady) && row.matchesSearch && state.canInclude) { edit(row.id, TreeSelectionSide.Include, it) }
                     if (spec.selectionPolicy?.leafSelection == null && spec.selectionMode.equals("includeExclude", true)) {
                         InheritedTreeCheckbox("Exclude ${row.label}", state.effective == TreeSelectionSide.Exclude,
-                            state.mixedExclude, allJob == null && row.matchesSearch && state.canExclude) { edit(row.id, TreeSelectionSide.Exclude, it) }
+                            state.mixedExclude, allJob == null && (!openedBranchesOnly || shownActionsReady) && row.matchesSearch && state.canExclude) { edit(row.id, TreeSelectionSide.Exclude, it) }
                     }
                     Text(row.label, modifier = Modifier.weight(1f).padding(top = 12.dp))
                 } else if (spec.selectionMode.equals("includeExclude", true)) {
@@ -398,7 +411,8 @@ private fun flattenTree(nodes: List<Map<String, Any?>>, spec: TreeEditorSpec, ex
             val item = AndroidTreeRow(id, label, depth, children.isNotEmpty(), matches, parent)
             val position = result.size
             if (matches || inherited) result += item
-            if (id in expanded || query.isNotBlank() || (inherited && spec.collapsible == false)) visit(children, depth + 1)
+            if (id in expanded || (query.isNotBlank() && (spec.lazyChildren != null || spec.selectionPolicy?.openedBranchesOnly != true)) ||
+                (inherited && spec.collapsible == false)) visit(children, depth + 1)
             if (inherited && !matches && result.size == position + 1) result.removeAt(position)
         }
     }
@@ -416,7 +430,8 @@ private fun hydrateTree(nodes: List<Map<String, Any?>>, spec: TreeEditorSpec): T
             if (id == null) return@forEach
             if (spec.selectedField?.let { row[it] == true } == true) selected += id
             if (spec.excludedField?.let { row[it] == true } == true) excluded += id
-            if (spec.isTreeRowInitiallyExpanded(row, depth, if (inherited) 1 else 0)) expanded += id
+            if (spec.isTreeRowInitiallyExpanded(row, depth, if (inherited) 1 else 0) ||
+                (spec.selectionPolicy?.openedBranchesOnly == true && spec.collapsible == false)) expanded += id
             visit(if (selectorAware) treeSelectionChildren(row, spec) else treeChildren(row, spec), depth + 1)
         }
     }

@@ -265,6 +265,7 @@ type TreeEditorSelectionPolicy struct {
 	SearchFilterField     string                   `json:"searchFilterField,omitempty" yaml:"searchFilterField,omitempty"`
 	BindDraft             bool                     `json:"bindDraft,omitempty" yaml:"bindDraft,omitempty"`
 	DraftRows             *TreeEditorDraftRows     `json:"draftRows,omitempty" yaml:"draftRows,omitempty"`
+	OpenedBranchesOnly    bool                     `json:"openedBranchesOnly,omitempty" yaml:"openedBranchesOnly,omitempty"`
 	StoreOppositeChildren bool                     `json:"storeOppositeChildren,omitempty" yaml:"storeOppositeChildren,omitempty"`
 	InheritSelection      bool                     `json:"inheritSelection,omitempty" yaml:"inheritSelection,omitempty"`
 	LeafSelection         *TreeEditorLeafSelection `json:"leafSelection,omitempty" yaml:"leafSelection,omitempty"`

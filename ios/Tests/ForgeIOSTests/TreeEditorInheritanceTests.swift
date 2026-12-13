@@ -2,6 +2,29 @@ import XCTest
 @testable import ForgeIOSRuntime
 
 final class TreeEditorInheritanceTests: XCTestCase {
+    func testPrefetchedChoicesFollowOpenedBranchesForParentAndShownActions() throws {
+        struct Fixture: Decodable { let spec: TreeEditorSpec; let nodes: [[String: JSONValue]] }
+        let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: root.appendingPathComponent("testdata/tree-editor/opened-branches.json")))
+        XCTAssertEqual(fixture.spec.selectionPolicy?.openedBranchesOnly, true)
+        let initial = TreeSelectionHierarchy(fixture.nodes, spec: fixture.spec, openedBranches: ["parent"])
+        var selected: Set<String> = ["offscreen"], excluded: Set<String> = []
+        initial.toggle("parent", side: .include, checked: true, selected: &selected, excluded: &excluded)
+        XCTAssertEqual(selected, ["offscreen", "parent"])
+        XCTAssertEqual(excluded, ["immediate"])
+        initial.editShown(initial.shownScope(search: ""), select: false, selected: &selected, excluded: &excluded)
+        let visited = TreeSelectionHierarchy(fixture.nodes, spec: fixture.spec, openedBranches: ["parent", "branch"])
+        visited.toggle("parent", side: .exclude, checked: true, selected: &selected, excluded: &excluded)
+        XCTAssertEqual(selected, ["offscreen", "deep-include"])
+        XCTAssertEqual(excluded, ["parent"])
+        visited.toggle("parent", side: .exclude, checked: false, selected: &selected, excluded: &excluded)
+        visited.editShown(visited.shownScope(search: ""), select: true, selected: &selected, excluded: &excluded)
+        XCTAssertEqual(excluded, ["immediate", "deep"])
+        initial.editShown(initial.shownScope(search: ""), select: false, selected: &selected, excluded: &excluded)
+        XCTAssertEqual(excluded, ["deep"])
+        XCTAssertEqual(selected, ["offscreen"])
+    }
+
     func testShownActionsUseTheCurrentSearchAndKeepOutOfScopeDraftIDs() async throws {
         struct Choice: Decodable { let selected: [String]; let excluded: [String] }
         struct Scenario: Decodable {

@@ -13,6 +13,7 @@ struct TreeEditorRenderer: View {
     @State private var selected: Set<String> = []
     @State private var excluded: Set<String> = []
     @State private var expanded: Set<String> = []
+    @State private var openedBranches: Set<String> = []
     @State private var search = ""
     @State private var rootInput = InputState()
     @State private var rootControl = ControlState(loading: true)
@@ -27,6 +28,7 @@ struct TreeEditorRenderer: View {
     private var dataSourceRef: String { spec.dataSourceRef ?? container.dataSourceRef ?? "" }
     private var rows: [TreeEditorRow] { flattenTree(nodes, spec: spec, expanded: expanded, search: search) }
     private var searchFilterField: String? { spec.selectionPolicy?.searchFilterField }
+    private var followsExpansion: Bool { spec.selectionPolicy?.openedBranchesOnly == true && spec.lazyChildren == nil }
     private var activeSearch: String {
         guard let searchFilterField else { return search.trimmingCharacters(in: .whitespacesAndNewlines) }
         return (SelectorUtil.resolve(JSONValue.object(rootInput.filter), selector: searchFilterField) as? String)?
@@ -140,7 +142,10 @@ struct TreeEditorRenderer: View {
         .task(id: "\(window.windowID)#\(dataSourceRef)") { await observeRootScope() }
         .task(id: "\(window.windowID)#\(dataSourceRef)#\(searchFilterField ?? "")") { await observeSearchControl() }
         .task(id: window.windowID) { await observeAuthorization() }
-        .onChange(of: search) { _ in allTask?.cancel(); clearBranches() }
+        .onChange(of: search) { _ in
+            allTask?.cancel(); clearBranches()
+            if followsExpansion { hydrateTreeState(resetExpansion: true) }
+        }
         .onDisappear { allTask?.cancel(); clearBranches() }
         .accessibilityIdentifier("forge-tree-editor")
     }
@@ -253,7 +258,7 @@ struct TreeEditorRenderer: View {
         } label: {
             Label(title, systemImage: isOn ? "checkmark.square" : mixed ? "minus.square" : "square")
         }
-        .disabled(writingSelection || !row.matchesSearch || !(side == .include ? state.canInclude : state.canExclude)
+        .disabled(writingSelection || (followsExpansion && !shownActionsReady) || !row.matchesSearch || !(side == .include ? state.canInclude : state.canExclude)
                   || (spec.selectionPolicy?.bindDraft == true && !boundFormReady))
         .accessibilityLabel("\(title) \(row.label)")
         .accessibilityValue(isOn ? "Selected" : mixed ? "Mixed" : "Not selected")
@@ -279,7 +284,13 @@ struct TreeEditorRenderer: View {
 
     private func toggleExpanded(_ row: TreeEditorRow) {
         if expanded.contains(row.id) { expanded.remove(row.id) }
-        else { expanded.insert(row.id); loadChildren(row) }
+        else {
+            expanded.insert(row.id)
+            if followsExpansion && openedBranches.insert(row.id).inserted {
+                hierarchy = TreeSelectionHierarchy(nodes, spec: spec, openedBranches: openedBranches)
+            }
+            loadChildren(row)
+        }
     }
 
     private func loadChildren(_ row: TreeEditorRow) {
@@ -351,7 +362,10 @@ struct TreeEditorRenderer: View {
         let inputs = await runtime.dataSourceInputUpdates(windowID: window.windowID, dataSourceRef: dataSourceRef)
         for await next in inputs {
             guard !Task.isCancelled else { return }
-            if next.parameters != rootInput.parameters || next.filter != rootInput.filter { allTask?.cancel(); clearBranches() }
+            if next.parameters != rootInput.parameters || next.filter != rootInput.filter {
+                allTask?.cancel(); clearBranches()
+                if followsExpansion { hydrateTreeState(resetExpansion: true) }
+            }
             rootInput = next
         }
     }
@@ -388,26 +402,31 @@ struct TreeEditorRenderer: View {
             roots = await runtime.dataSourceCollection(windowID: window.windowID, dataSourceRef: dataSourceRef)
         }
         nodes = roots
-        hydrateTreeState()
+        hydrateTreeState(resetExpansion: true)
         let stream = await runtime.dataSourceCollectionUpdates(windowID: window.windowID, dataSourceRef: dataSourceRef)
         for await next in stream {
-            if next != roots { allTask?.cancel(); roots = next; nodes = next; clearBranches() }
-            hydrateTreeState()
+            if next != roots {
+                allTask?.cancel(); roots = next; nodes = next; clearBranches()
+                hydrateTreeState(resetExpansion: true)
+            } else if !followsExpansion { hydrateTreeState() }
         }
     }
 
-    private func hydrateTreeState() {
+    private func hydrateTreeState(resetExpansion: Bool = false) {
         var initialExpanded: Set<String> = []
         var initialSelected: Set<String> = []
         var initialExcluded: Set<String> = []
         walkTree(nodes, spec: spec) { row, depth in
             guard let key = treeIdentity(row, spec: spec) else { return }
-            if spec.isTreeRowInitiallyExpanded(row, depth: depth) { initialExpanded.insert(key) }
+            if (followsExpansion && !search.isEmpty) || spec.isTreeRowInitiallyExpanded(row, depth: depth) { initialExpanded.insert(key) }
             if let field = spec.selectedField, row[field]?.boolValue == true { initialSelected.insert(key) }
             if let field = spec.excludedField, row[field]?.boolValue == true { initialExcluded.insert(key) }
         }
-        hierarchy = spec.usesTreeSelectionPolicy ? TreeSelectionHierarchy(nodes, spec: spec) : nil
-        if spec.lazyChildren == nil && expanded.isEmpty { expanded = initialExpanded }
+        if followsExpansion && resetExpansion {
+            expanded = initialExpanded
+            openedBranches = initialExpanded
+        } else if !followsExpansion && spec.lazyChildren == nil && expanded.isEmpty { expanded = initialExpanded }
+        hierarchy = spec.usesTreeSelectionPolicy ? TreeSelectionHierarchy(nodes, spec: spec, openedBranches: followsExpansion ? openedBranches : nil) : nil
         if hierarchy != nil && spec.selectionPolicy?.bindDraft == true { return }
         if selected.isEmpty { selected = initialSelected }
         if excluded.isEmpty { excluded = initialExcluded }

@@ -83,8 +83,18 @@ export default function TreeEditor({container, context}) {
     return {descendants: result, initiallyExpanded: open};
   }, [nodes, spec.childrenField, spec.identityField, spec.defaultExpandedDepth, spec.initialExpandedField, spec.selectionPolicy?.inheritSelection]);
   const [expanded, setExpanded] = React.useState(initiallyExpanded);
-  React.useEffect(() => { if (!spec.lazyChildren) setExpanded(initiallyExpanded); }, [initiallyExpanded, spec.lazyChildren]);
+  const followExpansion = spec.selectionPolicy?.openedBranchesOnly === true && !spec.lazyChildren;
+  const rootParameters = followExpansion ? dataContext?.signals?.input?.value?.parameters : null;
+  const expansionScope = React.useMemo(() => followExpansion ? {
+    initial: query.trim() || spec.collapsible === false ? new Set(descendants.keys()) : initiallyExpanded,
+  } : null, [followExpansion, initiallyExpanded, descendants, query, spec.collapsible, remoteQuery, rootParameters, dataContext]);
+  React.useEffect(() => {
+    if (!spec.lazyChildren) setExpanded(expansionScope?.initial || initiallyExpanded);
+  }, [initiallyExpanded, expansionScope, spec.lazyChildren]);
   React.useEffect(() => { if (spec.lazyChildren) setExpanded(new Set()); }, [lazy.scope, spec.lazyChildren]);
+  const [visits, setVisits] = React.useState(null);
+  const openedBranches = followExpansion
+    ? (visits?.scope === expansionScope ? visits.ids : expansionScope.initial) : null;
   const filteredNodes = React.useMemo(() => {
     const normalized = query.trim().toLowerCase();
     if (!normalized) return nodes;
@@ -97,16 +107,16 @@ export default function TreeEditor({container, context}) {
   }, [nodes, query, spec.childrenField, spec.labelField, spec.searchFields, spec.lazyChildren]);
   const leafPolicy = spec.selectionPolicy?.leafSelection;
   const fullSelectionView = React.useMemo(() => spec.selectionPolicy?.inheritSelection || leafPolicy
-    ? treeSelectionView(nodes, spec, dataContext, '') : null, [nodes, spec, dataContext, leafPolicy]);
+    ? treeSelectionView(nodes, spec, dataContext, '', openedBranches) : null, [nodes, spec, dataContext, leafPolicy, openedBranches]);
   const leafIndex = React.useMemo(() => leafPolicy ? leafSelectionIndex(fullSelectionView) : null, [leafPolicy, fullSelectionView]);
   const selectionView = React.useMemo(() => spec.selectionPolicy
-    ? (!query.trim() && fullSelectionView) || treeSelectionView(filteredNodes, spec, dataContext, query) : null,
-  [filteredNodes, spec, dataContext, query, fullSelectionView]);
+    ? (!query.trim() && fullSelectionView) || treeSelectionView(filteredNodes, spec, dataContext, query, openedBranches) : null,
+  [filteredNodes, spec, dataContext, query, fullSelectionView, openedBranches]);
   const inherited = React.useMemo(() => fullSelectionView && {
     view: fullSelectionView,
     states: leafIndex ? leafTreeSelection(leafIndex, selected) : inheritedTreeSelection(fullSelectionView, selected, excluded),
   }, [fullSelectionView, leafIndex, selected, excluded]);
-  React.useEffect(() => { if (!spec.lazyChildren && query.trim()) setExpanded(new Set(descendants.keys())); }, [query, descendants, spec.lazyChildren]);
+  React.useEffect(() => { if (!followExpansion && !spec.lazyChildren && query.trim()) setExpanded(new Set(descendants.keys())); }, [query, descendants, spec.lazyChildren, followExpansion]);
   const sourceSignature = JSON.stringify([sourceSelected, sourceExcluded]);
   React.useEffect(() => {
     if (dirty) return;
@@ -197,6 +207,9 @@ export default function TreeEditor({container, context}) {
     if (next.has(id)) next.delete(id);
     else {
       next.add(id);
+      if (openedBranches && !openedBranches.has(id)) {
+        setVisits({scope: expansionScope, ids: new Set([...openedBranches, id])});
+      }
       lazy.load(node);
     }
     setExpanded(next);

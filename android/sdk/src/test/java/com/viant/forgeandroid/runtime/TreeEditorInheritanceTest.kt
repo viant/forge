@@ -19,6 +19,37 @@ import kotlin.test.assertTrue
 
 class TreeEditorInheritanceTest {
     @Test
+    fun prefetchedChoicesOnlyParticipateAfterTheirBranchIsOpened() {
+        val raw = Json.parseToJsonElement(File("../../testdata/tree-editor/opened-branches.json").readText())
+        val fixture = JsonUtil.asStringMap(JsonUtil.elementToAny(raw))
+        val spec = JsonUtil.json.decodeFromString<TreeEditorSpec>(JsonUtil.anyToElement(fixture.getValue("spec")).toString())
+        assertTrue(spec.selectionPolicy!!.openedBranchesOnly)
+        val rows = (fixture.getValue("nodes") as List<*>).map(JsonUtil::asStringMap)
+        val initial = rows.filter { spec.isTreeRowInitiallyExpanded(it, 0, 1) }.map { it["id"] as String }.toSet()
+        val visited = TreeSelectionHierarchy(rows, spec, initial)
+        val other = TreeSelection(setOf("outside-in"), setOf("outside-ex"))
+        assertEquals(setOf("parent", "immediate", "branch"), visited.shownScope("").visible)
+        for (side in listOf(TreeSelectionSide.Include, TreeSelectionSide.Exclude)) {
+            val included = side == TreeSelectionSide.Include
+            val expected = if (included) other.copy(selected = other.selected + "parent", excluded = other.excluded + "immediate") else other.copy(excluded = other.excluded + "parent")
+            assertEquals(expected, visited.toggle(other, "parent", side, true))
+            val opened = TreeSelectionHierarchy(rows, spec, initial + "branch")
+            val withException = if (included) expected.copy(excluded = expected.excluded + "deep")
+                else expected.copy(selected = expected.selected + "deep-include")
+            assertEquals(withException, opened.toggle(other, "parent", side, true))
+            assertEquals(other, opened.toggle(withException, "parent", side, false))
+            if (included) {
+                assertEquals(expected, visited.editShown(other, visited.shownScope(""), true))
+                assertEquals(withException, opened.editShown(other, opened.shownScope(""), true))
+                assertEquals(other, opened.editShown(withException, opened.shownScope(""), false))
+                // A new result resets its opened set. Previously stored IDs outside it survive Clear All Shown.
+                assertEquals(other.copy(excluded = other.excluded + "deep"),
+                    visited.editShown(withException, visited.shownScope(""), false))
+            }
+        }
+    }
+
+    @Test
     fun shownActionsKeepTheSharedOffscreenChoicesAndOneWayExceptions() {
         val raw = Json.parseToJsonElement(File("../../testdata/tree-editor/shown-selection.json").readText())
         val fixture = JsonUtil.asStringMap(JsonUtil.elementToAny(raw))

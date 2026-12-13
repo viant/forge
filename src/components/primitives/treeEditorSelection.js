@@ -17,7 +17,7 @@ function isRowPredicate(condition) {
   return children.length ? children.every(isRowPredicate) : condition.source?.toLowerCase() === 'row';
 }
 
-export function treeSelectionView(nodes, spec, context, query) {
+export function treeSelectionView(nodes, spec, context, query, openedBranches) {
   const byId = new Map();
   const policy = spec.selectionPolicy;
   const search = query.trim().toLowerCase();
@@ -40,7 +40,7 @@ export function treeSelectionView(nodes, spec, context, query) {
         evaluatePlainVisibleWhen(policy.excludeWhen, context, row)),
     };
     byId.set(id, entry);
-    entry.children = visit(children);
+    entry.children = !openedBranches || openedBranches.has(id) ? visit(children) : [];
     return entry;
   });
   return {roots: visit(nodes), byId, storeOppositeChildren: policy.inheritSelection && policy.storeOppositeChildren, independent: Boolean(spec.lazyChildren && !policy.inheritSelection && !policy.leafSelection)};

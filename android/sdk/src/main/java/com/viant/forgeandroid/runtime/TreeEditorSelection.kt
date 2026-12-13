@@ -47,7 +47,11 @@ internal fun TreeEditorSpec.isTreeRowInitiallyExpanded(row: Map<String, Any?>, d
 
 internal data class TreeShownScope(val visible: Set<String>, val matching: Set<String>)
 
-internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, private val spec: TreeEditorSpec) {
+internal class TreeSelectionHierarchy(
+    rows: List<Map<String, Any?>>,
+    private val spec: TreeEditorSpec,
+    openedBranches: Set<String>? = null,
+) {
     private data class Node(
         val id: String,
         val parent: Int?,
@@ -86,7 +90,9 @@ internal class TreeSelectionHierarchy(rows: List<Map<String, Any?>>, private val
                     row.takeIf { policy?.draftRows != null || policy?.shownActions == true || policy?.allActions == true })
                 offsets[id] = offset
                 nodes += node
-                visit(childItems?.map(JsonUtil::asStringMap).orEmpty(), offset)
+                if (openedBranches == null || id in openedBranches) {
+                    visit(childItems?.map(JsonUtil::asStringMap).orEmpty(), offset)
+                }
                 node.end = nodes.size
             }
         }

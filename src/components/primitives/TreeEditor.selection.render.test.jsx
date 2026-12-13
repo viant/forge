@@ -7,6 +7,7 @@ import TreeEditor from './TreeEditor.jsx';
 import {inheritedTreeSelection, leafSelectionIndex, leafTreeSelection, treeSelectionView, updateLeafTreeSelection, updateTreeSelection} from './treeEditorSelection.js';
 import fixture from '../../../testdata/tree-editor/inherited-selection.json';
 import shownFixture from '../../../testdata/tree-editor/shown-selection.json';
+import openedFixture from '../../../testdata/tree-editor/opened-branches.json';
 
 import leafFixture from '../../../testdata/tree-editor/leaf-selection.json';
 
@@ -500,6 +501,44 @@ it('keeps filtered competitors locked and binds only eligible leaves', async () 
     expect(form.targets).toEqual([]);
     await search('High leaf');
     expect(checkbox('High leaf').disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('uses only opened branches for prefetched parent and shown edits in the current result', async () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  let form = {selectedIds: ['offscreen'], excludedIds: []};
+  const signals = {collection: signal(openedFixture.nodes), input: signal({filter: {Search: 'first'}}), control: signal({loaded: true})};
+  const context = {signals, handlers: {dataSource: {
+    getFormData: () => form,
+    setEditedFormData: ({values}) => { form = values; },
+  }}};
+  const click = element => act(async () => element.click());
+  const check = text => [...host.querySelectorAll('label')].find(label => label.textContent.trim() === text)?.querySelector('input');
+  const button = text => [...host.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || b.textContent.trim()) === text);
+  try {
+    await act(async () => root.render(<TreeEditor container={{treeEditor: openedFixture.spec}} context={context}/>));
+    expect(check('Deep')).toBeUndefined();
+    await click(check('Parent'));
+    expect(form).toEqual({selectedIds: ['offscreen', 'parent'], excludedIds: ['immediate']});
+    await click(check('Parent'));
+    await click(button('Select All Shown'));
+    expect(form.excludedIds).toEqual(['immediate']);
+    await click(button('Clear All Shown'));
+    await click(button('Expand Branch'));
+    expect(check('Deep')).toBeDefined();
+    await click(button('Collapse Branch'));
+    await click(check('Exclude Parent'));
+    expect(form).toEqual({selectedIds: ['offscreen', 'deep-include'], excludedIds: ['parent']});
+    await click(check('Exclude Parent'));
+    await click(button('Select All Shown'));
+    expect(form.excludedIds).toEqual(['immediate', 'deep']);
+    await act(async () => { signals.input.value = {filter: {Search: 'second'}}; });
+    await click(button('Clear All Shown'));
+    expect(form).toEqual({selectedIds: ['offscreen'], excludedIds: ['deep']});
   } finally {
     await act(async () => root.unmount());
     host.remove();

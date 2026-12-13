@@ -251,6 +251,7 @@ data class PreparedSelectionDef(
     val excludeWhen: DashboardConditionDef? = null,
     val inheritSelection: Boolean? = null,
     val storeOppositeChildren: Boolean? = null,
+    val openedBranchesOnly: Boolean = false,
     val bindDraft: Boolean? = null,
     val leafSelection: TreeEditorLeafSelectionPolicy? = null,
     val draftRows: TreeEditorDraftRows? = null,

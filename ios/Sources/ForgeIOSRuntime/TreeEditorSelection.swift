@@ -5,6 +5,7 @@ public struct TreeEditorSelectionPolicy: Codable, Sendable {
     public let excludeWhen: DashboardConditionDef?
     public let inheritSelection: Bool?
     public let storeOppositeChildren: Bool?
+    public let openedBranchesOnly: Bool?
     public let bindDraft: Bool?
     public let shownActions: Bool?
     public let allActions: Bool?
@@ -66,7 +67,7 @@ package struct TreeSelectionHierarchy {
     private let independent: Bool
     private let spec: TreeEditorSpec
 
-    package init(_ rows: [[String: JSONValue]], spec: TreeEditorSpec) {
+    package init(_ rows: [[String: JSONValue]], spec: TreeEditorSpec, openedBranches: Set<String>? = nil) {
         self.spec = spec
         let policy = spec.selectionPolicy
         let leafPolicy = policy?.leafSelection
@@ -98,7 +99,9 @@ package struct TreeSelectionHierarchy {
                                   isLeaf: childItems == nil, group: leafPolicy.flatMap { field($0.exclusiveGroupField) },
                                   branch: leafPolicy.flatMap { field($0.exclusiveBranchField) },
                                   row: policy?.draftRows != nil || policy?.shownActions == true || policy?.allActions == true ? row : nil))
-                visit(childItems?.compactMap(\.objectValue) ?? [], parent: offset)
+                if openedBranches?.contains(id) != false {
+                    visit(childItems?.compactMap(\.objectValue) ?? [], parent: offset)
+                }
                 nodes[offset].end = nodes.count
             }
         }

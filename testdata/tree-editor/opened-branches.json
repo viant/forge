@@ -1,0 +1,26 @@
+{
+  "spec": {
+    "selectionMode": "includeExclude",
+    "initialExpandedField": "open",
+    "searchable": false,
+    "selectionPolicy": {
+      "bindDraft": true,
+      "inheritSelection": true,
+      "storeOppositeChildren": true,
+      "openedBranchesOnly": true,
+      "shownActions": true,
+      "searchFilterField": "Search",
+      "includeWhen": {"source": "row", "field": "include", "equals": true},
+      "excludeWhen": {"source": "row", "field": "exclude", "equals": true}
+    }
+  },
+  "nodes": [
+    {"id": "parent", "name": "Parent", "include": true, "exclude": true, "open": true, "children": [
+      {"id": "immediate", "name": "Immediate", "exclude": true},
+      {"id": "branch", "name": "Branch", "include": true, "exclude": true, "children": [
+        {"id": "deep", "name": "Deep", "exclude": true},
+        {"id": "deep-include", "name": "Deep include", "include": true}
+      ]}
+    ]}
+  ]
+}
