@@ -1004,7 +1004,7 @@ public actor ForgeRuntime {
             do {
                 let projection = try DataSourceHookProjection.invoke(code: code, function: hook.action,
                     namespace: metadata.actionNamespace(for: hook.action), source: dataSourceRef, snapshots: snapshots, collection: rows,
-                    windowForm: await windowFormJSONValue(windowID: windowID))
+                    windowForm: await windowFormJSONValue(windowID: windowID), authorization: metadata.authorizationSnapshot)
                 await applyDataSourceLifecycleEffects(
                     projection.effects, windowID: windowID, metadata: metadata,
                     sourceID: sourceID, generation: generation, path: path, current: current
@@ -1037,7 +1037,7 @@ public actor ForgeRuntime {
                 let projection = try DataSourceHookProjection.invoke(
                     code: code, function: hook.action, namespace: metadata.actionNamespace(for: hook.action),
                     source: dataSourceRef, snapshots: snapshots, collection: transformedRows,
-                    windowForm: await windowFormJSONValue(windowID: windowID)
+                    windowForm: await windowFormJSONValue(windowID: windowID), authorization: metadata.authorizationSnapshot
                 )
                 guard await current?() != false, dataSourceFetchGenerations[sourceID] == generation, !Task.isCancelled else { return rows }
                 await applyDataSourceLifecycleEffects(
@@ -1060,7 +1060,18 @@ public actor ForgeRuntime {
     ) async {
         for effect in effects {
             guard await current?() != false, dataSourceFetchGenerations[sourceID] == generation, !Task.isCancelled else { return }
-            guard let object = effect.objectValue, let ref = object["ref"]?.stringValue,
+            guard let object = effect.objectValue else { continue }
+            if object["kind"]?.stringValue == "windowFormPatch" {
+                guard let values = object["value"]?.objectValue else { continue }
+                let applied = await updateWindowFormValue(windowID: windowID, values: values, admit: { [weak self] in
+                    guard let self, await current?() != false, !Task.isCancelled else { return false }
+                    return await self.ownsLifecycleWindowForm(windowID: windowID, sourceID: sourceID,
+                                                              generation: generation, authorization: metadata.authorizationSnapshot)
+                })
+                if !applied { return }
+                continue
+            }
+            guard let ref = object["ref"]?.stringValue,
                   metadata.dataSources[ref] != nil else { continue }
             switch object["kind"]?.stringValue {
             case "form":
@@ -1146,6 +1157,13 @@ public actor ForgeRuntime {
         }
         guard await current(), await dialogState(windowID: windowID, dialogID: dialogID).open == false else { return }
         let destination = dialog.content?.dataSourceRef ?? dialog.dataSourceRef ?? source
+    private func ownsLifecycleWindowForm(windowID: String, sourceID: String, generation: UInt64,
+                                         authorization: [String: JSONValue]) async -> Bool {
+        let metadata = await windowMetadata(id: windowID)
+        return !Task.isCancelled && windowState(id: windowID) != nil &&
+            dataSourceFetchGenerations[sourceID] == generation && metadata?.authorizationSnapshot == authorization
+    }
+
         let input = scope.resolvedParameters(parameters, target: destination)
         guard let payload = await openDialogAwaitResult(windowID: windowID, dialogID: dialogID, parameters: input, selectionMode: "single"),
               let record = payload["selected"]?.objectValue ?? payload["selection"]?.arrayValue?.first?.objectValue ?? (payload.isEmpty ? nil : payload),

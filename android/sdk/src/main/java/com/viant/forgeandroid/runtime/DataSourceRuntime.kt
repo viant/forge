@@ -861,8 +861,9 @@ class DataSourceRuntime(
                 namespace = metadata.actionNamespace(handler),
                 source = source.dataSourceRef,
                 snapshots = snapshots,
-                windowForm = source.window.peekWindowForm(),
-                collection = collection
+                windowForm = source.window.windowFormSignal().peek(),
+                collection = collection,
+                authorization = metadata.authorizationSnapshot
             )
             applyLifecycleEffects(source, projection.effects, lifecyclePath)
         } catch (error: Exception) {
@@ -892,8 +893,9 @@ class DataSourceRuntime(
                     namespace = metadata.actionNamespace(handler),
                     source = source.dataSourceRef,
                     snapshots = lifecycleSnapshots(source, metadata),
-                    windowForm = source.window.peekWindowForm(),
-                    collection = current
+                    windowForm = source.window.windowFormSignal().peek(),
+                    collection = current,
+                    authorization = metadata.authorizationSnapshot
                 )
                 applyLifecycleEffects(source, projection.effects, lifecyclePath)
                 val transformed = projection.result as? JsonArray
@@ -927,7 +929,18 @@ class DataSourceRuntime(
         val current = source.input.peek().reviewedWriter?.current
         effects.forEach { effect ->
                 if (current?.invoke() == false) return
-                val target = source.window.contextOrNull(effect.ref) ?: return@forEach
+                if (effect.kind == "windowFormPatch") {
+                    val live = registeredSource(source.window.windowId, source.instanceRef) ?: return
+                    if (live.input.peek() !== source.input.peek() ||
+                        live.window.metadata.peek()?.authorizationSnapshot != source.window.metadata.peek()?.authorizationSnapshot) return
+                    val values = (JsonUtil.elementToAny(effect.value) as? Map<*, *>) ?: return@forEach
+                    live.window.setWindowFormValue(values.entries.associate { it.key.toString() to it.value }, bumpPrefillRevision = false)
+                    return@forEach
+                }
+                val ref = effect.ref ?: return@forEach
+                val target = source.window.contextOrNull(ref) ?: return@forEach
+        } catch (error: CancellationException) {
+            throw error
                 when (effect.kind) {
                     "form" -> (JsonUtil.elementToAny(effect.value) as? Map<*, *>)?.let { value ->
                         target.setForm(value.entries.associate { it.key.toString() to it.value })
@@ -936,8 +949,8 @@ class DataSourceRuntime(
                         target.setInputParameters(value.entries.associate { it.key.toString() to it.value })
                     }
                     "fetch" -> {
-                        if (effect.ref in lifecyclePath || lifecyclePath.size >= 16) {
-                            println("Forge datasource hook cycle rejected: $lifecyclePath -> ${effect.ref}")
+                        if (ref in lifecyclePath || lifecyclePath.size >= 16) {
+                            println("Forge datasource hook cycle rejected: $lifecyclePath -> $ref")
                         } else {
                             fetchCollection(target, lifecyclePath)
                         }
@@ -964,6 +977,8 @@ class DataSourceRuntime(
             putAll(query)
             putAll(ctx.input.peek().filter)
         }
+            } catch (error: CancellationException) {
+                throw error
 
         if (mergedFilter.isNotEmpty() || payload["page"] != null) {
             val nextInput = ctx.input.peek().copy(
@@ -989,6 +1004,7 @@ class DataSourceRuntime(
     @Suppress("UNCHECKED_CAST")
     private fun applyInitialSelection(ctx: DataSourceContext, payload: Map<String, Any?>) {
         if (ctx.peekSelection().selected != null) {
+                currentCoroutineContext().ensureActive()
             return
         }
         val seed = (payload["selection"] as? Map<String, Any?>)

@@ -24,6 +24,34 @@ class DataSourceHookRuntimeTest {
     private val server = MockWebServer()
 
     @Test
+    fun fetchHookPublishesWindowFormToTheOriginatingWindow() = runBlocking {
+        val metadata = JsonUtil.json.decodeFromString(WindowMetadata.serializer(), """
+            {
+              "namespace":"Workspace",
+              "authorizationSnapshot":{"principal":{"features":["ScopedEditor"]}},
+              "actions":{"code":"({prepare:({context,collection})=>{const form=context.signals.windowForm; form.value={...form.peek(),recordId:collection[0].id}; context.handlers.dataSource.setFormData({values:{source:context.identity.dataSourceRef}}); return collection;}, ready:({context})=>{const form=context.signals.windowForm; form.value={...form.peek(),ready:form.peek().recordId===7&&context.signals.authorization.peek().principal.features.includes('ScopedEditor')};}})"},
+              "dataSource":{"source":{"autoSelect":false,"on":[{"event":"onFetch","handler":"Workspace.prepare"},{"event":"onSuccess","handler":"Workspace.ready"}]}}
+            }
+        """.trimIndent())
+        val runtime = ForgeRuntime(emptyMap(), CoroutineScope(Dispatchers.Unconfined))
+        val origin = runtime.openWindowInline("origin", metadata = metadata)
+        val other = runtime.openWindowInline("other", metadata = metadata)
+        runtime.setWindowFormValue(origin.windowId, mapOf("draftNote" to "Keep"))
+        runtime.registerDataSourceLoader { ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("id" to 7))) }
+        val window = runtime.windowContext(origin.windowId)
+        val source = window.context("source")
+        source.fetchCollection()
+        val form = withTimeout(5_000) { window.windowFormSignal().flow.first { it["ready"] == true } }
+
+        assertEquals(7, (form["recordId"] as Number).toInt())
+        assertEquals("Keep", form["draftNote"])
+        assertEquals("source", source.peekForm()["source"])
+        val otherForm = runtime.windowContext(other.windowId).peekWindowForm()
+        assertNull(otherForm["recordId"])
+        assertNull(otherForm["ready"])
+    }
+
+    @Test
     fun declaredAliasRestoresScopedWindowState() = runBlocking {
         val metadata = JsonUtil.json.decodeFromString(WindowMetadata.serializer(), """{"namespace":"Records","actionAliases":["Shared"],"actions":{"code":"({restore: ({context, collection}) => collection.map(row => ({...row, title:context.signals.windowForm.peek().title}))})"},"dataSource":{"source":{"selectionMode":"single","on":[{"event":"onFetch","handler":"Shared.restore"}]}}}""")
         assertNull(metadata.actionNamespace("Other.restore"))

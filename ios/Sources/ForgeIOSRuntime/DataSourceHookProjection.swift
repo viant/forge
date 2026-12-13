@@ -10,7 +10,8 @@ public struct DataSourceHookProjectionResult: Sendable, Equatable {
 public enum DataSourceHookProjection {
     public static func invoke(code: String, function: String, namespace: String?, source: String,
                               snapshots: [String: JSONValue], collection: [[String: JSONValue]],
-                              windowForm: [String: JSONValue] = [:]) throws -> DataSourceHookProjectionResult {
+                              windowForm: [String: JSONValue] = [:],
+                              authorization: [String: JSONValue] = [:]) throws -> DataSourceHookProjectionResult {
         var name = function
         if let namespace, name.hasPrefix(namespace + ".") { name.removeFirst(namespace.count + 1) }
         let wrapper = #"""
@@ -23,9 +24,17 @@ public enum DataSourceHookProjection {
           const module = (
         """# + code + #"""
           );
-          return { run: ({name, source, snapshots, collection, windowForm}) => {
-            const windowFormSignal = {value: windowForm, peek: () => windowForm};
+          return { run: ({name, source, snapshots, collection, windowForm, authorization}) => {
             const effects = [];
+            const windowFormSignal = {
+              peek: () => windowForm,
+              get value() { return windowForm; },
+              set value(value) {
+                const patch = Object.fromEntries(Object.entries(value).filter(([key, next]) => !Object.is(windowForm[key], next)));
+                windowForm = value;
+                if (Object.keys(patch).length) effects.push({kind:'windowFormPatch', value:patch});
+              }
+            };
             const contexts = {};
             const contextFor = ref => {
               if (!Object.prototype.hasOwnProperty.call(snapshots, ref)) return undefined;
@@ -37,10 +46,15 @@ public enum DataSourceHookProjection {
                 set: value => { state.form = value; effects.push({kind:'form', ref, value}); }
               });
               const ctx = {
+                identity: {dataSourceRef: ref},
                 Context: contextFor,
-                signals: {form, windowForm:windowFormSignal},
+                authorization,
+                signals: {form, windowForm:windowFormSignal,
+                  authorization: {value: authorization, peek: () => authorization},
+                  collection: {get value() { return state.collection || []; }, peek: () => state.collection || []}},
                 handlers: {dataSource: {
                   getFormData: () => state.form || {},
+                  setFormData: payload => { form.value = payload?.values ?? payload ?? {}; return true; },
                   getCollection: () => state.collection || [],
                   setInputParameters: value => { state.input = value; effects.push({kind:'input', ref, value}); },
                   fetchCollection: options => { effects.push({kind:'fetch', ref, value: options || {}}); }
@@ -63,7 +77,8 @@ public enum DataSourceHookProjection {
         """#
         let result = try ActionHookRuntime.invoke(code: wrapper, functionName: "run", props: .object([
             "name": .string(name), "source": .string(source), "snapshots": .object(snapshots),
-            "windowForm": .object(windowForm), "collection": .array(collection.map(JSONValue.object))
+            "windowForm": .object(windowForm), "collection": .array(collection.map(JSONValue.object)),
+            "authorization": .object(authorization)
         ]))
         let object = result?.objectValue ?? [:]
         return DataSourceHookProjectionResult(

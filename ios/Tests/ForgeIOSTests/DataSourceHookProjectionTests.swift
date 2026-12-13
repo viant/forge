@@ -2,6 +2,35 @@ import XCTest
 @testable import ForgeIOSRuntime
 
 final class DataSourceHookProjectionTests: XCTestCase {
+    func testFetchHookPublishesWindowFormToTheOriginatingWindow() async throws {
+        let source = #"""
+        {
+          "namespace":"Workspace",
+          "authorizationSnapshot":{"principal":{"features":["ScopedEditor"]}},
+          "actions":{"code":"({prepare:({context,collection})=>{const form=context.signals.windowForm; form.value={...form.peek(),recordId:collection[0].id}; context.handlers.dataSource.setFormData({values:{source:context.identity.dataSourceRef}}); return collection;}, ready:({context})=>{const form=context.signals.windowForm; form.value={...form.peek(),ready:form.peek().recordId===7&&context.signals.authorization.peek().principal.features.includes('ScopedEditor')};}})"},
+          "dataSource":{"source":{"autoSelect":false,"on":[{"event":"onFetch","handler":"Workspace.prepare"},{"event":"onSuccess","handler":"Workspace.ready"}]}}
+        }
+        """#
+        let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(source.utf8))
+        let runtime = ForgeRuntime()
+        let origin = await runtime.openWindowInline(key: "origin", title: "Origin", metadata: metadata)
+        let other = await runtime.openWindowInline(key: "other", title: "Other", metadata: metadata)
+        await runtime.setWindowFormValue(windowID: origin.id, values: ["draftNote": .string("Keep")])
+        await runtime.registerDataSourceLoader { _ in .init(rows: [["id": .number(7)]]) }
+
+        await runtime.refreshDataSourceCollection(windowID: origin.id, dataSourceRef: "source")
+
+        let form = await runtime.windowFormJSONValue(windowID: origin.id)
+        let otherForm = await runtime.windowFormJSONValue(windowID: other.id)
+        let dataSourceForm = await runtime.dataSourceForm(windowID: origin.id, dataSourceRef: "source")
+        XCTAssertEqual(form["recordId"], .number(7))
+        XCTAssertEqual(form["ready"], .bool(true))
+        XCTAssertEqual(form["draftNote"], .string("Keep"))
+        XCTAssertEqual(dataSourceForm["source"], .string("source"))
+        XCTAssertNil(otherForm["recordId"])
+        XCTAssertNil(otherForm["ready"])
+    }
+
     func testDeclaredAliasRestoresScopedWindowState() async throws {
         let source = #"{"namespace":"Records","actionAliases":["Shared"],"actions":{"code":"({restore: ({context, collection}) => collection.map(row => ({...row, title:context.signals.windowForm.peek().title}))})"},"dataSource":{"source":{"selectionMode":"single","on":[{"event":"onFetch","handler":"Shared.restore"}]}}}"#
         let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(source.utf8))

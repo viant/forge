@@ -2,7 +2,7 @@ package com.viant.forgeandroid.runtime
 
 import kotlinx.serialization.json.*
 
-data class DataSourceLifecycleEffect(val kind: String, val ref: String, val value: JsonElement)
+data class DataSourceLifecycleEffect(val kind: String, val ref: String?, val value: JsonElement)
 data class DataSourceLifecycleProjection(val effects: List<DataSourceLifecycleEffect>, val result: JsonElement?)
 
 /** Executes synchronous metadata lifecycle hooks against snapshots and returns ordered effects. */
@@ -14,7 +14,8 @@ object DataSourceHookProjection {
         source: String,
         snapshots: JsonObject,
         collection: List<Map<String, Any?>>,
-        windowForm: Map<String, Any?> = emptyMap()
+        windowForm: Map<String, Any?> = emptyMap(),
+        authorization: Map<String, JsonElement> = emptyMap()
     ): DataSourceLifecycleProjection {
         val name = namespace?.takeIf { functionName.startsWith("$it.") }
             ?.let { functionName.removePrefix("$it.") } ?: functionName
@@ -28,9 +29,17 @@ object DataSourceHookProjection {
               const module = (
             $code
               );
-              return { run: ({name, source, snapshots, collection, windowForm}) => {
-                const windowFormSignal = {value: windowForm, peek: () => windowForm};
+              return { run: ({name, source, snapshots, collection, windowForm, authorization}) => {
                 const effects = [];
+                const windowFormSignal = {
+                  peek: () => windowForm,
+                  get value() { return windowForm; },
+                  set value(value) {
+                    const patch = Object.fromEntries(Object.entries(value).filter(([key, next]) => !Object.is(windowForm[key], next)));
+                    windowForm = value;
+                    if (Object.keys(patch).length) effects.push({kind:'windowFormPatch', value:patch});
+                  }
+                };
                 const contexts = {};
                 const contextFor = ref => {
                   if (!Object.prototype.hasOwnProperty.call(snapshots, ref)) return undefined;
@@ -42,10 +51,15 @@ object DataSourceHookProjection {
                     set: value => { state.form = value; effects.push({kind:'form', ref, value}); }
                   });
                   const ctx = {
+                    identity: {dataSourceRef: ref},
                     Context: contextFor,
-                    signals: {form, windowForm:windowFormSignal},
+                    authorization,
+                    signals: {form, windowForm:windowFormSignal,
+                      authorization: {value: authorization, peek: () => authorization},
+                      collection: {get value() { return state.collection || []; }, peek: () => state.collection || []}},
                     handlers: {dataSource: {
                       getFormData: () => state.form || {},
+                      setFormData: payload => { form.value = payload?.values ?? payload ?? {}; return true; },
                       getCollection: () => state.collection || [],
                       setInputParameters: value => { state.input = value; effects.push({kind:'input', ref, value}); },
                       fetchCollection: options => { effects.push({kind:'fetch', ref, value: options || {}}); }
@@ -75,6 +89,7 @@ object DataSourceHookProjection {
                     "source" to JsonPrimitive(source),
                     "snapshots" to snapshots,
                     "windowForm" to JsonUtil.anyToElement(windowForm),
+                    "authorization" to JsonObject(authorization),
                     "collection" to JsonArray(collection.map(JsonUtil::anyToElement))
                 )
             )
@@ -82,7 +97,8 @@ object DataSourceHookProjection {
         val effects = (result["effects"] as? JsonArray).orEmpty().mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val kind = (obj["kind"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
-            val ref = (obj["ref"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            val ref = (obj["ref"] as? JsonPrimitive)?.contentOrNull
+            if (ref == null && kind != "windowFormPatch") return@mapNotNull null
             DataSourceLifecycleEffect(kind, ref, obj["value"] ?: JsonNull)
         }
         return DataSourceLifecycleProjection(effects, result["result"]?.takeUnless { it is JsonNull })

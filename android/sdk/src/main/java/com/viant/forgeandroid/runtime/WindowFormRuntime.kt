@@ -18,18 +18,19 @@ internal fun ForgeRuntime.setWindowFormValue(
     replace: Boolean = false,
     bumpPrefillRevision: Boolean = true
 ) {
-    val dsId = WindowIdentity(windowId).windowFormId()
-    val signal = windowContext(windowId).signals.form(dsId)
-    val nextValues = if (bumpPrefillRevision) {
-        withWindowFormPrefillRevision(signal.peek(), values)
-    } else {
-        values
+    windowContext(windowId).setWindowFormValue(values, replace, bumpPrefillRevision)
+}
+
+internal fun WindowContext.setWindowFormValue(
+    values: Map<String, Any?>,
+    replace: Boolean = false,
+    bumpPrefillRevision: Boolean = true
+) {
+    val signal = windowFormSignal()
+    signal.update { current ->
+        val nextValues = if (bumpPrefillRevision) withWindowFormPrefillRevision(current, values) else values
+        if (replace) nextValues else mergeWindowFormValues(current, nextValues)
     }
-    if (replace) {
-        signal.set(nextValues)
-        return
-    }
-    signal.set(mergeWindowFormValues(signal.peek(), nextValues))
 }
 
 internal fun ForgeRuntime.reconcileWindowForm(
