@@ -182,3 +182,40 @@
 .forge-draft-form__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; }
 .forge-draft-form.forge-draft-form--editor { position: static; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; padding: 0; border: 0; background: transparent; width: 100%; min-width: 0; }
 .forge-draft-form__fields { width: 100%; box-sizing: border-box; border: 0; padding: 0; margin: 0; min-width: 0; }
+
+/* Keep the form review centered in the viewport without shifting the fields. */
+.forge-draft-form__review {
+  position: fixed;
+  z-index: 6;
+  inset: auto var(--forge-spacing-4, 16px) calc(var(--forge-spacing-4, 16px) + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.forge-draft-form__review .forge-mutation-command {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  gap: var(--forge-spacing-2, 8px);
+  pointer-events: auto;
+}
+.forge-draft-form .forge-draft-form__review .forge-table-edit-review {
+  position: static;
+  inset: auto;
+  transform: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  pointer-events: auto;
+}
+.forge-draft-form__review [data-command-phase="pending"],
+.forge-draft-form__review [data-command-phase="synchronizing"],
+.forge-draft-form__review[data-review-phase="succeeded"] [data-command-phase="succeeded"],
+.forge-draft-form__review:not([data-review-phase="succeeded"]):not(:has(.forge-table-edit-review, button, .forge-mutation-command__status:not(:empty))),
+.forge-draft-form__review[data-review-phase="succeeded"]:not(:has(.forge-table-edit-review)) {
+  display: none;
+}

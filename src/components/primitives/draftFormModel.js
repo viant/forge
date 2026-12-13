@@ -1,6 +1,13 @@
 // Draft mechanics shared by the view and its focused lifecycle tests.
+import equal from 'fast-deep-equal';
 import {validateResource} from '../../validation/index.js';
 export const draftSnapshot = (value) => JSON.stringify(value || {});
+
+export function draftChangeCount(form, snapshot) {
+  const baseline = JSON.parse(snapshot);
+  const fields = new Set([...Object.keys(baseline), ...Object.keys(form)]);
+  return Math.max(1, [...fields].filter(field => !equal(form[field], baseline[field])).length);
+}
 
 export function validateDraft(spec, context, form) {
   if (spec.validation) {
