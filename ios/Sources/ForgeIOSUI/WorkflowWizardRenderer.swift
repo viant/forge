@@ -51,6 +51,7 @@ struct WorkflowWizardRenderer: View {
                     ContentUnavailableView("No active step", systemImage: "list.number")
                 }
             }
+            .accessibilityElement(children: .contain)
             .accessibilityFocused($stepFocused)
             .accessibilityLabel(currentStep.map { "Step \(currentIndex + 1): \($0.label)" } ?? "No active step")
 
@@ -82,6 +83,7 @@ struct WorkflowWizardRenderer: View {
         .onChange(of: visibleSteps.map(\.id)) { _, ids in
             if !ids.contains(currentStepId) { select(index: 0) }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("forge-wizard")
     }
 
