@@ -5,6 +5,7 @@ import Select from './Select.jsx';
 import Button from './Button.jsx';
 import Icon from './Icon.jsx';
 import Popover from './Popover.jsx';
+import {DropdownOptionText} from './DropdownMenu.jsx';
 import {anchoredPopoverProps} from './anchoredPopoverProps.js';
 import './popover.css';
 
@@ -34,9 +35,7 @@ export default function SearchableDropdown({
                 icon={typeof (option.icon) === "string" && (option.icon) ? <Icon name={option.icon} className="bp6-icon"/> : (option.icon)} label={option.detail}
                 active={modifiers.active} disabled={modifiers.disabled} selected={option.value === value}
                 onClick={handleClick} onFocus={handleFocus}
-                text={option.description ? <span className="forge-searchable-dropdown-option">
-                    <span>{option.label}</span><span>{option.description}</span>
-                </span> : option.label}/>,
+                text={<DropdownOptionText label={option.label} description={option.description}/>}/>,
     };
     const popover = anchoredPopoverProps({minimal: true, captureDismiss: true, matchTargetWidth: !inline,
         targetTagName: inline ? 'span' : undefined,

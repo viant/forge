@@ -45,7 +45,7 @@ import DataSourceContainer from './WindowContentDataSourceContainer.jsx';
 
 import {createDataConnector} from '../hooks/dataconnector.js';
 import { mergeWindowFormValues } from '../hooks/dataSource.js';
-import {usesLazyOptions} from '../runtime/optionsFetch.js';
+import {isSelectWithOptionsSource, usesLazyOptions} from '../runtime/optionsFetch.js';
 import {resolveSectionOpenState, resolveSectionProperties} from './containerChrome.js';
 import {applyParameterCodec} from '../hooks/parameters.js';
 import {injectActions} from '../actions';
@@ -568,6 +568,16 @@ function collectRequiredDataSourceRefs(node, scope, refs, viewState = {}, fetchU
         if (column?.type !== 'button') continue;
         addCommand(column.mutationCommand);
         if (Array.isArray(column.mutationCommands)) column.mutationCommands.forEach(variant => addCommand(variant?.command));
+    }
+
+    for (const toolbar of [node.table?.toolbar, node.toolbar, node.queryToolbar]) {
+        for (const item of Array.isArray(toolbar?.items) ? toolbar.items : []) {
+            if (!isSelectWithOptionsSource(item) || !visibleInWindowForm(item)) continue;
+            addRef(toolbar.dataSourceRef);
+            addRef(item.dataSourceRef, item.fetchData === false);
+            addRef(item.optionsDataSourceRef, usesLazyOptions(item));
+            addRef(item.fallbackOptionsDataSourceRef);
+        }
     }
 
     if (node.chart) {

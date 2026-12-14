@@ -20,3 +20,14 @@ placement. This uses the shared component-system context across brands and both
 color modes, without a profile-specific behavior flag. Control geometry and
 semantic appearance values are unchanged. Pointer activation retains no outer
 ring and keyboard focus remains inside the existing control border.
+
+A toolbar `select` with `optionsDataSourceRef` uses the same Forge field
+renderer as a form select. Use its existing `optionLabelField`,
+`optionValueField`, `optionSecondaryField`, `optionsFetchMode` and
+`properties.filterable` declarations. The source owns search and paging.
+Toolbar selects with fixed `options` keep their existing renderer and bindings.
+The toolbar field has a stable preferred width as values change and adapts to
+the available row space. Its dropdown trigger supplies the visible surface.
+To show supporting copy below a toolbar menu option, set
+`menuItems[].properties.description`. The shared dropdown renders it as the
+option's accessible description while keeping the label and action distinct.

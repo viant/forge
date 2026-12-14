@@ -1,6 +1,12 @@
 // Per-datasource interaction state; it never changes authored metadata or scope.
 const requests = new WeakMap();
 
+export function isSelectWithOptionsSource(item = {}) {
+    return (item.type === 'select' || item.widget === 'select')
+        && !Array.isArray(item.options)
+        && !!String(item.optionsDataSourceRef || '').trim();
+}
+
 export function usesLazyOptions(item = {}) {
     return item.optionsFetchMode === 'onFocus'
         && ['select', 'multiselect'].includes(String(item.widget || item.type || '').toLowerCase())

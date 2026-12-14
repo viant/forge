@@ -3,6 +3,9 @@ import UnifiedIcon from '../../Icon.jsx';
 import Popover from '../../Popover.jsx';
 import NativeControlTarget from '../../../runtime/NativeControlTarget.jsx';
 import RegisteredPopover from '../../RegisteredPopover.jsx';
+import {DropdownOptionText} from '../../DropdownMenu.jsx';
+import WidgetRenderer from '../../../runtime/WidgetRenderer.jsx';
+import {isSelectWithOptionsSource} from '../../../runtime/optionsFetch.js';
 import {useTableActionDrawer} from '../TableActionDrawer.jsx';
 import AnchoredSubmenu from '../../AnchoredSubmenu.jsx';
 import {validateWidgetControlValue} from '../../../core/ui/controlActions.js';
@@ -20,7 +23,7 @@ import QuickSearch from './QuickSearch.jsx';
 import RefreshAction from './RefreshAction.jsx';
 import PaginationBar from './PaginationBar.jsx';
 import "./Toolbar.css";
-import { useToolbarControlEvents } from '../../../hooks/event.js';
+import { useControlEvents, useToolbarControlEvents } from '../../../hooks/event.js';
 import { DateRangePresetInput } from '../../../packs/blueprint/index.jsx';
 import {toolbarDateRangePresetField} from '../../../packs/blueprint/dateRangePreset.js';
 import {dispatchToolbarSelectChange, toolbarSelectLabel} from './toolbarSelect.js';
@@ -351,11 +354,12 @@ function hasToolbarMenuItems(item) {
 export function ToolbarMenuItems({context, items = emptyMenuItems, source, owner, close, hasSelection, enforceGuards, disabled,
     textOnly, choose, requireSelection, returnFocus, searchTerm, invokeField}) {
     useSignals();
+    const descriptionPrefix = React.useId();
     const drawer = useTableActionDrawer();
     const rows = source?.field ? resolveSelector(context.signals?.windowForm?.value, source.field) : undefined;
     const menuItems = useMemo(() => bindMenuItems(items, source, rows), [items, source, rows]);
     const menuEvents = useToolbarControlEvents(context, menuItems);
-    const options = menuItems.map(item => {
+    const options = menuItems.map((item, index) => {
         const {events, stateEvents} = menuEvents[item.id] ?? {};
         const hasChildren = hasToolbarMenuItems(item);
         const {visible, unavailable} = toolbarMenuState(item, context, stateEvents, hasSelection,
@@ -366,6 +370,9 @@ export function ToolbarMenuItems({context, items = emptyMenuItems, source, owner
         const icon = !textOnly && item.icon ? <UnifiedIcon name={item.icon}/> : undefined;
         const id = `${owner}:${item.id}`;
         const nativeItem = {...item, id, type: 'button'};
+        const description = item.properties?.description;
+        const descriptionId = description ? `${descriptionPrefix}-${index}` : undefined;
+        const text = description ? <DropdownOptionText label={label} description={description} descriptionId={descriptionId}/> : label;
         if (hasChildren && drawer && item.appearance === 'drawer' && !choose) {
             const open = () => {
                 if (unavailable) return false;
@@ -403,7 +410,8 @@ export function ToolbarMenuItems({context, items = emptyMenuItems, source, owner
         };
         return <NativeControlTarget key={id} context={context} item={nativeItem}
             disabled={unavailable} actions={{click: ({event}) => click(event, events?.onClick?.operate || events?.onClick)}}>
-            <MenuItem tagName={choose ? 'button' : undefined} text={label} icon={icon} disabled={unavailable} title={item.tooltip || label}
+            <MenuItem tagName={choose ? 'button' : undefined} text={text} icon={icon} disabled={unavailable} title={item.tooltip || label}
+                aria-label={description ? label : undefined} aria-describedby={descriptionId}
                 labelElement={choose ? <UnifiedIcon name="lucide:chevron-right"/> : undefined}
                 shouldDismissPopover={!choose} onClick={event => click(event, events?.onClick)}/>
         </NativeControlTarget>;
@@ -537,7 +545,9 @@ const Toolbar = ({
             const useDropdownTrigger = (listPageActions || (sharedDesignSystem && isActionsMenu)) && !actionIconOnly(item);
             const spanStyle = align === 'center'
                 ? {margin: '0 10px'}
-                : (align === 'right' ? {marginLeft: '10px'} : {marginRight: '10px'});
+                : (align === 'right'
+                    ? {marginInlineStart: 'var(--forge-toolbar-item-gap, 10px)'}
+                    : {marginInlineEnd: 'var(--forge-toolbar-item-gap, 10px)'});
             let actionsTrigger;
             const returnFocus = () => actionsTrigger?.focus();
             const renderMenu = exportState => (
@@ -653,6 +663,15 @@ const Toolbar = ({
             return <ToolbarStatus key={`status-${item.id}-${align}`} item={item} context={context} align={align}/>;
         }
         const isSelect = item.type === 'select' || item.widget === 'select' || Array.isArray(item.options);
+        if (isSelectWithOptionsSource(item)) {
+            const field = {...item, type: 'select', wrapper: item.wrapper || 'default', hideLabel: item.hideLabel ?? true,
+                disabledWhen: disabled || item.disabled === true || item.enabled === false ? {all: []} : item.disabledWhen,
+            };
+            const fieldEvents = useControlEvents(guardContext, [field])[field.id];
+            return <div key={item.id} className="forge-toolbar-source-select">
+                <WidgetRenderer item={field} context={guardContext} {...fieldEvents}/>
+            </div>;
+        }
         if (isSelect) {
             const ctx = item.dataSourceRef ? context?.Context?.(item.dataSourceRef) || context : context;
             const form = item.scope === 'windowForm'

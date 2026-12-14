@@ -138,13 +138,18 @@
     overflow: auto;
 }
 
-.forge-searchable-dropdown-option {
+.forge-dropdown-option-copy {
     display: flex;
     flex-direction: column;
     gap: var(--forge-spacing-1, 4px);
+    max-inline-size: min(22rem, calc(100dvw - 3rem));
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
-.forge-searchable-dropdown-option > :last-child {
+.forge-dropdown-option-copy > :last-child {
     color: var(--forge-text-secondary);
+    font-size: var(--forge-type-small-size);
+    line-height: var(--forge-type-small-line-height);
 }
 .forge-searchable-dropdown-inline {
     display: inline-block;
