@@ -1,7 +1,6 @@
 import UnifiedIcon from '../../Icon.jsx';
-import StatusChip, {statusChipTones} from '../../StatusChip.jsx';
 import NativeControlTarget from '../../../runtime/NativeControlTarget.jsx';
-import {renderTableBooleanCell, renderTableCellContent} from '../tableCellContent.jsx';
+import {renderTableBooleanCell, renderTableCellContent, renderTableStatusBadge} from '../tableCellContent.jsx';
 import MediaPreviewPopover from "../../MediaPreviewPopover.jsx";
 import {normalizeMediaPreview} from "../../mediaPreview.js";
 import {useSignals} from '@preact/signals-react/runtime';
@@ -15,7 +14,7 @@ import {useCellEvents} from "../../../hooks/event.js";
 import {resolveTableLink} from "../../../utils/tableLink.js";
 import { resolveLinkTarget } from "../../../utils/linkTarget.js";
 import { evaluatePlainVisibleWhen } from "../../visibleWhen.js";
-import {resolveTableCellBadge} from './tableCellBadge.js';
+import {isTableStatusColumn, resolveTableCellBadge} from './tableCellBadge.js';
 import {resolveTableStackedValue} from './tableStackedValue.js';
 import {resolveButtonIcon, resolveButtonPressed, iconColumnAlignment} from './buttonIcon.js';
 import {isolateButtonCellProps} from './buttonCellEvents.js';
@@ -145,6 +144,9 @@ const TableCell = ({
     };
 
     let cellContent = null;
+    let statusLink;
+    const statusColumn = isTableStatusColumn(col);
+    const useStatusBadge = statusColumn && (type == null || type === '' || type === 'text' || type === 'status' || type === 'link');
     if(type === "mediaPreview" && !["imagecard","frame"].includes(normalizeMediaPreview(value).kind)) type="link";
     switch (type) {
         case "mediaPreview":
@@ -220,16 +222,17 @@ const TableCell = ({
                 break;
             }
             if (col?.link?.visibleWhen && !evaluatePlainVisibleWhen(col.link.visibleWhen, context, row)) {
-                cellContent = displayedText;
+                cellContent = renderTableCellContent({column: col, value, text: displayedText});
                 break;
             }
             const link = resolveTableLink({row, column: col, value, context})
                 || resolveLinkTarget({ linkConfig: col?.link, row, value, context });
             if (!link) {
-                cellContent = displayedText;
+                cellContent = renderTableCellContent({column: col, value, text: displayedText});
                 break;
             }
             cellContent = renderTableCellContent({column: col, link, context, text: col?.format === 'relationCount' ? displayedText : link.text});
+            if (statusColumn) statusLink = cellContent;
             break;
         }
         case "stacked": {
@@ -257,7 +260,7 @@ const TableCell = ({
             break;
         }
         default: {
-            const column = col.badge || col.badges?.length ? undefined : col;
+            const column = !statusColumn && (col.badge || col.badges?.length) ? undefined : col;
             const content = renderTableCellContent({column, value, text: displayedText});
             if (content !== displayedText) {
                 cellContent = content;
@@ -312,16 +315,11 @@ const TableCell = ({
         }
     }
 
-    const resolvedBadges = [col.badge, ...(Array.isArray(col.badges) ? col.badges : [])]
-        .map((badge) => resolveTableCellBadge(row, badge, context))
+    let resolvedBadges = [col.badge, ...(Array.isArray(col.badges) ? col.badges : [])]
+        .map((badge) => resolveTableCellBadge(row, badge, context, useStatusBadge ? displayedText : undefined))
         .filter(Boolean);
     const renderBadge = (resolvedBadge, key) => resolvedBadge.appearance === 'status'
-        ? <StatusChip key={key}
-            tone={statusChipTones.includes(resolvedBadge.tone) ? resolvedBadge.tone : 'neutral'}
-            className={`forge-table-status-chip${resolvedBadge.className ? ` ${resolvedBadge.className}` : ''}`}
-            title={resolvedBadge.tooltip}>
-            {resolvedBadge.icon ? <UnifiedIcon name={resolvedBadge.icon}/> : null}<span>{resolvedBadge.label}</span>
-        </StatusChip>
+        ? renderTableStatusBadge(resolvedBadge, key)
         : (
             <span
                 key={key}
@@ -335,6 +333,11 @@ const TableCell = ({
                 {resolvedBadge.hideLabel ? null : <span>{resolvedBadge.label}</span>}
             </span>
     );
+    if (statusLink && resolvedBadges.some(badge => badge.replaceValue)) {
+        const replacements = resolvedBadges.filter(badge => badge.replaceValue);
+        cellContent = React.cloneElement(statusLink, {}, replacements.map(renderBadge));
+        resolvedBadges = resolvedBadges.filter(badge => !badge.replaceValue);
+    }
     if (resolvedBadges.length === 1) {
         const resolvedBadge = resolvedBadges[0];
         const badgeContent = renderBadge(resolvedBadge, 'badge');
@@ -358,7 +361,7 @@ const TableCell = ({
     }
 
     if(React.isValidElement(cellContent) && ['button','link','checkbox'].includes(type) && !(type === 'button' && (col.mutationCommand || col.mutationCommands))) {
-        const props=cellContent.props,actions={};
+        const props=(statusLink || cellContent).props,actions={};
         if(typeof props.onClick==='function' && type!=='checkbox')actions.click=({event})=>(props.onClick.operate || props.onClick)(event);
         if(type==='checkbox' && col.multiSelect===true && typeof props.onChange==='function')actions.setValue=({value:checked})=>{
             if(typeof checked!=='boolean')throw new Error('boolean selection required');

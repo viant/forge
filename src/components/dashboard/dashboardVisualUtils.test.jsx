@@ -131,4 +131,14 @@ assert.ok(statusHtml.includes('data-forge-status="success"'));
 assert.ok(statusHtml.includes('on track'));
 assert.ok(!statusHtml.includes('border:1px solid'));
 
+const linkedStatusHtml = renderToStaticMarkup(renderDashboardTableCell(
+  "Ready for review",
+  {id: 7},
+  {key: "state", label: "Review Status", link: {kind: "external", hrefTemplate: "https://example.test/records/{{id}}"}},
+  "en-US",
+));
+assert.ok(linkedStatusHtml.includes('href="https://example.test/records/7"'));
+assert.ok(linkedStatusHtml.includes('data-forge-status="neutral"'));
+assert.ok(linkedStatusHtml.includes('Ready for review'));
+
 console.log("dashboardVisualUtils ✓ exposes stable classes for explicit table visuals while preserving plain-text fallback rendering");

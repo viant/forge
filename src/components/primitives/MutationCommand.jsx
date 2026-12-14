@@ -47,7 +47,7 @@ export function useMutationCommandState(context, command) {
   return useBoundMutationCommandState(context, command).state;
 }
 
-export default function MutationCommand({command, context, extras = {}, disabled = false, children, onSettled, renderTrigger, dialogId, closeOnSuccess, onValidate, statusTarget}) {
+export default function MutationCommand({command, context, extras = {}, disabled = false, children, onSettled, renderTrigger, triggerOwnsExplanation = false, dialogId, closeOnSuccess, onValidate, statusTarget}) {
   usePredicateSignals(context, [command?.validateWhen]);
   const {state, binding} = useBoundMutationCommandState(context, command);
   const inlineEditor = useInlineDrawerEditor();
@@ -123,10 +123,11 @@ export default function MutationCommand({command, context, extras = {}, disabled
   const status = <span className="forge-mutation-command__status"
     data-command-phase={(belongsHere || state.guarded ? state.phase : 'idle') || 'idle'}
     aria-live="polite">{showFailure ? '' : statusMessage}</span>;
+  const shellExplanation = retry || recover || (renderTrigger && triggerOwnsExplanation) ? '' : blockedExplanation;
   return (
-    <div ref={operationRoot} style={{display:'contents'}}><DisabledActionShell reason={retry || recover ? '' : blockedExplanation} label={command?.label || 'Action'} className="forge-mutation-command">
+    <div ref={operationRoot} style={{display:'contents'}}><DisabledActionShell reason={shellExplanation} label={command?.label || 'Action'} className="forge-mutation-command">
       {retry || recover ? <Button className={command?.className} data-forge-part="button" intent={command?.intent || undefined}
-        disabled={triggerDisabled} onClick={invoke}>{recover ? 'Check outcome' : 'Retry verification'}</Button> : renderTrigger ? renderTrigger({invoke, disabled: blocked || busy, pending: state.phase === 'pending'}) :
+        disabled={triggerDisabled} onClick={invoke}>{recover ? 'Check outcome' : 'Retry verification'}</Button> : renderTrigger ? renderTrigger({invoke, disabled: blocked || busy, pending: state.phase === 'pending', blockedExplanation}) :
         <Button className={command?.className} data-forge-part="button" icon={typeof (command?.icon || undefined) === "string" && (command?.icon || undefined) ? <StudioIcon name={command?.icon || undefined} className="bp6-icon"/> : (command?.icon || undefined)} aria-label={command?.label || 'Save'} title={!valid ? command.invalidMessage || 'This action is not currently valid.' : command?.label || undefined} intent={command?.intent || undefined} loading={state.phase === 'pending'} disabled={blocked || busy} onClick={invoke}>{command?.hideLabel ? null : children || command?.label || 'Save'}</Button>}
       {statusTarget ? createPortal(status, statusTarget) : status}
       {showFailure && createPortal(<TableEditReview key={failure.invocationId} changeCount={0} phase="failed"

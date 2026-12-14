@@ -15,8 +15,67 @@
     --forge-segmented-option-height: calc(var(--forge-control-height, 40px) - 2 * var(--forge-spacing-1, 4px));
 }
 
+.forge-details-page--compact .forge-details-toolbar {
+    margin-block-end: var(--forge-spacing-4, 16px);
+}
+
+.forge-details-page--compact .forge-section-tab-rail .forge-section-tab.is-selected {
+    font-weight: var(--forge-type-section-weight, 600);
+}
+
 .forge-details-authored-region:not([hidden]) {
     display: contents;
+}
+.forge-details-authored-card {
+    inline-size: 100%;
+}
+
+/* A native value supplies binding/formatting; its shared slot owns type. */
+.forge-details-slot-value[data-forge-type] {
+    font: inherit;
+    letter-spacing: inherit;
+}
+
+.forge-details-card-heading .forge-details-card-controls {
+    width: auto !important;
+    flex: 0 0 auto !important;
+}
+.forge-details-card-controls > [data-forge-part="grid"] {
+    width: auto !important;
+    grid-template-columns: max-content !important;
+}
+
+.forge-details-card-controls .forge-segmented-control {
+    --forge-segmented-gap: calc(var(--forge-spacing-1, 4px) / 2);
+    --forge-segmented-padding: var(--forge-spacing-1, 4px);
+    --forge-segmented-option-height: calc(var(--forge-control-height, 40px) - 2 * var(--forge-spacing-1, 4px));
+    --forge-segmented-option-padding: var(--forge-spacing-1, 4px) var(--forge-spacing-3, 12px);
+    border: 0;
+    border-radius: calc(var(--forge-control-radius, 8px) + var(--forge-spacing-1, 4px));
+    background: var(--forge-surface-subtle);
+}
+
+.forge-details-card-controls .forge-segmented-control__option {
+    border: var(--forge-border-width, 1px) solid transparent;
+    font: var(--forge-type-label-weight, 600) var(--forge-type-body-size, 14px) / var(--forge-type-body-line-height, 20px) var(--forge-type-body-family, system-ui);
+    color: var(--forge-text-secondary);
+}
+
+.forge-details-card-controls .forge-segmented-control__option[aria-pressed="true"] {
+    background: var(--forge-surface);
+    color: var(--forge-text);
+    box-shadow: none;
+}
+
+.forge-details-card-controls .forge-segmented-control__option:focus-visible {
+    outline: var(--forge-focus-width, 2px) solid var(--forge-focus-color, currentColor);
+    outline-offset: calc(-1 * var(--forge-focus-width, 2px));
+}
+
+@media (pointer: coarse) {
+    .forge-details-card-controls .forge-segmented-control__option {
+        min-block-size: var(--forge-touch-target-min, 44px);
+    }
 }
 
 .forge-details-toolbar,
@@ -94,6 +153,11 @@
 }
 .forge-details-period { min-width: 0; }
 .forge-details-period:only-child { max-inline-size: 21.25rem; }
+.forge-details-period .forge-details-period--fill .forge-date-range-preset,
+.forge-details-period .forge-details-period--fill .forge-date-range-preset > button {
+    width: 100%;
+}
+
 .forge-details-toolbar .bp6-breadcrumbs {
     column-gap: var(--forge-spacing-1, 4px);
     flex-wrap: nowrap;
@@ -266,6 +330,15 @@
 .forge-details-identity-action {
     flex: none;
     inline-size: max-content;
+}
+.forge-details-identity-action .toolbar-container {
+    gap: 0;
+}
+.forge-details-identity-action :is(.toolbar-center, .toolbar-right):empty {
+    display: none;
+}
+.forge-details-identity-action .toolbar-left > span:last-child {
+    margin-inline-end: 0 !important;
 }
 .forge-details-identity h2 {
     overflow-wrap: anywhere;
@@ -550,14 +623,16 @@
     gap: var(--forge-spacing-4, 16px);
     align-items: start;
 }
-.forge-details-overview > :nth-child(-n+2) {
+.forge-details-overview > :nth-child(-n+2),
+.forge-details-overview > .forge-details-authored-region:nth-child(-n+2) > .forge-details-card {
     align-self: stretch;
 }
 .forge-details-overview--records {
     grid-template-columns: repeat(2, minmax(0, 1.2fr)) minmax(0, 1fr);
     grid-template-rows: auto;
 }
-.forge-details-overview--records > :nth-child(-n+2) {
+.forge-details-overview--records > :nth-child(-n+2),
+.forge-details-overview--records > .forge-details-authored-region:nth-child(-n+2) > .forge-details-card {
     align-self: start;
 }
 .forge-details-properties {
@@ -613,13 +688,45 @@
     text-align: end;
     font-weight: var(--forge-type-section-weight, 600);
 }
-.forge-details-settings-summary > .forge-detail-view > section > h3,
+.forge-details-settings-summary .forge-details-saved-settings {
+    gap: var(--forge-spacing-6, 24px);
+}
+.forge-details-settings-summary .forge-details-saved-section {
+    gap: 0;
+}
+.forge-details-settings-summary .forge-details-saved-section h4 {
+    margin: 0 0 var(--forge-spacing-2, 8px);
+    color: var(--forge-text-secondary, CanvasText);
+    font-size: var(--forge-type-small-size, 12px);
+    line-height: var(--forge-type-small-line-height, 18px);
+    font-weight: var(--forge-type-section-weight, 600);
+}
+.forge-details-settings-summary .forge-details-saved-fields [data-forge-part="label"],
+.forge-details-settings-summary .forge-details-saved-fields .forge-grid-control-cell {
+    padding-block: var(--forge-spacing-2, 8px);
+}
+.forge-details-settings-summary .forge-details-saved-fields .forge-field-label__text {
+    color: var(--forge-text-secondary, CanvasText);
+    font-weight: var(--forge-type-body-weight, 400);
+}
+.forge-details-settings-summary .forge-details-saved-fields .forge-grid-control-cell {
+    justify-content: flex-end;
+    margin-inline-start: 0 !important;
+}
+.forge-details-settings-summary .forge-details-saved-fields .forge-grid-control-cell > [data-forge-type] {
+    min-inline-size: 0;
+    text-align: end;
+    overflow-wrap: anywhere;
+    font-weight: var(--forge-type-section-weight, 600);
+}
+.forge-details-settings-summary .forge-detail-view > section > h3,
+.forge-details-editor-section > .forge-details-card-heading h3,
 .forge-details-editor-section > [data-forge-type="section"] {
     /* Use the same smaller type for read-only and editable section headings. */
     font-size: var(--forge-type-small-size, var(--forge-default-type-small-size, 12px)) !important;
     line-height: var(--forge-type-small-line-height, var(--forge-default-type-small-line-height, 18px)) !important;
 }
-.forge-details-settings-summary > .forge-detail-view > section > h3 {
+.forge-details-settings-summary .forge-detail-view > section > h3 {
     color: var(--forge-text-secondary, var(--forge-text, CanvasText));
 }
 .forge-details-menu-label {
