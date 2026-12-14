@@ -622,6 +622,11 @@ draftForm:
 
 Optional fields: `dirtyWhen`, `confirmDiscard`. The renderer compares current form state with the loaded baseline, exposes unsaved state, resets safely, and delegates persistence to the shared `MutationCommand`/`CommandExecutor` contract.
 
+A details form can set the container's existing `appearance` to `edit-review`.
+The shared edit toolbar appears after an edit and uses the same Apply command,
+Revert operation, validation, and permissions as the default draft actions.
+The inline drawer retains its own Apply footer.
+
 ### `queryToolbar`
 
 Reuses the generic toolbar item contract for filtering, presets, sorting, paging, customization, export, and host-defined actions.

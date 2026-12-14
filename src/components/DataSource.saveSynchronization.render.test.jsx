@@ -46,12 +46,13 @@ async function mount(configure) {
         close: async () => {await settle(() => root.unmount()); host.remove(); removeSignalsForKey(windowId);}};
 }
 
-it('DraftForm save accepts normalized readback and keeps the sibling draft dirty', async () => {
-    const v = await mount();
+it.each([[undefined, 'Save'], ['edit-review', 'Apply changes']])(
+    'DraftForm %s save accepts normalized readback and keeps the sibling draft dirty', async (appearance, label) => {
+    const v = await mount(metadata => {metadata.view.content.containers[0].appearance = appearance;});
     try {
         await v.edit(v.properties, {name: ' submitted '});
         await v.edit(v.defaults, {channels: ['VIDEO']});
-        const save = [...v.host.querySelectorAll('button')].find(button => button.textContent === 'Save');
+        const save = [...v.host.querySelectorAll('button')].find(button => button.textContent === label);
         expect(save).toBeDefined();
         await v.settle(() => save.click());
         expect(v.properties.signals.form.peek().name).toBe('Normalized');

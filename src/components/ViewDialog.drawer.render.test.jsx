@@ -18,10 +18,11 @@ vi.mock('./table/ListPageDrawer.jsx', async importOriginal => {
 });
 
 it.each([
-    ['medium', 'min(520px, 100vw)'],
-    ['wide', 'min(560px, 100vw)'],
-    [undefined, 'min(360px, 100vw)'],
-])('uses the shared drawer with size %s for authored dialogs', async (drawerSize, width) => {
+    ['medium', 'min(520px, 100vw)', undefined],
+    ['wide', 'min(560px, 100vw)', undefined],
+    [undefined, 'min(360px, 100vw)', undefined],
+    ['medium', 'min(520px, 100vw)', 'forge-details-drawer-body'],
+])('uses the shared drawer size %s (%s) and body class %s', async (drawerSize, width, bodyClassName) => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     HTMLElement.prototype.scrollIntoView ||= function () {};
     const windowId = 'authored-drawer-test';
@@ -33,7 +34,7 @@ it.each([
         view: {content: {id: 'home', dataSourceRef: 'draft', fetchData: false}},
         dialogs: [{
             id: 'edit', title: 'Edit record', dataSourceRef: 'draft', fetchOnOpen: false,
-            properties: {presentation: 'action-drawer', drawerSize, portalClassName: 'example-editor-portal'},
+            properties: {presentation: 'action-drawer', drawerSize, bodyClassName, portalClassName: 'example-editor-portal'},
             content: {id: 'editor', items: [{id: 'name', label: 'Name', dataField: 'name', type: 'text'}]},
             actions: [{id: 'cancel', label: 'Cancel', close: true}],
         }],
@@ -51,6 +52,12 @@ it.each([
         expect(drawer?.getAttribute('aria-label')).toBe('Edit record');
         expect(recordDrawerSize).toHaveBeenLastCalledWith(width);
         expect(drawer.querySelector('.forge-drawer-body input')).toBeTruthy();
+        if (bodyClassName) {
+            expect(drawer.classList.contains('forge-details-drawer')).toBe(true);
+            expect(drawer.querySelector('.forge-details-drawer-scroll[aria-label="Settings fields"] input')).toBeTruthy();
+        } else {
+            expect(drawer.querySelector('.forge-drawer-scroll input')).toBeTruthy();
+        }
         const cancel = [...drawer.querySelectorAll('button')].find(button => button.textContent.trim() === 'Cancel');
         expect(cancel).toBeTruthy();
         await act(async () => {cancel.click();});

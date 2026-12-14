@@ -1,5 +1,6 @@
 import React from 'react';
 import Typography from '../Typography.jsx';
+import './recordPageInsets.css';
 import './ListPagePattern.css';
 
 // A composition of existing controls and tables. Data, permissions and table

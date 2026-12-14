@@ -79,12 +79,30 @@ Use `details.summary` for a record's identity and main metrics,
 forms, charts and lists. A card with `appearance: related` spans the
 related-record columns. An Overview with `appearance: records` uses a grid
 for records without delivery reporting. Native tab containers continue to
-own selection, visibility and panel loading.
+own selection, visibility and panel loading. For a standalone settings card
+in a tab, place it in a one-column grid and use `forge-details-advanced` on
+the card. The card follows the available width up to the shared 44rem limit.
 
-The header and tabs share the active theme's canvas. Keep the spacing under
-the tab rail at 16px, using spacing-4. Cards use spacing-6 on wide layouts and
-spacing-4 in narrow containers. Keep editable settings in the shared drawer
-and preserve its caller's save, validation and dismissal rules.
+List and Details Pages share their top and side insets. Wide layouts
+use twice spacing-4, and phone layouts use spacing-4. The Details Page
+also uses spacing-4 at the bottom. The header and tabs
+share the active theme's canvas. Spacing under the tab rail uses spacing-4.
+Cards use spacing-6 on wide layouts and spacing-4 in narrow containers.
+A title-only card header uses the title's natural height. Tab labels stay in
+the rail. Lists within a tab use the Details Page inset, omit their standalone
+page title, and keep their period control when present. Named cards keep
+their headings.
+
+For a compact authored breadcrumb trail, use the existing breadcrumb slot
+with a grid whose labels use `mode: none`. Keep the current record label last.
+Use the same label mode with `forge-details-identity` to keep the identifier
+next to the name. Buttons in a `forge-details-card-heading` with labels hidden
+show their own captions. Keep editable settings in the shared drawer and
+preserve its caller's save, validation and dismissal rules. In an authored
+settings drawer, use `bodyClassName: forge-details-drawer-body` for the
+shared scrolling body, `forge-details-editor-sections` for its content,
+and a titled `details.card` with `forge-details-editor-section` for each
+group. Keep the native fields in a one-column grid inside each card.
 
 ## Ownership and release flow
 
