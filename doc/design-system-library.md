@@ -93,6 +93,12 @@ the rail. Lists within a tab use the Details Page inset, omit their standalone
 page title, and keep their period control when present. Named cards keep
 their headings.
 
+Use `forge-details-page--compact` on a Details Page that follows the compact
+delivery layout. It uses spacing-4 on narrow layouts and spacing-6 for wide
+side insets. The breadcrumb toolbar uses spacing-4 below the controls. A period
+field that fills its column can use `forge-details-period--fill` on its existing
+period region. These layouts inherit the same shared colors and typography.
+
 For a compact authored breadcrumb trail, use the existing breadcrumb slot
 with a grid whose labels use `mode: none`. Keep the current record label last.
 Use the same label mode with `forge-details-identity` to keep the identifier
@@ -103,6 +109,122 @@ settings drawer, use `bodyClassName: forge-details-drawer-body` for the
 shared scrolling body, `forge-details-editor-sections` for its content,
 and a titled `details.card` with `forge-details-editor-section` for each
 group. Keep the native fields in a one-column grid inside each card.
+
+The same summary and breadcrumb anatomy can bind ordinary native controls:
+
+- A `details.summary` may declare direct `details-summary-name`,
+  `details-summary-identifier`, `details-summary-status`,
+  `details-summary-description` and `details-summary-action` child roles.
+  Saved-value slots use read-only label presentation; an action slot keeps its
+  ordinary native controls and command lifecycle. An explicit status appearance
+  wins; otherwise the shared status tone map applies to its displayed value.
+  An optional `details-summary-pacing` child binds one producer-supplied object
+  to the existing summary pacing graphic (`percent`, `timePercent`, `status`,
+  `budget`, `day`). The pattern supplies no budget or schedule calculation.
+- A `details-summary-metric` child has a title plus
+  `details-metric-current` and optional `details-metric-lifetime` children.
+  `details.metrics` renders those same metric roles without another summary.
+  Zero is a value; absent current data may use an available lifetime value.
+  Empty metric rows are omitted. A `details.metrics` region with no values uses
+  the shared empty state, with its optional title/subtitle supplying the copy.
+  Native datasource boundaries retain loading, failure and stale handling.
+  No totals or comparison values are calculated by the pattern.
+- A structured `details-breadcrumbs` region declares home, parent and current
+  child roles (`details-breadcrumb-home`, `details-breadcrumb-parent`,
+  `details-breadcrumb-current`). Group leading parents in
+  `details-breadcrumb-compact` to collapse them before the remaining parents.
+  A parent may contain a `details-breadcrumb-label` read-only child when its
+  saved display name belongs to a different source from the original action.
+  Keep the action's source, arguments and predicates on that original control.
+- A `details.card` child with `role: details-card-controls` supplies its existing
+  controls to the shared card header. Inside this opt-in composition, native
+  report/chart titles follow the containing section label rather than repeat it.
+  Legacy cards and unstructured summary/breadcrumb children retain their path.
+
+For example, a saved native metric needs no new expression or formatter:
+
+```yaml
+kind: details.metrics
+dataSourceRef: recordTotals
+fetchData: false
+containers:
+  - id: amountMetric
+    role: details-summary-metric
+    title: Amount
+    containers:
+      - id: amountCurrent
+        role: details-metric-current
+        items:
+          - {id: amountValue, type: label, scope: metrics, dataField: amount, format: currency2}
+```
+
+The native binding, dynamic properties, visibility and permission predicates
+remain authoritative. Preserve their original ancestor conditions when moving
+controls into slots. Breadcrumbs keep keyboard and pointer activation on the
+original callbacks; registered host operations retain strict dispatch and their
+read-only/disabled guards. Hiding the current crumb does not turn the last
+admitted parent into a current-page label. Overflow uses the shared menu and
+focus behavior. Check light/dark, narrow layouts and contrasting theme values
+through this same component path; no brand selects different functionality.
+
+Saved Settings may use DetailView or ordinary read-only label fields when
+their existing value maps or formatting callbacks are needed. Use a
+`forge-details-saved-settings` stack of `forge-details-saved-section` groups,
+with `forge-details-saved-fields` on a left-label grid. The grid's label width
+is `minmax(0, 1fr)`, row height `auto`, row gap `0px` and column gap spacing-2.
+The Settings pattern supplies the same section, row, value and semantic type
+treatment as DetailView. Bind these labels to the saved collection or existing
+read-only metrics; keep the original option labels, formatting and visibility.
+Do not bind a saved summary to the editable form or invent another formatter.
+
+An action drawer with one direct `content.draftForm` and no explicit `actions`
+lets that form own its footer. For example:
+
+```yaml
+id: recordSettings
+title: Record Settings
+dataSourceRef: record
+properties:
+  presentation: action-drawer
+  drawerSize: medium
+  searchable: false
+content:
+  id: recordProperties
+  dataSourceRef: record
+  draftForm:
+    wrapContent: true
+    validate: Records.validateProperties
+    confirmDiscard: Discard unsaved changes?
+    submit:
+      commandId: record-properties-save
+      dataSourceRef: recordWriter
+  items:
+    - {id: recordName, label: Name, type: text, scope: form, dataField: name}
+```
+
+Keep the complete original form specification, model, field guards and save
+command. Use the existing `wrapContent: true` to keep fields inside the form's
+native pending fieldset. The shared footer places the existing form's Apply beside Cancel;
+it does not replace its named/schema validation, defaults lifecycle,
+permission predicates, command guard or authoritative synchronization. A
+read-only form omits Apply according to its original `submitWhen` rule.
+
+Cancel, the close button, Escape and outside dismissal use the same retained
+reset baseline and `onReset`. A declared `confirmDiscard` replaces the footer
+with Keep editing and Discard changes in the same drawer. Pending or unresolved
+commands block user dismissal; confirmed Apply uses the command executor's
+existing presentation check before closing. Existing `onClose` vetoes and
+`closeDisabledWhen` remain in force. Explicit dialog footers, table-action
+drawers, normal dialogs and standalone page forms retain their existing
+ownership and controls. Do not wrap a Settings form in a table editor to gain
+footer placement: table-only feedback and required-mark rules stay with tables.
+
+This form behavior is shared across themes. The drawer keeps its native
+accessible name, focus trap and return focus; confirmation does not replace the
+drawer or backdrop. Review clean, dirty, invalid, read-only, saving, failed and
+confirmed success states in Light/Dark and a contrasting theme, plus phone
+width and keyboard dismissal. `ViewDialog.drawer.render.test.jsx` exercises
+the real authored path alongside the existing form and table-drawer checks.
 
 ## Ownership and release flow
 

@@ -10,10 +10,10 @@ import {removeSignalsForKey} from '../../core/store/signals.js';
 import '../../packs/blueprint/index.jsx';
 
 let serial=0;
-async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false,authoredCreations=false,authoredSecondary=false,menuItems,withFieldDrawer=false,compactActions=false,failFirstWrite=false,preparedEdit=false,readPrepared}={}){
+async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false,authoredCreations=false,authoredSecondary=false,menuItems,withFieldDrawer=false,compactActions=false,failFirstWrite=false,preparedEdit=false,readPrepared,withMutation=false,withResponsiveGrid=false}={}){
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const windowId=`operation-toolbar-${++serial}`,host=document.createElement('div');document.body.append(host);
- const root=createRoot(host),create=vi.fn(),upload=vi.fn(),save=vi.fn(),dialog=vi.fn(),prepare=vi.fn(),writes=[],reads=[];
+ const root=createRoot(host),create=vi.fn(),upload=vi.fn(),save=vi.fn(),dialog=vi.fn(),prepare=vi.fn(),writes=[],reads=[],refreshes=[];
  const operations=[
   {id:'save',label:'Save names',handler:'example.save',disabledWhen:{any:[{source:'windowForm',field:'changes',equals:0},{source:'windowForm',field:'invalid',equals:true}]}},
   {id:'reset',label:'Reset names',dialogId:'resetDialog',disabledWhen:{source:'windowForm',field:'changes',equals:0}},
@@ -35,6 +35,28 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
    }}},
   }}]}},
  };
+ if(withMutation){
+  metadata.dataSource.writer={id:'writer',autoFetch:false,service:{uri:'/fixture/writer'},selectors:{data:'data'}};
+  metadata.dataSource.refreshRows={id:'refreshRows',autoFetch:false,service:{uri:'/fixture/refresh'},selectors:{data:'data'}};
+  const mutation={dataSourceRef:'writer',validateWhen:{source:'windowForm',field:'canWrite',equals:true},
+   invalidMessage:'Record changes are locked.',
+   confirmSelection:{action:'Remove',singularLabel:'record',pluralLabel:'records',labelField:'name',identityField:'id'},
+   refresh:[{dataSourceRef:'refreshRows',bypassCache:true}]};
+  operations.find(operation=>operation.id==='upload').mutation=mutation;
+  operations.push(
+   {id:'remove',label:'Remove selected',intent:'danger',tooltip:'Select one writable record.',mutation,
+    visibleWhen:{source:'windowForm',field:'canRemove',equals:true},requiresSelection:true,
+    selection:{min:1,max:1,every:{source:'row',field:'writable',equals:true}}},
+   {id:'inline',label:'Inline mutation',tooltip:'Inline mutation needs review.',mutation,
+    disabledWhen:{source:'windowForm',field:'canRunInline',notEquals:true}},
+  );
+  metadata.view.content.containers[0].table.targetOverrides['theme:design-system-2'].operationToolbar.menu.operations.push('remove');
+ }
+ if(withResponsiveGrid){
+  metadata.view.content.containers[0].responsiveDataGrid={
+   breakpoints:{phone:{rowLayout:'table',columns:['id','name']}},
+  };
+ }
  if(withFieldDrawer){
   metadata.dataSource.draft={id:'draft',autoFetch:false,service:{uri:'/unused'}};
   metadata.dialogs=[{id:'fieldEditor',title:'Native field editor',dataSourceRef:'draft',fetchOnOpen:false,
@@ -85,17 +107,106 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
   writes.push(request);
   if(failFirstWrite&&writes.length===1)throw new Error('The sample update failed.');
   return {data:[{id:1}]};
+ }
+ if(request.dataSourceRef==='refreshRows'){
+  refreshes.push(request);
+  return {data:[{id:1}]};
  }return {data:[]};}}}><ForgeThemeProvider themeId={themeId} componentSystem={authoredCreations||authoredSecondary?'shared':undefined} mode={mode}><WindowContent window={{windowId,windowKey:'fixture'}} selectedMetadata={metadata}/></ForgeThemeProvider></SettingProvider>));
  expect(getWindowContext(windowId),host.innerHTML).toBeTruthy();
  const context=getWindowContext(windowId).Context('rows');
- await settle(()=>{context.signals.windowForm.value={canCreate:true,canArchive:true,changes:0,changedRows:0};context.signals.control.value={loaded:true};context.signals.collection.value=[{id:1,name:'First',writable:true},{id:2,name:'Protected',writable:false}];});
+ await settle(()=>{context.signals.windowForm.value={canCreate:true,canArchive:true,canRemove:true,canWrite:true,changes:0,changedRows:0};context.signals.control.value={loaded:true};context.signals.collection.value=[{id:1,name:'First',writable:true},{id:2,name:'Protected',writable:false}];});
  if(!withFieldDrawer)context.handlers.window.openDialog=dialog;
  const button=text=>[...document.querySelectorAll('button')].find(node=>node.textContent.trim()===text);
  const click=async node=>{expect(node).toBeTruthy();await settle(()=>node.dispatchEvent(new MouseEvent('click',{bubbles:true})));};
  const item=text=>[...document.querySelectorAll('[role="menuitem"]')].find(node=>node.textContent.trim()===text);
  const select=async rows=>settle(()=>{context.signals.selection.value={selected:rows[0],selection:rows};});
- return {host,context,create,upload,save,prepare,writes,reads,dialog,button,item,click,select,settle,close:async()=>{await settle(()=>root.unmount());host.remove();removeSignalsForKey(windowId);}};
+ return {host,context,create,upload,save,prepare,writes,reads,refreshes,dialog,button,item,click,select,settle,close:async()=>{await settle(()=>root.unmount());host.remove();removeSignalsForKey(windowId);}};
 }
+
+it.each([
+ ['design-system-2','light',false],['design-system-2','dark',false],
+ ['design-system-2','light',true],['design-system-2','dark',true],['sample-brand','dark',true],
+])('runs the existing mutation lifecycle from Actions (%s, %s, phone: %s)', async (theme, mode, phone) => {
+  const originalObserver=globalThis.ResizeObserver;
+  if(phone) globalThis.ResizeObserver=class {
+   constructor(report){this.report=report;}
+   observe(target){
+    if(target.classList.contains('forge-responsive-grid')) this.report([{contentRect:{width:390}}]);
+   }
+   unobserve(){}
+   disconnect(){}
+  };
+  let f;
+  const first={id:1,name:'First',writable:true};
+  const update=patch=>f.settle(()=>{
+   f.context.signals.windowForm.value={...f.context.signals.windowForm.value,...patch};
+  });
+  const remove=()=>f.item('Remove selected');
+  const helpStops=()=>[...f.host.querySelectorAll('.forge-disabled-action-shell[tabindex="0"]')]
+   .map(node=>node.getAttribute('aria-label'));
+  const confirmation=()=>[...document.querySelectorAll('[role="alertdialog"]')].find(node=>node.textContent.includes('Remove 1 record: First (1)?'));
+  const openConfirmation=async(keyboard=false)=>{
+   await f.click(f.button('Actions'));
+   if(keyboard) await f.settle(()=>remove().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
+   else await f.click(remove());
+   await vi.waitFor(()=>expect(remove()).toBeUndefined());
+   expect(confirmation()).toBeTruthy();
+   expect(f.button('Actions')).toBeTruthy();
+  };
+  try {
+   f=await fixture(theme,mode,{commonDefinition:true,withMutation:true,failFirstWrite:true,withResponsiveGrid:phone});
+   if(phone) expect(f.host.querySelector('.forge-responsive-grid--phone')).toBeTruthy();
+   expect(f.button('Inline mutation')).toBeTruthy();
+   expect(f.button('Remove selected')).toBeUndefined();
+   expect(helpStops()).toEqual(['Inline mutation. Inline mutation needs review.']);
+   await f.click(f.button('Actions'));
+   expect(f.item('Inline mutation')).toBeUndefined();
+   expect(remove().getAttribute('aria-haspopup')).toBe('dialog');
+   expect(remove().getAttribute('aria-disabled')).toBe('true');
+   expect(remove().getAttribute('title')).toBe('Select one writable record.');
+   expect(remove().getAttribute('aria-description')).toBe('Select one writable record.');
+   await f.select([{id:2,writable:false}]);
+   expect(remove().getAttribute('aria-disabled')).toBe('true');
+   expect(remove().getAttribute('aria-description')).toBe('Select one writable record.');
+   await f.select([first]);
+   await update({canWrite:false});
+   expect(remove().getAttribute('aria-disabled')).toBe('true');
+   expect(remove().getAttribute('aria-description')).toBe('Record changes are locked.');
+   await f.settle(()=>remove().dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',keyCode:27,bubbles:true,cancelable:true})));
+   await vi.waitFor(()=>expect(remove()).toBeUndefined());
+   expect(helpStops()).toEqual(['Inline mutation. Record changes are locked.']);
+   await f.click(f.button('Actions'));
+   await update({canRemove:false});
+   expect(remove()).toBeUndefined();
+   await update({canWrite:true,canRemove:true});
+   await f.click(f.item('Upload entries'));
+   expect(f.upload).toHaveBeenCalledOnce();
+   expect(f.writes).toHaveLength(0);
+   await vi.waitFor(()=>expect(remove()).toBeUndefined());
+
+   await openConfirmation();
+   await f.click(f.button('Cancel'));
+   await vi.waitFor(()=>expect(confirmation()).toBeUndefined());
+   expect(f.writes).toHaveLength(0);
+
+   await openConfirmation(true);
+   await f.click(f.button('Remove selected'));
+   await vi.waitFor(()=>expect(f.writes).toHaveLength(1));
+   await vi.waitFor(()=>expect(f.host.textContent).toContain('The sample update failed.'));
+   expect(f.refreshes).toHaveLength(0);
+   await vi.waitFor(()=>expect(confirmation()).toBeUndefined());
+
+   await openConfirmation();
+   await f.click(f.button('Remove selected'));
+   await vi.waitFor(()=>expect(f.refreshes).toHaveLength(1));
+   expect(f.writes).toHaveLength(2);
+   expect(f.writes[1].options.inputParameters).toMatchObject({selectedRows:[first],operationId:'remove'});
+   await vi.waitFor(()=>expect(f.button('Remove selected')).toBeUndefined());
+  } finally {
+   await f?.close();
+   globalThis.ResizeObserver=originalObserver;
+  }
+ });
 
 it.each([['design-system-2', 'light'], ['design-system-2', 'dark'], ['sample-brand', 'dark']])(
  'uses the native Export chevron for a producer-owned task (%s, %s)', async (theme, mode) => {

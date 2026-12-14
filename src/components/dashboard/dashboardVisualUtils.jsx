@@ -9,6 +9,8 @@ import { resolveDashboardTableColumnValue } from "./dashboardTableValue.js";
 import { resolveTableCellVisualState } from "./tableCellVisuals.js";
 import { normalizeReportTableLink, resolveReportTableLink } from "../../reporting/reportTableLink.js";
 import StatusChip, {statusChipTones} from "../StatusChip.jsx";
+import {isTableStatusColumn, tableStatusChipText} from '../table/basic/tableCellBadge.js';
+import {renderTableStatusCell} from '../table/tableCellContent.jsx';
 
 export const toneColors = {
     info: {
@@ -382,6 +384,7 @@ export function renderDashboardTableCell(cell, row, column, locale, context, for
     const hasReportLink = !!normalizeReportTableLink(column?.link);
     const link = reportLink || (hasReportLink ? null : resolveTableLink({row, column, value: cell}));
     if (link) {
+        const content = renderTableStatusCell(column, link.text) ?? link.text;
         if (link.kind === 'entityDetail') {
             return (
                 <button
@@ -395,7 +398,7 @@ export function renderDashboardTableCell(cell, row, column, locale, context, for
                         link.handler({ entityId: link.entityId, row, column, context });
                     }}
                 >
-                    {link.text}
+                    {content}
                 </button>
             );
         }
@@ -412,7 +415,7 @@ export function renderDashboardTableCell(cell, row, column, locale, context, for
                         context?.handlers?.window?.openTarget?.({ target: link, context });
                     }}
                 >
-                    {link.text}
+                    {content}
                 </button>
             );
         }
@@ -425,7 +428,7 @@ export function renderDashboardTableCell(cell, row, column, locale, context, for
                 className="forge-dashboard-table-link"
                 onClick={(event) => event.stopPropagation()}
             >
-                {link.text}
+                {content}
             </a>
         );
     }
@@ -434,8 +437,10 @@ export function renderDashboardTableCell(cell, row, column, locale, context, for
         return explicitVisual;
     }
     const text = formatDashboardTableCellText(cell, row, column, locale, formatValue);
-    if (column?.statusPresentation !== 'text' && isDashboardStatusValue(text)) {
-        return <StatusChip tone={dashboardStatusToneName(text)}>{text.replace(/_/g, ' ')}</StatusChip>;
+    const statusText = tableStatusChipText(text);
+    const knownStatus = isDashboardStatusValue(text);
+    if (statusText && column?.statusPresentation !== 'text' && (knownStatus || isTableStatusColumn(column))) {
+        return <StatusChip tone={knownStatus ? dashboardStatusToneName(text) : 'neutral'}>{statusText}</StatusChip>;
     }
     const rawValue = resolveDashboardTableColumnValue(row, column, {preferDisplay: false});
     const icon = column?.displayIconMap && typeof column.displayIconMap === 'object'

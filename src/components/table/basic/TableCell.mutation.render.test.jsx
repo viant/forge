@@ -24,6 +24,8 @@ function cells(f,rows=[{id:1},{id:2}],spec=command,handlers={}) {
  return <table><tbody>{rows.map((row,index)=><tr key={row.id}><TableCell context={f.context} cell={{value:'Remove',displayedText:'Remove'}} cellSelection={{row,rowIndex:index,col:{id:'remove',name:'Remove record',type:'button',...(Array.isArray(spec)?{mutationCommands:spec}:{mutationCommand:spec})}}} columnHandlers={handlers} onRowClick={()=>{}}/></tr>)}</tbody></table>;
 }
 const buttons=()=>[...host.querySelectorAll('td button')];
+const confirmationButton = label => [...document.querySelectorAll('[role="alertdialog"] button')]
+    .find(button => button.textContent === label);
 it.each(['design-system-2','brand-one','brand-two'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('uses the shared row mutation icon and unchanged payload for %s in %s',async(theme,mode)=>{
  const f=fixture();
  const render=(theme,pressed,componentSystem="shared")=>root.render(<ForgeThemeProvider themeId={theme} mode={mode} componentSystem={componentSystem}><TableCellMutation context={f.context} command={{...command,commandId:'row-star'}} extras={{row:{id:7}}} buttonProps={{icon:'star','aria-label':'Watch record','aria-pressed':pressed}}/></ForgeThemeProvider>);
@@ -48,8 +50,8 @@ it('targets the clicked row, prevents duplicate/shared-writer writes, and keeps 
 it('cancels confirmation without preparing or writing, and confirms through the existing dialog',async()=>{
  const f=fixture();await settle(()=>root.render(cells(f,[{id:1}],{...command,confirm:'Remove this record?'})));
  await settle(()=>buttons()[0].click());expect(f.writes).toHaveLength(0);expect(f.prepare).not.toHaveBeenCalled();expect(document.body.textContent).toContain('Remove this record?');
- await settle(()=>[...document.querySelectorAll('.bp6-alert button')].find(b=>b.textContent==='Cancel').click());expect(f.writes).toHaveLength(0);
- await settle(()=>buttons()[0].click());await settle(()=>[...document.querySelectorAll('.bp6-alert button')].find(b=>b.textContent==='Remove record').click());expect(f.writes).toEqual([{id:1}]);await settle(()=>f.finishes[0]());
+ await settle(()=>confirmationButton('Cancel').click());expect(f.writes).toHaveLength(0);
+ await settle(()=>buttons()[0].click());await settle(()=>confirmationButton('Remove record').click());expect(f.writes).toEqual([{id:1}]);await settle(()=>f.finishes[0]());
 });
 it('exposes retryable failure, resets terminal state on remount, and isolates window instances',async()=>{
  const f=fixture('first'),g=fixture('second');await settle(()=>root.render(<>{cells(f,[{id:1}])}{cells(g,[{id:1}])}</>));
@@ -99,9 +101,9 @@ it('serializes different writers before confirmation and preparation, then relea
  const variants=[{when:{source:'row',field:'id',equals:1},command:{...command,confirm:'Continue?',serializationGroup:'changes'}},{when:{source:'row',field:'id',equals:2},command:{...command,dataSourceRef:'other',serializationGroup:'changes'}}];
  await settle(()=>root.render(cells(f,undefined,variants)));await settle(()=>buttons()[0].click());await settle(()=>buttons()[1].click());
  expect(f.prepare).not.toHaveBeenCalled();expect(f.writes).toHaveLength(0);expect(g.writes).toHaveLength(0);expect(host.textContent).toContain('Another command in this group is running.');
- await settle(()=>[...document.querySelectorAll('.bp6-alert button')].find(b=>b.textContent==='Cancel').click());
+ await settle(()=>confirmationButton('Cancel').click());
  await settle(()=>buttons()[1].click());expect(g.writes).toEqual([{id:2}]);await settle(()=>g.finishes[0]());
- await settle(()=>buttons()[0].click());await settle(()=>[...document.querySelectorAll('.bp6-alert button')].find(b=>b.textContent==='Remove record').click());expect(f.writes).toEqual([{id:1}]);await settle(()=>f.finishes[0]());
+ await settle(()=>buttons()[0].click());await settle(()=>confirmationButton('Remove record').click());expect(f.writes).toEqual([{id:1}]);await settle(()=>f.finishes[0]());
 });
 it('releases group leases on validation and preparation errors and never releases another active command',async()=>{
  const f=fixture();const c={...command,commandId:'one',serializationGroup:'changes'},d={...c,commandId:'two',dataSourceRef:'other'};

@@ -433,10 +433,14 @@ semantic error color and message recipe apply in both Light and Dark modes.
 
 `StatusChip` owns the borderless, pill-shaped status treatment. Its neutral,
 information, success, warning, and danger tones consume the existing semantic
-surface and feedback roles in both modes. Automatic dashboard table status
-values and authored badge visuals now use this component. Other authored table
-visuals and report badges still have their own legacy recipes; migrate them
-after visual review instead of layering another page-level override.
+surface and feedback roles in both modes. Basic tables, nested editable
+collections, responsive cards, and dashboard table status values use the same
+component. Use the existing status column type or a status heading (for example
+System Status). A status badge can keep its authored value and tone maps. A
+present value without a known tone uses the neutral chip. Empty values use the
+table's standard empty presentation. Links and adjacent warning indicators
+remain interactive or descriptive as authored. Generic badges and explicitly
+configured report visuals retain their own recipes.
 Semantic Callouts use the body typography role. Pass shared icons through the
 native `icon` slot with `className="bp6-icon"`; the shared recipe aligns the icon
 with the first text line and reserves the semantic gap before the message.

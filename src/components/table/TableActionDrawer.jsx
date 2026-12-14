@@ -5,13 +5,16 @@ import {findDialogSignal} from '../../core/store/signals.js';
 import Typography from '../Typography.jsx';
 import TableEditReview from '../TableEditReview.jsx';
 import {formatDataSourceError} from '../../utils/dataSourceError.js';
+import {DraftFormEditorContext} from '../primitives/DraftFormEditorContext.jsx';
 
 const TableActionDrawerContext = createContext(null);
-const InlineDrawerEditorContext = createContext(null);
 
 export const useTableActionDrawer = () => useContext(TableActionDrawerContext);
 
-export const useInlineDrawerEditor = () => useContext(InlineDrawerEditorContext);
+export const useInlineDrawerEditor = () => {
+    const editor = useContext(DraftFormEditorContext);
+    return editor?.kind === 'table' ? editor : null;
+};
 
 export function InlineDrawerFooterTarget() {
     const editor = useInlineDrawerEditor();
@@ -28,9 +31,9 @@ export function TableActionDrawerEditor({close, closeDisabled, dialogId, childre
         if (closed) showSuccess();
         return closed;
     };
-    return <InlineDrawerEditorContext.Provider value={{footerTarget, setFooterTarget, dialogId, closeOnSuccess}}>
+    return <DraftFormEditorContext.Provider value={{kind: 'table', footerTarget, setFooterTarget, dialogId, closeOnSuccess}}>
         {children}
-    </InlineDrawerEditorContext.Provider>;
+    </DraftFormEditorContext.Provider>;
 }
 
 export default function TableActionDrawerProvider({windowId, dialogs, renderEditor, children}) {

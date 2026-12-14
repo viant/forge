@@ -65,7 +65,7 @@ import { registerWrapper } from '../../runtime/wrapperRegistry.js';
 import TreeMultiSelect from '../../components/TreeMultiSelect.jsx';
 import MarkdownView from '../../components/MarkdownView.jsx';
 import MarkdownEditor from '../../components/MarkdownEditor.jsx';
-import { formatDisplayValue, mapDisplayValue, resolveEmptyDisplayText } from '../../utils/formatValue.js';
+import { formatDisplayValue, isDisplayValuePresent, mapDisplayValue, resolveEmptyDisplayText } from '../../utils/formatValue.js';
 import { resolveLinkTarget } from '../../utils/linkTarget.js';
 import { permittedOptions } from './permittedOptions.js';
 import {normalizeMultiValues} from '../../runtime/optionFilter.js';
@@ -1615,10 +1615,10 @@ export function registerPack() {
     });
 
     /* -------------------- Label ------------------------------------- */
-    registerWidget('label', ({ value, format, locale, timeZone, item, hideLabel, ...rest }) => {
+    registerWidget('label', ({ value, format, locale, timeZone, currency, item, hideLabel, ...rest }) => {
         const LabelComponent = rest.as ? Typography : Label;
         const labelProps = rest.as ? {...rest, typeRole: rest['data-forge-type'] || 'body'} : rest;
-        const hasBoundValue = value !== null && value !== undefined && !(typeof value === 'string' && value.trim() === '');
+        const hasBoundValue = isDisplayValuePresent(value);
         const shouldRenderEmptyState = !!item?.dataField && !hasBoundValue;
         const inferredIdFormat = format === undefined && (
             /\bID\b/i.test(String(item?.label || ''))
@@ -1635,7 +1635,7 @@ export function registerPack() {
         }
         const mappedValue = mapDisplayValue(value, item?.valueMap);
         return (
-            <LabelComponent {...labelProps}>{formatDisplayValue(mappedValue, inferredIdFormat, locale, {timeZone})}</LabelComponent>
+            <LabelComponent {...labelProps}>{formatDisplayValue(mappedValue, inferredIdFormat, locale, {timeZone, currency})}</LabelComponent>
         );
     }, { framework: 'blueprint' });
 

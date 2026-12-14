@@ -140,6 +140,14 @@ On an editable list page, put the same item definitions under
 the existing collection operations and exporter. An optional `onOpen` event on
 a nested menu item runs when its submenu opens by pointer or keyboard.
 
+Use `menu.operations` to list the IDs of existing collection mutations as
+well as handler and dialog operations. An operation with a handler or dialog
+continues to use that path. Unlisted mutations keep their existing inline
+controls. The menu item retains the operation's selection and visibility rules,
+the mutation's validation, and its disabled explanation. The native mutation
+stays mounted with the collection so confirmation, status, recovery and refresh
+continue after the Actions menu closes.
+
 ```yaml
 operationToolbar:
   menu:
