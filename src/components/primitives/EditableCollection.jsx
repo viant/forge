@@ -34,9 +34,37 @@ function OperationDrawerField({context, operation, label, getState, invoke, choo
     disabled={pending || state.disabled} choose={choose} query={query} invokeField={invoke}/>;
 }
 
+function mutationForOperation(operation, collectionMutation) {
+  return !operation.handler && !operation.dialogId ? operation.mutation || collectionMutation : undefined;
+}
+
+function operationCommand(operation, command) {
+  return {...command, commandId: command.commandId || operation.id, label: operation.label || operation.id,
+    intent: operation.intent || command.intent, tooltip: operation.tooltip || command.tooltip};
+}
+
+// The command remains in the collection when the transient menu closes.
+function MenuMutationTrigger({id, invoke, disabled, blockedExplanation, register}) {
+  const latestInvoke = React.useRef(invoke);
+  React.useLayoutEffect(() => { latestInvoke.current = invoke; }, [invoke]);
+  React.useLayoutEffect(() => register(id, {disabled, blockedExplanation, invoke: () => latestInvoke.current()}),
+    [id, disabled, blockedExplanation, register]);
+  return null;
+}
+
 export default function EditableCollection({sizingMode = 'fill', container, context, isActive}) {
   useSignals();
   const operationTrigger = React.useRef(null);
+  const [mutationTriggers, setMutationTriggers] = React.useState(() => new Map());
+  const registerMutationTrigger = React.useCallback((id, trigger) => {
+    setMutationTriggers(current => new Map(current).set(id, trigger));
+    return () => setMutationTriggers(current => {
+      if (current.get(id) !== trigger) return current;
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  }, []);
   const spec = container?.editableCollection || {};
   const ref = spec.dataSourceRef || container?.dataSourceRef || context?.identity?.dataSourceRef;
   const dataContext = ref && context?.identity?.dataSourceRef !== ref ? context?.Context?.(ref) : context;
@@ -96,7 +124,7 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
 
   const byId = new Map(operations.map(operation => [operation.id, operation]));
   const menuOperations = (Array.isArray(operationToolbar?.menu?.operations) ? operationToolbar.menu.operations : []).map(id => byId.get(id))
-    .filter(operation => operation && (operation.handler || operation.dialogId));
+    .filter(operation => operation && (operation.handler || operation.dialogId || mutationForOperation(operation, spec.mutation)));
   const primaryCandidate = byId.get(operationToolbar?.primary);
   const primary = primaryCandidate && (primaryCandidate.handler || primaryCandidate.dialogId) ? primaryCandidate : null;
   const primaryState = primary && operationState(primary);
@@ -130,6 +158,16 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
           const state = operationState(operation);
           if (!state.visible) return null;
           const label = operationToolbar.menu.labels?.[operation.id] || operation.label || operation.id;
+          const mutation = mutationForOperation(operation, spec.mutation);
+          if (mutation) {
+            const trigger = mutationTriggers.get(operation.id);
+            const explanation = trigger?.blockedExplanation || undefined;
+            return <MenuItem key={operation.id} text={label} intent={operation.intent || mutation.intent}
+              aria-haspopup={mutation.confirm || mutation.confirmSelection ? 'dialog' : undefined}
+              title={explanation} aria-description={explanation}
+              disabled={state.disabled || !trigger || trigger.disabled} shouldDismissPopover={false}
+              onClick={() => { if (trigger?.invoke()) close(); }}/>;
+          }
           const option = operationToolbar.menu.drawerLabels?.[operation.id];
           const inDrawer = typeof option === 'string' && option.trim().length > 0;
           const disabled = state.disabled || (inDrawer && !drawer);
@@ -159,9 +197,10 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
           {inlineOperations.map((operation) => {
             const state = operationState(operation);
             if (!state.visible) return null;
-            const command = operation.mutation || spec.mutation;
-            if (command && !operation.handler && !operation.dialogId) {
-              return <MutationCommand key={operation.id} command={{...command, commandId: command.commandId || operation.id, label: operation.label || operation.id, intent: operation.intent || command.intent, tooltip: operation.tooltip || command.tooltip}} context={dataContext} extras={{selectedRows: state.rows, operationId: operation.id}} disabled={state.disabled}/>;
+            const command = mutationForOperation(operation, spec.mutation);
+            if (command) {
+              return <MutationCommand key={operation.id} command={operationCommand(operation, command)}
+                context={dataContext} extras={{selectedRows: state.rows, operationId: operation.id}} disabled={state.disabled}/>;
             }
             const disabled = state.disabled;
             const button = (
@@ -199,6 +238,21 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
       {container.responsiveDataGrid
         ? <ResponsiveDataGrid toolbarActions={toolbarActions} sizingMode={sizingMode} container={{...container, dataSourceRef: ref}} context={dataContext} isActive={isActive}/>
         : <TablePanel toolbarActions={toolbarActions} sizingMode={sizingMode} container={{...container, dataSourceRef: ref}} context={dataContext} isActive={isActive}/>}
+      {menuOperations.map(operation => {
+        const command = mutationForOperation(operation, spec.mutation);
+        if (!command) return null;
+        const state = operationState(operation);
+        if (!state.visible) return null;
+        const selectionIsCurrent = () => {
+          const live = operationState(operation);
+          return !live.disabled && live.rows.length === state.rows.length
+            && live.rows.every((row, index) => row === state.rows[index]);
+        };
+        return <MutationCommand key={operation.id} command={operationCommand(operation, command)}
+          context={dataContext} extras={{selectedRows: state.rows, operationId: operation.id}}
+          disabled={state.disabled} onValidate={selectionIsCurrent} triggerOwnsExplanation
+          renderTrigger={trigger => <MenuMutationTrigger {...trigger} id={operation.id} register={registerMutationTrigger}/>}/>;
+      })}
       {operationToolbar && applyOperation && revertOperation && <TableEditReview
         changeCount={changeCount} phase={reviewPhase} successTarget={drawerFeedbackTarget}
         revertDisabled={operationState(revertOperation).disabled}

@@ -15,7 +15,8 @@ import {useCellEvents} from '../../hooks/event.js';
 import {applyDynamicCellProperties} from '../table/basic/cellProperties.js';
 import {isolateButtonCellProps} from '../table/basic/buttonCellEvents.js';
 import {resolveButtonIcon, resolveButtonPressed} from '../table/basic/buttonIcon.js';
-import {resolveTableCellBadge} from '../table/basic/tableCellBadge.js';
+import {isTableStatusColumn, resolveTableCellBadge} from '../table/basic/tableCellBadge.js';
+import {renderTableStatusBadge, renderTableStatusCell} from '../table/tableCellContent.jsx';
 import ImageLabelCell from '../table/basic/ImageLabelCell.jsx';
 import {useForgeTheme} from '../ThemeBoundary.jsx';
 import {resolveTableThemeOverrides} from '../table/tableThemeOverrides.js';
@@ -115,10 +116,23 @@ function ResponsiveCardField({row, rowIndex, column, colIndex, context, columnHa
     /></dd></div>;
   }
   const target = column.link ? resolveLinkTarget({linkConfig: column.link, row, value, context}) : null;
-  const badge = resolveTableCellBadge(row, column.badge, context);
-  const badgeNode = badge ? <span className={`forge-table-cell-badge is-${badge.tone}${badge.className ? ` ${badge.className}` : ''}`} title={badge.tooltip || undefined}>{badge.icon ? <span aria-hidden="true">{badge.icon}</span> : null}{badge.hideLabel ? null : <span>{badge.label}</span>}</span> : null;
-  const primaryContent = column.type === 'image' ? <ImageLabelCell value={value} emptyText={column.emptyText}/> : display;
-  const content = badge?.replaceValue ? badgeNode : badgeNode ? <span className="forge-table-cell-badges"><span className="forge-table-cell-badges__primary">{primaryContent}</span>{badgeNode}</span> : primaryContent;
+  const statusColumn = isTableStatusColumn(column);
+  const badgeDefinitions = [column.badge, ...(Array.isArray(column.badges) ? column.badges : [])];
+  const badges = (statusColumn ? badgeDefinitions : badgeDefinitions.filter((badge, index) => index === 0 || badge?.appearance === 'status'))
+    .map(badge => resolveTableCellBadge(row, badge, context, statusColumn ? display : undefined)).filter(Boolean);
+  const badgeNode = (badge, index) => badge.appearance === 'status' ? renderTableStatusBadge(badge, index) :
+    <span key={index} className={`forge-table-cell-badge is-${badge.tone}${badge.className ? ` ${badge.className}` : ''}`}
+      title={badge.tooltip || undefined} aria-label={badge.hideLabel ? badge.tooltip : undefined}>
+      {badge.icon ? <span aria-hidden="true">{badge.icon}</span> : null}{badge.hideLabel ? null : <span>{badge.label}</span>}
+    </span>;
+  const replacements = badges.filter(badge => badge.replaceValue);
+  const supplemental = badges.filter(badge => !badge.replaceValue);
+  const displayContent = column.type === 'image' ? <ImageLabelCell value={value} emptyText={column.emptyText}/> :
+    renderTableStatusCell(column, display) ?? display;
+  const primary = replacements.length ? replacements.map(badgeNode) : displayContent;
+  const content = supplemental.length ? <span className="forge-table-cell-badges">
+    <span className="forge-table-cell-badges__primary">{primary}</span>{supplemental.map(badgeNode)}
+  </span> : primary;
   return <div className="forge-responsive-grid__field" key={field}><dt>{label}</dt><dd>{target ? <button type="button" className="forge-responsive-grid__link" onClick={() => openCardTarget(target, context)}>{content}</button> : content}</dd></div>;
 }
 

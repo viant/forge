@@ -26,6 +26,7 @@ import {hasContainerClass} from './containerClasses.js';
 import {InlineDrawerFooterTarget, TableActionDrawerEditor, useTableActionDrawer} from './table/TableActionDrawer.jsx';
 import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter, listPageDrawerSizes} from './table/ListPageDrawer.jsx';
 import {fullScreenFormErrors, fullScreenSectionErrorCount, withFullScreenErrors} from './fullScreenFormValidation.js';
+import {DraftFormEditorContext} from './primitives/DraftFormEditorContext.jsx';
 
 export function resolveViewDialogDataSourceContext(context, reference, selectionMode = '') {
     if (!reference || !context?.metadata?.dataSource?.[reference]) return null;
@@ -287,6 +288,30 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const titleId = useId();
     const tableActionDrawer = useTableActionDrawer();
     const useDrawer = inlineDrawer || dialog.properties?.presentation === 'action-drawer';
+    // Explicit footers retain their caller-owned behavior. A direct DraftForm
+    // is the single submit owner for an otherwise ordinary action drawer.
+    const formDrawer = !inlineDrawer && useDrawer && !!dialog.content?.id && !!dialog.content?.draftForm && !dialog.actions?.length;
+    const formOwner = useRef(null);
+    const [formFooterTarget, setFormFooterTarget] = useState(null);
+    const [formEditorState, setFormEditorState] = useState({busy: false, confirmDiscard: ''});
+    const [discardPresentation, setDiscardPresentation] = useState(null);
+    const formDismissal = useRef(null);
+    const [pendingDismissalPresentation, setPendingDismissalPresentation] = useState(null);
+    const formStateChanged = React.useCallback(() => {
+        const owner = formOwner.current?.current;
+        const next = {busy: owner?.busy === true, confirmDiscard: owner?.confirmDiscard || ''};
+        setFormEditorState(current => current.busy === next.busy
+            && current.confirmDiscard === next.confirmDiscard ? current : next);
+    }, []);
+    const registerForm = React.useCallback(owner => {
+        formOwner.current = owner;
+        formStateChanged();
+        return () => {
+            if (formOwner.current !== owner) return;
+            formOwner.current = null;
+            formStateChanged();
+        };
+    }, [formStateChanged]);
     const fullScreenRoot = useRef(null);
     const fullScreenPattern = useRef(null);
     const [commandFeedbackTarget, setCommandFeedbackTarget] = useState(null);
@@ -307,7 +332,11 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const {handlers} = context
     const resolvedDataSourceRef = dialog?.dataSourceRef || context?.identity?.dataSourceRef || '';
     const fetchOnOpen = shouldFetchDialogOnOpen(dialog);
-    const callerProps = handlers.dialog.callerProps?.() || {};
+    const dialogCallerProps = handlers.dialog.callerProps?.();
+    const currentFormPresentation = formDrawer ? dialogCallerProps ?? dialog : null;
+    const formDismissalPending = pendingDismissalPresentation !== null && pendingDismissalPresentation === currentFormPresentation;
+    const discardRequested = discardPresentation !== null && discardPresentation === currentFormPresentation;
+    const callerProps = dialogCallerProps || {};
     const selectionModeOverride = resolveDialogSelectionMode(dialog, callerProps);
 
     const events = dialogHandlers(context, dialog)
@@ -518,12 +547,13 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         return ()=>context.services?.hostWindow?.setDialogOpen?.(dialog.id,false);
     },[context,dialog.id,dialogOpen]);
 
-    const handleClose = (canClose = () => true, actionId) => {
+    const handleClose = (canClose = () => true, actionId, beforeClose) => {
         if (isDialogCloseDisabled(dialog, dsCtx)) return false;
-        const presentation = handlers.dialog.callerProps();
+        const presentation = handlers.dialog.callerProps?.();
         const close = () => {
             if (typeof canClose === 'function' && !canClose()) return false;
-            if (actionId && (!handlers.dialog.isOpen() || handlers.dialog.callerProps() !== presentation)) return false;
+            if ((actionId || beforeClose) && (!handlers.dialog.isOpen() || handlers.dialog.callerProps?.() !== presentation)) return false;
+            if (beforeClose?.() === false) return false;
             const refreshes = actionId ? takeReviewedRefreshes(presentation, actionId) : [];
             // This path has already dispatched onClose. Programmatic closes
             // still use the open-state transition or unmount effect.
@@ -590,7 +620,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const canSelect = !!(selectionValue && (selectionValue.selected || (Array.isArray(selectionValue.selection) && selectionValue.selection.length > 0)));
     const closeDisabledWhen = dialogCloseDisabledWhen(dialog);
     trackVisibleWhen(closeDisabledWhen, dsCtx);
-    const closeDisabled = isDialogCloseDisabled(dialog, dsCtx);
+    const closeDisabled = isDialogCloseDisabled(dialog, dsCtx) || (formDrawer && (formEditorState.busy || formDismissalPending));
 
     if (!dialogOpen || missingDataSourceDefinition) {
         return null;
@@ -615,6 +645,59 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const bodyStyle = dialog?.properties?.bodyStyle;
     const contentClassName = dialog?.properties?.contentClassName;
     const contentStyle = dialog?.properties?.contentStyle;
+    const discardAndClose = () => {
+        const owner = formOwner.current;
+        const presentation = handlers.dialog.callerProps?.() ?? dialog;
+        if (formDismissal.current?.presentation === presentation || owner?.current?.busy || isDialogCloseDisabled(dialog, dsCtx)) return false;
+        const pending = {presentation};
+        formDismissal.current = pending;
+        setPendingDismissalPresentation(presentation);
+        const release = () => {
+            if (formDismissal.current !== pending) return;
+            formDismissal.current = null;
+            setPendingDismissalPresentation(null);
+        };
+        try {
+            const result = handleClose(() => true, undefined, () => {
+                if (formOwner.current !== owner || owner?.current?.busy || isDialogCloseDisabled(dialog, dsCtx)) return false;
+                return !owner?.current?.dirty || owner.current.reset();
+            });
+            if (result && typeof result.then === 'function') return result.catch(() => false).finally(release);
+            release();
+            return result;
+        } catch (_) {
+            release();
+            return false;
+        }
+    };
+    const requestFormClose = () => {
+        if (closeDisabled || formDismissal.current?.presentation === currentFormPresentation || formOwner.current?.current?.busy) return false;
+        if (discardRequested) {
+            setDiscardPresentation(null);
+            return false;
+        }
+        if (formOwner.current?.current?.dirty && formOwner.current.current.confirmDiscard) {
+            setDiscardPresentation(currentFormPresentation);
+            return false;
+        }
+        return discardAndClose();
+    };
+    const formFooter = <>
+        {discardRequested ? <>
+            <span role="alert">{formEditorState.confirmDiscard}</span>
+            <ForgeButton variant="ghost" onClick={() => setDiscardPresentation(null)}>Keep editing</ForgeButton>
+            <ForgeButton variant="primary" disabled={closeDisabled} onClick={() => {
+                setDiscardPresentation(null);
+                return discardAndClose();
+            }}>Discard changes</ForgeButton>
+        </> : <>
+            <NativeControlTarget context={dsCtx} controlId={`${dialog.id}:cancel`} item={{type: 'button'}}
+                disabled={closeDisabled} actions={{click: requestFormClose}}>
+                <ForgeButton variant="ghost" disabled={closeDisabled} onClick={requestFormClose}>Cancel</ForgeButton>
+            </NativeControlTarget>
+            <div className="forge-drawer-draft-actions" ref={setFormFooterTarget}/>
+        </>}
+    </>;
     // Build footer actions: prefer metadata actions; otherwise provide defaults
     const renderFooterActions = () => {
         if (dialog.actions && Array.isArray(dialog.actions) && dialog.actions.length > 0) return undefined; // keep metadata-driven buttons
@@ -653,7 +736,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         {dependencyRefs.map(ref => <DataSourceContainer key={ref} windowContext={dsCtx} dsKey={ref} suppressAutomaticFetch/>)}
     </>;
     const quickSearch = <DialogQuickSearch dsCtx={dsCtx} dialog={dialog} quickFilterSpecs={quickFilterSpecs}/>;
-    const footer = dialog.actions?.length ? visibleDialogActions.map(action => (
+    const footer = formDrawer ? formFooter : dialog.actions?.length ? visibleDialogActions.map(action => (
         <ViewDialogFooterAction key={action.id} action={action} dialogId={dialog.id} context={dsCtx}
             variant={fullScreen || useDrawer ? (action.intent === 'primary' ? 'primary' : 'ghost') : undefined}
             commandFeedbackTarget={fullScreen ? commandFeedbackTarget : undefined}
@@ -713,13 +796,17 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         if (inlineDrawer) return <TableActionDrawerEditor close={handleClose} closeDisabled={closeDisabled} dialogId={dialog.id}>
             {drawerContent}
         </TableActionDrawerEditor>;
-        return <ListPageDrawer isOpen onClose={() => handleClose()} title={title} accessibleTitle={title}
+        const standalone = <ListPageDrawer isOpen onClose={formDrawer ? requestFormClose : () => handleClose()} title={title} accessibleTitle={title}
             isCloseButtonShown={!closeDisabled} canEscapeKeyClose={!closeDisabled} canOutsideClickClose={!closeDisabled}
             size={Object.hasOwn(listPageDrawerSizes, dialog.properties?.drawerSize)
                 ? listPageDrawerSizes[dialog.properties.drawerSize] : listPageDrawerSizes.compact}
             className={settingsDrawer ? `${focusClassName} forge-details-drawer` : focusClassName} portalClassName={dialog.properties?.portalClassName}>
             {drawerContent}
         </ListPageDrawer>;
+        return formDrawer ? <DraftFormEditorContext.Provider value={{kind: 'form', ownerId: content.id,
+            footerTarget: formFooterTarget, dialogId: dialog.id, registerForm, formStateChanged,
+            disabled: formDismissalPending,
+            closeOnSuccess: canClose => handleClose(canClose)}}>{standalone}</DraftFormEditorContext.Provider> : standalone;
     }
 
     const DialogFrame = fullScreen ? BlueprintDialog : Dialog;

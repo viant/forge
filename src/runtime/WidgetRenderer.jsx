@@ -28,7 +28,28 @@ import {lazyOptionsState, requestLazyOptions} from './optionsFetch.js';
 
 export {resolveDataSourceOptions} from './optionFilter.js';
 
-function WidgetRendererContent({
+// Shared read/activation surfaces use the same legacy visibility evaluation as
+// the control itself. In particular, unavailable legacy callbacks stay lenient.
+function isWidgetVisible(item, context, value) {
+    [item?.visibleWhen, item?.hiddenWhen].forEach(condition => trackVisibleWhen(condition, context));
+    let visible = runDynamicEvaluators('onVisible', {item, context, value});
+    if (visible === undefined && Array.isArray(item?.on)) {
+        try {
+            const execution = item.on.find(entry => entry?.event === 'onVisible');
+            const handler = execution && context?.lookupHandler?.(execution.handler);
+            if (typeof handler === 'function') {
+                const result = handler({item, context, value});
+                if (typeof result === 'boolean') visible = result;
+            }
+        } catch (_) { /* Preserve the native control's legacy behavior. */ }
+    }
+    if (visible === undefined) visible = item?.visibleWhen
+        ? evaluatePlainVisibleWhen(item.visibleWhen, context) : undefined;
+    if (item?.hiddenWhen && evaluatePlainVisibleWhen(item.hiddenWhen, context)) visible = false;
+    return visible !== false;
+}
+
+export function resolveWidgetPresentation({
     item,
     context = {},
     container = {},
@@ -36,7 +57,6 @@ function WidgetRendererContent({
     stateEvents = {},
     state = undefined, // optional override pair {get,set}
 }) {
-    useSignals();
     if (!item) return null;
 
     const resolveItemBoundValue = (ctx, currentItem) => {
@@ -272,27 +292,7 @@ function WidgetRendererContent({
 
 
     // Visibility: allow dynamic evaluator and simple visibleWhen rule on item
-    let visible = runDynamicEvaluators('onVisible', { item, context: resolvedContext, value: currentVal });
-    // If not decided yet, check item-level handler mapping: onVisible → handler
-    if (visible === undefined && Array.isArray(item?.on)) {
-        try {
-            const h = item.on.find(e => e && e.event === 'onVisible');
-            if (h && typeof resolvedContext?.lookupHandler === 'function') {
-                const fn = resolvedContext.lookupHandler(h.handler);
-                if (typeof fn === 'function') {
-                    const res = fn({ item, context: resolvedContext, value: currentVal });
-                    if (typeof res === 'boolean') {
-                        visible = res;
-                    }
-                }
-            }
-        } catch (e) { /* ignore */ }
-    }
-    if (visible === undefined) {
-        visible = item?.visibleWhen ? evaluatePlainVisibleWhen(item.visibleWhen, resolvedContext) : undefined;
-    }
-    if (item?.hiddenWhen && evaluatePlainVisibleWhen(item.hiddenWhen, resolvedContext)) visible = false;
-    if (visible === false) return null;
+    if (!isWidgetVisible(item, resolvedContext, currentVal)) return null;
 
     if (item?.disabledWhen && evaluatePlainVisibleWhen(item.disabledWhen, resolvedContext)) widgetProps.disabled = true;
     if (item?.readOnlyWhen && evaluatePlainVisibleWhen(item.readOnlyWhen, resolvedContext)) widgetProps.readOnly = true;
@@ -304,6 +304,14 @@ function WidgetRendererContent({
         });
     }
 
+    return {item, container, resolvedContext, widgetKey, framework, Widget, widgetProps, validationMsg, safeValue};
+}
+
+function WidgetRendererContent(props) {
+    useSignals();
+    const presentation = resolveWidgetPresentation(props);
+    if (!presentation) return null;
+    const {item, container, resolvedContext, widgetKey, framework, Widget, widgetProps, validationMsg, safeValue} = presentation;
     if (item?.mutationCommand) {
         const command = {
             ...item.mutationCommand,

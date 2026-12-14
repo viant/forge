@@ -44,7 +44,7 @@ export function DetailsSummarySurface({label, children}) {
 }
 
 export function DetailsSummaryCard({label, name, nameAction, identifier, status, statusTone, description,
-    pacing, metrics, comparison = false, reach, emptyContent}) {
+    pacing, metrics, comparison = false, reach, emptyContent, children}) {
     const heading = <Typography as="h2" typeRole="display">{name}</Typography>;
     return <DetailsSummarySurface label={label}>
         <header>
@@ -66,5 +66,6 @@ export function DetailsSummaryCard({label, name, nameAction, identifier, status,
                 </div>}
             </div>
         </div> : metrics && <div className="forge-details-record-metrics"><DetailsMetricList metrics={metrics}/></div>)}
+        {children}
     </DetailsSummarySurface>;
 }

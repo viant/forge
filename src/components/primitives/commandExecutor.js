@@ -205,7 +205,7 @@ function awaitWriter(target, invoke, timeoutMs, requireRecords = false, presenta
   });
 }
 
-async function synchronizeUI(context, target, command, writerResponse = null, authorizationIsCurrent = () => true, formSynchronization = null, presentationCurrent = () => true, selectionCleared) {
+async function synchronizeUI(context, target, command, writerResponse = null, authorizationIsCurrent = () => true, formSynchronization = null, presentationCurrent = () => true, selectionCleared, ownFormRefresh) {
   const warnings = [];
   if (!authorizationIsCurrent()) return [{stage: 'authorization', error: new Error('Authorization context changed before UI synchronization.')}];
   const refreshOptions = (destination, bypassCache) => ({
@@ -213,12 +213,22 @@ async function synchronizeUI(context, target, command, writerResponse = null, au
     ...(formSynchronization && context?.identity?.dataSourceId && destination?.identity?.dataSourceId === context.identity.dataSourceId
       ? {formSynchronization, invocationId: invocationID()} : {}),
   });
+  const refreshSource = (destination, bypassCache) => {
+    const refreshedForm = ownFormRefresh?.(destination);
+    let result;
+    try {
+      result = destination?.handlers?.dataSource?.fetchCollection?.(refreshOptions(destination, bypassCache));
+    } catch (error) { refreshedForm?.dispose(); throw error; }
+    if (!refreshedForm) return result;
+    if (!result?.then) {refreshedForm.dispose(); return result;}
+    return Promise.resolve(result).then(value => {refreshedForm.accept(); return value;}).finally(refreshedForm.dispose);
+  };
   if (command.reconcile && !command.reconcile.verify && presentationCurrent()) {
     const spec = command.reconcile;
     try {
       const destination = context?.Context?.(spec.dataSourceRef) || context;
       if (String(spec.mode || '').toLowerCase() === 'refetch') {
-        const result = destination?.handlers?.dataSource?.fetchCollection?.(refreshOptions(destination, true));
+        const result = refreshSource(destination, true);
         if (result?.then) await result;
         if (!authorizationIsCurrent()) return [...warnings, {stage: 'authorization', error: new Error('Authorization context changed before UI synchronization.')}];
       } else {
@@ -240,7 +250,7 @@ async function synchronizeUI(context, target, command, writerResponse = null, au
         dataContext.handlers.dataSource.resetSelection();
         selectionCleared?.(dataContext);
       }
-      const result = dataContext?.handlers?.dataSource?.fetchCollection?.(refreshOptions(dataContext, refresh.bypassCache));
+      const result = refreshSource(dataContext, refresh.bypassCache);
       if (result?.then) await result;
       if (!authorizationIsCurrent()) return [...warnings, {stage: 'authorization', error: new Error('Authorization context changed before UI synchronization.')}];
     } catch (error) { warnings.push({stage: 'refresh', dataSourceRef: refresh.dataSourceRef, error}); }
@@ -418,6 +428,14 @@ function rowIdentitySet(rows, field) {
     ids.add(id);
   }
   return ids;
+}
+
+function selectedRowKeys(context) {
+  const source = context?.handlers?.dataSource;
+  if (typeof source?.getUniqueKeyValue !== 'function') return null;
+  const selection = context?.signals?.selection?.peek?.() ?? context?.signals?.selection?.value;
+  const keys = editableCollectionRows(selection || {}).map(row => source.getUniqueKeyValue(row));
+  return !keys.length || rowIdentitySet(keys) ? keys.sort() : null;
 }
 
 function submittedIdentities(spec, parameters) {
@@ -1271,12 +1289,11 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     const local = context?.signals?.selection;
     const current = peek(local) ?? null;
     if (!origin?.signals?.selection) return JSON.stringify(current);
-    const source = origin.handlers?.dataSource;
     const selected = peek(origin.signals.selection) ?? null;
-    const keys = source?.getUniqueKeyValue && editableCollectionRows(selected || {}).map(row => source.getUniqueKeyValue(row));
+    const keys = selectedRowKeys(origin);
     // Use the same datasource identities as selection itself. When a source
     // cannot identify its rows, fall back to the exact selection snapshot.
-    const evidence = keys && (!keys.length || rowIdentitySet(keys)) ? keys.sort() : selected;
+    const evidence = keys || selected;
     return JSON.stringify(origin.signals.selection === local ? evidence : [current, evidence]);
   };
   const scopeSnapshot = () => ({authority: authority(), selection: selection()});
@@ -1689,7 +1706,32 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
         transportAcquired = false;
       }
       publish(context, key, {phase: 'synchronizing', guarded: true, pending: false, retryAllowed: false, error: null, message: 'Refreshing…', writerStatus: 'succeeded', syncStatus: 'pending'});
-      try { warnings.push(...await synchronizeUI(context, target, command, writerResponse, readback ? effectCurrent : windowEffectsCurrent, formSynchronization, presentationCurrent)); } catch (error) { warnings.push({stage: 'synchronize', error}); }
+      // Before dispatch, keep the full selection snapshot. Only the native
+      // reader's acknowledged form synchronization may accept updated values
+      // for the same selected record after this writer has succeeded.
+      const ownFormRefresh = destination => {
+        const definition = context.dataSource || context.metadata?.dataSource?.[context.identity?.dataSourceRef];
+        if (!closesDialog || !formSynchronization || origin || readback || reviewed || grouped || ordered || receiptPatch
+          || !Array.isArray(definition?.uniqueKey) || definition.uniqueKey.length !== 1 || !definition.uniqueKey[0]?.field
+          || !uiIsCurrent() || !context.identity?.dataSourceId
+          || destination?.identity?.dataSourceId !== context.identity.dataSourceId
+          || destination?.signals?.form !== context.signals?.form
+          || destination?.signals?.selection !== context.signals?.selection) return null;
+        const keys = selectedRowKeys(context);
+        if (keys?.length !== 1) return null;
+        let current = true;
+        const check = () => {
+          if (!presentationCurrent() || lifecycle.isPresent?.() === false
+            || (protectedWindow && protectedWindowEpoch(windowId) !== authorizationEpoch)
+            || authority() !== originalScope.authority || !equal(selectedRowKeys(context), keys)) current = false;
+        };
+        const dispose = watchCommandScope(context, dialogSignal, null, [], check);
+        return {dispose, accept() {
+          check();
+          if (current && peek(context.signals?.formStatus)?.dirty === false) originalScope.selection = selection();
+        }};
+      };
+      try { warnings.push(...await synchronizeUI(context, target, command, writerResponse, readback ? effectCurrent : windowEffectsCurrent, formSynchronization, presentationCurrent, undefined, ownFormRefresh)); } catch (error) { warnings.push({stage: 'synchronize', error}); }
       if (!needsExactReceipt && !reviewed && !authorizationIsCurrent()) return superseded(writerInvoked, id);
       // Deliver verified evidence while the caller still owns the presentation.
       // Its successful close may intentionally unmount that presentation.

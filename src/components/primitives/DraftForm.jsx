@@ -6,7 +6,7 @@ import {createPortal} from 'react-dom';
 import {Button} from '@blueprintjs/core';
 import ForgeButton from '../Button.jsx';
 import TableEditReview from '../TableEditReview.jsx';
-import {useInlineDrawerEditor} from '../table/TableActionDrawer.jsx';
+import {useDraftFormEditor} from './DraftFormEditorContext.jsx';
 import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
 import MutationCommand, {useMutationCommandState} from './MutationCommand.jsx';
 import {resetMutationCommandState} from './primitiveMutation.js';
@@ -17,7 +17,8 @@ import {draftChangeCount, draftSnapshot, resetDraft, validateDraft, retainedDraf
 export default function DraftForm({container, context, children}) {
   const spec = container.draftForm || {};
   const operationRoot = React.useRef(null);
-  const inlineDrawer = useInlineDrawerEditor();
+  const inlineDrawer = useDraftFormEditor(container.id);
+  const presentationBlocked = inlineDrawer?.disabled === true;
   const editReview = !inlineDrawer && container.appearance === 'edit-review';
   const actionLabel = inlineDrawer ? 'Apply' : editReview ? 'Apply changes' : spec.saveLabel || spec.submit?.label || 'Save';
   const resetLabel = editReview ? 'Revert all' : spec.resetLabel || 'Reset';
@@ -59,13 +60,19 @@ export default function DraftForm({container, context, children}) {
     }
   }, [editReview, dirty, commandState, dataContext, command]);
   const reset = () => {
-    if (!resetDraft(dataContext, retainedDraftBaseline(baselineOwner, baseline), busy)) return;
+    if (!resetDraft(dataContext, retainedDraftBaseline(baselineOwner, baseline), busy)) return false;
     if (editReview) resetMutationCommandState(dataContext, command);
     if (spec.onReset && typeof dataContext?.lookupHandler === 'function') {
       const handler = dataContext.lookupHandler(spec.onReset);
       if (typeof handler === 'function') handler({context: dataContext, values: JSON.parse(retainedDraftBaseline(baselineOwner, baseline))});
     }
+    return true;
   };
+  const editorState = React.useRef(null);
+  editorState.current = {dirty, busy, confirmDiscard: spec.confirmDiscard, reset};
+  React.useLayoutEffect(() => inlineDrawer?.registerForm?.(editorState), [inlineDrawer?.registerForm]);
+  React.useLayoutEffect(() => {inlineDrawer?.formStateChanged?.();},
+    [inlineDrawer?.formStateChanged, dirty, busy, spec.confirmDiscard]);
   const resetControlId=`${container.id || 'draft'}:reset`;
   const operationMeta={windowId:context?.identity?.windowId,dataSourceRef:dataContext?.identity?.dataSourceRef,controlId:resetControlId};
   const requestReset=()=>spec.confirmDiscard?setConfirmReset(true):reset();
@@ -76,7 +83,7 @@ export default function DraftForm({container, context, children}) {
   const renderReview = ({invoke, disabled} = {}) => <TableEditReview label="Review form changes"
     changeCount={changeCount} phase={reviewPhase} onRevert={requestReset} revertDisabled={busy}
     onApply={invoke} applyDisabled={disabled} hideApply={!canSubmit}/>;
-  const submit = canSubmit ? <MutationCommand command={command} context={dataContext} extras={{data: form}} disabled={!dirty || !valid || !lifecycle.ready}
+  const submit = canSubmit ? <MutationCommand command={command} context={dataContext} extras={{data: form}} disabled={!dirty || !valid || !lifecycle.ready || presentationBlocked}
       dialogId={inlineDrawer?.dialogId} closeOnSuccess={inlineDrawer?.closeOnSuccess}
       renderTrigger={inlineDrawer ? ({invoke, disabled, pending}) => <ForgeButton variant="primary"
         disabled={disabled} loading={pending} onClick={invoke}>Apply</ForgeButton> : editReview ? renderReview : undefined}
@@ -90,7 +97,7 @@ export default function DraftForm({container, context, children}) {
           dataContext?.handlers?.dataSource?.resetFormDirty?.();
         }
       }}/>: null;
-  const body = children ? <fieldset className="forge-draft-form__fields" data-forge-part="draft-fields" disabled={busy}>{children}</fieldset> : null;
+  const body = children ? <fieldset className="forge-draft-form__fields" data-forge-part="draft-fields" disabled={busy || presentationBlocked}>{children}</fieldset> : null;
   return <div ref={operationRoot} className={`forge-draft-form${inlineDrawer || editReview || children ? ' forge-draft-form--editor' : ''}`} data-forge-primitive="draftForm" aria-busy={busy || undefined}>
     {inlineDrawer && inlineDrawer.footerTarget && createPortal(submit,inlineDrawer.footerTarget)}
     {!inlineDrawer && !editReview && <div className="forge-draft-form__actions" data-forge-part="draft-actions">

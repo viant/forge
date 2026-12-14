@@ -1,4 +1,6 @@
 import {formatResourceTime} from './resourceTimeFormat.js';
+export const isDisplayValuePresent = value => value !== null && value !== undefined
+    && !(typeof value === 'string' && value.trim() === '');
 const formatUtcWallClock = (date, locale, kind) => {
     const year = date.getUTCFullYear();
     const day = date.getUTCDate();
