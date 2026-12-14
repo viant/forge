@@ -104,3 +104,29 @@ for (const appearance of ['', 'segmented']) {
         }
     });
 }
+
+it('removes the clicked multi-select value when tag order differs from stored order', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const change = vi.fn();
+    const MultiSelect = getWidget('multiSelect');
+    const options = [
+        {value: 'a', label: 'First'},
+        {value: 'b', label: 'Second'},
+        {value: 'c', label: 'Third'},
+    ];
+    try {
+        await act(async () => root.render(<MultiSelect options={options}
+            value={['c', 'a', 'b']} onChange={change}/>));
+        const second = [...host.querySelectorAll('button[aria-label="Remove tag"]')]
+            .find(button => button.closest('[data-tag-index]')?.textContent === 'Second');
+        expect(second).toBeTruthy();
+        await act(async () => second.click());
+        expect(change.mock.calls).toEqual([[['c', 'a']]]);
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});

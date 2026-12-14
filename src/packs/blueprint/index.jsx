@@ -1090,12 +1090,10 @@ export function registerPack() {
                 </div>;
             }
 
-            const remove = (tag, index) => {
-                const tagValue = `${tag?.value ?? tag ?? ''}`;
-                const next = Number.isInteger(index)
-                    ? selectedValues.filter((_, i) => i !== index)
-                    : selectedValues.filter((v) => v !== tagValue);
-                onChange?.(next);
+            const remove = (tag) => {
+                if (unavailable) return;
+                const tagValue = String(tag?.value ?? tag ?? '');
+                onChange?.(selectedValues.filter(value => value !== tagValue));
             };
 
             return (
