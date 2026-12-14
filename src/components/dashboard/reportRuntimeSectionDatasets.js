@@ -57,8 +57,17 @@ export function reportRuntimeSectionNavigation(document) {
     .map(section => ({id:section.id,label:section.navigationLabel}));
 }
 
-export function reportResourceSectionPlan(definition) {
-  if (definition?.metadata?.sectionSelection) return null;
+export function reportResourceSectionPlan(definition, sectionValue) {
+  const selection = definition?.metadata?.sectionSelection;
+  if (selection) {
+    // Leave matching rules and uncertain comparisons to the producer. An
+    // inactive presentation rule should not disable normal tab execution.
+    const expected = selection.value;
+    const comparable = typeof expected === 'boolean' || typeof expected === 'string' ||
+      (Number.isSafeInteger(expected) && (sectionValue === undefined || Number.isSafeInteger(sectionValue)));
+    if (!comparable || (sectionValue !== undefined &&
+        (typeof sectionValue !== typeof expected || sectionValue === expected))) return null;
+  }
   const blocks = definition?.reportDocument?.blocks;
   const builder = definition?.builderDefinition;
   if (!Array.isArray(blocks) || !builder?.dataSourceRef) return null;

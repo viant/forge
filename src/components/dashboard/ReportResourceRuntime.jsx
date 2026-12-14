@@ -52,7 +52,13 @@ export default function ReportResourceRuntime({container, context, onViewStateCh
     const rendererRoot = useRef(null);
     const pin = hostedReportResource(container);
     const parameters = hostedReportParameters(container);
-    const sectionPlan = useMemo(() => reportResourceSectionPlan(reportDefinition), [reportDefinition]);
+    const sectionParameter = reportDefinition?.metadata?.sectionSelection?.parameter;
+    const scope = parameters.runOverride || parameters.prefill || {};
+    const sectionValue = Object.hasOwn(scope, sectionParameter) ? scope[sectionParameter] : undefined;
+    const sectionPlan = useMemo(
+        () => reportResourceSectionPlan(reportDefinition, sectionValue),
+        [reportDefinition, sectionValue],
+    );
     const canRun = parameters.reportCapabilities?.run === true || parameters.reportCapabilities?.runRange === true;
     const canExport = parameters.reportCapabilities?.export === true;
     const canSelectMetrics = parameters.reportCapabilities?.chartMetricSelection === true;

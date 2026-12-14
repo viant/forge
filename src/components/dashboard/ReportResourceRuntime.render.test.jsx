@@ -355,6 +355,34 @@ it('runs only the active section and replaces one evidence page even past ten th
     } finally {await view.close();}
 });
 
+it.each([
+    ['ordinary default', {}, undefined, 'overview'],
+    ['ordinary explicit', {exampleMode:false}, undefined, 'overview'],
+    ['matching rule', {exampleMode:true}, undefined, undefined],
+    ['invalid parameter type', {exampleMode:'true'}, undefined, undefined],
+    ['run override takes precedence', {exampleMode:true}, {exampleMode:false}, 'overview'],
+])('uses section execution only when the authored rule is inactive for %s',async(_label,prefill,runOverride,expectedSection)=>{
+    const blocks=[
+        {id:'tabs',kind:'tabGroupBlock',sectionIds:['overview','detail'],defaultSectionId:'overview',includeUnlistedSections:false},
+        {id:'overview',kind:'sectionBlock',blockIds:['metric']},
+        {id:'metric',kind:'kpiBlock',datasetRef:'summary'},
+        {id:'detail',kind:'sectionBlock',blockIds:['records']},
+        {id:'records',kind:'tableBlock',datasetRef:'primary'},
+    ];
+    const reportDefinition={
+        metadata:{sectionSelection:{parameter:'exampleMode',value:true,sectionId:'overview'}},
+        reportDocument:{blocks},
+        builderDefinition:{dataSourceRef:'rows',reportBuilder:{dataSources:[{id:'summary',dataSourceRef:'summary'}]}},
+    };
+    const run=vi.fn(async()=>result());
+    const view=await mount(run,{reportDefinition,prefill,runOverride,executeOnOpen:true});
+    try {
+        expect(run).toHaveBeenCalledTimes(1);
+        expect(run.mock.calls[0][0].sectionId).toBe(expectedSection);
+        expect(run.mock.calls[0][0].parameters).toEqual(runOverride ?? prefill);
+    } finally {await view.close();}
+});
+
 it('shows one ready section while pending tab clicks stay within the same StrictMode request',async()=>{
     const pending=deferred(),run=vi.fn(()=>pending.promise);
     const view=await mount(run,{executeOnOpen:true,reportCapabilities:{run:true,export:true}});
