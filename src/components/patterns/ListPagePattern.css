@@ -14,9 +14,39 @@
 .forge-list-page__period .toolbar-right{width:100%;margin:0}
 .forge-list-page__period .toolbar-right>span{flex:1;min-width:0!important;margin:0!important}
 .forge-list-page__period .bp6-button{height:var(--forge-control-height)!important;min-height:var(--forge-control-height)!important}
-.forge-list-page__actions{gap:var(--forge-spacing-6);flex-wrap:wrap;z-index:auto}
+.forge-list-page__actions{--forge-toolbar-item-gap:0px;gap:var(--forge-spacing-6);flex-wrap:wrap;z-index:auto}
 .forge-list-page__actions .toolbar-left,.forge-list-page__actions .toolbar-right{gap:var(--forge-spacing-4);flex-wrap:wrap}
 .forge-list-page__actions .toolbar-right{margin-inline-start:auto}
+
+.forge-list-page__actions .toolbar-left:has(> .forge-editable-collection__operation-menu > .forge-toolbar-source-select) {
+    flex: 0 0 auto;
+    max-inline-size: 100%;
+}
+.forge-list-page__actions .toolbar-left > .forge-editable-collection__operation-menu:has(> .forge-toolbar-source-select) {
+    flex-wrap: nowrap;
+    max-inline-size: 100%;
+}
+.forge-list-page__actions .forge-toolbar-source-select .forge-dropdown-trigger > .bp6-button-text {
+    min-inline-size: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+@media (max-width: 600px) {
+    .forge-list-page__actions .toolbar-left > .forge-editable-collection__operation-bar.forge-editable-collection__operation-menu:has(> .forge-toolbar-source-select) {
+        column-gap: var(--forge-spacing-2) !important;
+    }
+    .forge-list-page__actions .forge-editable-collection__operation-menu:has(> .forge-toolbar-source-select) .forge-dropdown-trigger {
+        --forge-control-padding-inline: var(--forge-spacing-2);
+        padding-inline: var(--forge-control-padding-inline);
+    }
+}
+@media (max-width: 359px) {
+    .forge-list-page__actions .toolbar-left > .forge-editable-collection__operation-menu:has(> .forge-toolbar-source-select) {
+        flex-wrap: wrap;
+    }
+}
 .forge-list-page__actions .forge-toolbar-action{height:var(--forge-control-height)!important;min-height:var(--forge-control-height)!important;border-radius:var(--forge-control-radius)!important;font-family:var(--forge-type-label-family);font-size:var(--forge-type-label-size)}
 .forge-list-page__actions .toolbar-left .forge-toolbar-action[aria-haspopup]:not(.forge-dropdown-trigger){min-width:160px;justify-content:space-between}
 .forge-list-page__actions button.is-icon-only{width:var(--forge-control-height)!important;min-width:var(--forge-control-height)!important;min-height:var(--forge-control-height)!important;background:transparent!important;border-color:transparent!important;box-shadow:none!important}
