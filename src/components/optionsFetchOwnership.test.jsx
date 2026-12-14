@@ -1,6 +1,22 @@
 import {describe,expect,it} from 'vitest';
 import {resolveDeferredDataSourceRefs,resolveLazyOptionsDataSourceRefs,resolveRequiredDataSourceRefs,shouldPrimeDataSourceFetch} from './WindowContent.jsx';
 const lazy={id:'pick',type:'select',optionsDataSourceRef:'choices',optionsFetchMode:'onFocus'};
+it.each([
+    {table:{toolbar:{items:[lazy]}}},
+    {toolbar:{items:[lazy]}},
+    {queryToolbar:{items:[lazy]}},
+])('discovers an on-focus toolbar source without eagerly fetching it (%j)',(toolbar)=>{
+    const metadata=fixture();
+    metadata.view.content={...metadata.view.content,items:[],...toolbar};
+    expect(resolveRequiredDataSourceRefs(metadata)).toEqual(['record','choices','baseChoices']);
+    expect([...resolveLazyOptionsDataSourceRefs(metadata)]).toEqual(['choices','baseChoices']);
+});
+it('does not load an unused source for a toolbar select with fixed options',()=>{
+    const metadata=fixture([]);
+    metadata.view.content.table={toolbar:{items:[{...lazy,options:[{label:'Fixed',value:'fixed'}]}]}};
+    expect(resolveRequiredDataSourceRefs(metadata)).toEqual(['record']);
+    expect([...resolveLazyOptionsDataSourceRefs(metadata)]).toEqual([]);
+});
 function fixture(items=[lazy]){return {dataSource:{record:{},choices:{dataSourceRef:'baseChoices'},baseChoices:{}},view:{content:{id:'root',dataSourceRef:'record',items}}};}
 describe('lazy options startup ownership',()=>{
  it('mounts option handlers while suppressing only automatic reads, preserving immutable source metadata',()=>{

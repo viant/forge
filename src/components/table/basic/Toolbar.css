@@ -176,6 +176,17 @@ td .pagination-bar {
     overscroll-behavior: contain;
 }
 
+.forge-toolbar-source-select {
+    flex: 0 1 18rem;
+    inline-size: 18rem;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+}
+
+.forge-toolbar-source-select .forge-dictionary-input.is-resolved {
+    background-color: transparent;
+}
+
 @media (max-width: 1100px) {
     .toolbar-container.is-responsive {
         display: flex;

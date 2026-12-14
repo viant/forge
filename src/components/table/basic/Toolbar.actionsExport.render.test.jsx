@@ -6,6 +6,7 @@ import {Context} from '../../../core/context/Context.jsx';
 import {SettingProvider} from '../../../core/context/Setting.jsx';
 import {ForgeThemeProvider,ForgeThemeBoundary} from '../../ThemeBoundary.jsx';
 import Toolbar from './Toolbar.jsx';
+import '../../../packs/blueprint/index.jsx';
 
 let root,host,owner,sequence=0;
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
@@ -15,7 +16,7 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const action=label=>[...document.querySelectorAll('button,.bp6-menu-item')].find(e=>e.textContent===label);
 async function mount(mode='light',theme='design-system-2',items,leftContent,toolbarClass='forge-list-page__actions',fixture={}){
  const archive=vi.fn(),period=vi.fn();
- owner=Context(`toolbar-export-${++sequence}`,{dataSource:{rows:{autoFetch:false,selectionMode:'multi',uniqueKey:[{field:'id'}],...fixture.dataSource}},actions:{import:()=>({example:{archive,period,hidden:()=>false}})}},'rows');owner.init();
+ owner=Context(`toolbar-export-${++sequence}`,{dataSource:{rows:{autoFetch:false,selectionMode:'multi',uniqueKey:[{field:'id'}],...fixture.dataSource},...fixture.sources},actions:{import:()=>({example:{archive,period,hidden:()=>false}})}},'rows');owner.init();
  const context=owner.Context('rows'),rows=[{id:1,name:'One'},{id:2,name:'Two'}];context.handlers.dataSource.setCollection(rows);context.signals.control.value={loaded:true,inactive:false};
  const toolbarItems=items||[{id:'actions',type:'menu',label:'Actions',hideLabel:false,enableWhenSelection:true,menuItems:[{id:'archive',label:'Archive',on:[{event:'onClick',handler:'example.archive'}]}]},{id:'export',type:'tableExport',label:'Export',properties:{formats:['csv','xlsx'],filename:'records',scope:'page'}}];
  host=document.createElement('div');document.body.append(host);root=createRoot(host);
@@ -28,6 +29,48 @@ async function openExport(){
  await act(async()=>{submenu.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));await pause(220);});
  expect(action('CSV')).toBeTruthy();expect(action('XLSX')).toBeTruthy();
 }
+it.each([['light','design-system-2'],['dark','design-system-2'],['dark','sample-brand']])(
+ 'reuses the live select and describes gated actions in %s under %s',async (mode,theme)=>{
+  const {context,archive}=await mount(mode,theme,[
+   {id:'owner',label:'Owner',type:'select',align:'left',scope:'windowForm',dataField:'owner',
+    optionsDataSourceRef:'owners',optionValueField:'id',optionLabelField:'name',properties:{filterable:true,inputProps:{'aria-label':'Search owners'}}},
+   {id:'create',label:'Create',type:'menu',align:'left',disabledWhen:{source:'windowForm',field:'owner',empty:true},
+    menuItems:[{id:'draft',label:'Draft item',properties:{description:'Start with an editable draft.'},on:[{event:'onClick',handler:'example.archive'}]}]},
+  ],undefined,'forge-list-page__actions',{sources:{owners:{autoFetch:false,selectionMode:'single',uniqueKey:[{field:'id'}]}}});
+  await act(async()=>owner.Context('owners').handlers.dataSource.setCollection([{id:1,name:'Alpha owner'}]));
+  const create=host.querySelector('button[aria-label=Create]');
+  const select=host.querySelector('button[aria-label=Owner]');
+  expect(create.disabled).toBe(true);
+  expect(select.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await act(async()=>select.click());
+  expect(document.querySelector('[aria-label="Search owners"]')).not.toBeNull();
+  await act(async()=>action('Alpha owner').click());
+  expect(String(context.signals.windowForm.peek().owner)).toBe('1');
+  expect(create.disabled).toBe(false);
+  await act(async()=>create.click());
+  const option=document.querySelector('[role="menuitem"][aria-label="Draft item"]');
+  const description=document.getElementById(option.getAttribute('aria-describedby'));
+  expect(option.contains(description)).toBe(true);
+  expect(description.textContent).toBe('Start with an editable draft.');
+  await act(async()=>option.click());
+  expect(archive).toHaveBeenCalledOnce();
+ });
+it('keeps a scoped live select disabled while its toolbar owner is inactive',async()=>{
+ const {context}=await mount('light','design-system-2',[
+  {id:'owner',label:'Owner',type:'select',align:'left',dataSourceRef:'field',
+   optionsDataSourceRef:'owners',properties:{filterable:true}},
+ ],undefined,'forge-list-page__actions',{sources:{field:{autoFetch:false},owners:{autoFetch:false}}});
+ const button=host.querySelector('button[aria-label=Owner]');
+ await act(async()=>{
+  owner.Context('field').signals.control.value={loaded:true,inactive:false};
+  context.signals.control.value={loaded:true,inactive:true};
+ });
+ expect(button.disabled).toBe(true);
+ await act(async()=>button.click());
+ expect(document.querySelector('[role=searchbox]')).toBeNull();
+ await act(async()=>{context.signals.control.value={loaded:true,inactive:false};});
+ expect(button.disabled).toBe(false);
+});
 it('reactively binds trusted menu actions to loaded window rows without fetching', async () => {
  const {context,archive} = await mount('light','baseline',[{id:'add',type:'menu',label:'Add',
   menuItems:[{id:'group',label:'Group',

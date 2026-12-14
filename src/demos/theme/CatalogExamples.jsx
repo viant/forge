@@ -24,7 +24,7 @@ import CountBadge from '../../components/CountBadge.jsx';
 import FilterChips from '../../components/content/FilterChips.jsx';
 import Avatar from '../../components/Avatar.jsx';
 import Popover from '../../components/Popover.jsx';
-import DropdownMenu from '../../components/DropdownMenu.jsx';
+import DropdownMenu, {DropdownOptionText} from '../../components/DropdownMenu.jsx';
 import MenuField, {MenuFields} from '../../components/MenuField.jsx';
 import List, {ListItem} from '../../components/content/List.jsx';
 import NavigationFlyout from '../../components/NavigationFlyout.jsx';
@@ -607,7 +607,8 @@ export default function CatalogExample({spec,variant=spec.variants[0],state='Def
             {labels.map((label,index)=><MenuItem key={label} roleStructure="listoption" selected={count>0?value===label:pressed&&index===0} disabled={disabled} active={state==='Hover'&&index===0}
                 icon={leading?<Icon name={index===0?'lucide:file-text':'lucide:layers'}/>:undefined}
                 labelElement={trailing?<Icon name="lucide:chevron-right"/>:undefined}
-                text={<span className="catalog-selector-option"><span>{label}</span>{variant==='With description'&&<span className="catalog-muted">{index===0?'Shared guidance for every product.':'Reusable components and interactions.'}</span>}</span>}
+                text={<DropdownOptionText label={label} description={variant==='With description'
+                    ? (index===0?'Shared guidance for every product.':'Reusable components and interactions.') : undefined}/>}
                 onClick={()=>{setValue(label);setPressed(true);setCount(count+1);}}/>)}
             </Menu></div>{count>0&&<span role="status" className="catalog-muted">{value} selected</span>}
         </div>;

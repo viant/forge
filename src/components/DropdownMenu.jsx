@@ -6,6 +6,13 @@ import {typographyProps} from './Typography.jsx';
 import './selectControl.css';
 import {useForgeTheme, usesSharedDesignSystem} from './ThemeBoundary.jsx';
 
+export function DropdownOptionText({label, description, descriptionId}) {
+    if (!description) return label;
+    return <span className="forge-dropdown-option-copy">
+        <span>{label}</span><span id={descriptionId}>{description}</span>
+    </span>;
+}
+
 /** An anchored action menu. Popover owns focus and placement; menu content owns options. */
 export default function DropdownMenu({triggerStyle, children, ...props}) {
     const themed = usesSharedDesignSystem(useForgeTheme());
