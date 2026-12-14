@@ -47,7 +47,7 @@ class DialogContentScrollTest {
                 id = "long-body",
                 dataSourceRef = "draft",
                 items = (1..60).map { index ->
-                    ItemDef(id = "line-$index", type = "label", label = "Detail $index", value = JsonPrimitive("Sample"))
+                    ItemDef(id = "line-$index", type = "text", label = "Detail $index", value = JsonPrimitive("Sample"))
                 }
             ),
             actions = listOf(ActionDef(id = "close", label = "Done", close = true))
