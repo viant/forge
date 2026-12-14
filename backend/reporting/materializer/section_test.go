@@ -62,6 +62,28 @@ func TestInitialSectionRejectsAmbiguousGraphs(t *testing.T) {
 	}
 }
 
+func TestExplicitSectionMayUseAllReportDatasets(t *testing.T) {
+	// The overview and the detail table share the final dataset, but only the
+	// overview's own blocks should be rendered when the viewer selects it.
+	raw := json.RawMessage(strings.Replace(string(sectionSpecFixture()),
+		`"blockIds":["metric"]`, `"blockIds":["metric","overviewDetail"]`, 1))
+	raw = json.RawMessage(strings.Replace(string(raw), `{"id":"detail","kind":"sectionBlock"`,
+		`{"id":"overviewDetail","kind":"tableBlock","title":"Detail subset","datasetRef":"detail"},{"id":"detail","kind":"sectionBlock"`, 1))
+	if initial := PlanInitialSection(raw, "overview"); initial != nil {
+		t.Fatal("an automatic preview must retain complete execution when no dataset can be skipped")
+	}
+	plan := PlanExplicitSection(raw, "overview")
+	if plan == nil || !reflect.DeepEqual(plan.DatasetIDs, []string{"current", "prior", "trend", "detail"}) || len(plan.Sections) != 2 {
+		t.Fatalf("explicit overview lost its dataset closure or navigation: %+v", plan)
+	}
+	if !strings.Contains(string(plan.Spec), `"id":"overviewDetail"`) || strings.Contains(string(plan.Spec), `"id":"table"`) {
+		t.Fatalf("explicit overview retained the wrong visual blocks: %s", plan.Spec)
+	}
+	if PlanExplicitSection(raw, "missing") != nil {
+		t.Fatal("an undeclared requested section must remain invalid")
+	}
+}
+
 func TestInitialSectionExcludesUnlistedAnalyticalBlocksButRetainsGlobalControls(t *testing.T) {
 	var root map[string]interface{}
 	if err := json.Unmarshal(sectionSpecFixture(), &root); err != nil {

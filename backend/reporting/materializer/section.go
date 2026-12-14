@@ -24,6 +24,16 @@ type SectionPlan struct {
 // PlanInitialSection is deliberately conservative. Ambiguous or incomplete
 // section ownership retains ordinary complete execution.
 func PlanInitialSection(raw json.RawMessage, requested string) *SectionPlan {
+	return planSection(raw, requested, false)
+}
+
+// PlanExplicitSection projects a declared tab even if it uses every dataset.
+// The requested presentation can still differ from the complete report layout.
+func PlanExplicitSection(raw json.RawMessage, requested string) *SectionPlan {
+	return planSection(raw, requested, true)
+}
+
+func planSection(raw json.RawMessage, requested string, explicit bool) *SectionPlan {
 	var root map[string]json.RawMessage
 	if json.Unmarshal(raw, &root) != nil {
 		return nil
@@ -95,6 +105,9 @@ func PlanInitialSection(raw json.RawMessage, requested string) *SectionPlan {
 	}
 	selected := requested
 	if !seenSections[selected] {
+		if explicit {
+			return nil
+		}
 		selected = name(tabs["defaultSectionId"])
 		if !seenSections[selected] {
 			selected = sectionIDs[0]
@@ -222,7 +235,7 @@ func PlanInitialSection(raw json.RawMessage, requested string) *SectionPlan {
 	}
 	// A static section can be opened explicitly without reading any data.
 	// It cannot serve as the initial dataset snapshot of a complete run.
-	if len(selectedRefs) >= len(known) || (len(selectedRefs) == 0 && !seenSections[requested]) {
+	if (!explicit && len(selectedRefs) == len(known)) || (len(selectedRefs) == 0 && !seenSections[requested]) {
 		return nil
 	}
 	projectedBlocks := []map[string]interface{}{}

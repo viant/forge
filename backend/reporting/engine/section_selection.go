@@ -73,7 +73,7 @@ func (rule *sectionSelection) matches(parameters map[string]any) (bool, error) {
 }
 
 func exactSectionPlan(spec json.RawMessage, sectionID string) (*materializer.SectionPlan, error) {
-	plan := materializer.PlanInitialSection(spec, sectionID)
+	plan := materializer.PlanExplicitSection(spec, sectionID)
 	if plan == nil || plan.SectionID != sectionID {
 		return nil, fmt.Errorf("report section is unavailable")
 	}
