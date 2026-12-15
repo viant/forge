@@ -10,7 +10,7 @@ import {removeSignalsForKey} from '../../core/store/signals.js';
 import '../../packs/blueprint/index.jsx';
 
 let serial=0;
-async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false,authoredCreations=false,authoredSecondary=false,menuItems,withFieldDrawer=false,compactActions=false,failFirstWrite=false,preparedEdit=false,readPrepared,withMutation=false,withResponsiveGrid=false}={}){
+async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false,authoredCreations=false,authoredSecondary=false,leadingSelect=false,menuItems,withFieldDrawer=false,compactActions=false,failFirstWrite=false,preparedEdit=false,readPrepared,withMutation=false,withResponsiveGrid=false}={}){
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const windowId=`operation-toolbar-${++serial}`,host=document.createElement('div');document.body.append(host);
  const root=createRoot(host),create=vi.fn(),upload=vi.fn(),save=vi.fn(),dialog=vi.fn(),prepare=vi.fn(),writes=[],reads=[],refreshes=[];
@@ -96,6 +96,13 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
   );
  }
  if(authoredSecondary)metadata.view.content.containers[0].table.toolbar.items.unshift({id:'createGrouped',label:'New grouped record',align:'left',disabled:true,on:[{event:'onClick',handler:'example.create'}]});
+ if(leadingSelect){
+  metadata.dataSource.directory={id:'directory',autoFetch:false,service:{uri:'/fixture/directory'}};
+  metadata.view.content.containers[0].table.toolbar.items.push({
+   id:'account',label:'Account',align:'left',placement:'before-primary',type:'select',scope:'windowForm',
+   optionsDataSourceRef:'directory',optionsFetchMode:'onFocus',properties:{placeholder:'Select an account',filterable:true},
+  });
+ }
  if(commonDefinition){const table=metadata.view.content.containers[0].table;Object.assign(table,table.targetOverrides['theme:design-system-2']);delete table.targetOverrides;}
  const settle=async fn=>act(async()=>{fn?.();for(let i=0;i<30;i++)await Promise.resolve()});
  await settle(()=>root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}} services={{example:{create,upload,save,prepare},dataConnectorTransport:async request=>{
@@ -626,18 +633,19 @@ it.each(['design-system-2','sample-brand'].flatMap(theme=>['light','dark'].map(m
 });
 
 
-it.each(['design-system-2','sample-brand'].flatMap(theme=>['light','dark'].map(mode=>[theme,mode])))('preserves native primary creation before authored secondary and Actions (%s/%s)',async(theme,mode)=>{
- const f=await fixture(theme,mode,{withExport:true,commonDefinition:true,authoredSecondary:true});
+it.each(['design-system-2','sample-brand'].flatMap(theme=>['light','dark'].flatMap(mode=>[false,true].map(leadingSelect=>[theme,mode,leadingSelect]))))('orders native primary, authored controls and Actions (%s/%s, leading select %s)',async(theme,mode,leadingSelect)=>{
+ const f=await fixture(theme,mode,{withExport:true,commonDefinition:true,authoredSecondary:true,leadingSelect});
  try{
   const labels=()=>[...f.host.querySelectorAll('.forge-list-page__actions .toolbar-left button')].map(button=>button.textContent.trim());
-  expect(labels()).toEqual(['New record','New grouped record','Actions']);
+  const leading=leadingSelect?['Select an account']:[];
+  expect(labels()).toEqual([...leading,'New record','New grouped record','Actions']);
   await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,createPending:true};});
   expect(f.button('New record').disabled).toBe(true);
   await f.click(f.button('New record'));expect(f.create).not.toHaveBeenCalled();
   await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,canCreate:false,createPending:false};});
-  expect(labels()).toEqual(['New grouped record','Actions']);
+  expect(labels()).toEqual([...leading,'New grouped record','Actions']);
   await f.settle(()=>{f.context.signals.windowForm.value={...f.context.signals.windowForm.value,canCreate:true};});
-  expect(labels()).toEqual(['New record','New grouped record','Actions']);
+  expect(labels()).toEqual([...leading,'New record','New grouped record','Actions']);
   expect(f.button('New grouped record').disabled).toBe(true);
   await f.click(f.button('New record'));expect(f.create).toHaveBeenCalledTimes(1);
   await f.click(f.button('Actions'));expect(document.querySelector('.forge-toolbar-export-submenu')).toBeTruthy();
