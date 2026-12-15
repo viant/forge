@@ -3,7 +3,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createRoot} from 'react-dom/client';
 import TextLookup from './TextLookup.jsx';
 import {Context} from '../../core/context/Context.jsx';
-import {resolveLookupValue} from '../../utils/lookup.js';
+import {resolveLookupValue, searchLookupRows} from '../../utils/lookup.js';
 
 const item = {
     id: 'companyName', type: 'lookup', variant: 'searchable-dropdown', label: 'Company', scope: 'form', dataField: 'companyName',
@@ -23,7 +23,7 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-async function field(props = {}, form = {unrelated: true}) {
+async function field(props = {}, form = {unrelated: true}, parameters) {
     const setEditedFormData = vi.fn();
     const adapter = {set: vi.fn()};
     const windowId = `published-lookup-${++nextWindowId}`;
@@ -31,6 +31,7 @@ async function field(props = {}, form = {unrelated: true}) {
         view: {},
         actions: {import: () => ({})},
         dataSource: {companies: {
+            parameters,
             selectionMode: 'single',
             service: {endpoint: 'appAPI', uri: '/v1/api/datasources/companies/fetch?cohort=1', method: 'POST'},
         }},
@@ -98,6 +99,94 @@ describe('searchable dropdown lookup', () => {
         expect(url).toBe(`/v1/api/datasources/companies/fetch?cohort=1&windowId=${windowId}`);
         expect(request.headers['Mcp-Session-Id']).toBe('synthetic-window-session');
         expect(JSON.parse(request.body).inputs).toMatchObject({Id: '42'});
+    });
+
+    it('keeps a required window-form scope on searches and ID resolution', async () => {
+        const fetchRecords = vi.fn().mockResolvedValue({rows: [{id: 42, title: 'North Studio'}]});
+        let ownerIds = [101];
+        const context = {Context: () => ({
+            dataSource: {parameters: [
+                {name: 'OwnerId', in: 'windowForm', location: 'OwnerId', required: true},
+            ]},
+            signals: {windowForm: {peek: () => ({OwnerId: ownerIds})}},
+            handlers: {dataSource: {fetchRecords}},
+        })};
+        await searchLookupRows({item, context, query: 'North'});
+        await resolveLookupValue({item, context, value: '42'});
+        expect(fetchRecords.mock.calls.map(([input]) => input.parameters)).toEqual([
+            {OwnerId: [101], Name: 'North'}, {OwnerId: [101], Id: '42'},
+        ]);
+        ownerIds = [];
+        await expect(searchLookupRows({item, context, query: 'North'})).rejects.toThrow(/scope is unavailable/);
+        expect(fetchRecords).toHaveBeenCalledTimes(2);
+    });
+
+    it('retains nested required scope and the explicit query over an unset optional binding', async () => {
+        const fetchRecords = vi.fn().mockResolvedValue({rows: []});
+        const context = {Context: () => ({
+            dataSource: {parameters: [
+                {name: 'owner.id', in: 'windowForm', location: 'OwnerId', required: true},
+                {name: 'Name', in: 'windowForm', location: 'OptionalName'},
+            ]},
+            signals: {windowForm: {peek: () => ({OwnerId: 10})}},
+            handlers: {dataSource: {fetchRecords}},
+        })};
+        await expect(searchLookupRows({item, context, query: 'North'})).resolves.toEqual([]);
+        expect(fetchRecords).toHaveBeenCalledWith({parameters: {owner: {id: 10}, Name: 'North'}, signal: undefined});
+    });
+
+    it('rejects search and ID input that would replace the required scope', async () => {
+        const fetchRecords = vi.fn();
+        const context = {Context: () => ({
+            dataSource: {parameters: [{name: 'OwnerId', in: 'windowForm', location: 'OwnerId', required: true}]},
+            signals: {windowForm: {peek: () => ({OwnerId: 10})}},
+            handlers: {dataSource: {fetchRecords}},
+        })};
+        const conflicting = {...item, lookup: {...item.lookup, queryInput: 'OwnerId', resolveInput: 'OwnerId'}};
+        await expect(searchLookupRows({item: conflicting, context, query: '20'})).rejects.toThrow(/conflicts/);
+        await expect(resolveLookupValue({item: conflicting, context, value: '30'})).rejects.toThrow(/conflicts/);
+        expect(fetchRecords).not.toHaveBeenCalled();
+    });
+
+    it('shows the committed value when its optional lookup datasource is absent', async () => {
+        const missingSource = {...item, lookup: {...item.lookup, dataSource: 'absent-companies'}};
+        const {input} = await field({item: missingSource, value: 'Known company', readOnly: true});
+        expect(input.value).toBe('Known company');
+    });
+
+    it('discards a resolved ID when its window-form scope changes during the read', async () => {
+        let ownerId = 10, complete;
+        const fetchRecords = vi.fn(() => new Promise(resolve => {complete = resolve;}));
+        const context = {Context: () => ({
+            dataSource: {parameters: [{name: 'OwnerId', in: 'windowForm', location: 'OwnerId', required: true}]},
+            signals: {windowForm: {peek: () => ({OwnerId: ownerId})}},
+            handlers: {dataSource: {fetchRecords}},
+        })};
+        const resolve = resolveLookupValue({item, context, value: '42'});
+        expect(fetchRecords).toHaveBeenCalledWith({parameters: {Id: '42', OwnerId: 10}, signal: undefined});
+        ownerId = 20;
+        complete({rows: [{id: 42, title: 'First owner'}]});
+        await expect(resolve).rejects.toThrow(/scope changed/);
+    });
+
+    it('drops old options and repeats the search when the window-form scope changes', async () => {
+        const fetch = vi.fn(async (_url, request) => {
+            const {OwnerId} = JSON.parse(request.body).inputs;
+            return {ok: true, json: async () => ({rows: [{
+                id: OwnerId, title: OwnerId === 10 ? 'First owner' : 'Second owner',
+            }]})};
+        });
+        vi.stubGlobal('fetch', fetch);
+        const {input, context, setEditedFormData} = await field({}, {unrelated: true},
+            [{name: 'OwnerId', in: 'windowForm', location: 'OwnerId', required: true}]);
+        await act(async () => {context.signals.windowForm.value = {OwnerId: 10};});
+        await type(input, 'owner');
+        await vi.waitFor(() => expect(option('First owner')).toBeTruthy());
+        await act(async () => {context.signals.windowForm.value = {OwnerId: 20};});
+        expect(option('First owner')).toBeUndefined();
+        await vi.waitFor(() => expect(option('Second owner')).toBeTruthy());
+        await act(async () => option('Second owner').querySelector('.bp6-menu-item').click());
+        expect(setEditedFormData).toHaveBeenCalledWith({values: expect.objectContaining({companyId: 20})});
     });
 
     it('marks only the option with the committed ID when names match', async () => {

@@ -426,6 +426,8 @@ no search icon. Keep `lookup.resolveInput`, `lookup.outputs` and authored valida
 Search text stays a draft. A chosen row uses the existing lookup mapping,
 and leaving the field without selecting restores the committed display value.
 Existing lookup fields keep their picker presentation unless they opt in.
+Hosted search and ID resolution both include the lookup datasource's declared
+window-form parameters. Required scope must be present before either read.
 
 An authored `validationError` marks its field `aria-invalid="true"` and links the
 visible error through `aria-errormessage`, including optional fields. The

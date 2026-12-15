@@ -1,6 +1,8 @@
 import {findMetadataSignal, protectedDataSourceEpoch, protectedWindowEpoch} from '../core/store/signals.js';
 import { resolveSelector, setSelector } from './selector.js';
 import { getLogger } from './logger.js';
+import { resolveParameters } from '../hooks/parameters.js';
+import { hasRequiredControlValue } from '../runtime/requiredControlState.js';
 
 // Open a lookup dialog defined in item.lookup and apply outputs when user picks
 // a record. Works only when lookup metadata present.
@@ -312,17 +314,44 @@ export function applyLookupSelection({ item, context, adapter, outputs = [], rec
     return applied;
 }
 
+function lookupWindowBindings(dataSource) {
+    return (dataSource?.parameters || []).filter(parameter =>
+        parameter.in === 'windowForm' && parameter.output !== true);
+}
+
+export function lookupWindowScopeKey(item, context, track = false) {
+    const ref = String(item?.lookup?.dataSource || '').trim();
+    const bindings = lookupWindowBindings(context?.metadata?.dataSource?.[ref]);
+    if (!bindings.length) return '';
+    if (track && context.signals?.windowForm) void context.signals.windowForm.value;
+    return JSON.stringify(resolveParameters(bindings, context));
+}
+
 async function fetchLookupRows({ item, context, input, value, signal, operation }) {
     const dataSource = String(item?.lookup?.dataSource || '').trim();
     const raw = value == null ? '' : String(value).trim();
     if (!dataSource || !input || !raw) return [];
 
     if (item.variant === 'searchable-dropdown') {
-        const reader = context?.Context?.(dataSource)?.handlers?.dataSource;
+        const sourceContext = context?.Context?.(dataSource);
+        const reader = sourceContext?.handlers?.dataSource;
         if (typeof reader?.fetchRecords !== 'function') {
             throw new Error('Lookup datasource is unavailable in this window.');
         }
-        const result = await reader.fetchRecords({parameters: {[input]: raw}, signal});
+        const bindings = lookupWindowBindings(sourceContext.dataSource);
+        const scope = resolveParameters(bindings, sourceContext);
+        const requiredScope = bindings.filter(binding => binding.required)
+            .map(binding => resolveParameters([binding], sourceContext));
+        if (requiredScope.some(value => !hasRequiredControlValue(value))) {
+            throw new Error('Lookup scope is unavailable in this window.');
+        }
+        if (requiredScope.some(value => hasRequiredControlValue(value[input]))) {
+            throw new Error('Lookup input conflicts with its required scope.');
+        }
+        const result = await reader.fetchRecords({parameters: {...scope, [input]: raw}, signal});
+        if (JSON.stringify(scope) !== JSON.stringify(resolveParameters(bindings, sourceContext))) {
+            throw new Error('Lookup scope changed before the read completed.');
+        }
         return Array.isArray(result?.rows) ? result.rows : [];
     }
 
