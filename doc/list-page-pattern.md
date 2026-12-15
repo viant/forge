@@ -10,10 +10,12 @@ Pointer activation has no outer focus ring or glow. Keyboard focus uses the shar
 
 The mounted native table regression verifies opt-in theme gating, header period, existing select bindings and drawer reuse using independently authored synthetic data.
 
-In the shared List Page action bar, keep any native primary creation action
-first, then producer-authored creation controls in their declared left-to-right
-order, followed by the native collection Actions owner. Render this sequence in the DOM so keyboard navigation follows the same
-order; do not visually reorder controls with CSS. Keep explicit disabled
+In the shared List Page action bar, the native primary creation action comes
+first by default, followed by authored left-aligned controls and the native
+collection Actions menu. For a scope selector that should come before the
+native primary action, use `align: left` and `placement: before-primary` on
+that toolbar item. Multiple leading items follow their declaration order.
+The DOM follows the visible order for keyboard navigation. Keep explicit disabled
 creation choices, native operation permissions and selection limits, and the
 existing nested Export owner. Other Toolbar prefix content retains its existing
 placement. This uses the shared component-system context across brands and both
