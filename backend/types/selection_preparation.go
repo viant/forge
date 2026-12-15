@@ -22,8 +22,21 @@ func selectionPreparationValidator(window *Window, bound bool) func(string, *Edi
 			return fmt.Errorf("%s.prepareSelection references unknown reader datasource %q", owner, spec.DataSourceRef)
 		}
 		if spec.MappingRef != "" {
-			if _, ok := window.ResourceMappings[spec.MappingRef]; !ok {
+			mapping, ok := window.ResourceMappings[spec.MappingRef]
+			if !ok {
 				return fmt.Errorf("%s.prepareSelection references unknown resource mapping %q", owner, spec.MappingRef)
+			}
+			if spec.CommonFields {
+				if len(mapping.FieldOrder) == 0 {
+					return fmt.Errorf("%s.prepareSelection.commonFields requires a mapping with fieldOrder", owner)
+				}
+				seen := make(map[string]bool, len(mapping.FieldOrder))
+				for _, field := range mapping.FieldOrder {
+					if !topLevelSelectionField(field) || seen[field] {
+						return fmt.Errorf("%s.prepareSelection.commonFields requires distinct top-level fieldOrder names: %q", owner, field)
+					}
+					seen[field] = true
+				}
 			}
 		}
 		if dialogs == nil {
@@ -148,6 +161,9 @@ func validateSelectionPreparation(owner string, op *EditableCollectionOperation)
 	}
 	if strings.TrimSpace(spec.DataSourceRef) == "" || strings.TrimSpace(spec.Prepare) == "" {
 		return fmt.Errorf("%s.prepareSelection requires a reader dataSourceRef and a prepare handler", owner)
+	}
+	if spec.CommonFields && strings.TrimSpace(spec.MappingRef) == "" {
+		return fmt.Errorf("%s.prepareSelection.commonFields requires a mappingRef", owner)
 	}
 	if spec.ParentParameter != "" {
 		if spec.IDsParameter != "" || !topLevelSelectionField(spec.ParentParameter) || !validResourceSelector(spec.IdentityField) {

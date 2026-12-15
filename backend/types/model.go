@@ -1769,6 +1769,8 @@ type Lookup struct {
 	ProviderIdentity   string                `json:"providerIdentity,omitempty" yaml:"providerIdentity,omitempty"`
 	// RequestTrigger controls typed-value resolution: blur (default) or change.
 	RequestTrigger string `json:"requestTrigger,omitempty" yaml:"requestTrigger,omitempty"`
+	// Multiple sends all selected rows to a selection-only dialog's onLookup callback.
+	Multiple bool `json:"multiple,omitempty" yaml:"multiple,omitempty"`
 	// Either DialogId (preferred) or WindowId can be provided. When DialogId
 	// is set, the UI opens a Forge dialog which renders a built-in
 	// Cancel/OK footer. WindowId uses a floating window instead.

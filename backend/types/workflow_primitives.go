@@ -192,6 +192,7 @@ type SelectionPreparation struct {
 	IdentityField    string            `json:"identityField" yaml:"identityField"`
 	ScopeFields      map[string]string `json:"scopeFields,omitempty" yaml:"scopeFields,omitempty"`
 	MappingRef       string            `json:"mappingRef,omitempty" yaml:"mappingRef,omitempty"`
+	CommonFields     bool              `json:"commonFields,omitempty" yaml:"commonFields,omitempty"`
 	Prepare          string            `json:"prepare" yaml:"prepare"`
 	PendingField     string            `json:"pendingField,omitempty" yaml:"pendingField,omitempty"`
 	ErrorField       string            `json:"errorField,omitempty" yaml:"errorField,omitempty"`

@@ -23,7 +23,7 @@ view:
         - id: edit
           dialogId: editor
           parameters: [{name: Scope, in: const, location: A}]
-          prepareSelection: {dataSourceRef: details, idsParameter: IDs, reviewParameters: [Scope, IDs], identityField: identity.id, scopeFields: {scope.id: Scope, dialogId: Scope, dataSourceRef: Scope}, mappingRef: variants, prepare: 'Editor.prepare', pendingField: reading, errorField: lastError}
+          prepareSelection: {dataSourceRef: details, idsParameter: IDs, reviewParameters: [Scope, IDs], identityField: identity.id, scopeFields: {scope.id: Scope, dialogId: Scope, dataSourceRef: Scope}, mappingRef: variants, commonFields: true, prepare: 'Editor.prepare', pendingField: reading, errorField: lastError}
         - id: create
           dialogId: editor
           parameters:
@@ -34,7 +34,7 @@ view:
 		"extension/forge/dialogs/Scope.yaml":  "id: Scope\ncontent: {id: unused}\n",
 		"extension/forge/dialogs/editor.yaml": "id: editor\ndataSourceRef: draft\ncontent: {id: fields, dataSourceRef: draft, fetchData: false}\n",
 		"extension/forge/models/selection.yaml": `resourceMappings:
-  variants: {selectors: [kind], cases: {short: {modelRef: selected}}}
+  variants: {selectors: [kind], fieldOrder: [kind], cases: {short: {modelRef: selected}}}
 `,
 		"extension/forge/models/records.yaml": `schemas: {record: {type: object, properties: {kind: {type: string}}}}
 resourceModels: {selected: {schemaRef: record}}
@@ -70,6 +70,24 @@ resourceModels: {selected: {schemaRef: record}}
 	}
 	if w.ResourceMappings[spec.MappingRef].Cases["short"].ModelRef != "selected" || w.ResourceModels["selected"].SchemaRef != "record" {
 		t.Fatal("mapping was not linked to its model and schema")
+	}
+	if !spec.CommonFields || parent.CommonFields {
+		t.Fatal("common field projection should be enabled only for the edit operation")
+	}
+	for _, order := range [][]string{nil, {"kind", "kind"}, {"__proto__"}, {"record.kind"}} {
+		mapping := w.ResourceMappings[spec.MappingRef]
+		mapping.FieldOrder = order
+		w.ResourceMappings[spec.MappingRef] = mapping
+		if err := types.ValidateResourceModels(w); err == nil || !strings.Contains(err.Error(), "fieldOrder") {
+			t.Fatalf("fieldOrder %v: %v", order, err)
+		}
+	}
+	spec.CommonFields = false
+	if err := types.ValidateResourceModels(w); err != nil {
+		t.Fatalf("legacy order must remain supported without projection: %v", err)
+	}
+	if data, err := json.Marshal(spec); err != nil || strings.Contains(string(data), "commonFields") {
+		t.Fatalf("legacy preparation must omit commonFields: %s, %v", data, err)
 	}
 }
 
@@ -128,6 +146,7 @@ func TestPrepareSelectionValidation(t *testing.T) {
 			w.Dialogs[0].Content.DataSourceRef = "reader"
 		}},
 		{"missing named mapping", "unknown resource mapping", true, func(o *types.EditableCollectionOperation, _ *types.Window) { o.PrepareSelection.MappingRef = "missing" }},
+		{"common fields without a mapping", "requires a mappingRef", false, func(o *types.EditableCollectionOperation, _ *types.Window) { o.PrepareSelection.CommonFields = true }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w := &types.Window{DataSource: map[string]types.DataSource{"reader": {}, "draft": {}}, Dialogs: []types.Dialog{{Id: "edit", DataSourceRef: "draft", Content: &types.Container{}}}, View: types.View{Content: &types.Container{ID: "grid", EditableCollection: &types.EditableCollection{Operations: []types.EditableCollectionOperation{{
