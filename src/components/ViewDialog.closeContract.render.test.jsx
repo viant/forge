@@ -653,6 +653,73 @@ it('preserves the existing disabled state for a full screen command without perm
     }
 });
 
+it('validates a full-screen mutation before closing on success', async () => {
+    HTMLElement.prototype.scrollIntoView ||= function () {};
+    const windowId = 'full-screen-close-after-mutation';
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    let writes = 0;
+    const metadata = {
+        namespace: 'fixture',
+        dataSource: {
+            draft: {id: 'draft', cardinality: 'object', autoFetch: false, backend: {kind: 'inline', rows: []}},
+            writer: {id: 'writer', autoFetch: false, backend: {kind: 'mcp_tool', method: 'fixture.create'}},
+        },
+        view: {content: {id: 'home', dataSourceRef: 'draft', fetchData: false}},
+        dialogs: [{
+            id: 'create', title: 'Create record', className: 'forge-fullscreen-dialog',
+            dataSourceRef: 'draft', fetchOnOpen: false, properties: {searchable: false},
+            content: {id: 'record', title: 'Details', items: [
+                {id: 'name', label: 'Name', type: 'text', dataField: 'name', scope: 'form', properties: {required: true}},
+            ], containers: [{
+                id: 'restricted',
+                permissionBoundary: {visibleWhen: {source: 'windowForm', field: 'showRestricted', equals: true}},
+                items: [{id: 'restricted-name', label: 'Restricted name', type: 'text',
+                    dataField: 'restrictedName', scope: 'form', properties: {required: true}}],
+            }]},
+            actions: [{id: 'cancel', label: 'Cancel', close: true}, {
+                id: 'submit', label: 'Create Record', intent: 'primary', close: true,
+                mutationCommand: {commandId: 'create-record', dataSourceRef: 'writer'},
+            }],
+        }],
+    };
+    const settle = async action => act(async () => {
+        action?.();
+        for (let i = 0; i < 25; i++) await Promise.resolve();
+    });
+    try {
+        const transport = async request => {
+            if (request.dataSourceRef === 'writer') writes++;
+            return {data: [{id: 1}]};
+        };
+        await settle(() => root.render(<SettingProvider endpoints={{}} services={{dataConnectorTransport: transport}}
+            connectorConfig={{window: {service: {uri: '/fixture'}}}}>
+            <WindowContent window={{windowId, windowKey: 'fixture'}} selectedMetadata={metadata}/>
+        </SettingProvider>));
+        const context = getWindowContext(windowId);
+        await settle(() => context.handlers.window.openDialog({execution: {args: ['create', {awaitResult: false}]}}));
+        const dialog = document.querySelector('.forge-fullscreen-dialog');
+        dialog.querySelector('.forge-fullscreen-body').scrollTo = () => {};
+        const create = [...dialog.querySelectorAll('footer button')].find(button => button.textContent === 'Create Record');
+        expect(create.disabled).toBe(false);
+        await settle(() => create.click());
+        expect(writes).toBe(0);
+        expect(dialog.querySelector('[data-forge-part="validation-message"]').textContent).toContain('required');
+        expect(document.activeElement.getAttribute('data-forge-control-id')).toBe('name');
+        expect(document.querySelector('.forge-fullscreen-dialog')).toBe(dialog);
+        expect(dialog.querySelector('[data-forge-control-id="restricted-name"]')).toBeNull();
+        const draft = context.Context('draft').handlers.dataSource;
+        await settle(() => draft.setEditedFormData({values: {name: 'Example record'}}));
+        await settle(() => create.click());
+        expect(writes).toBe(1);
+        expect(document.querySelector('.forge-fullscreen-dialog')).toBeNull();
+    } finally {
+        await settle(() => root.unmount());
+        host.remove();
+        removeSignalsForKey(windowId);
+    }
+});
+
 it('checks resolved multi-select choices before the full screen Create action', async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     HTMLElement.prototype.scrollIntoView ||= function () {};

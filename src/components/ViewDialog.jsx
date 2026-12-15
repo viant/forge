@@ -740,7 +740,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         <ViewDialogFooterAction key={action.id} action={action} dialogId={dialog.id} context={dsCtx}
             variant={fullScreen || useDrawer ? (action.intent === 'primary' ? 'primary' : 'ghost') : undefined}
             commandFeedbackTarget={fullScreen ? commandFeedbackTarget : undefined}
-            onValidate={fullScreen && action.intent === 'primary' && !action.close ? validateFullScreen : undefined}
+            onValidate={fullScreen && action.intent === 'primary' && (!action.close || action.mutationCommand) ? validateFullScreen : undefined}
             onOperateInvoke={event => events.actions?.[action.id]?.onClick?.executeStrict?.({event, action: action.id, context: dsCtx})}
             disabled={dialogActionDisabled(action)}
             onClose={canClose => handleClose(canClose, action.id)}

@@ -306,6 +306,8 @@ exposes `focusSection(id, field)` for the first-invalid-field flow.
 Blueprint Dialog owns modality and focus return, while the consumer
 owns validation, drafts and submission.
 Authored window dialogs opt into this layout with `forge-fullscreen-dialog`.
+Primary mutation actions validate the form before submission, including actions
+that close the dialog after a confirmed save.
 Keep the dialog's existing data sources, actions, and close conditions. The
 dialog renderer places its authored sections inside the shared pattern.
 Keep the primary action available while an editable draft is incomplete.

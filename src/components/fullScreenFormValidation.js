@@ -8,13 +8,18 @@ import {hasRequiredControlValue} from '../runtime/requiredControlState.js';
 import {validateWidgetControlValue} from '../core/ui/controlValueValidation.js';
 import {fieldValueError} from '../validation/fieldValue.js';
 import {permittedOptions} from '../packs/blueprint/permittedOptions.js';
-import {evaluatePlainVisibleWhen} from './visibleWhen.js';
+import {evaluatePlainVisibleWhen, trackVisibleWhen} from './visibleWhen.js';
+import {permissionBoundaryAllows} from './primitives/PermissionBoundary.jsx';
 
 // Read the same adapters, declared constraints and synchronous authored validators
 // as the native controls. Producer command/schema validation remains authoritative.
 export function fullScreenFormErrors(container, context, errors = {}) {
     if (!container) return errors;
     const source = container.dataSourceRef && context?.Context ? context.Context(container.dataSourceRef) : context;
+    if (container.permissionBoundary) {
+        trackVisibleWhen(container.permissionBoundary.visibleWhen, source);
+        if (!permissionBoundaryAllows(container.permissionBoundary, source)) return errors;
+    }
     if ((container.visibleWhen && !evaluatePlainVisibleWhen(container.visibleWhen, source))
         || (container.hiddenWhen && evaluatePlainVisibleWhen(container.hiddenWhen, source))) return errors;
     for (const item of container.items || []) {
