@@ -378,7 +378,9 @@ export async function openLookup({ item, context, adapter, value, signal, strict
         const metadata = findMetadataSignal(windowId)?.peek();
         const epoch = protectedWindowEpoch(windowId);
         const sourceEpoch = protectedDataSourceEpoch(dataSourceId);
-        const actor = () => authorization?.peek?.() ?? context.authorization;
+        // A cleared live signal revokes the original presentation even if the
+        // host still retains its initial authorization snapshot.
+        const actor = () => authorization?.peek ? authorization.peek() : context.authorization;
         const originalActor = actor();
         const draft = form?.peek?.();
         const windowDraft = windowForm?.peek?.();

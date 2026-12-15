@@ -486,6 +486,14 @@ console.log('openDialog ✓ excludes runtime context while preserving inputs and
     chooser.commit({context: picker});
     assert.equal(await next, null);
   }
+  const original = context.authorization;
+  let activeActor = original;
+  context.signals.authorization = {peek: () => activeActor};
+  const revoked = open();
+  activeActor = null;
+  chooser.commit({context: picker});
+  assert.equal(await revoked, null, 'a cleared live actor overrides the original snapshot');
+  activeActor = original;
   const cancelled = open();
   chooser.close();
   assert.equal(await cancelled, null);
