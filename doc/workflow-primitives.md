@@ -1210,3 +1210,60 @@ mutationCommand:
 ```
 
 After an acknowledged write the command applies the projected fields with its success state. If a selector list finds no value, the field becomes null and the command records a synchronization warning. A failed write never publishes a success projection. A timeout leaves the write outcome unknown and keeps the command guarded until reconciliation.
+
+## Read current records before saving a draft
+
+Use `mutationCommand.prepareRead` when Save must compare a reviewed draft with
+current records. Bind the reader's request explicitly. The named preparation
+hook receives its response as `extras.prepareRead.rows` and returns the writer
+parameters.
+
+```yaml
+mutationCommand:
+  commandId: saveReviewedItems
+  dataSourceRef: saveItems
+  prepare: Editor.compareAndPrepare
+  prepareRead:
+    dataSourceRef: readItems
+    parameters:
+      - {name: ids, from: 'draft:form', location: reviewedIds, to: 'readItems:parameters'}
+```
+
+A confirmed submission reads once with cache bypass. The hook can reject a
+missing or changed record before dispatch. A failed read leaves the writer
+uninvoked and permits retry. A successful read belongs to the original
+submission. Changing the draft, caller, or reviewed selection while the read
+is pending invalidates it. The writer retains its normal receipt and refresh
+behavior after dispatch. A producer revision check is still needed when a
+concurrent write between comparison and commit must be rejected atomically.
+
+Declare this binding on a single root writer with a named preparation hook.
+The compiler rejects combinations with command groups, ordered write steps
+or recovery.
+
+When the same submission needs several independent checks, declare their readers
+in `prepareRead.checks` with distinct names. Bind each reader's inputs to the
+same submitting context. The prepare hook receives each response in
+`extras.prepareRead.checks.<name>.rows`.
+
+```yaml
+mutationCommand:
+  commandId: saveReviewedItems
+  dataSourceRef: saveItems
+  prepare: Editor.compareAndPrepare
+  prepareRead:
+    checks:
+      - name: records
+        dataSourceRef: readItems
+        parameters:
+          - {name: ids, from: 'draft:form', location: reviewedIds, to: 'readItems:parameters'}
+      - name: policy
+        dataSourceRef: readPolicy
+```
+
+Named checks run in declaration order within one preparation read deadline. Each
+uses its own request bindings and bypasses cache. Read failure or a changed
+submission stops the remaining checks and leaves the writer uninvoked. A
+successful set of checks still goes through the writer's normal authorization
+and receipt handling. Existing single-reader commands continue to receive
+`extras.prepareRead.rows`.

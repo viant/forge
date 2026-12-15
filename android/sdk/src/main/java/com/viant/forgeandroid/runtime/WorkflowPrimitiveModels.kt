@@ -45,8 +45,24 @@ data class MutationCommandDef(
     val reviewedScope: List<MutationReviewedScopeDef>? = null,
     val settledFormPatchSource: String? = null,
     val settledFormPatchFields: List<String> = emptyList(),
-    val recovery: MutationRecoveryDef? = null
+    val recovery: MutationRecoveryDef? = null,
+    val prepareRead: MutationPrepareReadDef? = null
 ) {
+    @kotlinx.serialization.Transient
+    internal val prepareReadDefinitionError: String? = prepareRead?.let { read ->
+        val checkNames = mutableSetOf<String>()
+        when {
+            prepare.isNullOrBlank() || prepare != prepare.trim() || dataSourceRef.isBlank() ||
+                group != null || before.isNotEmpty() || recovery != null ->
+                "prepareRead requires a single root writer and a named prepare action."
+            read.checks != null && (read.checks.isEmpty() || read.dataSourceRef.isNotEmpty() || read.parameters.isNotEmpty()) ->
+                "prepareRead requires either one reader or a nonempty list of named checks."
+            read.checks?.any { !safeFormField(it.name) || !checkNames.add(it.name) } == true ->
+                "prepareRead checks require distinct safe names."
+            else -> read.readers.firstNotNullOfOrNull { it.validationError(dataSourceRef.trim()) }
+        }
+    }
+
     internal val settlesFromReceipt get() = settledFormPatchSource == "receipt"
     @kotlinx.serialization.Transient
     internal val receiptFormDefinitionError: String? = when {
@@ -89,6 +105,47 @@ data class MutationCommandDef(
     internal val beforeDefinitionError: String? = if (before.isEmpty()) null else validateBefore()
     @kotlinx.serialization.Transient
     internal val groupDefinitionError: String? = group?.let { validateGroup(it) }
+}
+
+@Serializable
+data class MutationPrepareReadDef(
+    val dataSourceRef: String = "",
+    val parameters: List<ParameterDef> = emptyList(),
+    val checks: List<MutationPrepareReadCheckDef>? = null,
+) {
+    @kotlinx.serialization.Transient
+    internal val readers = checks ?: listOf(MutationPrepareReadCheckDef("", dataSourceRef, parameters))
+}
+
+@Serializable
+data class MutationPrepareReadCheckDef(
+    val name: String,
+    val dataSourceRef: String,
+    val parameters: List<ParameterDef> = emptyList(),
+) {
+    @kotlinx.serialization.Transient
+    internal val parameterGroups: List<Pair<String, List<ParameterDef>>> = parameters
+        .groupBy { it.to ?: it.kind.orEmpty() }
+        .let { byTarget ->
+            listOf("", dataSourceRef, "$dataSourceRef:parameters").mapNotNull { target ->
+                byTarget[target]?.let { target to it }
+            }
+        }
+
+    internal fun validationError(writer: String): String? {
+        val ref = dataSourceRef
+        if (ref.isBlank() || ref != ref.trim() || ref == writer) return "prepareRead requires a distinct reader for each check."
+        val names = mutableSetOf<String>()
+        val targets = setOf("", ref, "$ref:parameters")
+        if (parameters.any { binding ->
+            val name = binding.name.orEmpty()
+            !name.split('.').all(::safeFormField) || !names.add(name) || binding.output == true ||
+                binding.direction.orEmpty() !in setOf("", "in") ||
+                binding.from?.trim()?.endsWith(":output", ignoreCase = true) == true ||
+                (binding.to ?: binding.kind.orEmpty()) !in targets
+        }) return "prepareRead requires distinct input parameters bound to its reader."
+        return null
+    }
 }
 
 @Serializable
@@ -136,7 +193,7 @@ private fun MutationCommandDef.hasPrivateLifecycle(): Boolean = !serializationGr
     resultState.isNotEmpty() || pendingState.isNotEmpty() || successState.isNotEmpty() ||
     errorState.isNotEmpty() || indeterminateState.isNotEmpty() || cleanupState.isNotEmpty() ||
     clearFormFields.isNotEmpty() || successFormState.isNotEmpty() || reviewedScope != null || settledFormPatch != null ||
-    !settledFormPatchSource.isNullOrEmpty() || settledFormPatchFields.isNotEmpty() || recovery != null
+    !settledFormPatchSource.isNullOrEmpty() || settledFormPatchFields.isNotEmpty() || recovery != null || prepareRead != null
 
 @Serializable
 data class MutationBeforeStepDef(

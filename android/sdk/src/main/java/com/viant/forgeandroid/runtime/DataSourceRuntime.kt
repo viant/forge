@@ -167,8 +167,9 @@ class DataSourceRuntime(
 
     /** Invoke the configured reader without publishing input, rows, lifecycle events, or auto-selection. */
     internal suspend fun readSelectionRows(window: WindowContext, ref: String, parameters: Map<String, Any?>, invocationId: String,
-        exact: Boolean = false, current: (() -> Boolean)? = null, allowObjectResult: Boolean = false): List<Map<String, Any?>> {
-        val (request, loaded, response) = detachedRead(window, ref, parameters, invocationId, exact, current)
+        exact: Boolean = false, current: (() -> Boolean)? = null, allowObjectResult: Boolean = false,
+        mutationPreparation: Boolean = false): List<Map<String, Any?>> {
+        val (request, loaded, response) = detachedRead(window, ref, parameters, invocationId, exact, current, mutationPreparation = mutationPreparation)
         val rows = loaded?.rows ?: run {
             val records = collectionValue(checkNotNull(response), request.dataSource.selectors?.data, requireRecords = true)
             require((allowObjectResult && records is Map<*, *>) || (records is List<*> && records.all { it is Map<*, *> })) {
@@ -176,7 +177,7 @@ class DataSourceRuntime(
             }
             normalizeCollection(records)
         }
-        return if (exact) rows else applyResourceModel(request, rows)
+        return if (exact || mutationPreparation) rows else applyResourceModel(request, rows)
     }
 
     internal suspend fun readVerificationResponse(window: WindowContext, ref: String, parameters: Map<String, Any?>,
@@ -188,9 +189,12 @@ class DataSourceRuntime(
     private data class DetachedRead(val request: DataSourceContext, val loaded: LoaderResult?, val response: Map<String, Any?>?)
 
     private suspend fun detachedRead(window: WindowContext, ref: String, parameters: Map<String, Any?>, invocationId: String,
-        exact: Boolean, current: (() -> Boolean)?, raw: Boolean = false): DetachedRead {
+        exact: Boolean, current: (() -> Boolean)?, raw: Boolean = false, mutationPreparation: Boolean = false): DetachedRead {
+        val detachedContext = currentCoroutineContext()
         fun requireCurrent() {
+            detachedContext.ensureActive()
             if (current?.invoke() == false) {
+                if (mutationPreparation) throw MutationPrepareReadSuperseded()
                 if (raw) throw CancellationException("Verification scope was superseded.")
                 error("The scoped read is no longer authorized.")
             }
@@ -199,20 +203,30 @@ class DataSourceRuntime(
         val metadata = window.metadata.peek() ?: error("Window metadata is unavailable.")
         val definition = metadata.dataSources[ref] ?: error("Scoped reader is unavailable: $ref")
         require(ref !in reportOwnedDataSourceRefs(metadata)) { "This reader requires report admission." }
+        if (mutationPreparation) {
+            require(requestMethod(definition) in setOf("GET", "POST")) { "The command preparation datasource must be a reader." }
+        }
         val request = DataSourceContext(window.captureRequest(window.peekWindowForm(), metadata), ref, definition,
             Signal(emptyList()), Signal(emptyMap()), Signal(SelectionState()), Signal(InputState(parameters = parameters)),
             Signal(ControlState()), Signal(emptyMap()), { _, _ -> })
         val reader = collectionLoader
         val result = if (reader != null) {
-            val receipt = reader(request, invocationId, exact, null) ?: error("The scoped reader did not acknowledge the request: $ref")
+            requireCurrent()
+            val receipt = reader(request, invocationId, exact || mutationPreparation, null) ?: error("The scoped reader did not acknowledge the request: $ref")
             DetachedRead(request, receipt, null)
         } else {
-            val binding = buildRequest(request, suppliedInputs = parameters, detachedReadId = invocationId, exactInputs = exact)
+            val binding = buildRequest(request, suppliedInputs = parameters, detachedReadId = invocationId, exactInputs = exact,
+                mutationPreparation = mutationPreparation)
                 ?: error("No physical scoped reader is configured: $ref")
-            val response = if (exact || raw) kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
-                requireCurrent()
-                executeRequest(definition.service?.endpoint, binding, requireRecords = true, bypassCache = true)
-            } else executeRequest(definition.service?.endpoint, binding, requireRecords = true)
+            val response = when {
+                mutationPreparation -> restClient.requestCancellable(definition.service?.endpoint, binding.method,
+                    binding.uri, binding.body, responseParser(requireRecords = true), ::requireCurrent)
+                exact || raw -> kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
+                    requireCurrent()
+                    executeRequest(definition.service?.endpoint, binding, requireRecords = true, bypassCache = true)
+                }
+                else -> executeRequest(definition.service?.endpoint, binding, requireRecords = true)
+            }
             DetachedRead(request, null, response)
         }
         requireCurrent()
@@ -282,6 +296,19 @@ class DataSourceRuntime(
         val refreshOwner = requestedInput.refreshOwner
         val rawCommandReceipt = requestedInput.preparedDispatchId != null && requestedInput.rawCommandReceipt
         val reviewed = requestedInput.reviewedWriter.takeIf { requestedInput.preparedDispatchId != null }
+        val preparationDispatch = reviewed != null && requestedInput.installReviewedInputAtDispatch
+        fun publishLoading() {
+            ctx.control.set(ctx.control.peek().copy(loading = true, error = null, resolved = false,
+                requestId = requestedInput.preparedDispatchId))
+        }
+        val beginPreparation: (() -> Unit)? = if (preparationDispatch) {
+            {
+                checkNotNull(reviewed).begin {
+                    live.installReviewedInput(requestedInput)
+                    publishLoading()
+                }
+            }
+        } else null
         var physicalRows: List<*>? = null
         var receivedResponse = false
         fun admissionCurrent() = (!reportOwned || commitGuard != null) && commitGuard?.invoke() != false &&
@@ -295,7 +322,7 @@ class DataSourceRuntime(
                 return false
             }
             if (reviewed == null || (error !is ReviewedWriterNotInvoked && reviewed.current())) return true
-            val cause = if (!reviewed.dispatched) ReviewedWriterNotInvoked() else error
+            val cause = if (!reviewed.dispatched) error as? ReviewedWriterNotInvoked ?: ReviewedWriterNotInvoked() else error
             // Preserve the original invocation's physical evidence without publishing to the replacement.
             val dispatchId = requestedInput.preparedDispatchId
             ctx.control.update { if (it.requestId == dispatchId) it.copy(loading = false, requestId = null) else it }
@@ -319,13 +346,15 @@ class DataSourceRuntime(
                 return
             }
         }
-        val parentRead = admitParentRead(live, ctx)
-        ctx.control.set(ctx.control.peek().copy(loading = true, error = null, resolved = false, requestId = requestedInput.preparedDispatchId))
+        val parentRead = if (preparationDispatch) null else admitParentRead(live, ctx)
+        if (!preparationDispatch) publishLoading()
 
         try {
             val loaderResult = collectionLoader?.let { loader ->
-                reviewed?.begin()
-                loader(ctx, null, false, checkedRefreshInputs)
+                if (beginPreparation == null) reviewed?.begin() else beginPreparation.invoke()
+                loader(ctx, null, false, checkedRefreshInputs).also {
+                    if (preparationDispatch) checkNotNull(it) { "The command writer did not acknowledge the request." }
+                }
             }
             if (loaderResult != null) {
                 if (reviewed != null) physicalRows = loaderResult.rows
@@ -390,8 +419,8 @@ class DataSourceRuntime(
             }
 
             val requireRecords = requestedInput.requireCommandRecords && requestedInput.preparedDispatchId != null
-            reviewed?.begin()
-            val response = executeRequest(endpoint, request, requireRecords)
+            if (beginPreparation == null) reviewed?.begin()
+            val response = executeRequest(endpoint, request, requireRecords, admitTransport = beginPreparation)
             receivedResponse = true
             currentCoroutineContext().ensureActive()
             if (reviewed == null && !admitEffects()) return
@@ -443,12 +472,15 @@ class DataSourceRuntime(
         }
     }
 
-    private fun executeRequest(endpoint: String?, request: DataSourceRequest, requireRecords: Boolean, bypassCache: Boolean = false): Map<String, Any?> {
-        val parser: (String) -> Map<String, Any?> = { body ->
-            val value = JsonUtil.elementToAny(JsonUtil.json.parseToJsonElement(body))
-            if (requireRecords && value is List<*>) mapOf("data" to value) else JsonUtil.asStringMap(value)
-        }
-        return restClient.request(endpoint, request.method, request.uri, request.body, parser, singleAttempt = requireRecords, bypassCache = bypassCache)
+    private fun executeRequest(endpoint: String?, request: DataSourceRequest, requireRecords: Boolean, bypassCache: Boolean = false,
+        admitTransport: (() -> Unit)? = null): Map<String, Any?> {
+        return restClient.request(endpoint, request.method, request.uri, request.body, responseParser(requireRecords),
+            singleAttempt = requireRecords, bypassCache = bypassCache, admitTransport = admitTransport)
+    }
+
+    private fun responseParser(requireRecords: Boolean): (String) -> Map<String, Any?> = { body ->
+        val value = JsonUtil.elementToAny(JsonUtil.json.parseToJsonElement(body))
+        if (requireRecords && value is List<*>) mapOf("data" to value) else JsonUtil.asStringMap(value)
     }
 
     private fun failPrepared(ctx: DataSourceContext, message: String) {
@@ -542,20 +574,28 @@ class DataSourceRuntime(
     }
 
     private fun buildRequest(ctx: DataSourceContext, suppliedInputs: Map<String, Any?> = emptyMap(), detachedReadId: String? = null,
-        captureInputs: ((Map<String, Any?>) -> Unit)? = null, exactInputs: Boolean = false): DataSourceRequest? {
+        captureInputs: ((Map<String, Any?>) -> Unit)? = null, exactInputs: Boolean = false,
+        mutationPreparation: Boolean = false): DataSourceRequest? {
         val baseUri = ctx.dataSource.service?.uri ?: ctx.dataSource.uri ?: return null
-        val method = (ctx.dataSource.service?.method ?: ctx.dataSource.method ?: "GET")
-            .trim()
-            .uppercase()
-            .ifBlank { "GET" }
+        val method = requestMethod(ctx.dataSource)
         require(!exactInputs || method == "POST") { "The HTTP verification reader must accept a request body for the exact ID array." }
         return if (method == "GET") {
-            DataSourceRequest(method = "GET", uri = buildRequestUri(ctx, baseUri))
+            DataSourceRequest(method = "GET", uri = if (mutationPreparation)
+                appendRequestQuery(baseUri, (ctx.dataSource.params + suppliedInputs).mapNotNull { (key, value) ->
+                    val encoded = when (value) {
+                        null -> null
+                        is Map<*, *>, is List<*> -> null
+                        else -> value.toString()
+                    }
+                    encoded?.let { key to it }
+                }.toMap()) else buildRequestUri(ctx, baseUri))
         } else {
             DataSourceRequest(
                 method = method,
                 uri = baseUri,
-                body = buildRequestBody(ctx, baseUri, suppliedInputs, detachedReadId, captureInputs, exactInputs)
+                body = buildRequestBody(ctx, baseUri,
+                    if (mutationPreparation && isDatasourceFetchRoute(baseUri)) ctx.dataSource.params + suppliedInputs else suppliedInputs,
+                    detachedReadId, captureInputs, exactInputs || mutationPreparation)
             )
         }
     }
@@ -603,9 +643,11 @@ class DataSourceRuntime(
             }
         }
 
-        if (query.isEmpty()) {
-            return baseUri
-        }
+        return appendRequestQuery(baseUri, query)
+    }
+
+    private fun appendRequestQuery(baseUri: String, query: Map<String, String>): String {
+        if (query.isEmpty()) return baseUri
         val separator = if (baseUri.contains("?")) "&" else "?"
         val encoded = query.entries.joinToString("&") { (key, value) ->
             "${urlEncode(key)}=${urlEncode(value)}"
@@ -1268,9 +1310,11 @@ class DataSourceContext(
         parameters.mapValues { snapshotInputValue(it.value) }
 
     internal fun dispatchCommand(parameters: Map<String, Any?>, requireRecords: Boolean,
-        captured: Map<String, Any?>? = null, rawReceipt: Boolean = false, reviewed: ReviewedWriterDispatch? = null): String =
+        captured: Map<String, Any?>? = null, rawReceipt: Boolean = false, reviewed: ReviewedWriterDispatch? = null,
+        installAtDispatch: Boolean = false): String =
         checkNotNull(setInputParametersValue(captured ?: parameters, fetch = true, captureResult = true,
-            requireRecords = requireRecords, captured = captured, rawReceipt = rawReceipt, reviewed = reviewed))
+            requireRecords = requireRecords, captured = captured, rawReceipt = rawReceipt, reviewed = reviewed,
+            installAtDispatch = installAtDispatch))
 
     fun setPreparedInputParameters(parameters: Map<String, Any?>, permit: NativeReportReadPermit? = null, commitGuard: () -> Boolean): String? {
         if (!commitGuard()) return null
@@ -1324,7 +1368,8 @@ class DataSourceContext(
         setInputParametersValue(parameters, fetch = fetch, preservePendingFetch = false)
     }
 
-    private fun setInputParametersValue(parameters: Map<String, Any?>, fetch: Boolean = false, commitGuard: (() -> Boolean)? = null, permit: NativeReportReadPermit? = null, captureResult: Boolean = false, requireRecords: Boolean = false, preservePendingFetch: Boolean = true, captured: Map<String, Any?>? = null, rawReceipt: Boolean = false, reviewed: ReviewedWriterDispatch? = null): String? {
+    private fun setInputParametersValue(parameters: Map<String, Any?>, fetch: Boolean = false, commitGuard: (() -> Boolean)? = null, permit: NativeReportReadPermit? = null, captureResult: Boolean = false, requireRecords: Boolean = false, preservePendingFetch: Boolean = true, captured: Map<String, Any?>? = null, rawReceipt: Boolean = false, reviewed: ReviewedWriterDispatch? = null,
+        installAtDispatch: Boolean = false): String? {
         val current = input.peek()
         val inputPayload = JsonUtil.asStringMap(parameters["input"])
         val query = JsonUtil.asStringMap(inputPayload["query"])
@@ -1335,7 +1380,7 @@ class DataSourceContext(
         }
         val next = current.copy(parameters = captured ?: snapshotCommandParameters(parameters), filter = nextFilter, fetch = fetch || (preservePendingFetch && current.fetch),
             refresh = if (!preservePendingFetch && fetch && current.fetch) !current.refresh else current.refresh,
-            preparedGuard = commitGuard, requireCommandRecords = requireRecords, rawCommandReceipt = rawReceipt, reviewedWriter = reviewed, refreshOwner = null, refreshBypassCache = false,
+            preparedGuard = commitGuard, requireCommandRecords = requireRecords, rawCommandReceipt = rawReceipt, reviewedWriter = reviewed, installReviewedInputAtDispatch = installAtDispatch, refreshOwner = null, refreshBypassCache = false,
             preparedWindowForm = if (commitGuard == null) null else window.peekWindowForm().mapValues { snapshotInputValue(it.value) },
             preparedMetadata = if (commitGuard == null) null else window.metadata.peek(),
             preparedDispatchId = if (commitGuard == null && !captureResult) null else java.util.UUID.randomUUID().toString(), preparedReadPermit = permit)
@@ -1345,11 +1390,15 @@ class DataSourceContext(
             // A later parameter edit must never inherit this write's fetch intent. Use the same
             // fetch/receipt path with the immutable admitted input, independently of collectLatest.
             val enqueue = checkNotNull(enqueueReviewed)
-            input.set(next.copy(fetch = false, refresh = false, preparedDispatchId = null, requireCommandRecords = false,
-                rawCommandReceipt = false, reviewedWriter = null))
+            if (!installAtDispatch) installReviewedInput(next)
             enqueue(this, next)
         }
         return next.preparedDispatchId
+    }
+
+    internal fun installReviewedInput(request: InputState) {
+        input.set(request.copy(fetch = false, refresh = false, preparedDispatchId = null, requireCommandRecords = false,
+            rawCommandReceipt = false, reviewedWriter = null, installReviewedInputAtDispatch = false))
     }
 
     fun setMetrics(key: String, value: Any?) {
@@ -1370,6 +1419,9 @@ class DataSourceContext(
             }
     }
 }
+
+internal fun requestMethod(source: DataSourceDef): String =
+    (source.service?.method ?: source.method ?: "GET").trim().uppercase().ifBlank { "GET" }
 
 // Detach mutable inputs while preserving the scalar types supplied by callers.
 internal fun snapshotInputValue(value: Any?): Any? = when (value) {

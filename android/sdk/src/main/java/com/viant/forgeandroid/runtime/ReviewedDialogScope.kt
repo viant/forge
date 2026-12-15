@@ -131,17 +131,24 @@ class ReviewedDialogScope private constructor(
     }
 }
 
-internal class ReviewedWriterNotInvoked : IllegalStateException("The reviewed context changed before the writer was invoked.")
+internal class ReviewedWriterNotInvoked(cause: Exception? = null) :
+    IllegalStateException(cause?.message ?: "The reviewed context changed before the writer was invoked.", cause)
 
 /** The input is queued; admission must still hold where the physical request starts. */
-class ReviewedWriterDispatch internal constructor(internal val current: () -> Boolean, private val started: () -> Unit) {
+class ReviewedWriterDispatch internal constructor(
+    internal val current: () -> Boolean,
+    private val beforeStart: (() -> Exception?)? = null,
+    private val started: () -> Unit
+) {
     private var open = true
     @Volatile internal var dispatched = false
         private set
 
-    @Synchronized internal fun begin() {
+    @Synchronized internal fun begin(install: (() -> Unit)? = null) {
         if (!open || !current()) throw ReviewedWriterNotInvoked()
+        beforeStart?.invoke()?.let { throw ReviewedWriterNotInvoked(it) }
         dispatched = true
+        install?.invoke()
         started()
     }
 

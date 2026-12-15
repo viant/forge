@@ -1,6 +1,9 @@
 package com.viant.forgeandroid.runtime
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -18,7 +21,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.UUID
 
-enum class MutationCommandPhase { Idle, Validating, Confirming, Pending, CleaningUp, Succeeded, Failed, PartialFailure, Indeterminate, VerificationFailed }
+internal class MutationPrepareReadSuperseded : IllegalStateException("The submitting context changed during command preparation. Review it and try again.")
+
+enum class MutationCommandPhase { Idle, Validating, Confirming, Preparing, Pending, CleaningUp, Succeeded, Failed, PartialFailure, Indeterminate, VerificationFailed }
 enum class MutationWriterStatus { Idle, NotInvoked, Pending, Succeeded, Failed, Indeterminate }
 enum class MutationSyncStatus { NotStarted, Succeeded, PartialFailure, VerificationFailed }
 
@@ -122,6 +127,14 @@ class MutationCommandRuntime {
         retryVerificationInvocationId: String? = null): MutationCommandResult {
         val targetRef = command.dataSourceRef.trim()
         val grouped = command.group != null
+        val read = command.prepareRead
+        command.prepareReadDefinitionError?.let {
+            return MutationCommandResult(false, "invalid_payload", error = it, writerStatus = MutationWriterStatus.NotInvoked)
+        }
+        if (read != null && presentation != null && (!presentation.open || !presentationCurrent())) {
+            return MutationCommandResult(false, "superseded", error = MutationPrepareReadSuperseded().message,
+                writerStatus = MutationWriterStatus.NotInvoked)
+        }
         val key = commandKey(window.windowId, command)
         val bindings = command.reviewedScope
         val scoped = bindings != null
@@ -218,7 +231,7 @@ class MutationCommandRuntime {
         val ordered = command.before.isNotEmpty()
         val closing = closeDialogId != null
         val selectionSensitive = ordered || grouped || command.clearFormFields.isNotEmpty() || closing || command.checksReceipt
-        val scopeSensitive = selectionSensitive || scoped
+        val scopeSensitive = read != null || selectionSensitive || scoped
         val reviewedCaller = presentation?.verifiedSelection.takeIf { command.reconcile?.verify != null || command.settlesFromReceipt }
         val selection = if (selectionSensitive && reviewedCaller == null) source.selection.peek() else null
         val ownerCurrent = {
@@ -228,7 +241,7 @@ class MutationCommandRuntime {
         val lease = CommandLease(key, window.windowId, command, presentation, currentPresentation, review, closeDialogId, submittedFields, admitted, ownerCurrent) {
             ownerCurrent() && (reviewedCaller?.current() ?: (!selectionSensitive || source.selection.peek() == selection))
         }
-        val checkDialog = closing || patchForm || (presentation != null && (!scopeSensitive || command.checksReceipt))
+        val checkDialog = read != null || closing || patchForm || (presentation != null && (!scopeSensitive || command.checksReceipt))
         val eligible = { lease.admitted() && (!checkDialog || presentationCurrent()) && predicateAllows(source, command.validateWhen) }
         if (!scopeSensitive) return executeOne(runtime, window, source, command, extras, confirm, lease, eligible)
         val submitted = submittedFields.filterKeys { it in command.clearFormFields }
@@ -239,7 +252,11 @@ class MutationCommandRuntime {
                 outcome.copy(accepted = outcome.accepted || lease.attempted, invocationId = lease.rootInvocationId,
                     writerStatus = if (scoped) lease.last.writerStatus else outcome.writerStatus,
                     acknowledgedSteps = lease.acknowledgedSteps?.toMap().orEmpty())
-            } else executeOne(runtime, window, source, command, extras, confirm, lease, eligible)
+            } else executeOne(runtime, window, source, command, extras, confirm, lease, eligible).let {
+                if (read != null && !lease.attempted && it.writerStatus == null) {
+                    it.copy(writerStatus = MutationWriterStatus.NotInvoked)
+                } else it
+            }
             if (command.settlesFromReceipt && result.status == "superseded") lease.restorePending(window)
             if (result.accepted && lease.last.phase != MutationCommandPhase.Indeterminate &&
                 result.status in completedFormOutcomes) {
@@ -389,10 +406,13 @@ class MutationCommandRuntime {
             last = rootState(state)
             mutex.withLock {
                 if (transport != null) transportGuards.remove(transport, key)
-                if (!requiresReceipt && root.clearFormFields.isEmpty()) release()
+                if (root.prepareRead == null && !requiresReceipt && root.clearFormFields.isEmpty()) release()
             }
         }
         suspend fun finish() = mutex.withLock {
+            if (root.prepareRead != null && !attempted) {
+                transportGuards.remove(transportKey(windowId, root.dataSourceRef.trim()), key)
+            }
             val pending = readbacks[key]
             if (last.phase == MutationCommandPhase.VerificationFailed && pending?.lease === this) {
                 // Open the retry gate and expose its terminal phase together.
@@ -513,7 +533,8 @@ class MutationCommandRuntime {
                 }
                 preflightMember = id
                 val memberExtras = if (submissions == null) commonInputs else JsonUtil.asStringMap(submissions[id])
-                val parameters = prepareBase(window, source, command, memberExtras, false) { sources }
+                val base = writerBindings(runtime.parameterResolver, command, source)
+                val parameters = prepareBase(window, source, command, base, memberExtras, false) { sources }
                 val hook = command.prepare?.takeIf(String::isNotBlank)
                 val prepared = if (hook == null) parameters else prepareWithHook(window, source, command, hook, parameters, memberExtras, sources)
                 val target = window.contextOrNull(command.dataSourceRef.trim())
@@ -763,16 +784,35 @@ class MutationCommandRuntime {
     private fun mutationActionSources(runtime: ForgeRuntime, window: WindowContext, source: DataSourceContext): JsonObject =
         runtime.actionSnapshots(runtime.registeredWindowDataSources(window.windowId) + (source.dataSourceRef to source))
 
-    private suspend fun writerBindings(command: MutationCommandDef, source: DataSourceContext): Map<String, Any?> {
-        val resolved = ParameterResolver().resolve(command.parameters, source)
+    private fun selectionSnapshot(source: DataSourceContext): Map<String, Any?> = source.selection.peek().let {
+        mapOf("selected" to it.selected, "selection" to it.selection, "rowIndex" to it.rowIndex)
+    }
+
+    private fun writerBindings(resolver: ParameterResolver, command: MutationCommandDef, source: DataSourceContext): Map<String, Any?> {
+        val resolved = resolver.resolve(command.parameters, source)
         return mutationTargetParameters(resolved.inbound[command.dataSourceRef.trim()] ?: resolved.inbound[""] ?: emptyMap())
+    }
+
+    private data class MutationReadAdmission(
+        val inputs: List<Map<String, Any?>>,
+        val writerInputs: Map<String, Any?>,
+        val current: () -> Boolean
+    )
+
+    private fun prepareReadBindings(resolver: ParameterResolver, read: MutationPrepareReadCheckDef,
+        source: DataSourceContext): Map<String, Any?> {
+        val ref = read.dataSourceRef
+        return read.parameterGroups.fold(emptyMap()) { values, (destination, bindings) ->
+            val resolved = resolver.resolveOperation(bindings, source).inbound
+            val target = if (destination == "$ref:parameters") resolved[ref] ?: resolved[destination] else resolved[destination]
+            deepMerge(values, mutationTargetParameters(target.orEmpty()))
+        }
     }
 
     private fun MutationCommandDef.timeout(): Long = (timeoutMs ?: 30_000).coerceAtLeast(1_000).toLong()
 
     private suspend fun prepareBase(window: WindowContext, source: DataSourceContext, command: MutationCommandDef,
-        extras: Map<String, Any?>, ordered: Boolean, sources: () -> JsonObject): Map<String, Any?> {
-        val base = writerBindings(command, source)
+        base: Map<String, Any?>, extras: Map<String, Any?>, ordered: Boolean, sources: () -> JsonObject): Map<String, Any?> {
         return withTimeoutOrNull(command.timeout()) {
             deepMerge(base, if (command.payload == null && ordered) extras - "steps"
                 else preparePayload(window, source, command.payload, extras, sources))
@@ -810,28 +850,108 @@ class MutationCommandRuntime {
             return MutationCommandResult(false, "invalid", error = message)
         }
         val timeout = command.timeout()
+        val prepareRead = command.prepareRead
+        val usesDetachedRead = prepareRead != null
+        val operationContext = currentCoroutineContext()
+        val preparation = runCatching {
+            prepareRead?.let { read ->
+                val metadata = checkNotNull(window.metadata.peek()) { "Window metadata is unavailable." }
+                for (check in read.readers) {
+                    val reader = checkNotNull(metadata.dataSources[check.dataSourceRef]) { "The command preparation reader is unavailable." }
+                    require(requestMethod(reader) in setOf("GET", "POST")) { "The command preparation datasource must be a reader." }
+                }
+                val transport = runtime.selectionReadTransport
+                val form = JsonUtil.anyToElement(source.form.peek())
+                val selection = JsonUtil.anyToElement(selectionSnapshot(source))
+                val preparedCaller = lease.origin?.verifiedSelection
+                val submitted = source.captureFormFields(source.form.peek().keys)
+                require(submitted.values.none { it.pending }) { "Wait for the selected file to finish loading." }
+                fun readBindings() = read.readers.map { check -> prepareReadBindings(runtime.parameterResolver, check, source) }
+                val readerBindings = readBindings().map { inputs -> inputs.mapValues { snapshotInputValue(it.value) } }
+                val capturedReaderBindings = JsonUtil.anyToElement(readerBindings)
+                val writerInputs = writerBindings(runtime.parameterResolver, command, source).mapValues { snapshotInputValue(it.value) }
+                val capturedWriterBindings = JsonUtil.anyToElement(writerInputs)
+                fun current(): Boolean =
+                    operationContext.isActive && authorized() && window.metadata.peek() === metadata &&
+                        runtime.selectionReadTransport === transport && JsonUtil.anyToElement(source.form.peek()) == form &&
+                        preparedCaller?.current() != false && JsonUtil.anyToElement(selectionSnapshot(source)) == selection &&
+                        source.submittedFieldsCurrent(submitted) && try {
+                            JsonUtil.anyToElement(writerBindings(runtime.parameterResolver, command, source)) == capturedWriterBindings &&
+                                JsonUtil.anyToElement(readBindings()) == capturedReaderBindings
+                        } catch (_: IllegalArgumentException) {
+                            // A changed typed binding may no longer decode.
+                            false
+                        }
+                MutationReadAdmission(readerBindings, writerInputs, ::current)
+            }
+        }
+        val guardedPreparation = preparation.getOrNull()
+        fun requirePreparationCurrent() {
+            operationContext.ensureActive()
+            if (guardedPreparation?.current?.invoke() == false) throw MutationPrepareReadSuperseded()
+        }
+        var reading = false
         val parameters = preparedGroup?.parameters?.toMutableMap() ?: try {
             fun capture() = mutationActionSources(runtime, window, source)
             val initialSources by lazy { capture() }
-            val prepared = prepareBase(window, source, command, extras, lease.ordered) { initialSources }
+            val admission = preparation.getOrThrow()
+            val base = admission?.writerInputs ?: writerBindings(runtime.parameterResolver, command, source)
+            val baseExtras = if (prepareRead == null) extras else extras - "prepareRead"
+            val prepared = prepareBase(window, source, command, base, baseExtras, lease.ordered) { initialSources }
             val confirmation = if (lease.ordered) "" else resolveConfirmation(command, extras)
             confirmCommand(lease, confirmation, confirm)?.let { return it }
+            requirePreparationCurrent()
             check(authorized()) { "Authorization or command eligibility changed before dispatch." }
             val hook = command.prepare?.takeIf(String::isNotBlank)
             if (hook == null) prepared.toMutableMap() else {
-                val input = prepareWithHook(window, source, command, hook, prepared, extras,
-                    if (confirmation.isBlank()) initialSources else capture())
+                val hookExtras = if (prepareRead == null) extras else {
+                    publish(MutationCommandState(phase = MutationCommandPhase.Preparing, guarded = true,
+                        retryAllowed = false, message = "Preparing…", writerStatus = MutationWriterStatus.NotInvoked))
+                    reading = true
+                    val evidence = withTimeoutOrNull(timeout) {
+                        val results = linkedMapOf<String, Map<String, Any?>>()
+                        for ((check, inputs) in prepareRead.readers.zip(checkNotNull(admission).inputs)) {
+                            requirePreparationCurrent()
+                            val rows = runtime.readMutationPreparationRows(window, check.dataSourceRef, inputs) {
+                                guardedPreparation?.current?.invoke() == true
+                            }
+                            requirePreparationCurrent()
+                            results[check.name] = mapOf("rows" to rows)
+                        }
+                        if (prepareRead.checks == null) results.getValue("") else mapOf("checks" to results)
+                    } ?: throw java.util.concurrent.TimeoutException("The command preparation reader timed out. Try again.")
+                    reading = false
+                    requirePreparationCurrent()
+                    baseExtras + ("prepareRead" to evidence)
+                }
+                val input = prepareWithHook(window, source, command, hook, prepared, hookExtras,
+                    if (prepareRead == null && confirmation.isBlank()) initialSources else capture())
+                requirePreparationCurrent()
                 check(authorized()) { "Authorization or command eligibility changed before dispatch." }
                 input.toMutableMap()
             }
         } catch (cancelled: CancellationException) {
+            if (prepareRead != null && operationContext.isActive) {
+                val message = cancelled.message ?: "Command preparation was cancelled."
+                settle(MutationCommandState(phase = MutationCommandPhase.Failed, error = message, message = message,
+                    writerStatus = MutationWriterStatus.NotInvoked))
+                return MutationCommandResult(false, "cancelled", error = message, cause = cancelled,
+                    writerStatus = MutationWriterStatus.NotInvoked)
+            }
             withContext(NonCancellable) { settle(MutationCommandState(writerStatus = MutationWriterStatus.NotInvoked)) }
             throw cancelled
         } catch (error: Exception) {
             val message = error.message ?: "Invalid command preparation."
             if (!lease.ordered && !groupMember && lease.admitted()) lease.applyWindowState(runtime, window.windowId, command.errorState)
             settle(MutationCommandState(phase = MutationCommandPhase.Failed, error = message, message = message, writerStatus = MutationWriterStatus.NotInvoked))
-            return MutationCommandResult(false, "invalid_payload", error = message, cause = error)
+            val status = when {
+                error is MutationPrepareReadSuperseded -> "superseded"
+                prepareRead != null && (error is java.util.concurrent.TimeoutException || error is java.net.SocketTimeoutException) -> "timed_out"
+                reading -> "failed"
+                else -> "invalid_payload"
+            }
+            return MutationCommandResult(false, status, error = message, cause = error,
+                writerStatus = MutationWriterStatus.NotInvoked.takeIf { prepareRead != null })
         }
         val target = preparedGroup?.target ?: window.contextOrNull(targetRef)
         if (target == null) {
@@ -857,11 +977,13 @@ class MutationCommandRuntime {
             return MutationCommandResult(false, "transport_busy", error = message)
         }
 
-        if (!authorized()) {
-            val message = "Authorization or command eligibility changed before dispatch."
+        if (!authorized() || guardedPreparation?.current?.invoke() == false) {
+            val message = if (prepareRead == null) "Authorization or command eligibility changed before dispatch."
+                else MutationPrepareReadSuperseded().message.orEmpty()
             settle(transport, MutationCommandState(phase = MutationCommandPhase.Failed, message = message,
                 error = message, writerStatus = MutationWriterStatus.NotInvoked))
-            return MutationCommandResult(false, "invalid", error = message)
+            return MutationCommandResult(false, if (prepareRead == null) "invalid" else "superseded", error = message,
+                writerStatus = MutationWriterStatus.NotInvoked.takeIf { prepareRead != null })
         }
         val rootWriter = lease.ordered && command === lease.root
         val invocationId = preparedGroup?.invocation ?: if (rootWriter) lease.rootInvocationId else UUID.randomUUID().toString()
@@ -899,7 +1021,9 @@ class MutationCommandRuntime {
             return MutationCommandResult(false, "invalid_payload", error = message, cause = error)
         }
         if (rootWriter) lease.rootDispatched = true
-        if (!lease.ordered && !groupMember) lease.applyWindowState(runtime, window.windowId, command.pendingState)
+        if (!lease.ordered && !groupMember && guardedPreparation == null) {
+            lease.applyWindowState(runtime, window.windowId, command.pendingState)
+        }
         publish(MutationCommandState(
             phase = MutationCommandPhase.Pending,
             guarded = true,
@@ -925,8 +1049,17 @@ class MutationCommandRuntime {
             return MutationCommandResult(false, "invalid_payload", error = message)
         }
         val requiresWriterReceipt = lease.requiresReceipt || command.successFormState.isNotEmpty()
-        val reviewedDispatch = if (lease.reviewed || (lease.root.settlesFromReceipt && !lease.cleaningUp)) {
-            ReviewedWriterDispatch({ lease.admitted() && (lease.cleaningUp || lease.receiptDraftCurrent(source)) }) { lease.attempted = true }
+        val hasReviewedDispatch = lease.reviewed || (lease.root.settlesFromReceipt && !lease.cleaningUp)
+        val reviewedDispatch = if (hasReviewedDispatch || usesDetachedRead) {
+            ReviewedWriterDispatch(
+                { !hasReviewedDispatch || (lease.admitted() && (lease.cleaningUp || lease.receiptDraftCurrent(source))) },
+                guardedPreparation?.let { admission ->
+                    { if (admission.current()) null else MutationPrepareReadSuperseded() }
+                }
+            ) {
+                lease.attempted = true
+                if (usesDetachedRead) lease.applyWindowState(runtime, window.windowId, command.pendingState)
+            }
         } else null
         suspend fun retainRecovery(): Boolean {
             if (recovery == null || correlation == null || reviewedDispatch?.dispatched != true ||
@@ -942,9 +1075,11 @@ class MutationCommandRuntime {
         val writer = try {
             // A confirmation or transport lease can suspend. Admit the exact reviewed selection
             // and enqueue its prepared input under the form's file-selection lock.
-            val dispatch = if (lease.cleaningUp || lease.submittedFields.isEmpty()) target.dispatchCommand(parameters, requiresWriterReceipt, captured, rawReceipt = identity != null, reviewed = reviewedDispatch)
+            fun dispatchPrepared() = target.dispatchCommand(parameters, requiresWriterReceipt, captured,
+                rawReceipt = identity != null, reviewed = reviewedDispatch, installAtDispatch = usesDetachedRead)
+            val dispatch = if (lease.cleaningUp || lease.submittedFields.isEmpty()) dispatchPrepared()
             else synchronized(source.form) {
-                if (source.submittedFieldsCurrent(lease.submittedFields, lease.guardedFormValues)) target.dispatchCommand(parameters, requiresWriterReceipt, captured, rawReceipt = identity != null, reviewed = reviewedDispatch) else null
+                if (source.submittedFieldsCurrent(lease.submittedFields, lease.guardedFormValues)) dispatchPrepared() else null
             }
             if (dispatch == null) {
                 if (rootWriter) lease.rootDispatched = false
@@ -957,14 +1092,27 @@ class MutationCommandRuntime {
             if (reviewedDispatch == null) lease.attempted = true
             val receipt = withTimeoutOrNull(timeout) { target.awaitPreparedResult(dispatch) }
             val timedOutBeforeDispatch = receipt == null && reviewedDispatch?.finish() == false
-            if (timedOutBeforeDispatch || (receipt?.cause is ReviewedWriterNotInvoked && reviewedDispatch?.dispatched == false)) {
+            val notInvoked = reviewedDispatch?.dispatched == false &&
+                (receipt?.cause is ReviewedWriterNotInvoked || (prepareRead != null && receipt != null))
+            if (timedOutBeforeDispatch || notInvoked) {
                 if (rootWriter) lease.rootDispatched = false
                 lease.restorePending(window)
-                val cause = receipt?.cause ?: java.util.concurrent.TimeoutException("The reviewed writer timed out before dispatch.")
+                val dispatchError = receipt?.cause
+                val cause = (dispatchError as? ReviewedWriterNotInvoked)?.cause ?: dispatchError ?: if (timedOutBeforeDispatch) {
+                    java.util.concurrent.TimeoutException("The reviewed writer timed out before dispatch.")
+                } else {
+                    IllegalStateException(receipt?.error ?: "The writer could not be dispatched.")
+                }
                 val message = cause.message.orEmpty()
                 settle(transport, MutationCommandState(phase = MutationCommandPhase.Failed, error = message,
                     message = message, writerStatus = MutationWriterStatus.NotInvoked))
-                return MutationCommandResult(false, "invalid", error = message, cause = cause, writerStatus = MutationWriterStatus.NotInvoked)
+                val status = when {
+                    prepareRead == null -> "invalid"
+                    timedOutBeforeDispatch -> "timed_out"
+                    dispatchError is ReviewedWriterNotInvoked -> "superseded"
+                    else -> "failed"
+                }
+                return MutationCommandResult(false, status, error = message, cause = cause, writerStatus = MutationWriterStatus.NotInvoked)
             }
             when {
                 receipt == null -> MutationWriterOutcome.Indeterminate()

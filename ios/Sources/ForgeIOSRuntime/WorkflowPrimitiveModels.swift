@@ -76,6 +76,65 @@ public struct MutationRecoveryDef: Codable, Sendable {
     }
 }
 
+public struct MutationPrepareReadCheckDef: Codable, Sendable {
+    public let name: String
+    public let dataSourceRef: String
+    public let parameters: [ParameterDef]
+
+    private enum CodingKeys: String, CodingKey { case name, dataSourceRef, parameters }
+
+    public init(name: String, dataSourceRef: String, parameters: [ParameterDef] = []) {
+        self.name = name
+        self.dataSourceRef = dataSourceRef
+        self.parameters = parameters
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(name: values.decode(String.self, forKey: .name),
+                      dataSourceRef: values.decode(String.self, forKey: .dataSourceRef),
+                      parameters: values.decodeIfPresent([ParameterDef].self, forKey: .parameters) ?? [])
+    }
+}
+
+public struct MutationPrepareReadDef: Codable, Sendable {
+    public let dataSourceRef: String
+    public let parameters: [ParameterDef]
+    public let checks: [MutationPrepareReadCheckDef]?
+
+    private enum CodingKeys: String, CodingKey { case dataSourceRef, parameters, checks }
+
+    public init(dataSourceRef: String, parameters: [ParameterDef] = []) {
+        self.dataSourceRef = dataSourceRef
+        self.parameters = parameters
+        checks = nil
+    }
+
+    public init(checks: [MutationPrepareReadCheckDef]) {
+        dataSourceRef = ""
+        parameters = []
+        self.checks = checks
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        dataSourceRef = try values.decodeIfPresent(String.self, forKey: .dataSourceRef) ?? ""
+        parameters = try values.decodeIfPresent([ParameterDef].self, forKey: .parameters) ?? []
+        checks = try values.decodeIfPresent([MutationPrepareReadCheckDef].self, forKey: .checks)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        if checks == nil || !dataSourceRef.isEmpty { try values.encode(dataSourceRef, forKey: .dataSourceRef) }
+        if checks == nil || !parameters.isEmpty { try values.encode(parameters, forKey: .parameters) }
+        try values.encodeIfPresent(checks, forKey: .checks)
+    }
+
+    var readers: [MutationPrepareReadCheckDef] {
+        checks ?? [.init(name: "", dataSourceRef: dataSourceRef, parameters: parameters)]
+    }
+}
+
 public final class MutationCommandDef: Codable, @unchecked Sendable {
     public let serializationGroup: String?
     let beforeValidationError: String?
@@ -94,6 +153,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
     public let dataSourceRef: String
     public let parameters: [ParameterDef]
     public let prepare: String?
+    public let prepareRead: MutationPrepareReadDef?
     public let payload: ResourcePayloadPreparationDef?
     public let validateWhen: DashboardConditionDef?
     public let receiptWhen: DashboardConditionDef?
@@ -135,6 +195,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         parameters: [ParameterDef] = [],
         payload: ResourcePayloadPreparationDef? = nil,
         prepare: String? = nil,
+        prepareRead: MutationPrepareReadDef? = nil,
         validateWhen: DashboardConditionDef? = nil,
         receiptWhen: DashboardConditionDef? = nil,
         rejectedWhen: DashboardConditionDef? = nil,
@@ -173,6 +234,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         self.parameters = parameters
         self.payload = payload
         self.prepare = prepare
+        self.prepareRead = prepareRead
         self.validateWhen = validateWhen
         self.receiptWhen = receiptWhen
         self.rejectedWhen = rejectedWhen
@@ -298,6 +360,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
             if step.cleanup?.rejectedWhen != nil { return "Cleanup commands do not support rejectedWhen." }
             if let condition = step.cleanup?.receiptWhen, !isReceiptCondition(condition) { return "Cleanup conditions may read only their invocation records." }
             for child in [step.command, step.cleanup].compactMap({ $0 }) {
+                if child.prepareRead != nil { return "Only a single root writer can declare prepareRead." }
                 guard let id = child.commandId, isPlainID(id), ids.insert(id).inserted,
                       !child.dataSourceRef.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     return "Pre-save and cleanup commands require distinct, plain command IDs and a writer reference."
@@ -307,6 +370,41 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
                       child.pendingState.isEmpty, child.successState.isEmpty, child.successFormState.isEmpty, child.settledFormPatch == nil, child.settledFormPatchSource == nil, child.settledFormPatchFields == nil, child.recovery == nil, child.resultState.isEmpty, child.errorState.isEmpty,
                       child.clearFormFields.isEmpty, child.cleanupState.isEmpty, child.indeterminateState.isEmpty else {
                     return "The root command owns confirmation, sequencing and UI synchronization."
+                }
+            }
+        }
+        return nil
+    }
+
+    var prepareReadValidationError: String? {
+        guard let prepareRead else { return nil }
+        guard let prepare, !prepare.isEmpty, prepare == prepare.trimmingCharacters(in: .whitespacesAndNewlines),
+              !dataSourceRef.isEmpty, before?.isEmpty != false, group == nil, recovery == nil else {
+            return "prepareRead requires a single root writer and a named prepare action."
+        }
+        if let checks = prepareRead.checks {
+            guard !checks.isEmpty, prepareRead.dataSourceRef.isEmpty, prepareRead.parameters.isEmpty else {
+                return "prepareRead requires either one reader or a nonempty list of named checks."
+            }
+            var names = Set<String>()
+            guard checks.allSatisfy({ Self.isPlainID($0.name) && names.insert($0.name).inserted }) else {
+                return "prepareRead checks require distinct safe names."
+            }
+        }
+        for reader in prepareRead.readers {
+            let ref = reader.dataSourceRef
+            guard !ref.isEmpty, ref == ref.trimmingCharacters(in: .whitespacesAndNewlines),
+                  ref != dataSourceRef.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                return "prepareRead requires a distinct reader for each check."
+            }
+            var names = Set<String>()
+            for parameter in reader.parameters {
+                let target = parameter.to ?? parameter.kind ?? ""
+                guard parameter.name.components(separatedBy: ".").allSatisfy(Self.isPlainID),
+                      names.insert(parameter.name).inserted, parameter.output != true,
+                      parameter.direction == nil || parameter.direction == "" || parameter.direction == "in",
+                      target.isEmpty || target == ref || target == ref + ":parameters" else {
+                    return "prepareRead requires distinct input parameters bound to its reader."
                 }
             }
         }
@@ -340,6 +438,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
                   child.cleanupState.isEmpty, child.indeterminateState.isEmpty else {
                 return "The command group owns confirmation and UI synchronization."
             }
+            if child.prepareRead != nil { return "Only a single root writer can declare prepareRead." }
             if child.reviewedScope != nil { return "Only a root dialog command can declare reviewedScope." }
             if let error = child.beforeValidationError { return error }
         }
@@ -356,7 +455,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case before, group, commandId, serializationGroup, label, icon, hideLabel, intent, confirm, confirmSelection, invalidMessage, timeoutMs
-        case invocationParameter, dataSourceRef, parameters, payload, prepare, validateWhen, receiptWhen, rejectedWhen, receiptIdentity, reviewedScope
+        case invocationParameter, dataSourceRef, parameters, payload, prepare, prepareRead, validateWhen, receiptWhen, rejectedWhen, receiptIdentity, reviewedScope
         case settledFormPatch, settledFormPatchSource, settledFormPatchFields, recovery
         case clearFormFields, cleanupState, pendingState, resultState, successState, successFormState, errorState, indeterminateState, reconcile, refresh
     }
@@ -384,6 +483,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
             else { try values.decode(String.self, forKey: .dataSourceRef) }
         parameters = try values.decodeIfPresent([ParameterDef].self, forKey: .parameters) ?? []
         prepare = try values.decodeIfPresent(String.self, forKey: .prepare)
+        prepareRead = try values.decodeIfPresent(MutationPrepareReadDef.self, forKey: .prepareRead)
         payload = try values.decodeIfPresent(ResourcePayloadPreparationDef.self, forKey: .payload)
         validateWhen = try values.decodeIfPresent(DashboardConditionDef.self, forKey: .validateWhen)
         receiptWhen = cleanup ? try values.decodeIfPresent(DashboardConditionDef.self, forKey: .receiptWhen)
@@ -420,7 +520,7 @@ extension ActionDef {
         return MutationCommandDef(commandId: id, before: command.before, group: command.group, serializationGroup: command.serializationGroup, label: command.label, icon: command.icon, hideLabel: command.hideLabel, intent: command.intent,
             confirm: command.confirm, confirmSelection: command.confirmSelection, invalidMessage: command.invalidMessage,
             timeoutMs: command.timeoutMs, invocationParameter: command.invocationParameter, dataSourceRef: command.dataSourceRef,
-            parameters: command.parameters, payload: command.payload, prepare: command.prepare, validateWhen: command.validateWhen, receiptWhen: command.receiptWhen, rejectedWhen: command.rejectedWhen, receiptIdentity: command.receiptIdentity, reviewedScope: command.reviewedScope,
+            parameters: command.parameters, payload: command.payload, prepare: command.prepare, prepareRead: command.prepareRead, validateWhen: command.validateWhen, receiptWhen: command.receiptWhen, rejectedWhen: command.rejectedWhen, receiptIdentity: command.receiptIdentity, reviewedScope: command.reviewedScope,
             clearFormFields: command.clearFormFields, cleanupState: command.cleanupState, pendingState: command.pendingState, successState: command.successState, successFormState: command.successFormState, resultState: command.resultState,
             errorState: command.errorState, indeterminateState: command.indeterminateState, reconcile: command.reconcile, refresh: command.refresh,
             settledFormPatch: command.settledFormPatch, settledFormPatchSource: command.settledFormPatchSource,

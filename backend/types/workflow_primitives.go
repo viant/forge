@@ -93,6 +93,21 @@ type MutationCommand struct {
 	// Prepare names an optional async handler that returns the final parameter map
 	// after confirmation and before the writer is invoked.
 	Prepare string `json:"prepare,omitempty" yaml:"prepare,omitempty"`
+	// PrepareRead supplies fresh rows to the named prepare hook before a single writer.
+	PrepareRead *MutationPrepareRead `json:"prepareRead,omitempty" yaml:"prepareRead,omitempty"`
+}
+
+type MutationPrepareRead struct {
+	DataSourceRef string                     `json:"dataSourceRef,omitempty" yaml:"dataSourceRef,omitempty"`
+	Parameters    []*Parameter               `json:"parameters,omitempty" yaml:"parameters,omitempty"`
+	Checks        []MutationPrepareReadCheck `json:"checks,omitempty" yaml:"checks,omitempty"`
+}
+
+// MutationPrepareReadCheck names one reader whose rows belong to the submitting command.
+type MutationPrepareReadCheck struct {
+	Name          string       `json:"name" yaml:"name"`
+	DataSourceRef string       `json:"dataSourceRef" yaml:"dataSourceRef"`
+	Parameters    []*Parameter `json:"parameters,omitempty" yaml:"parameters,omitempty"`
 }
 
 type MutationRecovery struct {
