@@ -7175,6 +7175,18 @@ final class ForgeIOSTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(WindowMetadata.self, from: payload))
     }
 
+    func testMenuListWindowFormRefreshOnlyWhenBoundInputChanges() {
+        let bindings = [ParameterDef(name: "key", input: "windowForm", location: .string("scope.key"))]
+        let current: [String: JSONValue] = ["scope": .object(["key": .string("one")])]
+        var next = current
+        next["busy"] = .bool(true)
+        XCTAssertFalse(menuListWindowInputsChanged(bindings, ref: "list", previous: current, next: next))
+        next["scope"] = .object(["key": .string("two")])
+        XCTAssertTrue(menuListWindowInputsChanged(bindings, ref: "list", previous: current, next: next))
+        XCTAssertTrue(menuListWindowInputsChanged(bindings, ref: "list", previous: current, next: [:]))
+        XCTAssertFalse(menuListWindowInputsChanged([], ref: "list", previous: current, next: next))
+    }
+
     func testMenuListDatasourceRefreshIncludesContainerDatasource() {
         XCTAssertEqual(
             mergedMenuListDataSourceRefs(

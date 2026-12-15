@@ -118,7 +118,6 @@ public struct MenuListRenderer: View {
         [
             window?.windowID ?? "",
             container.id ?? "",
-            windowFormSignature,
             relevantDataSourceRefs.joined(separator: "|"),
             items.map { $0.id ?? $0.label ?? "" }.joined(separator: "|")
         ].joined(separator: ":")
@@ -127,7 +126,6 @@ public struct MenuListRenderer: View {
     private var dataSubscriptionKey: String {
         [
             window?.windowID ?? "",
-            windowFormSignature,
             relevantDataSourceRefs.joined(separator: "|"),
             predicateCollectionRefs.sorted().joined(separator: "|"),
             "data"
@@ -164,10 +162,6 @@ public struct MenuListRenderer: View {
             containerDataSourceRef: container.dataSourceRef,
             itemDataSourceRefs: items.map(resolveItemDataSourceRef(_:)) + items.map { $0.properties["optionsDataSourceRef"]?.stringValue }
         )
-    }
-
-    private var windowFormSignature: String {
-        windowFormValues.signature
     }
 
     @ViewBuilder
@@ -622,15 +616,14 @@ public struct MenuListRenderer: View {
         await MainActor.run {
             windowFormValues = initialWindowForm
         }
-        await refreshWindowFormDrivenDataSources(windowFormValues: initialWindowForm)
+        var previous = initialWindowForm
         let stream = await runtime.windowFormUpdates(windowID: window.windowID)
         for await next in stream {
-            await MainActor.run {
-                windowFormValues = next
-            }
-            Task(priority: .userInitiated) {
-                await refreshWindowFormDrivenDataSources(windowFormValues: next)
-            }
+            guard !Task.isCancelled else { return }
+            guard next != previous else { continue }
+            await MainActor.run { windowFormValues = next }
+            await refreshWindowFormDrivenDataSources(windowFormValues: next, previous: previous)
+            previous = next
         }
     }
 
@@ -731,11 +724,15 @@ public struct MenuListRenderer: View {
         var nextForms: [String: [String: JSONValue]] = [:]
         var nextMetrics: [String: [String: JSONValue]] = [:]
         var nextCollections: [String: [[String: JSONValue]]] = [:]
+        // Own the initial read here, including rebinding a populated source
+        // when a dynamic reference changes or a view is remounted.
+        let metadata = container.fetchData == false ? nil : await runtime.windowMetadata(id: window.windowID)
         for ref in relevantDataSourceRefs {
             var form = await runtime.formJSONValue(windowID: window.windowID, dataSourceRef: ref)
             var metrics = await runtime.dataSourceMetrics(windowID: window.windowID, dataSourceRef: ref)
             var collection = await runtime.dataSourceCollection(windowID: window.windowID, dataSourceRef: ref)
-            if container.fetchData != false && form.isEmpty && metrics.isEmpty {
+            let formBound = metadata?.dataSources[ref]?.parameters.contains { $0.input == "windowForm" } == true
+            if container.fetchData != false && (formBound || (form.isEmpty && metrics.isEmpty)) {
                 await runtime.automaticallyRefreshDataSourceCollection(windowID: window.windowID, dataSourceRef: ref)
                 form = await runtime.formJSONValue(windowID: window.windowID, dataSourceRef: ref)
                 metrics = await runtime.dataSourceMetrics(windowID: window.windowID, dataSourceRef: ref)
@@ -801,7 +798,7 @@ public struct MenuListRenderer: View {
         }
     }
 
-    private func refreshWindowFormDrivenDataSources(windowFormValues: [String: JSONValue]) async {
+    private func refreshWindowFormDrivenDataSources(windowFormValues: [String: JSONValue], previous: [String: JSONValue]) async {
         guard let runtime, let window else {
             return
         }
@@ -811,10 +808,11 @@ public struct MenuListRenderer: View {
         guard let metadata = await runtime.windowMetadata(id: window.windowID) else {
             return
         }
+        let previousRefs = Set(relevantDataSourceRefs(for: previous))
         for ref in relevantDataSourceRefs(for: windowFormValues) {
-            guard dataSourceDependsOnWindowForm(metadata.dataSources[ref]) else {
-                continue
-            }
+            // A newly selected source is loaded by the view's data task.
+            guard previousRefs.contains(ref), let source = metadata.dataSources[ref],
+                  menuListWindowInputsChanged(source.parameters, ref: ref, previous: previous, next: windowFormValues) else { continue }
             Task(priority: .userInitiated) {
                 await runtime.automaticallyRefreshDataSourceCollection(windowID: window.windowID, dataSourceRef: ref)
             }
@@ -1490,16 +1488,16 @@ internal func menuLinkDisplayText(
     return normalized.isEmpty || ["-", "—", "/", "n/a", "na", "null"].contains(normalized) ? "No data" : raw
 }
 
-private func dataSourceDependsOnWindowForm(_ dataSource: DataSourceDef?) -> Bool {
-    guard let dataSource else {
-        return false
+// A form notification can be caused by the read itself. Only a changed
+// request should re-read a mounted datasource. Explicit refresh stays separate.
+func menuListWindowInputsChanged(_ parameters: [ParameterDef], ref: String,
+                                 previous: [String: JSONValue], next: [String: JSONValue]) -> Bool {
+    let bindings = parameters.filter { $0.input == "windowForm" }
+    guard !bindings.isEmpty else { return false }
+    func resolve(_ form: [String: JSONValue]) -> [String: JSONValue] {
+        ParameterResolver.resolve(parameters: bindings, context: .init(identityDataSourceRef: ref, windowForm: form))
     }
-    return dataSource.parameters.contains { parameter in
-        let source = (parameter.input ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        return source == "windowform"
-    }
+    return resolve(previous) != resolve(next)
 }
 
 private func dataSourceDependsOnUpstream(
