@@ -792,7 +792,7 @@ const Toolbar = ({
         ) : <span key={item.id} style={spanStyle}>{button}</span>;
     };
 
-    const renderAlignedItems = (align) => {
+    const renderAlignedItems = (align, collect = (_, control) => control) => {
         return toolbarItems
             .filter((item) => String(item?.placement || '').trim().toLowerCase() !== 'feedback')
             .filter((item) => (align === 'right'
@@ -800,23 +800,32 @@ const Toolbar = ({
                 : item.align === align))
             .map((item) => {
                 const control = renderToolbarItem(item, align);
-                if (!sharedDesignSystem || !control || control.type === DisabledActionShell) return control;
+                if (!sharedDesignSystem || !control || control.type === DisabledActionShell) return collect(item, control);
                 const isField = ['quickSearch','dateRangePreset','checkbox','switch','pagination','status','label','collectionCount'].includes(item.type || item.widget)
                     || ['quickFilter','quickFilterInputs','quickFilterToggle','pagination','refresh'].includes(item.id);
                 const ghostIcon = item.appearance === 'starred-toggle'
                     || (actionIconOnly(item) && (item.variant === 'ghost' || item.appearance === 'minimal'));
                 const hint = !isField && ghostIcon && (item.appearance === 'starred-toggle' ? 'Starred view' : item.tooltip || item.ariaLabel || item.label || item.id);
-                return hint ? <Tooltip key={control.key || item.id} minimal content={hint} position="bottom">{control}</Tooltip> : control;
+                return collect(item, hint
+                    ? <Tooltip key={control.key || item.id} minimal content={hint} position="bottom">{control}</Tooltip>
+                    : control);
             });
     };
 
     const renderToolbar = exportState => {
-        const leftItems = renderAlignedItems('left');
+        const leftItems = renderAlignedItems('left', (item, control) => ({
+            beforePrimary: item.placement === 'before-primary',
+            control,
+        }));
+        const leftControls = position => leftItems
+            .filter(({beforePrimary}) => position === undefined || beforePrimary === (position === 'before-primary'))
+            .map(({control}) => control);
         let leftItemsComposed = false;
-        // Native collection composition keeps its primary before authored items
-        // and its menu after them. Existing prefix callbacks need not consume items.
-        const content = typeof leftContent === 'function'
-            ? leftContent(exportState, externalActions ? () => {leftItemsComposed = true; return leftItems;} : undefined)
+        const content = externalActions
+            ? leftContent(exportState, position => {
+                leftItemsComposed = true;
+                return leftControls(position);
+            })
             : leftContent;
         return (
         <div
@@ -827,7 +836,7 @@ const Toolbar = ({
             {/* Items aligned to the left */}
             <div className="toolbar-left">
                 {content}
-                {!leftItemsComposed && leftItems}
+                {!leftItemsComposed && leftControls()}
             </div>
             {/* Items aligned to the center */}
             <div className="toolbar-center">

@@ -146,8 +146,9 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
   const hasMenuItems = Array.isArray(menuItems) && menuItems.length > 0;
   const operationMenuDisabled = !hasMenuItems && !menuOperations.some(operation => operationState(operation).visible);
   const groupedActions = (exportState, renderItems) => operationToolbar && (primaryState?.visible || hasMenuItems || menuOperations.length > 0 || exportState) ? <div className="forge-editable-collection__operation-bar forge-editable-collection__operation-menu">
+    {renderItems?.('before-primary')}
     {primaryState?.visible && <Button intent="primary" className="forge-toolbar-action" disabled={primaryState.disabled} onClick={() => invoke(primary)}>{primary.label || primary.id}</Button>}
-    {renderItems?.()}
+    {renderItems?.('after-primary')}
     {(hasMenuItems || !!menuOperations.length || !!exportState) && <RegisteredPopover
       context={dataContext} item={{id:`${container.id}-operations`,type:'menu',label:operationToolbar.menu.label || 'Actions'}}
       disabled={!exportState && operationMenuDisabled} placement="bottom-start" renderContent={close => <Menu className="forge-toolbar-select-menu forge-dropdown-menu" aria-label={`${operationToolbar.menu.label || 'Actions'} menu`}>

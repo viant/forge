@@ -349,7 +349,7 @@
 }
 
 @media (max-width: 600px) {
-    .forge-view-dialog {
+    .forge-view-dialog:not(.forge-fullscreen-dialog) {
         margin: 56px 8px 8px !important;
         width: calc(100vw - 16px) !important;
         max-width: calc(100vw - 16px) !important;
