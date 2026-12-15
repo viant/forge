@@ -353,11 +353,14 @@ private struct WindowDialogHost: View {
 
     @MainActor
     private func autoSelectSingleRowIfNeeded() async {
-        guard observer.state.open else { return }
-        guard observer.state.selectionMode?.lowercased() != "multi" else { return }
-        guard dataObserver.collection.count == 1 else { return }
-        guard dataObserver.selection.selected == nil || dataObserver.selection.rowIndex < 0 else { return }
-        guard let row = dataObserver.collection.first else { return }
+        guard observer.state.open, let presentation = observer.state.presentationID,
+              effectiveSelectionMode != "multi", dataObserver.collection.count == 1 else { return }
+        let metadata = await runtime.windowMetadata(id: window.windowID)
+        guard metadata?.dataSources[dialogDataSourceRef]?.autoSelect != false,
+              observer.state.open, observer.state.presentationID == presentation, !Task.isCancelled,
+              dataObserver.collection.count == 1,
+              dataObserver.selection.selected == nil || dataObserver.selection.rowIndex < 0,
+              let row = dataObserver.collection.first else { return }
         await runtime.setDataSourceSelection(
             windowID: window.windowID,
             dataSourceRef: dialogDataSourceRef,
@@ -574,31 +577,47 @@ private extension JSONValue {
 }
 
 
-/// Subscribe only to source/signal pairs named by these controls' predicates.
-func observeWorkflowPredicates(runtime:ForgeRuntime, windowID:String, source:String, conditions:[DashboardConditionDef?],
-                               observeSelection:Bool = false, refresh:@escaping @Sendable () async -> Void) async {
-        var sources: [String: Set<String>] = [:]
-        func collect(_ condition: DashboardConditionDef?) {
-            guard let condition else { return }
-            if condition.field != nil || condition.selector != nil || condition.source != nil || condition.key != nil {
-                sources[condition.dataSourceRef ?? source, default: []].insert((condition.source ?? "form").lowercased())
-            }
-            condition.all.forEach(collect); condition.any.forEach(collect); collect(condition.not)
+/// Compile the source and signal pairs named by the predicates once per observer task.
+func workflowPredicateSources(_ conditions: [DashboardConditionDef?], source: String) -> [String: Set<String>] {
+    var sources: [String: Set<String>] = [:]
+    func collect(_ condition: DashboardConditionDef?) {
+        guard let condition else { return }
+        if condition.field != nil || condition.selector != nil || condition.source != nil || condition.key != nil {
+            sources[condition.dataSourceRef ?? source, default: []].insert((condition.source ?? "form").lowercased())
         }
-        conditions.forEach(collect)
-        if observeSelection { sources[source,default:[]].insert("selection") }
-        guard !sources.isEmpty else { return }
-        await refresh()
-        await withTaskGroup(of: Void.self) { group in
-            if sources.values.contains(where: { $0.contains("windowform") }) { group.addTask { for await _ in await runtime.windowFormUpdates(windowID: windowID) { await refresh() } } }
-            if sources.values.contains(where: { $0.contains("authorization") }) { group.addTask { for await _ in await runtime.windowMetadataUpdates(id: windowID) { await refresh() } } }
-            for (ref, scopes) in sources {
-            if scopes.contains("form") { group.addTask { for await _ in await runtime.dataSourceFormUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
+        condition.all.forEach(collect)
+        condition.any.forEach(collect)
+        collect(condition.not)
+    }
+    conditions.forEach(collect)
+    return sources
+}
 
-            if scopes.contains("selection") { group.addTask { for await _ in await runtime.dataSourceSelectionUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
+func observeWorkflowPredicates(runtime: ForgeRuntime, windowID: String, source: String, conditions: [DashboardConditionDef?],
+                               observeSelection: Bool = false, refresh: @escaping @Sendable () async -> Void) async {
+    var sources = workflowPredicateSources(conditions, source: source)
+    if observeSelection { sources[source, default: []].insert("selection") }
+    await observeWorkflowPredicateSources(runtime: runtime, windowID: windowID, sources: sources, refresh: refresh)
+}
+
+func observeWorkflowPredicateSources(runtime: ForgeRuntime, windowID: String, sources: [String: Set<String>],
+                                     observeMetadata: Bool = false, refresh: @escaping @Sendable () async -> Void) async {
+    guard observeMetadata || !sources.isEmpty else { return }
+    await refresh()
+    await withTaskGroup(of: Void.self) { group in
+        if sources.values.contains(where: { $0.contains("windowform") }) {
+            group.addTask { for await _ in await runtime.windowFormUpdates(windowID: windowID) { await refresh() } }
+        }
+        if observeMetadata || sources.values.contains(where: { $0.contains("authorization") }) {
+            group.addTask { for await _ in await runtime.windowMetadataUpdates(id: windowID) { await refresh() } }
+        }
+        for (ref, scopes) in sources {
+            if scopes.contains("form") { group.addTask { for await _ in await runtime.dataSourceFormUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
+            if !scopes.isDisjoint(with: ["selection", "selectionvalues"]) { group.addTask { for await _ in await runtime.dataSourceSelectionUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
             if scopes.contains("collection") { group.addTask { for await _ in await runtime.dataSourceCollectionUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
             if scopes.contains("metrics") { group.addTask { for await _ in await runtime.dataSourceMetricsUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
+            if scopes.contains("control") { group.addTask { for await _ in await runtime.dataSourceControlUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
             if !scopes.isDisjoint(with: ["input", "filter", "filters"]) { group.addTask { for await _ in await runtime.dataSourceInputUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
-            }
         }
     }
+}

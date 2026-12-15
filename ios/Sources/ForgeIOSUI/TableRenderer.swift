@@ -44,6 +44,8 @@ public struct TableRenderer: View {
     private let container: ContainerDef
     private let table: TableDef
     private let providedRows: [[String: JSONValue]]?
+    private let authoredSelectionColumn: ColumnDef?
+    private let selectionPredicateIdentity: [Data?]
     @State private var rows: [[String: JSONValue]] = []
     @State private var gridViewportWidth: CGFloat = 0
     @State private var projectionRevision = 0
@@ -77,6 +79,7 @@ public struct TableRenderer: View {
     @State private var toolbarForm: [String: JSONValue] = [:]
     @State private var toolbarWindowForm: [String: JSONValue] = [:]
     @State private var toolbarSelection = SelectionState()
+    @State private var selectionContext: TableSelectionContext?
 
     public init(
         runtime: ForgeRuntime? = nil,
@@ -90,6 +93,18 @@ public struct TableRenderer: View {
         self.container = container
         self.table = table
         self.providedRows = rows
+        authoredSelectionColumn = table.columns.first { $0.multiSelect == true }
+        if let authoredSelectionColumn {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            selectionPredicateIdentity = [
+                table.selectionVisibleWhen.flatMap { try? encoder.encode($0) },
+                authoredSelectionColumn.selectionDisabledWhen.flatMap { try? encoder.encode($0) },
+                Data([table.selectionEnabled == false ? 0 : 1])
+            ]
+        } else {
+            selectionPredicateIdentity = []
+        }
     }
 
     public var body: some View {
@@ -190,6 +205,9 @@ public struct TableRenderer: View {
         }
         .task(id: "\(subscriptionTaskKey):toolbar-context") {
             await observeToolbarConditionContext()
+        }
+        .task(id: selectionTaskKey) {
+            await observeTableSelectionPredicates()
         }
     }
 
@@ -579,6 +597,25 @@ public struct TableRenderer: View {
         }
     }
 
+    private var selectionTaskKey: [Data?] {
+        [Data(tableTaskKey.utf8)] + selectionPredicateIdentity
+    }
+
+    private func observeTableSelectionPredicates() async {
+        selectionContext = nil
+        guard let runtime, let window, let column = authoredSelectionColumn,
+              !resolvedDataSourceRef.isEmpty, !isPlannerTable else { return }
+        let source = resolvedDataSourceRef
+        let conditions = [table.selectionVisibleWhen, column.selectionDisabledWhen]
+        let sources = workflowPredicateSources(conditions, source: source)
+        let refs = Set(sources.keys)
+        await observeWorkflowPredicateSources(runtime: runtime, windowID: window.windowID, sources: sources, observeMetadata: true) {
+            let context = await runtime.tableSelectionContext(windowID: window.windowID, dataSourceRef: source, referencedDataSources: refs)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { selectionContext = context }
+        }
+    }
+
     private func loadPaging() async {
         guard let runtime, let window, !resolvedDataSourceRef.isEmpty else {
             paging = nil
@@ -806,7 +843,7 @@ public struct TableRenderer: View {
                     Text(primary.displayLabel)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    valueLabel(row: row, column: primary, fallback: primary.displayLabel, font: .headline, color: .primary)
+                    valueLabel(row: row, column: primary, selectionRowIndex: rowIndex, fallback: primary.displayLabel, font: .headline, color: .primary)
                 }
             }
             ForEach(Array(displayColumns.dropFirst()), id: \.identityKey) { column in
@@ -815,7 +852,7 @@ public struct TableRenderer: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 8)
-                    valueLabel(row: row, column: column, font: .body, color: .primary)
+                    valueLabel(row: row, column: column, selectionRowIndex: rowIndex, font: .body, color: .primary)
                         .multilineTextAlignment(.trailing)
                 }
                 if column.identityKey != displayColumns.last?.identityKey {
@@ -835,20 +872,22 @@ public struct TableRenderer: View {
         .background(Color.forgeSecondarySystemBackground, in: RoundedRectangle(cornerRadius: 16))
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(selectedRowIndex == rowIndex ? Color.accentColor.opacity(0.30) : Color.black.opacity(0.06), lineWidth: selectedRowIndex == rowIndex ? 1.5 : 1)
+                .stroke(isRowSelected(row, index: rowIndex) ? Color.accentColor.opacity(0.30) : Color.black.opacity(0.06), lineWidth: isRowSelected(row, index: rowIndex) ? 1.5 : 1)
         )
         .contentShape(RoundedRectangle(cornerRadius: 16))
-        .accessibilityElement(children: actionColumns.isEmpty ? .combine : .contain)
+        .accessibilityElement(children: actionColumns.isEmpty && !authoredMultiSelection ? .combine : .contain)
         .accessibilityLabel(rowAccessibilityLabel(row: row))
-        .accessibilityAddTraits(actionColumns.isEmpty ? .isButton : [])
+        .accessibilityAddTraits(actionColumns.isEmpty && !authoredMultiSelection ? .isButton : [])
 
-        if !isPlannerTable && actionColumns.isEmpty && !rowHasInteractiveLinks(row) {
+        if !isPlannerTable && !authoredMultiSelection && actionColumns.isEmpty && !rowHasInteractiveLinks(row) {
             Button {
                 handleRowSelection(row: row, rowIndex: rowIndex)
             } label: {
                 content
             }
             .buttonStyle(.plain)
+        } else if authoredMultiSelection {
+            content
         } else {
             content
                 .onTapGesture {
@@ -913,7 +952,7 @@ public struct TableRenderer: View {
             gridHeaderCell(column: column, width: max(44, width - 20))
             Divider().overlay(Color.black.opacity(0.05))
             ForEach(Array(sortedRows.enumerated()), id: \.element.id) { displayIndex, indexed in
-                valueLabel(row: indexed.row, column: column, font: .subheadline, color: .primary)
+                valueLabel(row: indexed.row, column: column, selectionRowIndex: indexed.originalIndex, font: .subheadline, color: .primary)
                     .frame(width: max(44, width - 20), height: gridRowHeight, alignment: .leading)
                     .padding(.horizontal, 10)
                     .background(displayIndex.isMultiple(of: 2) ? Color.clear : Color.black.opacity(0.014))
@@ -962,7 +1001,7 @@ public struct TableRenderer: View {
     private func dataRow(row: [String: JSONValue], index: Int, displayIndex: Int, columns: [ColumnDef], extraWidth: CGFloat = 0) -> some View {
         let content = HStack(alignment: .top, spacing: 0) {
             ForEach(columns, id: \.identityKey) { column in
-                valueLabel(row: row, column: column, font: .subheadline, color: .primary)
+                valueLabel(row: row, column: column, selectionRowIndex: index, font: .subheadline, color: .primary)
                     .frame(width: Self.columnWidth(for: column) + extraWidth, height: gridRowHeight, alignment: .leading)
                     .padding(.horizontal, 10)
             }
@@ -971,14 +1010,18 @@ public struct TableRenderer: View {
                     .frame(width: 160, height: gridRowHeight, alignment: .trailing).padding(.horizontal, 10)
             }
         }
-        .background(selectedRowIndex == index ? Color.accentColor.opacity(0.08) : (displayIndex.isMultiple(of: 2) ? Color.clear : Color.black.opacity(0.014)))
+        .background(isRowSelected(row, index: index) ? Color.accentColor.opacity(0.08) : (displayIndex.isMultiple(of: 2) ? Color.clear : Color.black.opacity(0.014)))
         .contentShape(Rectangle())
-        .accessibilityElement(children: actionColumns.isEmpty ? .combine : .contain)
+        .accessibilityElement(children: actionColumns.isEmpty && !authoredMultiSelection ? .combine : .contain)
         .accessibilityLabel(rowAccessibilityLabel(row: row))
 
-        if !isPlannerTable && actionColumns.isEmpty && !rowHasInteractiveLinks(row) {
+        if !isPlannerTable && !authoredMultiSelection && actionColumns.isEmpty && !rowHasInteractiveLinks(row) {
             Button { handleRowSelection(row: row, rowIndex: index) } label: { content }.buttonStyle(.plain)
-        } else { content.onTapGesture { handleRowSelection(row: row, rowIndex: index) } }
+        } else if authoredMultiSelection {
+            content
+        } else {
+            content.onTapGesture { handleRowSelection(row: row, rowIndex: index) }
+        }
     }
 
     private func legacyRegularGridTable(sortedRows: [IndexedTableRow]) -> some View {
@@ -1040,7 +1083,7 @@ public struct TableRenderer: View {
                     .padding(.vertical, 8)
             }
             ForEach(displayColumns, id: \.identityKey) { column in
-                valueLabel(row: row, column: column, font: .subheadline, color: .primary)
+                valueLabel(row: row, column: column, selectionRowIndex: index, font: .subheadline, color: .primary)
                     .frame(width: Self.columnWidth(for: column), alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 10)
@@ -1055,22 +1098,24 @@ public struct TableRenderer: View {
             }
         }
         .background(
-            selectedRowIndex == index
+            isRowSelected(row, index: index)
                 ? Color.accentColor.opacity(0.08)
                 : (displayIndex.isMultiple(of: 2) ? Color.clear : Color.black.opacity(0.014))
         )
         .contentShape(Rectangle())
-        .accessibilityElement(children: actionColumns.isEmpty ? .combine : .contain)
+        .accessibilityElement(children: actionColumns.isEmpty && !authoredMultiSelection ? .combine : .contain)
         .accessibilityLabel(rowAccessibilityLabel(row: row))
-        .accessibilityAddTraits(actionColumns.isEmpty ? .isButton : [])
+        .accessibilityAddTraits(actionColumns.isEmpty && !authoredMultiSelection ? .isButton : [])
 
-        if !isPlannerTable && actionColumns.isEmpty && !rowHasInteractiveLinks(row) {
+        if !isPlannerTable && !authoredMultiSelection && actionColumns.isEmpty && !rowHasInteractiveLinks(row) {
             Button {
                 handleRowSelection(row: row, rowIndex: index)
             } label: {
                 content
             }
             .buttonStyle(.plain)
+        } else if authoredMultiSelection {
+            content
         } else {
             content
                 .onTapGesture {
@@ -1249,7 +1294,7 @@ public struct TableRenderer: View {
         }
         if let settings = toolbar.items.first(where: { $0.id?.lowercased() == "settings" }) {
             Menu {
-                ForEach(table.columns.filter { !["button", "icon"].contains($0.type?.lowercased() ?? "") }, id: \.identityKey) { column in
+                ForEach(table.columns.filter { $0.multiSelect != true && !["button", "icon"].contains($0.type?.lowercased() ?? "") }, id: \.identityKey) { column in
                     Toggle(column.displayLabel, isOn: Binding(
                         get: { !hiddenColumnKeys.contains(column.identityKey) },
                         set: { visible in
@@ -1290,7 +1335,8 @@ public struct TableRenderer: View {
                         ToolbarActionMenu(item: item, runtime: runtime, context: window.map {
                             ExecutionContext(windowID: $0.windowID, dataSourceRef: resolvedDataSourceRef)
                         }, windowForm: toolbarWindowForm, state: [.object(toolbarForm), .object(authorizationSnapshot),
-                            .number(Double(selectedRowIndex ?? -1))], matches: toolbarMenuCondition, symbol: tableToolbarSymbol)
+                            .number(Double(selectedRowIndex ?? -1)),
+                            .array(toolbarSelection.selection.map(JSONValue.object))], matches: toolbarMenuCondition, symbol: tableToolbarSymbol)
                     } else {
                         TableToolbarActionButton(
                             item: item,
@@ -1430,6 +1476,9 @@ public struct TableRenderer: View {
     private var displayColumns: [ColumnDef] {
         table.columns.filter { column in
             let type = (column.type ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if column.multiSelect == true && !isPlannerTable {
+                return authoredMultiSelection && selectionPresentationVisible
+            }
             return type != "button" && type != "icon" && !hiddenColumnKeys.contains(column.identityKey)
         }
     }
@@ -1575,11 +1624,66 @@ public struct TableRenderer: View {
         column.id ?? column.name ?? column.key ?? column.label ?? ""
     }
 
+    private var authoredMultiSelection: Bool {
+        !isPlannerTable && authoredSelectionColumn != nil
+            && selectionContext?.mode == "multi"
+    }
+
+    private var selectionPresentationVisible: Bool {
+        table.selectionEnabled != false && selectionConditionAllows(table.selectionVisibleWhen)
+    }
+
+    private func selectionConditionAllows(_ condition: DashboardConditionDef?, row: [String: JSONValue]? = nil) -> Bool {
+        guard let condition else { return true }
+        return selectionContext?.allows(condition, row) ?? false
+    }
+
+    private func canSelect(_ row: [String: JSONValue]) -> Bool {
+        selectionPresentationVisible
+            && dataSourceSelectionIdentity(row, uniqueKey: selectionContext?.uniqueKey ?? []) != nil
+            && (authoredSelectionColumn?.selectionDisabledWhen.map {
+                selectionContext?.allows($0, row) == false
+            } ?? true)
+    }
+
+    private func isRowSelected(_ row: [String: JSONValue], index: Int) -> Bool {
+        guard authoredMultiSelection else { return selectedRowIndex == index }
+        let key = selectionContext?.uniqueKey ?? []
+        guard let identity = dataSourceSelectionIdentity(row, uniqueKey: key) else { return false }
+        return toolbarSelection.selection.contains { dataSourceSelectionIdentity($0, uniqueKey: key) == identity }
+    }
+
+    private func multiSelectionControl(row: [String: JSONValue], index: Int) -> some View {
+        let selected = isRowSelected(row, index: index)
+        return Button {
+            handleRowSelection(row: row, rowIndex: index)
+        } label: {
+            Image(systemName: selected ? "checkmark.square.fill" : "square")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSelect(row))
+        .accessibilityLabel("Select row, \(rowAccessibilityLabel(row: row))")
+        .accessibilityValue(selected ? "Selected" : "Not selected")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private func handleRowSelection(row: [String: JSONValue], rowIndex: Int) {
         if isPlannerTable {
             togglePlannerRow(rowIndex: rowIndex)
             return
         }
+        if authoredMultiSelection {
+            guard canSelect(row), let runtime, let window, !resolvedDataSourceRef.isEmpty else { return }
+            Task {
+                await runtime.toggleDataSourceMultiSelection(
+                    windowID: window.windowID, dataSourceRef: resolvedDataSourceRef, row: row, rowIndex: rowIndex
+                )
+            }
+            return
+        }
+        guard authoredSelectionColumn == nil || (selectionContext != nil && selectionPresentationVisible) else { return }
         let nextSelectedRowIndex = selectedRowIndex == rowIndex ? nil : rowIndex
         guard let runtime, let window, let dataSourceRef = container.dataSourceRef, !dataSourceRef.isEmpty else {
             selectedRowIndex = nextSelectedRowIndex
@@ -1624,7 +1728,7 @@ public struct TableRenderer: View {
     }
 
     private func rowAccessibilityLabel(row: [String: JSONValue]) -> String {
-        tableRowAccessibilityLabel(columns: displayColumns, row: row) { presentedCellText(row: row, column: $0) }
+        tableRowAccessibilityLabel(columns: displayColumns.filter { $0.multiSelect != true }, row: row) { presentedCellText(row: row, column: $0) }
     }
 
     private func presentedCellText(row: [String: JSONValue], column: ColumnDef, fallback: String? = nil) -> String {
@@ -1657,10 +1761,12 @@ public struct TableRenderer: View {
     }
 
     @ViewBuilder
-    private func valueLabel(row: [String: JSONValue], column: ColumnDef, fallback: String? = nil, font: Font, color: Color) -> some View {
+    private func valueLabel(row: [String: JSONValue], column: ColumnDef, selectionRowIndex: Int? = nil, fallback: String? = nil, font: Font, color: Color) -> some View {
         let text = presentedCellText(row: row, column: column, fallback: fallback)
         let badges = listBadgeLabels(row: row, column: column)
-        if badges.isEmpty {
+        if authoredMultiSelection, column.multiSelect == true, let selectionRowIndex {
+            multiSelectionControl(row: row, index: selectionRowIndex)
+        } else if badges.isEmpty {
             cellLabel(text, row: row, column: column, font: font, color: color)
         } else {
             VStack(alignment: .leading, spacing: 4) {

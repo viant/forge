@@ -527,6 +527,44 @@ public actor ForgeRuntime {
         }
     }
 
+    package func tableSelectionContext(
+        windowID: String, dataSourceRef: String, referencedDataSources: Set<String>
+    ) async -> TableSelectionContext? {
+        guard let metadata = await windowMetadata(id: windowID),
+              let source = metadata.dataSources[dataSourceRef] else { return nil }
+        let identity = WindowIdentity(windowID: windowID)
+        let read = await dataSourceRuntime.snapshotReader()
+        let snapshots = referencedDataSources.union([dataSourceRef]).reduce(into: [String: RegisteredDataSourceSnapshot]()) {
+            guard metadata.dataSources[$1] != nil else { return }
+            let id = identity.dataSourceID(ref: $1)
+            $0[id] = read(id)
+        }
+        let scope = MutationScope(windowKey: metadata.windowKey ?? "", identity: identity, source: dataSourceRef,
+                                  metadata: metadata, windowForm: read(identity.windowFormID())?.form ?? [:],
+                                  read: { snapshots[$0] })
+        return TableSelectionContext(mode: source.selectionMode?.lowercased(), uniqueKey: source.uniqueKey,
+                                     allows: { (condition, row) in scope.allows(condition, row: row) })
+    }
+
+    package func toggleDataSourceMultiSelection(
+        windowID: String,
+        dataSourceRef: String,
+        row: [String: JSONValue],
+        rowIndex: Int
+    ) async {
+        let metadata = await (await signals.metadata(windowID: windowID)).peek()
+        guard let source = metadata?.dataSources[dataSourceRef],
+              source.selectionMode?.lowercased() == "multi" else { return }
+        let id = WindowIdentity(windowID: windowID).dataSourceID(ref: dataSourceRef)
+        let selectionSignal = await signals.selection(dataSourceID: id)
+        let formSignal = await signals.form(dataSourceID: id)
+        guard let state = await dataSourceRuntime.toggleMultiSelection(
+            dataSourceID: id, row: row, rowIndex: rowIndex, uniqueKey: source.uniqueKey
+        ) else { return }
+        await selectionSignal.set(state)
+        await formSignal.set(state.selection.last ?? [:])
+    }
+
     public func dataSourceCollection(windowID: String, dataSourceRef: String) async -> [[String: JSONValue]] {
         let dataSourceID = WindowIdentity(windowID: windowID).dataSourceID(ref: dataSourceRef)
         return await dataSourceRuntime.collection(dataSourceID: dataSourceID)

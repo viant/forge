@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +68,8 @@ import com.viant.forgeandroid.runtime.DashboardConditionDef
 import com.viant.forgeandroid.runtime.evaluateDashboardCondition
 import com.viant.forgeandroid.runtime.ForgeRuntime
 import com.viant.forgeandroid.runtime.JsonUtil
+import com.viant.forgeandroid.runtime.allowsDashboardCondition
+import com.viant.forgeandroid.runtime.evaluateDashboardCondition
 import com.viant.forgeandroid.runtime.SelectionState
 import com.viant.forgeandroid.runtime.SelectorUtil
 import kotlinx.serialization.json.JsonArray
@@ -88,7 +91,7 @@ fun TableRenderer(
     val datasourceRows by context.collection.flow.collectAsState(initial = emptyList())
     val rows = rowsOverride ?: datasourceRows
     val form by context.form.flow.collectAsState(initial = context.form.peek())
-    val selection by context.selection.flow.collectAsState(initial = com.viant.forgeandroid.runtime.SelectionState())
+    val selection by context.selection.flow.collectAsState(initial = context.selection.peek())
     val control by context.control.flow.collectAsState(initial = context.control.peek())
     val metrics by context.metrics.flow.collectAsState(initial = emptyMap())
     val windowForm by context.window.windowFormSignal().flow.collectAsState(initial = context.window.peekWindowForm())
@@ -219,13 +222,83 @@ fun TableRenderer(
                     EmptyTableState(context.dataSourceRef)
                 }
             } else if (compact) {
+                val mode = selectionModeOverride?.takeIf { it.isNotBlank() } ?: context.dataSource.selectionMode
+                val selectionColumn = remember(table.columns, mode) {
+                    table.columns.firstOrNull { mode == "multi" && it.isMultiSelectCheckbox() }
+                }
+                var compactTable = effectiveTable
+                var selectionEnabled = true
+                var rowCanSelect: (Map<String, Any?>) -> Boolean = { true }
+                var toggleGuard: ((Map<String, Any?>, Int) -> Boolean)? = null
+                if (selectionColumn != null) {
+                    val metadata by context.window.metadata.flow.collectAsState(initial = context.window.metadata.peek())
+                    val authorization = remember(metadata?.authorizationSnapshot) {
+                        metadata?.authorizationSnapshot.orEmpty().mapValues { JsonUtil.elementToAny(it.value) }
+                    }
+                    val refs = remember(table.selectionVisibleWhen, selectionColumn.selectionDisabledWhen) {
+                        table.selectionVisibleWhen?.collectionRefs.orEmpty() +
+                            selectionColumn.selectionDisabledWhen?.collectionRefs.orEmpty()
+                    }
+                    val namedCollections = buildMap {
+                        for (reference in refs) {
+                            if (metadata?.dataSources?.containsKey(reference) != true) continue
+                            key(reference) {
+                                val signal = context.window.signals.collection(context.window.identity.dataSourceId(reference))
+                                val values by signal.flow.collectAsState(initial = signal.peek())
+                                put(reference, values)
+                            }
+                        }
+                    }
+                    val selectionValues = remember(selection) {
+                        mapOf("selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex)
+                    }
+                    val boundInput = remember(input) {
+                        mapOf("filter" to input.filter, "parameters" to input.parameters, "page" to input.page)
+                    }
+                    fun allows(condition: DashboardConditionDef?, row: Map<String, Any?>? = null) =
+                        evaluateDashboardCondition(condition, metrics = metrics, filters = input.filter, form = form,
+                            windowForm = windowForm, collection = datasourceRows, input = boundInput,
+                            selectionValues = selectionValues, authorization = authorization, row = row,
+                            namedCollection = namedCollections::get)
+                    selectionEnabled = table.selectionEnabled != false && allows(table.selectionVisibleWhen)
+                    if (!selectionEnabled) {
+                        compactTable = effectiveTable.copy(columns = effectiveTable.columns.filterNot { it.isMultiSelectCheckbox() })
+                    }
+                    rowCanSelect = { row ->
+                        selectionEnabled && (selectionColumn.selectionDisabledWhen?.let { !allows(it, row) } ?: true)
+                    }
+                    toggleGuard = { row, index ->
+                        // Recheck the current producer row and eligibility after any selection hook suspension.
+                        val currentRow = (rowsOverride ?: context.collection.peek()).getOrNull(index)
+                        currentRow == row && table.selectionEnabled != false &&
+                            context.allowsDashboardCondition(table.selectionVisibleWhen) &&
+                            (selectionColumn.selectionDisabledWhen?.let {
+                                !context.allowsDashboardCondition(it, row = currentRow)
+                            } ?: true)
+                    }
+                }
+                val selectedKeys = remember(selection.selection, context, selectionColumn) {
+                    if (selectionColumn == null) emptySet()
+                    else selection.selection.mapNotNull(context::selectionKey).toSet()
+                }
+                val selectedRows = remember(selection.selection, selectionColumn) {
+                    if (selectionColumn == null) emptySet() else selection.selection.toSet()
+                }
                 CompactTabularTable(
-                    table = effectiveTable,
+                    table = compactTable,
                     rows = sortedRows,
-                    selection = selection,
+                    isSelected = { indexed ->
+                        if (selectionColumn == null) tableRowIsSelected(selection, indexed.row, indexed.originalIndex)
+                        else selectionEnabled && (context.selectionKey(indexed.row) in selectedKeys || indexed.row in selectedRows)
+                    },
+                    hasSelectionColumn = selectionColumn != null,
+                    canSelect = rowCanSelect,
                     allowsBadge = allowsBadge,
                     onSelect = { row, rowIndex ->
-                        coroutineScope.launch { context.toggleSelection(row, rowIndex, selectionModeOverride) }
+                        coroutineScope.launch {
+                            context.toggleSelection(row, rowIndex, selectionModeOverride,
+                                commitGuard = toggleGuard?.let { guard -> { guard(row, rowIndex) } })
+                        }
                     }
                 )
             } else {
@@ -365,7 +438,9 @@ private fun quickFilterSetForTable(context: DataSourceContext): com.viant.forgea
 private fun CompactTabularTable(
     table: TableDef,
     rows: List<IndexedTableRow>,
-    selection: SelectionState,
+    isSelected: (IndexedTableRow) -> Boolean,
+    hasSelectionColumn: Boolean,
+    canSelect: (Map<String, Any?>) -> Boolean,
     allowsBadge: TableBadgeCondition,
     onSelect: (Map<String, Any?>, Int) -> Unit
 ) {
@@ -416,13 +491,16 @@ private fun CompactTabularTable(
             }
         }
         rows.forEach { indexed ->
-            val selected = tableRowIsSelected(selection, indexed.row, indexed.originalIndex)
+            val selected = isSelected(indexed)
+            val enabled = canSelect(indexed.row)
+            val toggle = { onSelect(indexed.row, indexed.originalIndex) }
+            val rowLabel = tableRowAccessibilityLabel(table, indexed.displayRow, projectedFields = indexed.projectedFields)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(if (selected) Color(0xFFF0F5FF) else Color.White)
-                    .clickable { onSelect(indexed.row, indexed.originalIndex) }
-                    .semantics { contentDescription = tableRowAccessibilityLabel(table, indexed.displayRow, projectedFields = indexed.projectedFields) }
+                    .then(if (enabled) Modifier.clickable(onClick = toggle) else Modifier)
+                    .semantics { contentDescription = rowLabel }
                     .padding(horizontal = 10.dp, vertical = 12.dp)
             ) {
                 frozenColumns.forEach { (index, column) ->
@@ -433,7 +511,11 @@ private fun CompactTabularTable(
                         column = column,
                         labels = tableListBadgeLabels(column, indexed.row, allowsBadge),
                         emphasized = index == 0,
-                        width = compactTableColumnWidth(column, index)
+                        width = compactTableColumnWidth(column, index),
+                        selectionChecked = selected.takeIf { hasSelectionColumn && column.isMultiSelectCheckbox() },
+                        selectEnabled = enabled,
+                        selectionLabel = "Select row: $rowLabel",
+                        onSelect = toggle
                     )
                 }
                 Row(Modifier.weight(1f).horizontalScroll(scroll)) {
@@ -445,7 +527,11 @@ private fun CompactTabularTable(
                             column = column,
                             labels = tableListBadgeLabels(column, indexed.row, allowsBadge),
                             emphasized = index == 0,
-                            width = compactTableColumnWidth(column, index)
+                            width = compactTableColumnWidth(column, index),
+                            selectionChecked = selected.takeIf { hasSelectionColumn && column.isMultiSelectCheckbox() },
+                            selectEnabled = enabled,
+                            selectionLabel = "Select row: $rowLabel",
+                            onSelect = toggle
                         )
                     }
                 }
@@ -464,8 +550,21 @@ private fun CompactTabularCell(
     column: ColumnDef,
     labels: List<String>,
     emphasized: Boolean,
-    width: androidx.compose.ui.unit.Dp
+    width: androidx.compose.ui.unit.Dp,
+    selectionChecked: Boolean?,
+    selectEnabled: Boolean,
+    selectionLabel: String,
+    onSelect: () -> Unit
 ) {
+    if (selectionChecked != null) {
+        Checkbox(
+            checked = selectionChecked,
+            onCheckedChange = { onSelect() },
+            enabled = selectEnabled,
+            modifier = Modifier.width(width).semantics { contentDescription = selectionLabel }
+        )
+        return
+    }
     if (column.type.equals("checkbox", ignoreCase = true)) {
         Checkbox(
             checked = when (value) {
@@ -510,8 +609,11 @@ private fun TableCellWithLabels(labels: List<String>, modifier: Modifier, conten
         }
     }
 }
+private fun ColumnDef.isMultiSelectCheckbox() = multiSelect == true && type.equals("checkbox", ignoreCase = true)
+
 private fun compactTableColumnWidth(column: ColumnDef, index: Int) =
-    (column.width?.coerceIn(72, 220) ?: if (index == 0) 180 else 120).dp
+    (column.width?.coerceIn(if (column.isMultiSelectCheckbox()) 48 else 72, 220)
+        ?: if (index == 0) 180 else 120).dp
 
 @Composable
 private fun MetadataTableEmptyState(
@@ -1049,6 +1151,7 @@ internal fun tableRowAccessibilityLabel(
     projectedFields: Set<String> = emptySet()
 ): String {
     return displayColumns(table)
+        .filterNot { it.isMultiSelectCheckbox() }
         .take(limit.coerceAtLeast(0))
         .mapNotNull { column ->
             val key = tableColumnKey(column) ?: return@mapNotNull null

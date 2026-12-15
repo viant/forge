@@ -45,6 +45,29 @@ struct WorkflowPresentationPrimitives: View {
             detailView
             historyDiff
             mutationCommand
+            if container.editableCollection?.operations?.isEmpty == false {
+                // Observe even while every operation is hidden.
+                Color.clear.frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+                    .task(id: container.editableCollection?.dataSourceRef ?? container.dataSourceRef) {
+                        await observeEditableOperations()
+                    }
+            }
+        }
+    }
+
+    private func observeEditableOperations() async {
+        guard let spec = container.editableCollection, !(spec.operations ?? []).isEmpty,
+              let runtime, let window else { return }
+        let source = spec.dataSourceRef ?? container.dataSourceRef ?? ""
+        let conditions = (spec.operations ?? []).flatMap { operation -> [DashboardConditionDef?] in
+            let selection = operation.selection ?? spec.selection
+            return [operation.visibleWhen, operation.disabledWhen, selection?.disabledWhen, selection?.every, selection?.any, selection?.none]
+        }
+        await observeWorkflowPredicates(runtime: runtime, windowID: window.windowID, source: source,
+                                        conditions: conditions, observeSelection: true) {
+            let current = await runtime.editableOperationPresentation(windowID: window.windowID, source: source, collection: spec)
+            if !Task.isCancelled { await MainActor.run { operationPresentation = current } }
         }
     }
 
@@ -198,18 +221,6 @@ struct WorkflowPresentationPrimitives: View {
                             .disabled(disabled)
                             .accessibilityHint(operation.tooltip ?? "")
                     }
-                }
-            }
-            .task(id: spec.dataSourceRef ?? container.dataSourceRef) {
-                guard let runtime, let window else { return }
-                let source = spec.dataSourceRef ?? container.dataSourceRef ?? ""
-                let conditions = (spec.operations ?? []).flatMap { operation -> [DashboardConditionDef?] in
-                    let selection = operation.selection ?? spec.selection
-                    return [operation.visibleWhen, operation.disabledWhen, selection?.disabledWhen, selection?.every, selection?.any, selection?.none]
-                }
-                await observeWorkflowPredicates(runtime:runtime, windowID:window.windowID, source:source, conditions:conditions, observeSelection:true) {
-                    let current = await runtime.editableOperationPresentation(windowID:window.windowID,source:source,collection:spec)
-                    if !Task.isCancelled { await MainActor.run { operationPresentation = current } }
                 }
             }
 

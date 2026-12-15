@@ -1205,6 +1205,16 @@ class DataSourceContext(
         fetchCollection();return true
     }
 
+    internal fun selectionKey(row: Map<String, Any?>): List<String>? {
+        val fields = dataSource.selectionKeyFields
+        if (fields.isEmpty()) return null
+        return try {
+            fields.map { selectionIdentity(SelectorUtil.resolve(row, it)) }
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
     suspend fun toggleSelection(row: Map<String, Any?>, rowIndex: Int, selectionModeOverride: String? = null, commitGuard: (() -> Boolean)? = null) {
         if (commitGuard?.invoke() == false) return
         val preparedRow = selectionHook(row, rowIndex)
@@ -1212,10 +1222,13 @@ class DataSourceContext(
         if (commitGuard?.invoke() == false) return
         val mode = selectionModeOverride?.takeIf { it.isNotBlank() } ?: dataSource.selectionMode ?: "single"
         if (mode == "multi") {
-            val current = selection.peek().selection.toMutableList()
-            val exists = current.contains(preparedRow)
-            if (exists) current.remove(preparedRow) else current.add(preparedRow)
-            selection.set(selection.peek().copy(selected = current.lastOrNull(), selection = current))
+            val key = selectionKey(row) ?: selectionKey(preparedRow)
+            selection.update { state ->
+                val current = state.selection.toMutableList()
+                val index = current.indexOfFirst { it == preparedRow || (key != null && selectionKey(it) == key) }
+                if (index >= 0) current.removeAt(index) else current.add(preparedRow)
+                state.copy(selected = current.lastOrNull(), selection = current)
+            }
         } else {
             val current = selection.peek()
             if (current.rowIndex == rowIndex || current.selected == preparedRow) {

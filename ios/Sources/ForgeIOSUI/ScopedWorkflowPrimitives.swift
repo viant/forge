@@ -29,6 +29,9 @@ private struct ScopedWorkflowPrimitive: View {
         Group {
             if loaded {
                 WorkflowPresentationPrimitives(runtime: runtime, window: window, container: container, form: form, collection: collection, metrics: metrics, windowForm: windowForm, selection: selection, authorization: authorization)
+            } else {
+                // Keep the datasource observation mounted before the first state arrives.
+                Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
             }
         }.task(id: "\(window?.windowID ?? ""):\(container.dataSourceRef ?? "")") { await observe() }
     }

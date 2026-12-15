@@ -72,3 +72,24 @@ public struct DialogState: Sendable, Equatable {
         self.args = args
     }
 }
+
+package struct TableSelectionContext: Sendable {
+    package let mode: String?
+    package let uniqueKey: [DataSourceUniqueKeyDef]
+    package let allows: @Sendable (DashboardConditionDef, [String: JSONValue]?) -> Bool
+}
+
+/// Read the declared row key without treating array position or display values as identity.
+package func dataSourceSelectionIdentity(_ row: [String: JSONValue], uniqueKey: [DataSourceUniqueKeyDef]) -> [JSONValue]? {
+    let fields = uniqueKey.isEmpty ? ["id"] : uniqueKey.compactMap(\.field)
+    guard !fields.isEmpty else { return nil }
+    let values = fields.compactMap { resourceResolveValue(.object(row), path: $0) }
+    guard values.count == fields.count, values.allSatisfy({ value in
+        switch value {
+        case .number, .bool: return true
+        case .string(let string): return !string.isEmpty
+        default: return false
+        }
+    }) else { return nil }
+    return values
+}

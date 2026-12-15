@@ -1660,6 +1660,92 @@ final class ForgeIOSTests: XCTestCase {
         XCTAssertTrue(clearedForm.isEmpty)
     }
 
+    func testOptInTableMultiSelectionRetainsIdentityAndOrderAcrossUpdatedRows() async {
+        let runtime = ForgeRuntime()
+        let metadata = WindowMetadata(dataSources: [
+            "orders": DataSourceDef(selectionMode: "multi", uniqueKey: [.init(field: "identity.id")]),
+            "single": DataSourceDef(selectionMode: "single")
+        ])
+        let window = await runtime.openWindowInline(key: "w1", title: "W1", metadata: metadata)
+        let first: [String: JSONValue] = ["identity": .object(["id": .number(17)]), "name": .string("before")]
+        let second: [String: JSONValue] = ["identity": .object(["id": .number(9)])]
+        let firstUpdated: [String: JSONValue] = ["identity": .object(["id": .number(17)]), "name": .string("after")]
+        await runtime.toggleDataSourceMultiSelection(windowID: window.id, dataSourceRef: "orders", row: first, rowIndex: 2)
+        await runtime.toggleDataSourceMultiSelection(windowID: window.id, dataSourceRef: "orders", row: second, rowIndex: 1)
+        let selected = await runtime.dataSourceSelectionState(windowID: window.id, dataSourceRef: "orders")
+        XCTAssertEqual(selected.selection, [first, second])
+        XCTAssertNil(selected.selected)
+
+        await runtime.toggleDataSourceMultiSelection(windowID: window.id, dataSourceRef: "orders", row: firstUpdated, rowIndex: 0)
+        let remaining = await runtime.dataSourceSelectionState(windowID: window.id, dataSourceRef: "orders")
+        XCTAssertEqual(remaining.selection, [second])
+
+        await runtime.toggleDataSourceMultiSelection(windowID: window.id, dataSourceRef: "orders", row: ["name": .string("no identity")], rowIndex: 7)
+        let afterInvalidRow = await runtime.dataSourceSelectionState(windowID: window.id, dataSourceRef: "orders")
+        XCTAssertEqual(afterInvalidRow, remaining)
+
+        let plain: [String: JSONValue] = ["id": .number(17)]
+        await runtime.toggleDataSourceMultiSelection(windowID: window.id, dataSourceRef: "single", row: plain, rowIndex: 0)
+        let ignored = await runtime.dataSourceSelectionState(windowID: window.id, dataSourceRef: "single")
+        XCTAssertEqual(ignored, SelectionState())
+        await runtime.toggleDataSourceSelection(windowID: window.id, dataSourceRef: "single", row: plain, rowIndex: 0)
+        let single = await runtime.dataSourceSelectionState(windowID: window.id, dataSourceRef: "single")
+        XCTAssertEqual(single.selected, plain)
+    }
+
+    func testTableSelectionMetadataRoundTripsExistingControls() throws {
+        let authored = """
+        {
+          "selectionEnabled": true,
+          "selectionVisibleWhen": {"source":"collection","dataSourceRef":"parent","field":"0.writable","equals":true},
+          "columns": [{"id":"__select__","type":"checkbox","multiSelect":true,
+                       "selectionDisabledWhen":{"source":"row","field":"locked","equals":true}}]
+        }
+        """
+        let decoder = JSONDecoder()
+        let table = try decoder.decode(TableDef.self, from: Data(authored.utf8))
+        let restored = try decoder.decode(TableDef.self, from: JSONEncoder().encode(table))
+        XCTAssertEqual(restored.selectionEnabled, true)
+        XCTAssertEqual(restored.selectionVisibleWhen?.dataSourceRef, "parent")
+        XCTAssertEqual(restored.columns.first?.multiSelect, true)
+        XCTAssertEqual(restored.columns.first?.selectionDisabledWhen?.field, "locked")
+    }
+
+    func testTableSelectionUsesOnlyNamedPredicateSourcesAndCurrentMetadata() async throws {
+        let runtime = ForgeRuntime()
+        let sources = ["orders": DataSourceDef(selectionMode: "multi"), "parent": DataSourceDef(),
+                       "unrelated": DataSourceDef()]
+        let window = await runtime.openWindowInline(key: "scoped", title: "Scoped", metadata: WindowMetadata(dataSources: sources))
+        await runtime.setDataSourceCollection(windowID: window.id, dataSourceRef: "parent", rows: [["writable": .bool(true)]])
+        await runtime.setDataSourceCollection(windowID: window.id, dataSourceRef: "unrelated", rows: [["writable": .bool(true)]])
+        let authored = """
+        [
+          {"source":"collection","dataSourceRef":"parent","field":"0.writable","equals":true},
+          {"not":{"source":"row","field":"locked","equals":true}}
+        ]
+        """
+        let conditions = try JSONDecoder().decode([DashboardConditionDef].self, from: Data(authored.utf8))
+        let refs = workflowPredicateSources(conditions, source: "orders")
+        XCTAssertEqual(refs, ["parent": ["collection"], "orders": ["row"]])
+        let context = await runtime.tableSelectionContext(windowID: window.id, dataSourceRef: "orders", referencedDataSources: Set(refs.keys))
+        XCTAssertEqual(context?.mode, "multi")
+        XCTAssertEqual(context?.allows(conditions[0], nil), true)
+        XCTAssertEqual(context?.allows(conditions[1], ["locked": .bool(true)]), false)
+        XCTAssertEqual(context?.allows(conditions[1], ["locked": .bool(false)]), true)
+
+        let undeclaredPredicate = """
+        {"source":"collection","dataSourceRef":"unrelated","field":"0.writable","equals":true}
+        """
+        let unrelated = try JSONDecoder().decode(DashboardConditionDef.self, from: Data(undeclaredPredicate.utf8))
+        XCTAssertEqual(context?.allows(unrelated, nil), false)
+
+        let metadata = await runtime.signals.metadata(windowID: window.id)
+        await metadata.set(WindowMetadata(dataSources: ["orders": DataSourceDef(selectionMode: "single")]))
+        let updated = await runtime.tableSelectionContext(windowID: window.id, dataSourceRef: "orders", referencedDataSources: Set(refs.keys))
+        XCTAssertEqual(updated?.mode, "single")
+        XCTAssertEqual(updated?.allows(conditions[0], nil), false)
+    }
+
     func testSchemaBasedFormDecodesSchemaAndAliasDataSourceRef() throws {
         let payload = """
         {

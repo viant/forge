@@ -4232,6 +4232,8 @@ public struct TableDef: Codable, Sendable {
     public let columns: [ColumnDef]
     public let toolbar: ToolbarDef?
     public let on: [ExecutionDef]
+    public let selectionEnabled: Bool?
+    public let selectionVisibleWhen: DashboardConditionDef?
     public let selectionField: String?
     public let disabledField: String?
     public let callback: JSONValue?
@@ -4246,6 +4248,8 @@ public struct TableDef: Codable, Sendable {
         case columns
         case toolbar
         case on
+        case selectionEnabled
+        case selectionVisibleWhen
         case selectionField
         case disabledField
         case callback
@@ -4260,6 +4264,8 @@ public struct TableDef: Codable, Sendable {
         columns: [String] = [],
         toolbar: ToolbarDef? = nil,
         on: [ExecutionDef] = [],
+        selectionEnabled: Bool? = nil,
+        selectionVisibleWhen: DashboardConditionDef? = nil,
         selectionField: String? = nil,
         disabledField: String? = nil,
         callback: JSONValue? = nil,
@@ -4272,6 +4278,8 @@ public struct TableDef: Codable, Sendable {
         self.columns = columns.map { ColumnDef(id: $0, name: $0, label: $0) }
         self.toolbar = toolbar
         self.on = on
+        self.selectionEnabled = selectionEnabled
+        self.selectionVisibleWhen = selectionVisibleWhen
         self.selectionField = selectionField
         self.disabledField = disabledField
         self.callback = callback
@@ -4286,6 +4294,8 @@ public struct TableDef: Codable, Sendable {
         columns: [ColumnDef] = [],
         toolbar: ToolbarDef? = nil,
         on: [ExecutionDef] = [],
+        selectionEnabled: Bool? = nil,
+        selectionVisibleWhen: DashboardConditionDef? = nil,
         selectionField: String? = nil,
         disabledField: String? = nil,
         callback: JSONValue? = nil,
@@ -4298,6 +4308,8 @@ public struct TableDef: Codable, Sendable {
         self.columns = columns
         self.toolbar = toolbar
         self.on = on
+        self.selectionEnabled = selectionEnabled
+        self.selectionVisibleWhen = selectionVisibleWhen
         self.selectionField = selectionField
         self.disabledField = disabledField
         self.callback = callback
@@ -4314,6 +4326,8 @@ public struct TableDef: Codable, Sendable {
         columns = try container.decodeIfPresent([ColumnDef].self, forKey: .columns) ?? []
         toolbar = try container.decodeIfPresent(ToolbarDef.self, forKey: .toolbar)
         on = try container.decodeIfPresent([ExecutionDef].self, forKey: .on) ?? []
+        selectionEnabled = try container.decodeIfPresent(Bool.self, forKey: .selectionEnabled)
+        selectionVisibleWhen = try container.decodeIfPresent(DashboardConditionDef.self, forKey: .selectionVisibleWhen)
         selectionField = try container.decodeIfPresent(String.self, forKey: .selectionField)
         disabledField = try container.decodeIfPresent(String.self, forKey: .disabledField)
         callback = try container.decodeIfPresent(JSONValue.self, forKey: .callback)
@@ -4698,6 +4712,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
     public let name: String?
     public let key: String?
     public let label: String?
+    public let multiSelect: Bool?
+    public let selectionDisabledWhen: DashboardConditionDef?
     public let type: String?
     public let valueMap: [String: JSONValue]?
     public let format: String?
@@ -4721,6 +4737,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
         case key
         case name
         case label
+        case multiSelect
+        case selectionDisabledWhen
         case type
         case valueMap
         case format
@@ -4744,6 +4762,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
         name: String? = nil,
         key: String? = nil,
         label: String? = nil,
+        multiSelect: Bool? = nil,
+        selectionDisabledWhen: DashboardConditionDef? = nil,
         type: String? = nil,
         valueMap: [String: JSONValue]? = nil,
         format: String? = nil,
@@ -4765,6 +4785,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
         self.name = name
         self.key = key
         self.label = label
+        self.multiSelect = multiSelect
+        self.selectionDisabledWhen = selectionDisabledWhen
         self.type = type
         self.valueMap = valueMap
         self.format = format
@@ -4792,6 +4814,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
             self.name = trimmed
             self.key = nil
             self.label = trimmed
+            self.multiSelect = nil
+            self.selectionDisabledWhen = nil
             self.type = nil
             self.valueMap = nil
             self.format = nil
@@ -4819,6 +4843,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
         name = try container.decodeIfPresent(String.self, forKey: .name)
         key = rawKey
         label = try container.decodeIfPresent(String.self, forKey: .label)
+        multiSelect = try container.decodeIfPresent(Bool.self, forKey: .multiSelect)
+        selectionDisabledWhen = try container.decodeIfPresent(DashboardConditionDef.self, forKey: .selectionDisabledWhen)
         type = try container.decodeIfPresent(String.self, forKey: .type)
         valueMap = try container.decodeIfPresent([String: JSONValue].self, forKey: .valueMap)
         format = try container.decodeIfPresent(String.self, forKey: .format)
@@ -4858,6 +4884,8 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
         try container.encodeIfPresent(key, forKey: .key)
         try container.encodeIfPresent(name, forKey: .name)
         try container.encodeIfPresent(label, forKey: .label)
+        try container.encodeIfPresent(multiSelect, forKey: .multiSelect)
+        try container.encodeIfPresent(selectionDisabledWhen, forKey: .selectionDisabledWhen)
         try container.encodeIfPresent(type, forKey: .type)
         try container.encodeIfPresent(valueMap, forKey: .valueMap)
         try container.encodeIfPresent(format, forKey: .format)

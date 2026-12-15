@@ -213,6 +213,22 @@ public actor DataSourceRuntime {
         dialogSelectionFences[dataSourceID] = remaining.isEmpty ? nil : remaining
     }
 
+    func toggleMultiSelection(dataSourceID: String, row: [String: JSONValue], rowIndex: Int,
+                              uniqueKey: [DataSourceUniqueKeyDef]) -> SelectionState? {
+        guard let identity = dataSourceSelectionIdentity(row, uniqueKey: uniqueKey) else { return nil }
+        var rows = selection(dataSourceID: dataSourceID).selection
+        let selected = rows.firstIndex { dataSourceSelectionIdentity($0, uniqueKey: uniqueKey) == identity }
+        if let selected {
+            rows.remove(at: selected)
+        } else {
+            rows.append(row)
+        }
+        let state = SelectionState(selection: rows, rowIndex: rows.isEmpty ? -1 : rowIndex)
+        setSelection(dataSourceID: dataSourceID, selection: state)
+        setForm(dataSourceID: dataSourceID, values: rows.last ?? [:])
+        return state
+    }
+
     func guardDialogSelection(dataSourceID: String, identityField: String, keys: [String]) -> DialogSelectionFence? {
         let path = identityField.components(separatedBy: ".")
         guard selection(dataSourceID: dataSourceID).preparedSelectionKeys(identityPath: path) == keys else { return nil }

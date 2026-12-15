@@ -1530,22 +1530,8 @@ class MutationCommandRuntime {
     }
 
     internal fun predicateAllows(context: DataSourceContext, condition: DashboardConditionDef?,
-        windowForm: Map<String, Any?> = context.window.peekWindowForm()): Boolean {
-        if (condition == null) return true
-        val input = context.input.peek()
-        val selection = context.selection.peek()
-        return evaluateDashboardCondition(
-            condition,
-            metrics = context.metrics.peek(),
-            filters = input.filter,
-            form = context.form.peek(),
-            windowForm = windowForm,
-            collection = context.collection.peek(),
-            input = mapOf("filter" to input.filter, "parameters" to input.parameters, "page" to input.page),
-            selectionValues = mapOf("selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex),
-            authorization = context.window.metadata.peek()?.authorizationSnapshot.orEmpty().mapValues { JsonUtil.elementToAny(it.value) }
-        )
-    }
+        windowForm: Map<String, Any?> = context.window.peekWindowForm()): Boolean =
+        context.allowsDashboardCondition(condition, windowForm)
 
     private fun CommandLease.applyWindowState(runtime: ForgeRuntime, windowId: String, patch: JsonObject) {
         if (patch.isEmpty()) return

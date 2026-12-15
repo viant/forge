@@ -350,6 +350,16 @@ data class DashboardConditionDef(
     @kotlinx.serialization.Transient
     internal var canonicalSelectors: CanonicalInvariantSelectors? = null
     internal val pattern by lazy { matches?.let { runCatching { Regex(it) }.getOrNull() } }
+    internal val collectionRefs: Set<String> by lazy {
+        buildSet {
+            if (source.equals("collection", ignoreCase = true)) {
+                dataSourceRef?.takeIf(String::isNotBlank)?.let(::add)
+            }
+            all.forEach { addAll(it.collectionRefs) }
+            any.forEach { addAll(it.collectionRefs) }
+            not?.let { addAll(it.collectionRefs) }
+        }
+    }
 }
 
 @Serializable
@@ -901,6 +911,8 @@ data class TableDef(
     val toolbar: ToolbarDef? = null,
     val on: List<ExecutionDef> = emptyList(),
     val selectionField: String? = null,
+    val selectionEnabled: Boolean? = null,
+    val selectionVisibleWhen: DashboardConditionDef? = null,
     val disabledField: String? = null,
     val callback: JsonElement? = null,
     val emptyState: TableEmptyStateDef? = null,
@@ -1213,6 +1225,8 @@ data class ColumnDef(
     val valueMap: Map<String, JsonElement> = emptyMap(),
     val badge: TableCellBadgeDef? = null,
     val badges: List<TableCellBadgeDef> = emptyList(),
+    val multiSelect: Boolean? = null,
+    val selectionDisabledWhen: DashboardConditionDef? = null
 )
 
 @Serializable
@@ -1307,13 +1321,7 @@ data class ItemDef(
     internal val conditionCollectionRefs: Set<String> by lazy {
         buildSet {
             fun visit(condition: DashboardConditionDef?) {
-                if (condition == null) return
-                if (condition.source.equals("collection", ignoreCase = true)) {
-                    condition.dataSourceRef?.takeIf(String::isNotBlank)?.let(::add)
-                }
-                condition.all.forEach(::visit)
-                condition.any.forEach(::visit)
-                visit(condition.not)
+                condition?.collectionRefs?.let(::addAll)
             }
             visit(visibleWhen)
             visit(readOnlyWhen)
@@ -1424,7 +1432,9 @@ data class DataSourceDef(
     val target: JsonElement? = null,
     val targetOverrides: Map<String, JsonElement> = emptyMap(),
     val resourceModelRef: String? = null
-)
+) {
+    internal val selectionKeyFields by lazy { uniqueKey.mapNotNull { it.field ?: it.parameter } }
+}
 
 @Serializable
 data class FilterSetDef(

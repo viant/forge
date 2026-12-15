@@ -1419,6 +1419,36 @@ internal fun evaluateDashboardCondition(
     }
 }
 
+internal fun DataSourceContext.allowsDashboardCondition(
+    condition: DashboardConditionDef?,
+    windowForm: Map<String, Any?> = window.peekWindowForm(),
+    row: Map<String, Any?>? = null
+): Boolean {
+    if (condition == null) return true
+    val input = input.peek()
+    val selection = selection.peek()
+    val metadata = window.metadata.peek()
+    return evaluateDashboardCondition(
+        condition,
+        metrics = metrics.peek(),
+        filters = input.filter,
+        form = form.peek(),
+        windowForm = windowForm,
+        collection = collection.peek(),
+        input = mapOf("filter" to input.filter, "parameters" to input.parameters, "page" to input.page),
+        selectionValues = mapOf("selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex),
+        authorization = metadata?.authorizationSnapshot.orEmpty().mapValues { JsonUtil.elementToAny(it.value) },
+        row = row,
+        namedCollection = { ref ->
+            when {
+                ref == dataSourceRef -> collection.peek()
+                metadata?.dataSources?.containsKey(ref) == true -> window.signals.collection(window.identity.dataSourceId(ref)).peek()
+                else -> null
+            }
+        }
+    )
+}
+
 /** Only invocation-bound JSON is in scope for a cleanup receipt. */
 internal fun evaluateReceiptCondition(condition: DashboardConditionDef, records: JsonArray): Boolean =
     evaluateConditionTree(condition, record = null) { _, path ->

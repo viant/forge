@@ -817,6 +817,8 @@ public struct ContainerRenderer: View {
             columns: columns,
             toolbar: table.toolbar,
             on: table.on,
+            selectionEnabled: table.selectionEnabled,
+            selectionVisibleWhen: table.selectionVisibleWhen,
             selectionField: table.selectionField,
             disabledField: table.disabledField,
             callback: table.callback,
