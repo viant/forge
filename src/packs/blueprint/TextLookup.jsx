@@ -7,7 +7,7 @@ import { applyLookupSelection, multipleLookupCallback, openLookup, resolveLookup
 import { createLookupOpenHandler } from './TextLookupHandlers.js';
 
 export default function TextLookup(props) {
-    return props.item?.variant === 'searchable-dropdown'
+    return props.item?.variant === 'searchable-dropdown' && !multipleLookupCallback(props.item)
         ? <SearchableLookup {...props} />
         : <DialogTextLookup {...props} />;
 }
@@ -15,14 +15,15 @@ export default function TextLookup(props) {
 function DialogTextLookup(props) {
     const { value = '', readOnly, context, item, adapter, onChange, ...rest } = props;
 
-    const selectionOnly = Boolean(multipleLookupCallback(item));
+    const callback = multipleLookupCallback(item);
+    const selectionOnly = Boolean(callback);
     const lifetime = React.useRef(null);
     React.useLayoutEffect(() => {
         if (!selectionOnly) return;
         const owner = {controller: new AbortController(), pending: false};
         lifetime.current = owner;
         return () => { owner.controller.abort(); lifetime.current = null; };
-    }, [selectionOnly, context, item.id, item.lookup?.dialogId, readOnly, rest.disabled]);
+    }, [selectionOnly, callback?.handler, context, item.id, item.dataField, item.bindingPath, item.lookup, readOnly, rest.disabled]);
     const latest = React.useRef(null);
     latest.current = { item, context, adapter, value };
 

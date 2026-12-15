@@ -192,8 +192,9 @@ authorization change while the picker is open invalidates the old result.
 The application still checks the selected records against its current
 eligible rows and submits changes through its own command.
 
-Omit `multiple` for existing single-row callbacks. Searchable dropdowns and
-external picker resources keep their existing behavior. Use a publisher and
+Omit `multiple` for existing single-row callbacks. An explicit multi-row
+dialog takes precedence over a searchable dropdown presentation. External
+picker resources keep their existing behavior. Use a publisher and
 all clients that support the new field before enabling a consuming workflow.
 [Mounted example and read count](../src/packs/blueprint/MultiLookup.render.test.jsx)
 

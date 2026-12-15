@@ -72,8 +72,9 @@ it('commits two checked rows once through the mounted lookup and leaves scalar o
     }
 });
 
-it('admits one host picker and discards its late selection after unmount', async () => {
-    const item = {id: 'review', type: 'lookup', scope: 'noop', lookup: {dialogId: 'choices', multiple: true},
+it.each(['unmount', 'callback', 'field', 'inputs'])(
+    'admits one host picker and drops stale rows on %s replacement', async change => {
+    const item = {id: 'review', type: 'lookup', scope: 'noop', variant: 'searchable-dropdown', lookup: {dialogId: 'choices', multiple: true},
         on: [{event: 'onLookup', handler: 'Sheet.accept'}]};
     const callback = vi.fn();
     let finish;
@@ -88,7 +89,12 @@ it('admits one host picker and discards its late selection after unmount', async
         expect(host.querySelector('input').readOnly).toBe(true);
         await act(async () => { browse.click(); browse.click(); });
         expect(open).toHaveBeenCalledTimes(1);
-        await act(async () => root.render(null));
+        const replacement = {
+            callback: {on: [{event: 'onLookup', handler: 'Sheet.after'}]},
+            field: {dataField: 'other'},
+            inputs: {lookup: {...item.lookup, inputs: [{name: 'query'}]}},
+        }[change];
+        await act(async () => root.render(replacement ? <TextLookup item={{...item, ...replacement}} context={context} /> : null));
         expect(open.mock.calls[0][0].signal.aborted).toBe(true);
         await act(async () => finish({selection: [{id: 7}, {id: 8}]}));
         expect(callback).not.toHaveBeenCalled();

@@ -88,8 +88,7 @@ export function buildLookupRequest({ item, context, value, signal } = {}) {
 // Scalar output mappings and display fields retain their original contract.
 export function multipleLookupCallback(item) {
     if (item?.lookup?.multiple !== true || !item.lookup.dialogId?.trim?.() || item.lookup.pickerResource ||
-        item.type?.trim?.().toLowerCase() !== 'lookup' || item.scope?.trim?.().toLowerCase() !== 'noop' ||
-        item.variant === 'searchable-dropdown') return;
+        item.type?.trim?.().toLowerCase() !== 'lookup' || item.scope?.trim?.().toLowerCase() !== 'noop') return;
     return item.on?.find?.(entry => entry?.event?.toLowerCase?.() === 'onlookup' && entry.handler?.trim?.());
 }
 
