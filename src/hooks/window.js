@@ -79,6 +79,9 @@ export function useDialogHandlers(windowId, dialogId) {
 
     const commit = (props = {}) => {
         let { payload } = props;
+        const dialogKey = getDialogId(dialogId);
+        const entry = pendingDialogResolvers.get(dialogKey);
+        const multipleLookup = entry?.options?.multiple === true && entry.options.selectionOnly === true;
 
         // Prefer an explicit context passed by the caller (dialog dataSource
         // context). Fallback to the window's default DS context.
@@ -98,27 +101,24 @@ export function useDialogHandlers(windowId, dialogId) {
         // behaviour implemented for commitWindow so dialogs can simply return
         // the selected row without extra wiring.
         if (
-            (!payload || (Array.isArray(payload) ? payload.length === 0 : Object.keys(payload).length === 0)) &&
+            (multipleLookup ? !Object.hasOwn(props, 'payload') :
+                (!payload || (Array.isArray(payload) ? payload.length === 0 : Object.keys(payload).length === 0))) &&
             selectionCtx?.handlers?.dataSource?.getSelection
         ) {
             try {
                 const sel = selectionCtx.handlers.dataSource.getSelection();
                 if (sel && (sel.selected || sel.selection)) {
-                    payload = sel.selected ?? sel.selection ?? sel;
+                    payload = multipleLookup ? sel.selection : sel.selected ?? sel.selection ?? sel;
                 }
             } catch (e) {
                 console.warn('commitDialog: failed to derive payload from selection', e);
             }
         }
-        try { console.debug('[dialog.commit] incoming payload (pre-derive)', payload); } catch (_) {}
-        const dialogKey = getDialogId(dialogId);
-        const entry = pendingDialogResolvers.get(dialogKey);
 
         if (entry) {
             const { resolve, outbound = [], caller } = entry;
-            try { console.debug('[dialog.commit] entry', { outbound, caller }); } catch (_) {}
 
-            if (caller && outbound.length > 0) {
+            if (!multipleLookup && caller && outbound.length > 0) {
                 try {
                     const callerCtxBase = getWindowContext(caller.windowId);
                     if (callerCtxBase) {
@@ -190,7 +190,6 @@ export function useDialogHandlers(windowId, dialogId) {
                 }
             }
 
-            try { console.debug('[dialog.commit] resolve(payload)', payload); } catch (_) {}
             if (resolve) resolve(payload);
             pendingDialogResolvers.delete(dialogKey);
             restoreDialogFocus(entry);

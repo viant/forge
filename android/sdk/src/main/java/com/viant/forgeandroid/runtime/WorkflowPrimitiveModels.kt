@@ -281,7 +281,7 @@ data class PreparedSelectionDef(
     val dataSourceRef: String, val idsParameter: String? = null, val identityField: String,
     val scopeFields: Map<String, String> = emptyMap(), val mappingRef: String? = null,
     val prepare: String, val pendingField: String? = null, val errorField: String? = null, val parentParameter: String? = null,
-    val reviewParameters: List<String>? = null
+    val reviewParameters: List<String>? = null, val commonFields: Boolean = false
 )
 
 @Serializable data class AssignmentPickerSpec(val availableDataSourceRef: String, val assignedDataSourceRef: String, val identityFields: List<String> = emptyList(), val labelField: String? = null, val assign: MutationCommandDef? = null, val unassign: MutationCommandDef? = null, val allowMultiple: Boolean? = null)

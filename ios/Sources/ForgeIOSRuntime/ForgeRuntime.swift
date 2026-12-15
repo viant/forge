@@ -152,6 +152,7 @@ public actor ForgeRuntime {
         var pendingRetirement: Task<Void,Never>?
         var id: UUID?
         var outbound: PendingDialog?
+        var multipleLookup = false
         var selectionFence: DialogSelectionFence?
         var waiter: CheckedContinuation<[String: JSONValue]?, Never>?
         var refreshes: [String: [String: DeferredDialogRefresh]] = [:]
@@ -1198,7 +1199,7 @@ public actor ForgeRuntime {
 
     package func openSelectionOnlyLookup(
         windowID: String, source: String, dialogID: String, parameters: [ParameterDef], valueField: String?,
-        parent: (id: String, presentation: UUID)?, callback: ExecutionDef
+        parent: (id: String, presentation: UUID)?, callback: ExecutionDef, multiple: Bool = false
     ) async {
         let key = "\(windowID)Dialog\(dialogID)"
         guard parent?.id != dialogID, selectionPreparationOwners[key] == nil,
@@ -1218,16 +1219,25 @@ public actor ForgeRuntime {
         guard await current(), await dialogState(windowID: windowID, dialogID: dialogID).open == false else { return }
         let destination = dialog.content?.dataSourceRef ?? dialog.dataSourceRef ?? source
         let input = scope.resolvedParameters(parameters, target: destination)
-        guard let payload = await openDialogAwaitResult(windowID: windowID, dialogID: dialogID, parameters: input, selectionMode: "single"),
-              let record = payload["selected"]?.objectValue ?? payload["selection"]?.arrayValue?.first?.objectValue ?? (payload.isEmpty ? nil : payload),
-              await current() else { return }
-        guard await applyOutbound(parameters, payload: record, callerWindowID: windowID, callerDSRef: source, current: current) else { return }
-        let data = JSONValue.object(record)
+        let origin = multiple ? scope.snapshot(source).map { (source: $0, windowForm: scope.windowForm) } : nil
+        guard let payload = await openDialogAwaitResult(windowID: windowID, dialogID: dialogID, parameters: input,
+            selectionMode: multiple ? "multi" : "single", multipleLookup: multiple), await current() else { return }
+        let args: [String: JSONValue]
+        if multiple {
+            // A dialog can also return its focused row. Only the ordered selection belongs to this callback.
+            guard payload["cancelled"] != .bool(true), payload["canceled"] != .bool(true),
+                  let rows = payload["selection"]?.arrayValue, !rows.isEmpty,
+                  rows.allSatisfy({ $0.objectValue?.isEmpty == false }), origin != nil else { return }
+            args = ["records": .array(rows)]
+        } else {
+            guard let record = payload["selected"]?.objectValue ?? payload["selection"]?.arrayValue?.first?.objectValue ?? (payload.isEmpty ? nil : payload),
+                  await applyOutbound(parameters, payload: record, callerWindowID: windowID, callerDSRef: source, current: current) else { return }
+            let value = await formJSONValue(windowID: windowID, dataSourceRef: source)
+            args = ["record": .object(record), "value": valueField.flatMap { resourceResolveValue(.object(value), path: $0) } ?? .null]
+        }
         let execution = ExecutionContext(windowID: windowID, dataSourceRef: source)
-        let value = await formJSONValue(windowID: windowID, dataSourceRef: source)
-        _ = await executeProjectedMetadataAction(callback, context: execution,
-            args: ["record": data, "value": valueField.flatMap { resourceResolveValue(.object(value), path: $0) } ?? .null],
-            applyEffects: true, current: current)
+        _ = await executeProjectedMetadataAction(callback, context: execution, args: args, applyEffects: true,
+                                                 current: current, lookupOrigin: origin)
     }
 
     private func selectionOnlyLookupIsCurrent(windowID: String, parent: (id: String, presentation: UUID)?,
@@ -1241,7 +1251,8 @@ public actor ForgeRuntime {
 
     func executeProjectedMetadataAction(
         _ execution: ExecutionDef, context: ExecutionContext,
-        args: [String: JSONValue], applyEffects: Bool, current: (@Sendable () async -> Bool)? = nil
+        args: [String: JSONValue], applyEffects: Bool, current: (@Sendable () async -> Bool)? = nil,
+        lookupOrigin: (source: RegisteredDataSourceSnapshot, windowForm: [String: JSONValue])? = nil
     ) async -> JSONValue? {
         guard await current?() != false, windowState(id: context.windowID) != nil,
               let scope = await mutationScope(windowID: context.windowID, source: context.dataSourceRef),
@@ -1254,6 +1265,12 @@ public actor ForgeRuntime {
         } else {
             guard await windowMetadata(id: context.windowID)?.authorizationSnapshot == metadata.authorizationSnapshot,
                   windowState(id: context.windowID) != nil else { return nil }
+        }
+        // Check the exact snapshot being delivered, once. Authored effects can then update the draft.
+        if let lookupOrigin {
+            guard let source = scope.snapshot(context.dataSourceRef), scope.windowForm == lookupOrigin.windowForm,
+                  source.input == lookupOrigin.source.input, source.form == lookupOrigin.source.form,
+                  source.selection == lookupOrigin.source.selection else { return nil }
         }
         do {
             let projection = try UIActionProjection.invoke(
@@ -1449,9 +1466,9 @@ public actor ForgeRuntime {
         return false
     }
 
-    func pendingDialogScope(_ key: String) -> (id: UUID?, outbound: PendingDialog?, selectionFence: DialogSelectionFence?) {
+    func pendingDialogScope(_ key: String) -> (id: UUID?, outbound: PendingDialog?, selectionFence: DialogSelectionFence?, multipleLookup: Bool) {
         let dialog = pendingDialogs[key]
-        return (dialog?.id, dialog?.outbound, dialog?.selectionFence)
+        return (dialog?.id, dialog?.outbound, dialog?.selectionFence, dialog?.multipleLookup == true)
     }
 
     func dialogReceiptLifetime(_ key: String, id: UUID) -> DialogReceiptLifetime? {
@@ -1495,6 +1512,7 @@ public actor ForgeRuntime {
         selectionMode: String? = nil,
         outbound: PendingDialog? = nil,
         waiter: CheckedContinuation<[String: JSONValue]?, Never>? = nil,
+        multipleLookup: Bool = false,
         selectionFence: DialogSelectionFence? = nil,
         expected: DialogState? = nil,
         reviewArguments: [String: JSONValue]? = nil
@@ -1537,6 +1555,7 @@ public actor ForgeRuntime {
             session.review = ReviewedDialogPresentation(dialog.reviewedPlans, authorization: metadata.authorizationSnapshot, arguments: reviewArguments ?? parameters)
         }
         session.selectionFence = selectionFence
+        session.multipleLookup = multipleLookup
         if let waiter {
             session.waiter?.resume(returning: nil)
             session.waiter = waiter

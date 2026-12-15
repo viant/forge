@@ -154,6 +154,49 @@ Native preparation handlers and resource-model hooks can read the active draft, 
 
 For a single-row chooser, a lookup with `scope: noop` and an authored `onLookup` action can display a selected value while keeping its browse button available. Declare the ID and display-field outputs on the lookup. The native clients apply those outputs to the live form and run the authored action once when the user commits a selection. Cancellation, a replaced parent dialog, or a changed principal discards the pending selection. Keep the producer's authorization decision with its existing reader or writer.
 
+#### Receive multiple rows from a dialog
+
+Use `lookup.multiple: true` on a selection-only dialog lookup to stage several
+records without a write. The synthetic example uses a local picker named
+`contactPicker` with a multi-select table. Its parent is a different datasource.
+
+```yaml
+id: chooseContacts
+type: lookup
+label: Contacts
+scope: noop
+lookup:
+  dialogId: contactPicker
+  multiple: true
+on:
+  - {event: onLookup, handler: Editor.acceptContacts}
+```
+
+The control stays read-only for typing. Use the browse button to open the
+picker, check rows and choose Select. A synchronous handler can stage the
+selected IDs in the caller's existing draft.
+
+```js
+function acceptContacts({context, records}) {
+    const draft = context.signals.form;
+    draft.value = {...draft.peek(), contactIds: records.map(row => row.id)};
+}
+```
+
+The callback receives `records` in selection order even when there is just one
+row. The dialog can return an array or a `selection` array. A focused
+`selected` row does not override the array. This mode applies no scalar
+outputs, implicit display change or writer. A canceled, empty, invalid or
+superseded selection does not invoke the handler. A parent replacement or
+authorization change while the picker is open invalidates the old result.
+The application still checks the selected records against its current
+eligible rows and submits changes through its own command.
+
+Omit `multiple` for existing single-row callbacks. Searchable dropdowns and
+external picker resources keep their existing behavior. Use a publisher and
+all clients that support the new field before enabling a consuming workflow.
+[Mounted example and read count](../src/packs/blueprint/MultiLookup.render.test.jsx)
+
 ## Resource models and typed marshalling
 
 Resource models are a shared data contract used by primitives; they are not an additional visual primitive and they do not replace ordinary form/datasource binding. Existing windows remain unchanged unless they explicitly declare `resourceModelRef` on a reader or `payload.modelRef` on a `MutationCommand`.
@@ -1012,6 +1055,38 @@ complete local draft record. The runtime checks the originating selection,
 authorization and scope before applying it. A second activation while the
 same dialog is being prepared performs no read. The optional pending and error
 fields expose the operation state to authored controls.
+
+### Show common and mixed values in a prepared draft
+
+Set `commonFields: true` beside `mappingRef` under `prepareSelection` to receive
+an ordered `commonFields` array in the synchronous hook. The mapping needs a
+nonempty `fieldOrder` of distinct top-level property names. Only properties
+declared and readable in every selected case appear. The projection skips
+write-only properties, disabled reads (`read: '-'`) and explicit association
+deltas. It uses each model's read path on the verified rows, before defaults
+or coercion. No additional fetch runs. Omitting the option preserves the
+original hook arguments.
+
+For example, two models can read `title` from `label` and `details.title`.
+With `fieldOrder: [title, enabled, notes, quantity, tag]`, a hook might receive
+the following array.
+
+```json
+[
+  {"name":"title","state":"mixed"},
+  {"name":"enabled","state":"value","value":false},
+  {"name":"notes","state":"value","value":null},
+  {"name":"quantity","state":"value","value":0},
+  {"name":"tag","state":"absent"}
+]
+```
+
+An absent field is missing on every row. A missing path on one row and an
+explicit null on another are mixed. Comparison preserves JSON types, ignores
+object key order and respects array order. A mixed or absent entry has no
+`value`. Keep the original rows for per-record changes. The application still
+chooses which fields are editable and which changes to submit. Require an
+explicit edit before sending a clear.
 
 ### Prepare a create dialog from its parent
 

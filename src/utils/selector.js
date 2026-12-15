@@ -66,11 +66,15 @@ export const resolveSelector = (holder, selector) => {
     return resolveSelectorParts(holder, selector.split('.'));
 };
 
-export function resolveSelectorParts(holder, keys, ownOnly = false) {
+export function resolveSelectorParts(holder, keys, ownOnly = false, strictJSON = false) {
     let current = holder;
     for (const key of keys) {
-        if (current == null || (ownOnly && !Object.hasOwn(current, key))) {
+        if (current == null || ((ownOnly || strictJSON) && !Object.hasOwn(current, key))) {
             return undefined; // path breaks – stay safe
+        }
+        // JSON paths may traverse object members and canonical array indices only.
+        if (strictJSON && (typeof current !== 'object' || (Array.isArray(current) && !/^(0|[1-9]\d*)$/.test(key)))) {
+            return undefined;
         }
         current = current[key];
     }

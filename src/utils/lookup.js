@@ -1,3 +1,4 @@
+import {findMetadataSignal, protectedDataSourceEpoch, protectedWindowEpoch} from '../core/store/signals.js';
 import { resolveSelector, setSelector } from './selector.js';
 import { getLogger } from './logger.js';
 
@@ -83,6 +84,25 @@ export function buildLookupRequest({ item, context, value, signal } = {}) {
     };
 }
 
+// Only an explicitly authored selection callback can consume a collection.
+// Scalar output mappings and display fields retain their original contract.
+export function multipleLookupCallback(item) {
+    if (item?.lookup?.multiple !== true || !item.lookup.dialogId?.trim?.() || item.lookup.pickerResource ||
+        item.type?.trim?.().toLowerCase() !== 'lookup' || item.scope?.trim?.().toLowerCase() !== 'noop' ||
+        item.variant === 'searchable-dropdown') return;
+    return item.on?.find?.(entry => entry?.event?.toLowerCase?.() === 'onlookup' && entry.handler?.trim?.());
+}
+
+function selectionRows(payload) {
+    if (payload?.canceled || payload?.cancelled) return null;
+    const rows = Array.isArray(payload) ? payload : payload?.selection;
+    if (!Array.isArray(rows) || !rows.length) return null;
+    for (const row of rows) {
+        if (!row || typeof row !== 'object' || Array.isArray(row) || !Object.keys(row).length) return null;
+    }
+    return rows;
+}
+
 /**
  * Ask the active host to select a lookup row. Hosts return the untouched row,
  * while Forge owns unwrapping legacy dialog envelopes and cancellation.
@@ -93,6 +113,7 @@ export async function requestLookupSelection({ item, context, value, signal } = 
 
     const request = buildLookupRequest({ item, context, value, signal });
     const { lookup } = request;
+    const multiple = Boolean(multipleLookupCallback(item));
     const lookupOpen = context?.handlers?.lookup?.open;
     let result;
 
@@ -105,7 +126,8 @@ export async function requestLookupSelection({ item, context, value, signal } = 
                 execution: {
                     args: [lookup.dialogId, {
                         awaitResult: true,
-                        multiple: false,
+                        multiple,
+                        ...(multiple ? {selectionOnly: true} : {}),
                         parameters,
                         signal,
                     }],
@@ -113,7 +135,7 @@ export async function requestLookupSelection({ item, context, value, signal } = 
                 },
                 context,
             });
-        } else if ((lookup.pickerResource?.uri || lookup.windowId) && typeof context?.handlers?.window?.openWindow === 'function') {
+        } else if (!multiple && (lookup.pickerResource?.uri || lookup.windowId) && typeof context?.handlers?.window?.openWindow === 'function') {
             const parameters = Array.isArray(lookup.inputs) ? lookup.inputs : [];
             const options = {
                 awaitResult: true,
@@ -143,7 +165,7 @@ export async function requestLookupSelection({ item, context, value, signal } = 
     }
 
     if (signal?.aborted) return null;
-    return unwrapLookupRecord(result);
+    return multiple ? selectionRows(result) : unwrapLookupRecord(result);
 }
 
 function outputSelectors(output = {}) {
@@ -347,10 +369,36 @@ export async function openLookup({ item, context, adapter, value, signal, strict
         fieldId: item?.id,
         dialogId: item.lookup.dialogId,
         windowId: item.lookup.windowId,
-        seed: value,
     });
+    const callback = multipleLookupCallback(item);
+    if (callback) {
+        const {windowId, dataSourceId} = context.identity || {};
+        const {form, input, authorization, formStatus, windowForm, selection} = context.signals || {};
+        const parent = context.handlers?.dialog;
+        const presentation = parent?.callerProps?.();
+        const metadata = findMetadataSignal(windowId)?.peek();
+        const epoch = protectedWindowEpoch(windowId);
+        const sourceEpoch = protectedDataSourceEpoch(dataSourceId);
+        const actor = () => authorization?.peek?.() ?? context.authorization;
+        const originalActor = actor();
+        const draft = form?.peek?.();
+        const windowDraft = windowForm?.peek?.();
+        const originalSelection = selection?.peek?.();
+        const version = formStatus?.peek?.()?.version;
+        const originalInput = input?.peek?.();
+        const records = await requestLookupSelection({item, context, value, signal});
+        if (!records || signal?.aborted || epoch !== protectedWindowEpoch(windowId) ||
+            sourceEpoch !== protectedDataSourceEpoch(dataSourceId) || metadata !== findMetadataSignal(windowId)?.peek() ||
+            actor() !== originalActor || draft !== form?.peek?.() || version !== formStatus?.peek?.()?.version ||
+            originalInput !== input?.peek?.() || windowDraft !== windowForm?.peek?.() ||
+            originalSelection !== selection?.peek?.() ||
+            (presentation && (!parent.isOpen() || parent.callerProps() !== presentation))) return null;
+        const handler = context.lookupHandler?.(callback.handler);
+        if (typeof handler !== 'function') throw new Error('Lookup authored callback is unavailable');
+        await handler({context, item, records});
+        return {records};
+    }
     const selected = await requestLookupSelection({ item, context, value, signal });
-    log.debug('result', selected);
     if (!selected) return null;
     return applyLookupSelection({
         item,

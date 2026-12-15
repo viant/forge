@@ -899,7 +899,9 @@ private fun LabelItemCard(
 
 internal fun selectionOnlyLookupCallback(item: ItemDef): ExecutionDef? {
     val lookup = item.lookup ?: item.properties["lookup"]
-    if (item.type?.trim()?.lowercase() != "lookup" || item.scope?.trim()?.lowercase() != "noop" || lookupMultiple(lookup)) return null
+    if (item.type?.trim()?.lowercase() != "lookup" || item.scope?.trim()?.lowercase() != "noop") return null
+    if (lookupMultiple(lookup) && (lookupDialogId(lookup) == null || lookup !is JsonObject ||
+            lookup["multiple"] != JsonPrimitive(true) || lookup["pickerResource"] != null)) return null
     return item.on.firstOrNull { it.event.equals("onLookup", ignoreCase = true) && !it.handler.isNullOrBlank() }
 }
 
@@ -908,7 +910,7 @@ internal suspend fun runSelectionOnlyLookup(runtime: ForgeRuntime, context: Data
     val callback = selectionOnlyLookupCallback(item) ?: return
     val lookup = item.lookup ?: item.properties["lookup"]
     val dialogId = lookupDialogId(lookup) ?: return
-    runtime.openSelectionOnlyLookup(context, item, dialogId, lookupParameters(lookup), callback, presentationCurrent)
+    runtime.openSelectionOnlyLookup(context, item, dialogId, lookupParameters(lookup), callback, presentationCurrent, lookupMultiple(lookup))
 }
 
 private fun openLookup(

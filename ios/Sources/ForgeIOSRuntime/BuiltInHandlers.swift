@@ -120,7 +120,16 @@ extension ForgeRuntime {
             let dialogKey = "\(windowID)Dialog\(dialogID)"
             let presentation = await runtime.pendingDialogScope(dialogKey)
             let payload: [String: JSONValue]
-            if let p = args.args["payload"]?.objectValue, !p.isEmpty {
+            if presentation.multipleLookup {
+                // Explicit empty or malformed results must never fall back to an earlier picker selection.
+                if let supplied = args.args["payload"] {
+                    payload = supplied.objectValue ?? ["selection": supplied]
+                } else {
+                    let id = WindowIdentity(windowID: windowID).dataSourceID(ref: args.context?.dataSourceRef ?? "")
+                    let selection = await runtime.dataSourceRuntime.selection(dataSourceID: id)
+                    payload = ["selection": .array(selection.selection.map(JSONValue.object))]
+                }
+            } else if let p = args.args["payload"]?.objectValue, !p.isEmpty {
                 payload = p
             } else {
                 let dsRef = args.context?.dataSourceRef ?? ""

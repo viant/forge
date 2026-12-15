@@ -515,7 +515,7 @@ public struct MenuListRenderer: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title + (required ? " *" : "")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             HStack(spacing: 6) {
-                if selectionOnlyLookupCallback(item) != nil {
+                if Self.selectionOnlyLookupCallback(item) != nil {
                     Text(value.isEmpty ? (item.properties["placeholder"]?.displayString ?? "Select \(title.lowercased())") : value)
                         .foregroundStyle(value.isEmpty ? Color.secondary : Color.primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1263,9 +1263,13 @@ public struct MenuListRenderer: View {
         return display == "—" ? "" : display
     }
 
-    private func selectionOnlyLookupCallback(_ item: ItemDef) -> ExecutionDef? {
-        guard item.scope?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "noop",
-              item.lookup?.objectValue?["multiple"]?.boolValue != true else { return nil }
+    nonisolated static func selectionOnlyLookupCallback(_ item: ItemDef) -> ExecutionDef? {
+        guard item.scope?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "noop" else { return nil }
+        if item.lookup?.objectValue?["multiple"] == .bool(true) {
+            guard item.type?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "lookup",
+                  item.lookup?.objectValue?["pickerResource"]?.objectValue == nil,
+                  item.lookup?.objectValue?["dialogId"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else { return nil }
+        }
         return item.on.first { $0.event?.lowercased() == "onlookup" }
     }
 
@@ -1276,15 +1280,15 @@ public struct MenuListRenderer: View {
               let dialogID = lookup.objectValue?["dialogId"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
               !dialogID.isEmpty else { return }
         let dataSourceRef = resolveItemDataSourceRef(item) ?? container.dataSourceRef ?? ""
-        if let callback = selectionOnlyLookupCallback(item) {
+        let multiple = lookup.objectValue?["multiple"]?.boolValue ?? false
+        if let callback = Self.selectionOnlyLookupCallback(item) {
             let parent = dialogPresentation
             Task {
                 await runtime.openSelectionOnlyLookup(windowID: window.windowID, source: dataSourceRef, dialogID: dialogID,
-                    parameters: menuLookupParameters(lookup), valueField: item.valueKey, parent: parent, callback: callback)
+                    parameters: menuLookupParameters(lookup), valueField: item.valueKey, parent: parent, callback: callback, multiple: multiple)
             }
             return
         }
-        let multiple = lookup.objectValue?["multiple"]?.boolValue ?? false
         let execution = ExecutionDef(
             action: "window.openDialog",
             args: [dialogID],

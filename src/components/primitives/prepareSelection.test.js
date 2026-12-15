@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {openPreparedSelection} from './prepareSelection.js';
+import {prepareResourceMappings} from './resourceModel.js';
 import {admitParentRead, recordParentRead} from '../../runtime/parentPreparation.js';
 import {getDialogSignal} from '../../core/store/signals.js';
 
@@ -46,10 +47,74 @@ test('one detached read preserves row order, checks parent and supplies only sel
   assert.deepEqual(f.calls.args.rowCases, [0,0]);
   assert.deepEqual(f.calls.args.descriptors, [f.descriptor]);
   assert.deepEqual(f.calls.args.mapping, {fieldOrder:['field'], uploads:{}});
+  assert.equal(Object.hasOwn(f.calls.args, 'commonFields'), false);
   assert.equal(f.calls.args.draftModel.fields.options.default[0],'a');
   f.calls.args.descriptors[0].values.editable = false;
   assert.equal(f.descriptor.values.editable, true);
   assert.equal(f.form.value.opening, false);
+});
+
+for (const count of [1, 100]) test(`common fields from ${count} selected records use ordered descriptors and one read`, async () => {
+  const f = fixture(), {metadata} = f.context;
+  const fieldOrder = ['flag', 'quantity', 'blank', 'absent', 'partial', 'typed', 'object', 'list', 'extra', 'hidden', 'unread'];
+  const properties = Object.fromEntries(fieldOrder.map(name => [name, {}]));
+  properties.hidden = {writeOnly: true};
+  const {extra, ...other} = properties;
+  metadata.schemas = {note: {properties}, other: {properties: other}};
+  metadata.resourceModels.note = {schemaRef: 'note', fields: {unread: {read: '-'}, absent: {default: 'unused'}}};
+  metadata.resourceModels.other = {schemaRef: 'other', fields: {flag: {read: 'details.flag'}}};
+  metadata.resourceMappings.records = {selectors: ['kind'], cases: {note: {modelRef: 'note'}}, default: {modelRef: 'other'}, fieldOrder};
+  const resolve = prepareResourceMappings(metadata);
+  let lookups = 0;
+  f.context.resolveMappedResource = (ref, row) => {lookups++; return resolve(ref, row);};
+  f.operation.prepareSelection.commonFields = true;
+  const records = Array.from({length: count}, (_, i) => ({
+    id: i + 1, parent: 8, quantity: 0, blank: null,
+    ...(i % 2
+      ? {details: {flag: false}, typed: 0, object: {b: [null], a: 'a'}, list: [2,1]}
+      : {kind: 'note', flag: false, partial: null, typed: false, object: {a: 'a', b: [null]}, list: [1,2]}),
+  }));
+  f.selection.value.selection = records.map(({id}) => ({id}));
+  f.calls.read = () => ({data: records.slice().reverse()});
+  assert.equal((await f.open()).status, 'opened');
+  assert.deepEqual(f.events, ['read','prepare','seed','open']);
+  assert.equal(lookups, count);
+  assert.equal(f.calls.args.descriptors.length, count === 1 ? 1 : 2);
+  assert.deepEqual(f.calls.args.rowCases, records.map((_, index) => index % 2));
+  assert.deepEqual(f.calls.args.commonFields, [
+    {name:'flag', state:'value', value:false}, {name:'quantity', state:'value', value:0},
+    {name:'blank', state:'value', value:null}, {name:'absent', state:'absent'},
+    count === 1 ? {name:'partial', state:'value', value:null} : {name:'partial', state:'mixed'},
+    count === 1 ? {name:'typed', state:'value', value:false} : {name:'typed', state:'mixed'},
+    {name:'object', state:'value', value:{a:'a', b:[null]}},
+    ...(count === 1 ? [{name:'list', state:'value', value:[1,2]}, {name:'extra', state:'absent'}] : [{name:'list', state:'mixed'}]),
+  ]);
+  f.calls.args.commonFields.find(field => field.name === 'object').value.a = 'changed';
+  assert.equal(f.calls.args.rows[0].object.a, 'a');
+  assert.equal(records[0].object.a, 'a');
+});
+
+test('a common field projection needs an ordered mapping before reading', async () => {
+  const f = fixture();
+  f.operation.prepareSelection.commonFields = true;
+  f.context.metadata.resourceMappings.records.fieldOrder = [];
+  assert.equal((await f.open()).status, 'failed');
+  assert.deepEqual(f.events, []);
+});
+
+test('common fields treat JSON keys as data and traverse only canonical array indices', async () => {
+  const f = fixture();
+  f.operation.prepareSelection.commonFields = true;
+  const aliases = {size:'list.length', first:'list.0', padded:'list.00', char:'title.0', gap:'item..key', record:'item'};
+  f.context.metadata.resourceMappings.records.fieldOrder = Object.keys(aliases);
+  f.descriptor.schema.properties = Object.fromEntries(Object.keys(aliases).map(key => [key, {}]));
+  f.descriptor.model.fields = Object.fromEntries(Object.entries(aliases).map(([key, read]) => [key, {read}]));
+  for (const row of f.rows) Object.assign(row, {list:[4], title:'XYZ', item:{toString:'text', valueOf:23, key:8}});
+  assert.equal((await f.open()).status, 'opened');
+  assert.deepEqual(f.calls.args.commonFields, [
+    {name:'size', state:'absent'}, {name:'first', state:'value', value:4}, {name:'padded', state:'absent'},
+    {name:'char', state:'absent'}, {name:'gap', state:'absent'}, {name:'record', state:'value', value:{toString:'text', valueOf:23, key:8}},
+  ]);
 });
 
 test('invalid selection or missing parent fails before the read', async () => {

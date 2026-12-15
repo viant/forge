@@ -60,13 +60,13 @@ extension ForgeRuntime {
     }
 
     private func presentDialogSession(windowID: String, dialogID: String, parameters: [String: JSONValue], selectionMode: String?,
-                                      waiter: CheckedContinuation<[String: JSONValue]?, Never>? = nil) async -> UUID? {
+                                      waiter: CheckedContinuation<[String: JSONValue]?, Never>? = nil, multipleLookup: Bool = false) async -> UUID? {
         guard let metadata = await windowMetadata(id: windowID),
               metadata.dialogs.contains(where: { $0.id == dialogID }) else {
             waiter?.resume(returning:nil)
             return nil
         }
-        return await openDialog(windowID: windowID, dialogID: dialogID, parameters: parameters, selectionMode: selectionMode, waiter: waiter)
+        return await openDialog(windowID: windowID, dialogID: dialogID, parameters: parameters, selectionMode: selectionMode, waiter: waiter, multipleLookup: multipleLookup)
     }
 
     public func awaitDialogResult(
@@ -82,9 +82,16 @@ extension ForgeRuntime {
         parameters: [String: JSONValue] = [:],
         selectionMode: String? = nil
     ) async -> [String: JSONValue]? {
+        await openDialogAwaitResult(windowID: windowID, dialogID: dialogID, parameters: parameters,
+                                    selectionMode: selectionMode, multipleLookup: false)
+    }
+
+    func openDialogAwaitResult(windowID: String, dialogID: String, parameters: [String: JSONValue],
+                               selectionMode: String?, multipleLookup: Bool) async -> [String: JSONValue]? {
         await withCheckedContinuation { waiter in
             Task {
-                _ = await presentDialogSession(windowID:windowID, dialogID:dialogID, parameters:parameters, selectionMode:selectionMode, waiter:waiter)
+                _ = await presentDialogSession(windowID: windowID, dialogID: dialogID, parameters: parameters,
+                                               selectionMode: selectionMode, waiter: waiter, multipleLookup: multipleLookup)
             }
         }
     }

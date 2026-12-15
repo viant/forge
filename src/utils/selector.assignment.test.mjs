@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
-import {setSelector, assertSafeAssignmentPath} from './selector.js';
+import {setSelector, assertSafeAssignmentPath, resolveSelectorParts} from './selector.js';
 import {applyParameterCodec, resolveParameters} from '../hooks/parameters.js';
 import {hasResolvedDependencies} from '../components/dataSourceDependencies.js';
 
 const base={query:{offset:0},rows:[{name:'old'}]};
+assert.equal(resolveSelectorParts(base, ['rows', 'length'], true), 1);
+assert.equal(resolveSelectorParts(base, ['rows', '0', 'name', '0'], true), 'o');
+assert.equal(resolveSelectorParts(base, ['rows', 'length'], true, true), undefined);
+assert.equal(resolveSelectorParts(base, ['rows', '0', 'name', '0'], true, true), undefined);
+assert.equal(resolveSelectorParts(base, ['rows', '0', 'name'], true, true), 'old');
+assert.equal(resolveSelectorParts({length: 0}, ['length'], false, true), 0);
+assert.equal(resolveSelectorParts({}, ['toString'], false, true), undefined);
 const changed=setSelector(base,'query.request.limit',50);
 assert.deepEqual(changed.query,{offset:0,request:{limit:50}});
 assert.deepEqual(base.query,{offset:0},'normal nested assignment must preserve immutability');

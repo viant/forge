@@ -16,7 +16,7 @@ class SelectionOnlyLookupTest {
         val metadata = JsonUtil.json.decodeFromJsonElement(WindowMetadata.serializer(), normalizeWindowMetadataJson(
             JsonUtil.json.parseToJsonElement("""
                 {"namespace":"Inventory","view":{"content":{}},"authorizationSnapshot":{"principal":{"subject":"operator","roles":${if (denied) "[\"readonly\"]" else "[]"}}},
-                 "actions":{"code":"({select: ({context,record})=>{ const allowed=!context.authorization.principal.roles.includes('readonly'); context.signals.form.value={...context.signals.form.peek(), allowed}; if(allowed){const target=context.Context('details');target.handlers.dataSource.setInputParameters({Id:[record.id]});target.handlers.dataSource.fetchCollection();}return true;}, defaults: ({context,collection})=>{const draft=context.Context('draft');draft.signals.form.value={...draft.signals.form.peek(), unit:collection[0].unit};}})"},
+                 "actions":{"code":"({selectMany: args=>{const form=args.context.signals.form;form.value={...form.peek(),ids:args.records.map(row=>row.id),single:'record' in args||'value' in args,calls:(form.peek().calls||0)+1};args.context.handlers.dataSource.setCollection(args.records);}, select: ({context,record})=>{ const allowed=!context.authorization.principal.roles.includes('readonly'); context.signals.form.value={...context.signals.form.peek(), allowed}; if(allowed){const target=context.Context('details');target.handlers.dataSource.setInputParameters({Id:[record.id]});target.handlers.dataSource.fetchCollection();}return true;}, defaults: ({context,collection})=>{const draft=context.Context('draft');draft.signals.form.value={...draft.signals.form.peek(), unit:collection[0].unit};}})"},
                  "dataSource":{"draft":{"autoFetch":false},"choices":{"autoFetch":false},"details":{"autoFetch":false,"on":[{"event":"onSuccess","handler":"Inventory.defaults"}]}},
                  "dialogs":[{"id":"editor","dataSourceRef":"draft","fetchOnOpen":false,"content":{"dataSourceRef":"draft","fetchData":false,
                   "items":[{"id":"itemLookup","label":"Item","type":"lookup","scope":"noop","dataField":"label",
@@ -31,6 +31,8 @@ class SelectionOnlyLookupTest {
         val draft = window.context("draft")
         val choices = window.context("choices")
         val item = metadata.dialogIndex.getValue("editor").content!!.items.single()
+        val multi = item.copy(lookup = JsonObject(item.lookup!!.jsonObject + ("multiple" to JsonPrimitive(true))),
+            on = listOf(ExecutionDef(event = "onLookup", handler = "Inventory.selectMany")))
         val reads = CopyOnWriteArrayList<ForgeRuntime.DataSourceFetchRequest>()
 
         init {
@@ -132,6 +134,78 @@ class SelectionOnlyLookupTest {
                 lookup.await()
                 assertEquals(original, f.draft.form.peek(), mode)
                 assertTrue(f.reads.isEmpty(), mode)
+            }
+        }
+    }
+
+    @Test fun multiCommitSuppliesOnlyOrderedRowsWithoutOutputBindings() = runBlocking {
+        runFixture { f ->
+            val first = mapOf("id" to 9, "name" to "Nine")
+            val second = mapOf("id" to 2, "name" to "Two")
+            val original = mapOf("label" to "retained")
+            assertNull(selectionOnlyLookupCallback(f.multi.copy(scope = "form")))
+            assertNull(selectionOnlyLookupCallback(f.multi.copy(on = emptyList())))
+            assertNull(selectionOnlyLookupCallback(f.multi.copy(lookup = JsonObject(mapOf("multiple" to JsonPrimitive(true))))))
+            for (mode in listOf("selection", "array", "single")) {
+                f.draft.setForm(original)
+                setScopedItemValue(f.runtime, f.draft, f.multi, "label", "typed")
+                val lookup = async { runSelectionOnlyLookup(f.runtime, f.draft, f.multi) }
+                val picker = f.window.dialogSignal("picker").flow.first { it.open }
+                assertEquals("multi", picker.selectionMode)
+                f.choices.setSelection(SelectionState(selected = second, selection = listOf(first, second)))
+                if (mode == "selection") f.select().join()
+                else {
+                    val payload: Any = if (mode == "array") listOf(first, second)
+                        else mapOf("selection" to listOf(first), "selected" to second)
+                    f.runtime.execute(ExecutionDef(handler = "dialog.commit"), f.choices,
+                        mapOf("windowId" to f.id, "dialogId" to "picker", "payload" to payload))!!.join()
+                }
+                lookup.await()
+                val ids = if (mode == "single") listOf(9) else listOf(9, 2)
+                assertEquals(JsonUtil.anyToElement(original + mapOf("ids" to ids, "single" to false, "calls" to 1)),
+                    JsonUtil.anyToElement(f.draft.form.peek()), mode)
+                assertEquals(JsonUtil.anyToElement(ids), JsonUtil.anyToElement(f.draft.collection.peek().map { it["id"] }))
+                assertTrue(f.reads.isEmpty())
+            }
+        }
+    }
+
+    @Test fun multiIgnoresInvalidResultsAndStaleOwners() = runBlocking {
+        runFixture { f ->
+            val row = mapOf("id" to 9)
+            val selected = mapOf("selection" to listOf(row))
+            val malformed = listOf(null, row, listOf<Any>(), listOf(row, 2), listOf(emptyMap<String, Any>()),
+                mapOf("selected" to row), mapOf("selected" to row, "selection" to emptyList<Any>()),
+                selected + ("canceled" to true), selected + ("cancelled" to true))
+            f.commit(row)
+            for (payload in malformed) {
+                val lookup = async { runSelectionOnlyLookup(f.runtime, f.draft, f.multi) }
+                f.window.dialogSignal("picker").flow.first { it.open }
+                f.runtime.execute(ExecutionDef(handler = "dialog.commit"), f.choices,
+                    mapOf("windowId" to f.id, "dialogId" to "picker", "payload" to payload))!!.join()
+                lookup.await()
+                assertTrue(f.draft.form.peek().isEmpty())
+            }
+            for (mode in listOf("cancel", "draft", "input", "selection", "windowForm", "parent", "actor")) {
+                val owner = DialogPresentation(f.window.dialogSignal("editor"), f.window.dialogSignal("editor").peek())
+                val lookup = async { runSelectionOnlyLookup(f.runtime, f.draft, f.multi, owner::isCurrent) }
+                f.window.dialogSignal("picker").flow.first { it.open }
+                when (mode) {
+                    "cancel" -> f.runtime.closeDialogPublic(f.id, "picker")
+                    "draft" -> f.draft.setFormField("edited", true)
+                    "input" -> f.draft.setInputParameters(mapOf("id" to 12))
+                    "selection" -> f.draft.setSelection(SelectionState(selected = row))
+                    "windowForm" -> f.window.windowFormSignal().set(mapOf("scope" to 3))
+                    "parent" -> {
+                        f.runtime.closeDialogPublic(f.id, "editor")
+                        f.runtime.openDialog(f.id, "editor", emptyMap())
+                    }
+                    "actor" -> f.window.metadata.set(f.metadata.copy(authorizationSnapshot = emptyMap()))
+                }
+                if (mode != "cancel") f.select().join()
+                lookup.await()
+                assertFalse("calls" in f.draft.form.peek(), mode)
+                assertTrue(f.reads.isEmpty())
             }
         }
     }

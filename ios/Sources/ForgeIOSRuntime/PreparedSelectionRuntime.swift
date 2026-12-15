@@ -8,13 +8,15 @@ public struct SelectionPreparationDef: Codable, Sendable {
     public let identityField: String
     public let scopeFields: [String: String]?
     public let mappingRef: String?
+    public let commonFields: Bool?
     public let prepare: String
     public let pendingField: String?
     public let errorField: String?
 
     public init(
         dataSourceRef: String, idsParameter: String? = nil, parentParameter: String? = nil, identityField: String, scopeFields: [String: String]? = nil,
-        mappingRef: String? = nil, prepare: String, pendingField: String? = nil, errorField: String? = nil, reviewParameters: [String]? = nil
+        mappingRef: String? = nil, prepare: String, pendingField: String? = nil, errorField: String? = nil, reviewParameters: [String]? = nil,
+        commonFields: Bool? = nil
     ) {
         self.dataSourceRef = dataSourceRef
         self.idsParameter = idsParameter
@@ -23,6 +25,7 @@ public struct SelectionPreparationDef: Codable, Sendable {
         self.identityField = identityField
         self.scopeFields = scopeFields
         self.mappingRef = mappingRef
+        self.commonFields = commonFields
         self.prepare = prepare
         self.pendingField = pendingField
         self.errorField = errorField
@@ -121,7 +124,30 @@ private func encodedResource<T: Encodable>(_ value: T) throws -> JSONValue {
     try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
 }
 
-private func projectedCases(_ rows: [SelectionRecord], mappingRef: String?, draftRef: String?, metadata: WindowMetadata) throws
+private func commonSelectionFields(
+    _ order: [String], cases: [(ResourceModelDef, ResourceSchemaDef)], indices: [Int], rows: [SelectionRecord]
+) -> JSONValue {
+    .array(order.compactMap { name in
+        var paths: [[Substring]] = []
+        for (model, schema) in cases {
+            let binding = model.fields[name]
+            guard let property = schema.properties[name], !property.writeOnly, binding?.read != "-",
+                binding?.associationDelta?.mode != "explicit" else { return nil }
+            let path = binding?.read.flatMap { $0.isEmpty ? nil : $0 } ?? name
+            paths.append(path.split(separator: ".", omittingEmptySubsequences: false))
+        }
+        func read(_ index: Int) -> JSONValue? {
+            resourceResolveValue(.object(rows[index]), components: paths[indices[index]], strictIndices: true)
+        }
+        let first = read(0)
+        let mixed = rows.indices.dropFirst().contains { read($0) != first }
+        var field: SelectionRecord = ["name": .string(name), "state": .string(mixed ? "mixed" : first == nil ? "absent" : "value")]
+        if !mixed { field["value"] = first }
+        return .object(field)
+    })
+}
+
+private func projectedCases(_ rows: [SelectionRecord], spec: SelectionPreparationDef, draftRef: String?, metadata: WindowMetadata) throws
     -> SelectionRecord
 {
     let raw = metadata.runtimeAuthoring?.objectValue
@@ -132,7 +158,7 @@ private func projectedCases(_ rows: [SelectionRecord], mappingRef: String?, draf
     var result: SelectionRecord = [
         "mapping": .null, "descriptors": .array([]), "rowCases": .array([]), "draftModel": try draftRef.map(model) ?? .null,
     ]
-    guard let ref = mappingRef, !ref.isEmpty else { return result }
+    guard let ref = spec.mappingRef, !ref.isEmpty else { return result }
     guard let mapping = metadata.resourceMappings?[ref] else { throw SelectionPreparationError("Unknown resource mapping: " + ref) }
     let header = raw?["resourceMappings"]?.objectValue?[ref]?.objectValue
     result["mapping"] = .object([
@@ -141,10 +167,13 @@ private func projectedCases(_ rows: [SelectionRecord], mappingRef: String?, draf
     var seen: [String?: Int] = [:]
     var descriptors: [JSONValue] = []
     var rowCases: [JSONValue] = []
+    var indices: [Int] = []
+    var selected: [(ResourceModelDef, ResourceSchemaDef)] = []
     for row in rows {
         let (key, entry) = try ResourceModelRuntime.indexedMappedCase(ref, row: row, metadata: metadata)
         if let index = seen[key] {
             rowCases.append(.number(Double(index)))
+            if spec.commonFields == true { indices.append(index) }
             continue
         }
         guard let definition = metadata.resourceModels[entry.modelRef], let schema = metadata.schemas[definition.schemaRef] else {
@@ -153,6 +182,10 @@ private func projectedCases(_ rows: [SelectionRecord], mappingRef: String?, draf
         let schemaValue = try raw?["schemas"]?.objectValue?[definition.schemaRef] ?? encodedResource(schema)
         seen[key] = descriptors.count
         rowCases.append(.number(Double(descriptors.count)))
+        if spec.commonFields == true {
+            indices.append(descriptors.count)
+            selected.append((definition, schema))
+        }
         descriptors.append(
             .object([
                 "modelRef": .string(entry.modelRef), "model": try model(entry.modelRef), "schema": schemaValue,
@@ -161,6 +194,9 @@ private func projectedCases(_ rows: [SelectionRecord], mappingRef: String?, draf
     }
     result["descriptors"] = .array(descriptors)
     result["rowCases"] = .array(rowCases)
+    if spec.commonFields == true {
+        result["commonFields"] = commonSelectionFields(mapping.fieldOrder ?? [], cases: selected, indices: indices, rows: rows)
+    }
     return result
 }
 
@@ -305,6 +341,12 @@ extension ForgeRuntime {
                 selectionFence = fence
             }
             var parameters = first.parameters
+            if spec.commonFields == true {
+                guard !first.ids.isEmpty else { throw SelectionPreparationError("Select one or more distinct records.") }
+                guard let ref = spec.mappingRef, metadata.resourceMappings?[ref]?.fieldOrder?.isEmpty == false else {
+                    throw SelectionPreparationError("Common fields require a mapping with fieldOrder.")
+                }
+            }
             if spec.parentParameter == nil {
                 guard let name = spec.idsParameter, !name.isEmpty, parameters[name] == nil else {
                     throw SelectionPreparationError("The selected ID parameter is missing or already bound.")
@@ -352,7 +394,7 @@ extension ForgeRuntime {
                 ordered = try rowsInSelectionOrder(records, keys: first.keys, identity: spec.identityField, scope: scope)
             }
             guard let current = try await admission() else { throw SupersededSelection() }
-            var props = try projectedCases(ordered, mappingRef: spec.mappingRef, draftRef: destination.resourceModelRef, metadata: metadata)
+            var props = try projectedCases(ordered, spec: spec, draftRef: destination.resourceModelRef, metadata: metadata)
             props["rows"] = .array(ordered.map(JSONValue.object))
             props["parameters"] = .object(parameters)
             if let admittedDraftParameters { props["draftParameters"] = .object(admittedDraftParameters) }

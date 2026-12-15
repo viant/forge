@@ -3,7 +3,7 @@ import React from 'react';
 import SharedIcon from '../../components/Icon.jsx';
 import SearchableLookup from './SearchableLookup.jsx';
 import { InputGroup, Button } from '@blueprintjs/core';
-import { applyLookupSelection, openLookup, resolveLookupValue } from '../../utils/lookup.js';
+import { applyLookupSelection, multipleLookupCallback, openLookup, resolveLookupValue } from '../../utils/lookup.js';
 import { createLookupOpenHandler } from './TextLookupHandlers.js';
 
 export default function TextLookup(props) {
@@ -15,17 +15,36 @@ export default function TextLookup(props) {
 function DialogTextLookup(props) {
     const { value = '', readOnly, context, item, adapter, onChange, ...rest } = props;
 
+    const selectionOnly = Boolean(multipleLookupCallback(item));
+    const lifetime = React.useRef(null);
+    React.useLayoutEffect(() => {
+        if (!selectionOnly) return;
+        const owner = {controller: new AbortController(), pending: false};
+        lifetime.current = owner;
+        return () => { owner.controller.abort(); lifetime.current = null; };
+    }, [selectionOnly, context, item.id, item.lookup?.dialogId, readOnly, rest.disabled]);
     const latest = React.useRef(null);
     latest.current = { item, context, adapter, value };
 
-    const handleOpen = React.useMemo(() => createLookupOpenHandler(latest, openLookup), []);
+    const handleOpen = React.useMemo(() => createLookupOpenHandler(latest, async args => {
+        const owner = lifetime.current;
+        if (!owner) return openLookup(args);
+        // Hosts may provide their own chooser without the dialog busy guard.
+        if (owner.pending) return null;
+        owner.pending = true;
+        try {
+            return await openLookup({...args, signal: owner.controller.signal});
+        } finally {
+            owner.pending = false;
+        }
+    }), []);
 
     const requestTrigger = item?.lookup?.requestTrigger === 'change' ? 'change' : 'blur';
     const requestVersion = React.useRef(0);
     React.useEffect(() => () => { ++requestVersion.current; }, []);
     const resolve = async (raw,strict=false) => {
         const version = ++requestVersion.current;
-        if (readOnly) return;
+        if (selectionOnly || readOnly) return;
         if (!item?.lookup?.dataSource || !item?.lookup?.resolveInput) return;
         if (raw == null || String(raw).trim() === '') return;
         try {
@@ -47,7 +66,7 @@ function DialogTextLookup(props) {
 
     const hasAuthoredChange = item?.on?.some?.(entry => entry?.event === 'onChange');
     const edit = async (raw, strict = false) => {
-        if (readOnly || rest.disabled) return false;
+        if (selectionOnly || readOnly || rest.disabled) return false;
         const next = raw?.target?.value ?? raw;
         const version = ++requestVersion.current;
         try {
@@ -75,7 +94,7 @@ function DialogTextLookup(props) {
             intent={intent}
             className={[rest.className, 'forge-text-lookup'].filter(Boolean).join(' ')}
             value={value ?? ''}
-            readOnly={readOnly}
+            readOnly={readOnly || selectionOnly}
             onChange={edit}
             onBlur={event => {
                 rest?.onBlur?.(event);

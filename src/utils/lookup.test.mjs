@@ -301,3 +301,26 @@ console.log('\nLOOKUP UTILS TESTS PASSED');
  assert.deepEqual(result,{id:42});assert.equal(call.execution.args[0],resourceRef.uri);
  assert.deepEqual(call.execution.args[4].resourceRef,resourceRef);assert.equal(call.execution.args[4].providerIdentity,'source');assert.equal(call.execution.args[4].pickerDialogId,'originalDialog');
 }
+
+{
+  const {openLookup} = await import('./lookup.js');
+  const item = {type: 'lookup', scope: 'noop', lookup: {multiple: true, dialogId: 'pick'},
+    on: [{event: 'onLookup', handler: 'Example.selected'}]};
+  const rows = [{id: 2}, {id: 1}];
+  const failure = new Error('fixture callback failure');
+  const context = {
+    handlers: {lookup: {open: async request => {
+      assert.equal(request.lookup.multiple, true);
+      return {selection: rows, selected: rows[1]};
+    }}},
+    lookupHandler: () => ({records}) => { assert.deepEqual(records, rows); throw failure; },
+  };
+  await assert.rejects(openLookup({item, context, strict: true}), err => err === failure);
+  const aborted = new AbortController();
+  const pending = openLookup({item, context, signal: aborted.signal});
+  aborted.abort();
+  assert.equal(await pending, null);
+  for (const legacy of [{...item, scope: 'form'}, {...item, on: []}]) {
+    assert.deepEqual(await requestLookupSelection({item: legacy, context}), rows[1]);
+  }
+}

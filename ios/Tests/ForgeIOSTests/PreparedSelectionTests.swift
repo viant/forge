@@ -12,7 +12,8 @@ final class PreparedSelectionTests: XCTestCase {
     typealias Row = [String: JSONValue]
     let script = #"""
         ({
-            draft: ({context, rows, parameters, invocationId, mapping, descriptors, rowCases, draftModel}) => {
+            draft: ({context, rows, parameters, invocationId, mapping, descriptors, rowCases, draftModel, commonFields}) => {
+                if (commonFields !== undefined) throw Error('Unexpected common field projection');
                 if (context.Context || context.handlers || context.signals.collection || context.metadata.resourceModels) throw Error('Leaked non-source context');
                 if (context.signals.form.peek().unrelated || context.authorization.principal.subject !== 'editor') throw Error('Wrong source state');
                 if (!invocationId || parameters.owner !== '0007' || mapping.fieldOrder.join(',') !== 'caption' || Object.hasOwn(mapping,'cases'))
@@ -23,6 +24,7 @@ final class PreparedSelectionTests: XCTestCase {
                     throw Error('Expected only selected descriptors');
                 return {labels:rows.map(row=>row.caption), kinds:rowCases, selected:parameters.Ids, seed:draftModel.fields.seed.default};
             },
+            common: ({commonFields, rowCases}) => ({commonFields, rowCases}),
             effect: ({context})=>{context.signals.windowForm.value={unexpected:true};return {};},
             invalid:()=>[],
             simple:({rows})=>({count:rows.length})
@@ -32,20 +34,31 @@ final class PreparedSelectionTests: XCTestCase {
         ForgeRuntime, String, EditableCollectionSpec, EditableCollectionOperationSpec
     ) {
         let source: [String: Any] = httpPath.map { ["service": ["uri": $0, "method": "POST"], "selectors": ["data": "rows"]] } ?? [:]
+        let projection = handler == "common"
+        let fields = ["caption", "flag", "quantity", "blank", "absent", "partial", "typed", "object", "list", "extra", "hidden", "unread",
+                      "size", "first", "padded", "char", "gap"]
+        let aliases = ["size": ["read": "list.length"], "first": ["read": "list.0"], "padded": ["read": "list.00"],
+                       "char": ["read": "caption.0"], "gap": ["read": "object..a"]]
+        let properties: [String: Any] = Dictionary(uniqueKeysWithValues: fields.map { ($0, $0 == "hidden" ? ["writeOnly": true] : [:]) })
         let json: [String: Any] = [
             "namespace": "Catalog", "actions": ["code": script], "dialogs": [["id": "editor", "dataSourceRef": "draft"]],
             "dataSource": ["list": ["selectionMode": "multi"], "reader": source, "draft": ["resourceModelRef": "editor"]],
-            "resourceModels": ["note": ["schemaRef": "note"], "editor": ["schemaRef": "draft", "fields": ["seed": ["default": "initial"]]]],
+            "resourceModels": [
+                "note": ["schemaRef": "note", "fields": aliases.merging(["unread": ["read": "-"]]) { _, value in value }],
+                "other": ["schemaRef": "other", "fields": aliases.merging(["flag": ["read": "details.flag"]]) { _, value in value }],
+                "editor": ["schemaRef": "draft", "fields": ["seed": ["default": "initial"]]],
+            ],
             "schemas": [
-                "note": ["type": "object", "properties": ["caption": ["type": "string"]]],
+                "note": ["type": "object", "properties": properties],
+                "other": ["type": "object", "properties": properties.filter { $0.key != "extra" }],
                 "draft": ["type": "object", "properties": ["seed": ["type": "string"]]],
             ],
             "resourceMappings": [
                 "noteTypes": [
                     "uploads": ["text": ["accept": [".txt"], "upload": NSNull()]],
-                    "selectors": ["primary.kind", "kind"], "fieldOrder": ["caption"],
+                    "selectors": ["primary.kind", "kind"], "fieldOrder": projection ? fields : ["caption"],
                     "cases": ["known": ["modelRef": "note", "values": ["format": "normal"]]],
-                    "default": ["modelRef": "note", "values": ["format": "other"]],
+                    "default": ["modelRef": projection ? "other" : "note", "values": ["format": "other"]],
                 ]
             ],
             "authorizationSnapshot": ["principal": ["subject": "editor", "roles": ["write"]]],
@@ -63,7 +76,7 @@ final class PreparedSelectionTests: XCTestCase {
             "parameters": [["name": "owner", "in": "windowForm", "location": "owner"]],
             "prepareSelection": [
                 "dataSourceRef": "reader", "idsParameter": "Ids", "identityField": "id", "scopeFields": ["parent.id": "owner"],
-                "mappingRef": "noteTypes",
+                "mappingRef": "noteTypes", "commonFields": projection,
                 "pendingField": "opening", "errorField": "problem", "prepare": "Catalog." + handler,
             ],
         ]
@@ -354,6 +367,41 @@ final class PreparedSelectionTests: XCTestCase {
         let opened = await runtime.dialogState(windowID: id, dialogID: "editor")
         XCTAssertTrue(opened.open)
     }
+    func testCommonFieldsUseOnlySelectedReadAliasesAndPreservePresence() async throws {
+        let (runtime, id, spec, op) = try await fixture(handler: "common")
+        let journal = PreparedReadLog()
+        await runtime.registerDataSourceLoader { request in
+            await journal.add(request)
+            return .init(rows: self.sample().map { row in
+                var result = row
+                let other = row["kind"] == .string("alternative")
+                if other { result["details"] = .object(["flag": .bool(false)]) }
+                else { result["flag"] = .bool(false); result["partial"] = .null }
+                result["quantity"] = .number(0)
+                result["blank"] = .null
+                result["typed"] = other ? .number(0) : .bool(false)
+                result["object"] = .object(["a": .string("a"), "b": .array([.null]), "toString": .string("text"), "valueOf": .number(23)])
+                result["list"] = .array(other ? [.number(2), .number(1)] : [.number(1), .number(2)])
+                return result
+            })
+        }
+        let result = await runtime.prepareEditableSelection(windowID: id, sourceDataSourceRef: "list", collection: spec, operation: op)
+        XCTAssertEqual(result.status, "opened", result.error ?? "")
+        let calls = await journal.calls
+        XCTAssertEqual(calls.map(\.dataSourceRef), ["reader"])
+        let form = await runtime.dataSourceForm(windowID: id, dataSourceRef: "draft")
+        XCTAssertEqual(form["rowCases"], .array([.number(0), .number(1), .number(0)]))
+        let expected = try JSONDecoder().decode(JSONValue.self, from: Data("""
+            [{"name":"caption","state":"mixed"},{"name":"flag","state":"value","value":false},
+             {"name":"quantity","state":"value","value":0},{"name":"blank","state":"value","value":null},
+             {"name":"absent","state":"absent"},{"name":"partial","state":"mixed"},{"name":"typed","state":"mixed"},
+             {"name":"object","state":"value","value":{"b":[null],"a":"a","toString":"text","valueOf":23}},{"name":"list","state":"mixed"},
+             {"name":"size","state":"absent"},{"name":"first","state":"mixed"},{"name":"padded","state":"absent"},
+             {"name":"char","state":"absent"},{"name":"gap","state":"absent"}]
+            """.utf8))
+        XCTAssertEqual(form["commonFields"], expected)
+    }
+
     func testInvalidResponseOrPreparationFailureNeverSeedsOrOpens() async throws {
         for fault in ["missing", "duplicate", "extra", "scope", "effect", "invalid", "failure"] {
             let (runtime, id, spec, op) = try await fixture(handler: ["effect", "invalid"].contains(fault) ? fault : "draft")

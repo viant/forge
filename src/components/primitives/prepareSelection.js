@@ -3,7 +3,7 @@ import {loadedParentRows} from '../../runtime/parentPreparation.js';
 import {fetchSelectedRecords, orderedSelectedRecords, selectedRecordKeys, selectedRecordScope} from '../../runtime/selectedRecordRead.js';
 import {findDialogSignal, findMetadataSignal, protectedWindowEpoch} from '../../core/store/signals.js';
 import {resolveParameters} from '../../hooks/parameters.js';
-import {resolveSelector} from '../../utils/selector.js';
+import {resolveSelector, resolveSelectorParts} from '../../utils/selector.js';
 import {formatDataSourceError} from '../../utils/dataSourceError.js';
 import {snapshotResourceValue} from './resourceModel.js';
 import {pendingValidationContext, draftHookContext} from './commandExecutor.js';
@@ -23,6 +23,45 @@ export function prepareDialogSources(metadata) {
     draftSources.set(metadata, sources);
   }
   return sources;
+}
+
+// JSON object keys such as valueOf and toString are data, never methods.
+function sameSelectionValue(left, right) {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+  if (Array.isArray(left)) {
+    return Array.isArray(right) && left.length === right.length && left.every((v, i) => sameSelectionValue(v, right[i]));
+  }
+  if (Array.isArray(right)) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length &&
+    keys.every(key => Object.hasOwn(right, key) && sameSelectionValue(left[key], right[key]));
+}
+
+// Resolve each read alias once per selected case. Absence and explicit null
+// remain distinct even if the resource model declares a default.
+function commonSelectionFields(order, descriptors, rowCases, rows) {
+  const fields = [];
+  nextField: for (const name of order) {
+    const paths = [];
+    for (const {schema, model} of descriptors) {
+      const binding = model.fields?.[name];
+      if (!Object.hasOwn(schema.properties || {}, name) || schema.properties[name].writeOnly ||
+          binding?.read === '-' || binding?.associationDelta?.mode === 'explicit') continue nextField;
+      paths.push((binding?.read || name).split('.'));
+    }
+    const read = index => resolveSelectorParts(rows[index], paths[rowCases[index]], true, true);
+    const value = read(0);
+    for (let i = 1; i < rows.length; i++) {
+      if (!sameSelectionValue(value, read(i))) {
+        fields.push({name, state: 'mixed'});
+        continue nextField;
+      }
+    }
+    // Editing a projected object must leave the row baseline untouched.
+    fields.push(value === undefined ? {name, state: 'absent'} : {name, state: 'value', value: snapshotResourceValue(value)});
+  }
+  return fields;
 }
 
 function projectCases(context, name, rows) {
@@ -105,6 +144,9 @@ export async function openPreparedSelection(context, operation, eligible) {
   let attempted = false;
   let pendingPublished = false;
   try {
+    if (spec.commonFields === true && !context.metadata.resourceMappings?.[spec.mappingRef]?.fieldOrder?.length) {
+      throw new Error('Common fields require a mapping with fieldOrder.');
+    }
     if (bindsDraft) {
       if (destination === spec.dataSourceRef) throw new Error('The prepared draft and reader must be distinct.');
       for (const binding of operation.parameters) {
@@ -180,11 +222,14 @@ export async function openPreparedSelection(context, operation, eligible) {
       if (!rows) return {accepted: true, status: 'superseded'};
     }
     const modelRef = context.metadata.dataSource[destination].resourceModelRef;
-    const projected = {
+    const projected = snapshotResourceValue({
       ...bound, rows, parameters: input, invocationId, ...projectCases(context, spec.mappingRef, rows),
       draftModel: modelRef ? context.metadata.resourceModels?.[modelRef] : null,
-    };
-    const values = prepare({context: draftHookContext(context), ...snapshotResourceValue(projected)});
+    });
+    if (spec.commonFields === true) {
+      projected.commonFields = commonSelectionFields(projected.mapping.fieldOrder, projected.descriptors, projected.rowCases, projected.rows);
+    }
+    const values = prepare({context: draftHookContext(context), ...projected});
     if (!values || typeof values !== 'object' || Array.isArray(values) || typeof values.then === 'function') {
       throw new Error('Selection preparation must synchronously return a draft record.');
     }

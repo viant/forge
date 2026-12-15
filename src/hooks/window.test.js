@@ -424,3 +424,72 @@ console.log('openWindow ✓ carries same-namespace current delivered owner witho
   }finally{clearWindowContext(id);activeWindows.value=previous;}
 }
 console.log('openDialog ✓ excludes runtime context while preserving inputs and stale-operation checks');
+
+// Independent inline fixture: one list supplies both the legacy scalar picker
+// and a selection-only control that stages rows until its parent is saved.
+{
+  const {openLookup} = await import('../utils/lookup.js');
+  const id = 'multi-lookup-owner';
+  const window = useWindowHandlers(id);
+  const chooser = useDialogHandlers(id, 'choices');
+  const parent = useDialogHandlers(id, 'editor');
+  const calls = [];
+  const rows = [{id: 2, enabled: false}, {id: 1, amount: 0}];
+  const picker = {handlers: {dataSource: {getSelection: () => ({selected: rows[1], selection: rows})}}};
+  const item = {
+    id: 'pick', type: 'lookup', scope: 'noop', lookup: {dialogId: 'choices', multiple: true},
+    on: [{event: 'onLookup', handler: 'Chooser.accept'}],
+  };
+  let form = {id: 4}, input = {parameters: {scope: 9}}, selection = [], windowForm = {};
+  const context = {
+    identity: {windowId: id, dataSourceRef: 'draft'},
+    authorization: {principal: {subject: 'first'}},
+    signals: {form: {peek: () => form}, input: {peek: () => input},
+      selection: {peek: () => selection}, windowForm: {peek: () => windowForm}},
+    handlers: {window, dialog: parent, dataSource: {setFormData() { assert.fail('unexpected form write'); }}},
+    lookupHandler: name => {assert.equal(name, 'Chooser.accept'); return args => calls.push(args.records);},
+    Context() { return this; },
+  };
+  setWindowContext(id, context);
+  const open = () => openLookup({item, context, adapter: {set() { assert.fail('unexpected adapter write'); }}});
+  const edit = () => window.openDialog({execution: {args: ['editor']}, context});
+  edit();
+  const pending = open();
+  assert.equal(chooser.callerProps().multiple, true);
+  assert.equal(await open(), null, 'a busy presentation does not own the existing selection');
+  chooser.commit({context: picker});
+  assert.deepEqual(await pending, {records: rows});
+  assert.deepEqual(calls, [rows]);
+  const single = open();
+  chooser.commit({payload: {selected: rows[1], selection: [rows[0]]}});
+  assert.deepEqual(await single, {records: [rows[0]]});
+  assert.equal(calls.length, 2);
+
+  for (const payload of [null, {}, [], new Array(1), {selection: []}, {selected: rows[0]}, {selection: [rows[0], null]},
+      {selection: [{}]}, {selection: [rows[0]], canceled: true}]) {
+    const next = open();
+    chooser.commit({context: picker, payload});
+    assert.equal(await next, null);
+  }
+  for (const replace of [
+    () => { form = {id: 5}; },
+    () => { selection = rows; },
+    () => { windowForm = {account: 2}; },
+    () => { input = {parameters: {scope: 10}}; },
+    () => { input = {...input, filter: {id: 9}}; },
+    () => { context.authorization = {principal: {subject: 'second'}}; },
+    () => { parent.close(); edit(); },
+    () => { getMetadataSignal(id).value = {revision: 'replacement'}; },
+  ]) {
+    const next = open();
+    replace();
+    chooser.commit({context: picker});
+    assert.equal(await next, null);
+  }
+  const cancelled = open();
+  chooser.close();
+  assert.equal(await cancelled, null);
+  assert.equal(calls.length, 2);
+  parent.close();
+  clearWindowContext(id);
+}

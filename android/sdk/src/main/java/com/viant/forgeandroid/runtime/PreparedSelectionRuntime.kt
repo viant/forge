@@ -163,6 +163,9 @@ internal class PreparedSelectionRuntime {
             val draftRef = destination.content?.dataSourceRef ?: destination.dataSourceRef ?: error("The selection dialog requires a draft datasource.")
             val definition = metadata.dataSources[draftRef] ?: error("Selection draft is unavailable: $draftRef")
             require(prepare.mappingRef == null || prepare.mappingRef in metadata.resourceMappings) { "The selection mapping is unavailable." }
+            if (prepare.commonFields) require(!metadata.resourceMappings[prepare.mappingRef]?.fieldOrder.isNullOrEmpty()) {
+                "Common fields require a mapping with fieldOrder."
+            }
             val names = operation.parameters.mapNotNull { it.name }
             require((parent == null) != (prepare.idsParameter == null)) { "Declare exactly one parent or selection ID parameter." }
             if (parent != null) require(parent.isNotBlank() && operation.parameters.count {
@@ -260,7 +263,7 @@ internal class PreparedSelectionRuntime {
             if (!eligible()) return Result.success(false)
             val ordered = orderedSelection(fresh, keys, prepare.identityField, scopes)
             require(eligible(ordered)) { "The refreshed records are not eligible for this operation." }
-            val props = selectionProps(metadata, prepare.mappingRef, ordered, request, invocation, definition.resourceModelRef, draftParameters)
+            val props = selectionProps(metadata, prepare, ordered, request, invocation, definition.resourceModelRef, draftParameters)
             val code = metadata.actions?.code?.takeIf(String::isNotBlank) ?: error("Selection preparation handler is unavailable.")
             val projection = UIActionProjection.invoke(code, prepare.prepare, metadata.actionNamespace(prepare.prepare), source.dataSourceRef,
                 runtime.actionSnapshots(mapOf(source.dataSourceRef to source), includeCollection = false),
@@ -332,8 +335,32 @@ private fun orderedSelection(rows: List<Map<String, Any?>>, keys: List<String>, 
     return keys.map { byId[it] ?: error("The reader did not confirm every selected record.") }
 }
 
-private fun selectionProps(metadata: WindowMetadata, mappingRef: String?, rows: List<Map<String, Any?>>,
+private fun commonSelectionFields(order: List<String>, cases: List<Pair<ResourceModelDef, ResourceSchemaDef>>,
+    indices: List<Int>, rows: JsonArray): JsonArray = buildJsonArray {
+    nextField@ for (name in order) {
+        val paths = ArrayList<List<String>>(cases.size)
+        for ((model, schema) in cases) {
+            val binding = model.fields[name]
+            if (schema.properties[name]?.writeOnly != false || binding?.read == "-" ||
+                binding?.associationDelta?.mode == "explicit") continue@nextField
+            paths.add((binding?.read?.takeIf { it.isNotEmpty() } ?: name).split('.'))
+        }
+        fun read(index: Int) = SelectorUtil.resolveParts(rows[index], paths[indices[index]],
+            SelectorUtil.Missing, strictArrayIndex = true) as? JsonElement
+        val first = read(0)
+        val mixed = (1 until rows.size).any { !sameMutationValue(first, read(it)) }
+        addJsonObject {
+            put("name", name)
+            put("state", if (mixed) "mixed" else if (first == null) "absent" else "value")
+            if (!mixed && first != null) put("value", first)
+        }
+    }
+}
+
+private fun selectionProps(metadata: WindowMetadata, prepare: PreparedSelectionDef, rows: List<Map<String, Any?>>,
     parameters: Map<String, Any?>, invocationId: String, draftModelRef: String?, draftParameters: JsonObject?): JsonObject {
+    val mappingRef = prepare.mappingRef
+    val models = if (prepare.commonFields) mutableListOf<Pair<ResourceModelDef, ResourceSchemaDef>>() else null
     val descriptors = mutableListOf<JsonObject>()
     val indexes = HashMap<ResourceMappingCase, Int>()
     val cases = mutableListOf<Int>()
@@ -343,6 +370,7 @@ private fun selectionProps(metadata: WindowMetadata, mappingRef: String?, rows: 
         cases += indexes.getOrPut(selected) {
             val model = metadata.resourceModels.getValue(selected.modelRef)
             val schema = metadata.schemas.getValue(model.schemaRef)
+            models?.add(model to schema)
             descriptors += buildJsonObject {
                 put("modelRef", selected.modelRef); put("model", JsonUtil.json.encodeToJsonElement(ResourceModelDef.serializer(), model))
                 put("schema", JsonUtil.json.encodeToJsonElement(ResourceSchemaDef.serializer(), schema)); put("values", JsonObject(selected.values))
@@ -352,7 +380,9 @@ private fun selectionProps(metadata: WindowMetadata, mappingRef: String?, rows: 
     }
     return buildJsonObject {
         draftParameters?.let { put("draftParameters", it) }
-        put("rows", JsonUtil.anyToElement(rows)); put("parameters", JsonUtil.anyToElement(parameters)); put("invocationId", invocationId)
+        val records = JsonUtil.anyToElement(rows).jsonArray
+        put("rows", records); put("parameters", JsonUtil.anyToElement(parameters)); put("invocationId", invocationId)
+        if (models != null) put("commonFields", commonSelectionFields(checkNotNull(mapping).fieldOrder, models, cases, records))
         put("mapping", mapping?.let { buildJsonObject {
             put("fieldOrder", JsonUtil.anyToElement(it.fieldOrder))
             put("uploads", JsonObject(it.uploads.mapValues { (_, upload) -> JsonUtil.json.encodeToJsonElement(ResourceMappingUploadDef.serializer(), upload) }))

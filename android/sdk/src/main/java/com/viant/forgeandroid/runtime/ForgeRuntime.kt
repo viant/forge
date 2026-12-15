@@ -819,37 +819,56 @@ class ForgeRuntime(
         }
     }
 
+    @Synchronized
+    internal fun ownsMultiLookup(dialogKey: String) =
+        pendingDialogResults[dialogKey]?.owned == true && signals.dialog(dialogKey).peek().selectionMode == "multi"
+
     internal suspend fun openSelectionOnlyLookup(context: DataSourceContext, item: ItemDef, dialogId: String,
-        parameters: List<ParameterDef>, callback: ExecutionDef, presentationCurrent: () -> Boolean) {
+        parameters: List<ParameterDef>, callback: ExecutionDef, presentationCurrent: () -> Boolean, multiple: Boolean) {
         val window = context.window
         val metadata = window.metadata.peek() ?: return
         val dialog = metadata.dialogIndex[dialogId] ?: return
         val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+        val draft = if (multiple) context.form.peek() else null
+        val input = if (multiple) context.input.peek() else null
+        val parent = if (multiple) window.peekWindowForm() else null
+        val selected = if (multiple) context.selection.peek() else null
         fun current() = job?.isActive != false && presentationCurrent() &&
-            window.signals.ownsMetadata(window.windowId, window.metadata) && window.metadata.peek() === metadata
+            window.signals.ownsMetadata(window.windowId, window.metadata) && window.metadata.peek() === metadata &&
+            (!multiple || (context.form.peek() === draft && context.input.peek() === input &&
+                context.selection.peek() === selected && window.peekWindowForm() === parent))
 
         val bindings = parameterResolver.resolve(parameters, context)
         val destination = dialog.content?.dataSourceRef ?: dialog.dataSourceRef ?: context.dataSourceRef
         val inputs = mutationTargetParameters(bindings.inbound[destination] ?: bindings.inbound[""] ?: emptyMap())
-        openDialogAwaitResult(window, dialogId, inputs, ::current) { payload, stillCurrent ->
-            val record = when {
-                "selected" in payload || "selection" in payload -> {
-                    val rows = payload["selection"] as? List<*>
-                    if ((rows?.size ?: 0) > 1) null
-                    else JsonUtil.asStringMap(payload["selected"] ?: rows?.singleOrNull()).takeIf { it.isNotEmpty() }
+        val mode = if (multiple) "multi" else "single"
+        openDialogAwaitResult(window, dialogId, inputs, ::current, mode) { payload, stillCurrent ->
+            val args = if (multiple) {
+                val rows = payload["selection"] as? List<*> ?: return@openDialogAwaitResult
+                if (rows.isEmpty() || rows.any { it !is Map<*, *> || it.isEmpty() }) return@openDialogAwaitResult
+                if (payload["cancelled"] == true || payload["canceled"] == true) return@openDialogAwaitResult
+                mapOf("item" to item, "records" to rows)
+            } else {
+                val record = when {
+                    "selected" in payload || "selection" in payload -> {
+                        val rows = payload["selection"] as? List<*>
+                        if ((rows?.size ?: 0) > 1) null
+                        else JsonUtil.asStringMap(payload["selected"] ?: rows?.singleOrNull()).takeIf { it.isNotEmpty() }
+                    }
+                    else -> payload.takeIf { it.isNotEmpty() }
+                } ?: return@openDialogAwaitResult
+                if (!stillCurrent()) return@openDialogAwaitResult
+                val presentOutputs = bindings.outbound.filter { parameter ->
+                    val path = parameter.location ?: parameter.name ?: return@filter false
+                    SelectorUtil.resolveParts(record, path.split('.'), SelectorUtil.Missing) !== SelectorUtil.Missing
                 }
-                else -> payload.takeIf { it.isNotEmpty() }
-            } ?: return@openDialogAwaitResult
-            if (!stillCurrent()) return@openDialogAwaitResult
-            val presentOutputs = bindings.outbound.filter { parameter ->
-                val path = parameter.location ?: parameter.name ?: return@filter false
-                SelectorUtil.resolveParts(record, path.split('.'), SelectorUtil.Missing) !== SelectorUtil.Missing
+                execEngine.outboundApply(presentOutputs, record, context)
+                val value = SelectorUtil.resolve(context.form.peek(), item.dataField ?: item.id)
+                mapOf("item" to item, "record" to record, "value" to value)
             }
-            execEngine.outboundApply(presentOutputs, record, context)
             if (!stillCurrent()) return@openDialogAwaitResult
-            val value = SelectorUtil.resolve(context.form.peek(), item.dataField ?: item.id)
             try {
-                execEngine.evaluate(callback, context, mapOf("item" to item, "record" to record, "value" to value),
+                execEngine.evaluate(callback, context, args,
                     applyEffects = true, current = stillCurrent, required = true)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -1053,7 +1072,15 @@ class ExecutionEngine(
             val dialogId = (args.args["dialogId"] as? String) ?: args.execution.args.getOrNull(0) ?: return@handler null
             val windowId = (args.args["windowId"] as? String) ?: args.context?.window?.windowId ?: return@handler null
             val dialogKey = "${windowId}Dialog$dialogId"
-            val payload = JsonUtil.asStringMap(args.args["payload"]).takeIf { it.isNotEmpty() } ?: run {
+            // Explicit empty or malformed multi results must not fall back to a previous selection.
+            val supplied = args.args["payload"]
+            val payload = if (runtime.ownsMultiLookup(dialogKey)) {
+                when {
+                    "payload" !in args.args -> mapOf("selection" to args.context?.peekSelection()?.selection)
+                    supplied is List<*> -> mapOf("selection" to supplied)
+                    else -> JsonUtil.asStringMap(supplied)
+                }
+            } else JsonUtil.asStringMap(supplied).takeIf { it.isNotEmpty() } ?: run {
                 val selection = args.context?.peekSelection()
                 when {
                     selection == null -> emptyMap()

@@ -32,7 +32,8 @@ class PreparedSelectionRuntimeTest {
     private val spec = EditableCollectionSpec(operations = listOf(operation, parentOperation))
     private val module = """({
         normalize: row=>row.id,
-        prepare:({context,rows,parameters,invocationId,mapping,descriptors,rowCases,draftModel})=>{
+        prepare:({context,rows,parameters,invocationId,mapping,descriptors,rowCases,draftModel,commonFields})=>{
+            if(commonFields!==undefined) throw Error('Unexpected common fields');
             if(!invocationId || parameters.Ids.join(',')!=='0002,1' || parameters.Parent[0]!==7) throw Error('Bad inputs');
             if(mapping.fieldOrder[0]!=='size'||mapping.cases||descriptors.length!==1 ||
                descriptors[0].modelRef!=='record'||descriptors[0].schema.type!=='object'||descriptors[0].values.flag!==true||
@@ -40,6 +41,7 @@ class PreparedSelectionRuntimeTest {
             if(context.Context('unused')||context.handlers.dataSource.getCollection().length)throw Error('Unneeded reader state');
             return {ids:rows.map(context.lookupHandler('Nested.normalize')),invocation:invocationId,version:rows[0].version};
         },
+        common:({commonFields,rowCases})=>({commonFields,rowCases}),
         scoped:({parameters,draftParameters})=>{
           if(Object.keys(parameters).sort().join(',')!=='Max,Parent'||parameters.Max!==5||parameters.Parent!=='007')throw Error('Reader bindings changed.');
           return {local:draftParameters};
@@ -121,6 +123,40 @@ class PreparedSelectionRuntimeTest {
         assertFalse(reader.control.peek().resolved)
         assertFalse("unused" in runtime.registeredWindowDataSources(window.windowId))
         assertEquals(false,window.peekWindowForm()["opening"])
+    } }
+
+    @Test fun commonFieldsUseSelectedReadAliasesAndPreservePresence() = runBlocking { fixture {
+        val aliases = mapOf("size" to "list.length", "first" to "list.0", "padded" to "list.00", "char" to "object.a.0",
+            "gap" to "object..a").mapValues { ResourceFieldBindingDef(read = it.value) }
+        val fields = listOf("flag", "quantity", "blank", "absent", "partial", "typed", "object", "list", "extra", "hidden", "unread") + aliases.keys
+        val properties = fields.associateWith { ResourceFieldSchemaDef(writeOnly = it == "hidden") }
+        val meta = window.metadata.peek()!!
+        val mapping = meta.resourceMappings.getValue("types").copy(fieldOrder = fields, default = ResourceMappingCase("other"))
+        window.metadata.set(meta.copy(
+            schemas = mapOf("record" to ResourceSchemaDef(properties = properties), "other" to ResourceSchemaDef(properties = properties - "extra")),
+            resourceModels = mapOf(
+                "record" to ResourceModelDef("record", fields = aliases + ("unread" to ResourceFieldBindingDef(read = "-"))),
+                "other" to ResourceModelDef("other", fields = aliases + ("flag" to ResourceFieldBindingDef(read = "details.flag")))),
+            resourceMappings = mapOf("types" to mapping)))
+        val op = operation.copy(prepareSelection = operation.prepareSelection!!.copy(commonFields = true, prepare = "Inventory.common"))
+        loader { listOf(
+            records.first() + mapOf("kind" to "other", "details" to mapOf("flag" to false), "quantity" to 0.0, "blank" to null,
+                "typed" to 0, "object" to mapOf("b" to listOf(null), "a" to "a", "toString" to "text", "valueOf" to 23), "list" to listOf(2, 1)),
+            records.last() + mapOf("flag" to false, "quantity" to 0, "blank" to null, "partial" to null,
+                "typed" to false, "object" to mapOf("a" to "a", "b" to listOf(null), "toString" to "text", "valueOf" to 23), "list" to listOf(1, 2))
+        ) }
+        assertTrue(activate(op).getOrThrow())
+        assertEquals(1, calls.size)
+        assertEquals(listOf(0L, 1L), draft.form.peek()["rowCases"])
+        val expected = JsonUtil.json.parseToJsonElement("""
+            [{"name":"flag","state":"value","value":false},{"name":"quantity","state":"value","value":0},
+             {"name":"blank","state":"value","value":null},{"name":"absent","state":"absent"},
+             {"name":"partial","state":"mixed"},{"name":"typed","state":"mixed"},
+             {"name":"object","state":"value","value":{"b":[null],"a":"a","toString":"text","valueOf":23}},{"name":"list","state":"mixed"},
+             {"name":"size","state":"absent"},{"name":"first","state":"mixed"},{"name":"padded","state":"absent"},
+             {"name":"char","state":"absent"},{"name":"gap","state":"absent"}]
+        """)
+        assertEquals(expected, JsonUtil.anyToElement(draft.form.peek()["commonFields"]))
     } }
 
     @Test fun preparedSelectionPassesPrivateReviewArgumentsAndFencesOrderedIDs() = runBlocking { fixture {
