@@ -64,6 +64,12 @@ it('searches the loaded visible columns and provides all matching rows to an act
   expect(context.signals.form.peek().captured).toEqual([101, 202]);
   await settle(() => updateQuickSearch(context, 'Search', '202'));
   expect(visibleNames()).toEqual(['Other']);
+  const clear = host.querySelector('button[aria-label="Clear search"]');
+  expect(clear?.querySelector('.lucide-x')).not.toBeNull();
+  await settle(() => clear.click());
+  expect(visibleNames()).toEqual(['Red and blue']);
+  expect(host.querySelector('button[aria-label="Clear search"]')).toBeNull();
+  expect(document.activeElement).toBe(host.querySelector('input[placeholder="Search rows"]'));
   expect(transport).toHaveBeenCalledTimes(1);
  } finally {
   await settle(() => root.unmount());

@@ -347,20 +347,23 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
     const clientPagination = pagingEnabled
         && String(dataSource?.paginationMode || '').toLowerCase() === 'client'
         && pagingSize > 0;
-    const footerPagers = listPage && clientPagination
-        ? toolbarItems.filter(item => isTablePaginationItem(item)
-            && ['footer', 'bottom'].includes(String(item.placement || '').toLowerCase()))
-        : [];
+    const footerPagers = toolbarItems.filter(item => {
+        if (listPage) {
+            return clientPagination && isTablePaginationItem(item)
+                && ['footer', 'bottom'].includes(String(item.placement || '').toLowerCase());
+        }
+        return pagingEnabled && pagingSize > 0 && item.type === 'pagination' && item.placement === 'footer';
+    });
     const footerPagerEvents = useToolbarControlEvents(context, footerPagers);
-    const listPagePager = footerPagers.find(item => {
+    const footerPager = footerPagers.find(item => {
         const guardContext = resolveChildContext(context, item.dataSourceRef);
         [item.visibleWhen, item.hiddenWhen, item.disabledWhen, item.readOnlyWhen]
             .forEach(guard => trackVisibleWhen(guard, guardContext));
         const state = footerPagerEvents[item.id]?.stateEvents;
         return toolbarItemShouldRender(item, context, state?.onVisible?.() ?? true);
     });
-    const pagerReadOnly = footerPagerEvents[listPagePager?.id]?.stateEvents?.onReadonly?.() ?? false;
-    const pageClientRows = clientPagination && (!listPage || Boolean(listPagePager));
+    const pagerReadOnly = footerPagerEvents[footerPager?.id]?.stateEvents?.onReadonly?.() ?? false;
+    const pageClientRows = clientPagination && (Boolean(footerPager) || !listPage && !footerPagers.length);
     const requestedClientPage = Number(context?.signals?.input?.value?.page || 1);
     const clientPageState = resolveClientPagination(displayedCollection, requestedClientPage, pagingSize, pageClientRows);
     const clientPage = clientPageState.page;
@@ -784,6 +787,10 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         } : null;
     const columnSummary = summaryRenderer && !renderRows && !showEmptyState;
     const TableScrollArea = sharedDesignSystem ? ScrollArea : 'div';
+    const footerPagination = footerPager && <PaginationBar context={toolbarContext}
+        disabled={queryDisabled || context.signals.control?.value?.inactive
+            || toolbarItemShouldDisable(footerPager, context, pagerReadOnly)}
+        pageSize={pagingSize} pageSizeOptions={pagination?.pageSizeOptions}/>;
     const tableSurface = (
         <div
             className={`basic-table-wrapper${catalogPresentation ? ' is-catalog-presentation' : ''}${!catalogPresentation && container.table?.fullWidth !== true && !container.table?.width ? ' is-content-width' : ''}${rowSlots.rowHeight ? ' has-fixed-row-slots' : ''}${String(effectiveDensity || '').toLowerCase() === 'compact' ? " is-compact-density" : ""}${loadingMode === 'refresh' ? " is-refreshing" : ""}${showEmptyState ? " has-metadata-empty-state" : ""}${horizontalOverflow.left ? " has-table-overflow-left" : ""}${horizontalOverflow.right ? " has-table-overflow-right" : ""}`}
@@ -805,7 +812,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                         queryDisabled={queryDisabled}
                         toolbarItems={primaryToolbarItems}
                         leftContent={toolbarActions}
-                        centerContent={(!catalogPresentation || (pagingEnabled && (collection.length >= pagingSize || Number(context?.signals?.input?.value?.page || 1) > 1 || Number(context?.signals?.input?.value?.offset || 0) > 0))) && <PaginationBar context={toolbarContext} disabled={queryDisabled} pagingEnabled={!!pagingEnabled && pagingSize > 0} pageSize={pagingSize} pageSizeOptions={pagination?.pageSizeOptions}/>}
+                        centerContent={!footerPagers.length && (!catalogPresentation || (pagingEnabled && (collection.length >= pagingSize || Number(context?.signals?.input?.value?.page || 1) > 1 || Number(context?.signals?.input?.value?.offset || 0) > 0))) && <PaginationBar context={toolbarContext} disabled={queryDisabled} pagingEnabled={!!pagingEnabled && pagingSize > 0} pageSize={pagingSize} pageSizeOptions={pagination?.pageSizeOptions}/>}
                         className="has-table-navigation"
                         exportRows={sortedCollection}
                         exportPageRows={renderedCollection}
@@ -861,6 +868,9 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                     )}
                 </TableScrollArea>
             )}
+            {!listPage && footerPagination && <div className="basic-table-footer">
+                {footerPagination}
+            </div>}
 
             {!sharedDesignSystem && loadingMode === 'refresh' ? (
                 <div className="table-refresh-indicator" role="status" aria-live="polite">
@@ -930,12 +940,9 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         filters={filterChips}
         period={headerItems.length ? <Toolbar context={toolbarContext} toolbarItems={headerItems}/> : null}
         actions={<Toolbar context={toolbarContext} toolbarItems={pageItems} leftContent={toolbarActions} className="forge-list-page__actions" exportRows={sortedCollection} exportPageRows={renderedCollection} exportColumns={exportColumns}/>}
-        summary={(!columnSummary || listPagePager || error && appending) ? <div className="forge-list-page__summary">
+        summary={(!columnSummary || footerPager || error && appending) ? <div className="forge-list-page__summary">
             {!columnSummary && <span role="status" aria-live="polite">{summaryLabel}</span>}
-            {listPagePager && <PaginationBar context={toolbarContext}
-                disabled={queryDisabled || context.signals.control?.value?.inactive
-                    || toolbarItemShouldDisable(listPagePager, context, pagerReadOnly)}
-                pageSize={pagingSize} pageSizeOptions={pagination?.pageSizeOptions}/>}
+            {footerPagination}
             {error && appending && <Button variant="ghost" onClick={() => loadNextRows(true)}>Retry loading rows</Button>}
         </div> : null}>
         {tableSurface}

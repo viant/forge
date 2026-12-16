@@ -73,10 +73,13 @@ occupy less than 50% of the independently measured parent, keep intrinsic width;
 at 50% or more, fill the parent. Explicit false remains strict intrinsic, true
 forces fill, and explicit table.width wins. Oversized columns scroll locally.
 
-The shared toolbar is Actions LEFT, pagination/status CENTER, controls RIGHT.
-Legacy footer pagination is normalized into that one center slot; nonpaged tables
-show accurate record status. There is no separate pagination footer or column
-arrow cluster. The focusable data viewport uses native horizontal scrolling.
+The shared toolbar places actions on the left, pagination in the center by
+default, and search and other controls on the right. On a paged table, set a
+toolbar item's `type: pagination` and `placement: footer` to render the same
+pagination control below the data viewport. On a client-paged ListPage, the
+footer pager sits in the summary row. Ordinary tables with legacy ID-only pager
+declarations keep the toolbar placement. The focusable data viewport uses
+native horizontal scrolling.
 Headers stay one line with ellipsis, full title text and accessible sortable
 buttons; authored column widths still determine allocation.
 
