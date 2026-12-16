@@ -294,11 +294,32 @@ it('keeps a producer-hidden export out of the combined Actions menu',async()=>{
  expect(host.querySelector('.forge-toolbar-table-export')).toBeNull();
 });
 
+it('keeps producer priorities when dynamic Actions share the menu with Export',async()=>{
+ const {context}=await mount('light','design-system-2',[
+  {id:'actions',type:'menu',label:'Actions',menuItems:[{id:'beta',label:'Beta'}],
+   menuItemsFrom:{field:'choices',on:[{event:'onClick',handler:'example.archive'}]}},
+  {id:'export',type:'tableExport',label:'Export',properties:{formats:['csv'],scope:'page'}},
+ ]);
+ await act(async()=>{context.signals.windowForm.value={choices:[
+  {id:'zebra',label:'Zebra',priority:-1},{id:'alpha',label:'Alpha'},
+ ]};});
+ await act(async()=>host.querySelector('button[aria-label=Actions]').click());
+ const menu=document.querySelector('[aria-label="Actions menu"]');
+ expect([...menu.querySelectorAll('[role="menuitem"] .bp6-fill')].map(label=>label.textContent.trim()))
+  .toEqual(['Zebra','Alpha','Beta','Export']);
+});
+
 // Independent metadata composition probe: keep the producer's existing menu ID.
 it.each(['light','dark'])('adopts an existing named Actions owner without replacing its guarded options (%s)',async mode=>{
- await mount(mode,'design-system-2',[{id:'recordActions',type:'menu',className:'forge-list-page-actions-menu',label:'Actions',enableWhenSelection:true,menuItems:[{id:'archiveUnavailable',label:'Archive unavailable',disabled:true}]},{id:'recordExport',type:'tableExport',label:'Export',properties:{formats:['csv','xlsx'],scope:'page'}}]);
+ await mount(mode,'design-system-2',[{id:'recordActions',type:'menu',className:'forge-list-page-actions-menu',label:'Actions',enableWhenSelection:true,menuItems:[
+  {id:'rename',label:'Rename'}, {id:'archiveUnavailable',label:'Archive unavailable',disabled:true},
+ ]},{id:'recordExport',type:'tableExport',label:'Export',properties:{formats:['csv','xlsx'],scope:'page'}}]);
  expect(host.querySelector('button[aria-label=Actions]').disabled).toBe(false);expect(host.querySelector('.forge-toolbar-table-export')).toBeNull();
- await act(async()=>host.querySelector('button[aria-label=Actions]').click());expect(action('Archive unavailable').getAttribute('aria-disabled')).toBe('true');
+ await act(async()=>host.querySelector('button[aria-label=Actions]').click());
+ const menu=document.querySelector('[aria-label="Actions menu"]');
+ expect([...menu.querySelectorAll('[role="menuitem"] .bp6-fill')].map(label=>label.textContent.trim()))
+  .toEqual(['Archive unavailable','Export','Rename']);
+ expect(action('Archive unavailable').getAttribute('aria-disabled')).toBe('true');
  const submenu=document.querySelector('.forge-toolbar-export-submenu');expect(submenu).toBeTruthy();await act(async()=>{submenu.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));await pause(220);});expect(action('CSV')).toBeTruthy();expect(action('XLSX')).toBeTruthy();
 });
 

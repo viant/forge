@@ -328,6 +328,8 @@ function exportSubmenuAppearance(className) {
 
 const emptyMenuItems = [];
 const menuLabelOrder = new Intl.Collator(undefined, {sensitivity: 'base', numeric: true});
+const compareMenuItems = (a, b) => (Number(a.menuPriority) || 0) - (Number(b.menuPriority) || 0)
+    || menuLabelOrder.compare(a.label || a.id, b.label || b.id);
 
 function bindMenuItems(items, source, rows) {
     if (!source) return items;
@@ -343,8 +345,7 @@ function bindMenuItems(items, source, rows) {
             menuPriority: Number.isSafeInteger(row.priority) ? row.priority : 0, disabled: row.disabled === true,
             on: source.on?.map(event => ({...event, args: [...(event.args || []), ...args]}))});
     }
-    return bound.sort((a, b) => (Number(a.menuPriority) || 0) - (Number(b.menuPriority) || 0) ||
-        menuLabelOrder.compare(a.label || a.id, b.label || b.id));
+    return bound.sort(compareMenuItems);
 }
 
 function hasToolbarMenuItems(item) {
@@ -352,7 +353,8 @@ function hasToolbarMenuItems(item) {
 }
 
 export function ToolbarMenuItems({context, items = emptyMenuItems, source, owner, close, hasSelection, enforceGuards, disabled,
-    textOnly, choose, requireSelection, returnFocus, searchTerm, invokeField}) {
+    textOnly, choose, requireSelection, returnFocus, searchTerm, invokeField,
+    alphabetical = false, additionalItems = emptyMenuItems, exportState}) {
     useSignals();
     const descriptionPrefix = React.useId();
     const drawer = useTableActionDrawer();
@@ -419,11 +421,25 @@ export function ToolbarMenuItems({context, items = emptyMenuItems, source, owner
     if (searchTerm !== undefined && !options.some(Boolean)) return <li role="presentation" className="forge-drawer-option">
         <span role="status">{searchTerm ? 'No matching fields.' : 'No fields are available.'}</span>
     </li>;
-    return options;
+    if (!alphabetical && !additionalItems.length && !exportState) return options;
+    const entries = options.flatMap((element, index) => {
+        const item = menuItems[index];
+        return element ? [{label: item.label || item.id, menuPriority: source ? item.menuPriority : undefined, element}] : [];
+    });
+    entries.push(...additionalItems);
+    if (exportState) {
+        entries.push({
+            label: exportState.item.label || 'Export',
+            element: <TableExportSubmenu key={`export:${exportState.item.id}`}
+                context={context} exportState={exportState} close={close}/>,
+        });
+    }
+    if (alphabetical) entries.sort(compareMenuItems);
+    return entries.map(({element}) => element);
 }
 
 // Both authored Actions menus and editable operation menus use the same exporter.
-export function TableExportSubmenu({context, exportState, close}) {
+function TableExportSubmenu({context, exportState, close}) {
     const popoverProps = toolbarSubmenuPopover();
     return <MenuItem {...exportSubmenuAppearance()} text={exportState.item.label || 'Export'}
         disabled={exportState.exportDisabled}
@@ -557,8 +573,8 @@ const Toolbar = ({
                                 <ToolbarMenuItems context={context} items={item.menuItems} source={item.menuItemsFrom} owner={item.id}
                                     close={close} hasSelection={hasSelection} enforceGuards={isActionsMenu}
                                     disabled={menuDisabled || gatesOnSelection} textOnly={isActionsMenu}
-                                    requireSelection={item.enableWhenSelection === true} returnFocus={returnFocus}/>
-                                {exportState && <TableExportSubmenu context={context} exportState={exportState} close={close}/>}
+                                    requireSelection={item.enableWhenSelection === true} returnFocus={returnFocus}
+                                    alphabetical={isActionsMenu} exportState={exportState}/>
                             </Menu>
                         )}>
                         <Button
