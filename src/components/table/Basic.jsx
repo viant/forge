@@ -11,7 +11,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Spinner, Tag } from "@blueprintjs/core";
 import RemovableChip from '../RemovableChip.jsx';
 import {formatTableNumber} from './basic/tableNumericFormat.js';
-import { useColumnsHandlers, tableHandlers } from "../../hooks/event.js";
+import { useColumnsHandlers, tableHandlers, useToolbarControlEvents } from "../../hooks/event.js";
 import { useDataSourceState } from "../../hooks/useDataSourceState.js";
 import TableBody from "./basic/TableBody.jsx";
 import TableHeader from "./basic/TableHeader.jsx";
@@ -347,11 +347,19 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
     const clientPagination = pagingEnabled
         && String(dataSource?.paginationMode || '').toLowerCase() === 'client'
         && pagingSize > 0;
-    const listPagePager = listPage && clientPagination
-        ? toolbarItems.find(item => isTablePaginationItem(item)
-            && ['footer', 'bottom'].includes(String(item.placement || '').toLowerCase())
-            && toolbarItemShouldRender(item, context))
-        : undefined;
+    const footerPagers = listPage && clientPagination
+        ? toolbarItems.filter(item => isTablePaginationItem(item)
+            && ['footer', 'bottom'].includes(String(item.placement || '').toLowerCase()))
+        : [];
+    const footerPagerEvents = useToolbarControlEvents(context, footerPagers);
+    const listPagePager = footerPagers.find(item => {
+        const guardContext = resolveChildContext(context, item.dataSourceRef);
+        [item.visibleWhen, item.hiddenWhen, item.disabledWhen, item.readOnlyWhen]
+            .forEach(guard => trackVisibleWhen(guard, guardContext));
+        const state = footerPagerEvents[item.id]?.stateEvents;
+        return toolbarItemShouldRender(item, context, state?.onVisible?.() ?? true);
+    });
+    const pagerReadOnly = footerPagerEvents[listPagePager?.id]?.stateEvents?.onReadonly?.() ?? false;
     const pageClientRows = clientPagination && (!listPage || Boolean(listPagePager));
     const requestedClientPage = Number(context?.signals?.input?.value?.page || 1);
     const clientPageState = resolveClientPagination(displayedCollection, requestedClientPage, pagingSize, pageClientRows);
@@ -925,7 +933,8 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         summary={(!columnSummary || listPagePager || error && appending) ? <div className="forge-list-page__summary">
             {!columnSummary && <span role="status" aria-live="polite">{summaryLabel}</span>}
             {listPagePager && <PaginationBar context={toolbarContext}
-                disabled={queryDisabled || toolbarItemShouldDisable(listPagePager, context)}
+                disabled={queryDisabled || context.signals.control?.value?.inactive
+                    || toolbarItemShouldDisable(listPagePager, context, pagerReadOnly)}
                 pageSize={pagingSize} pageSizeOptions={pagination?.pageSizeOptions}/>}
             {error && appending && <Button variant="ghost" onClick={() => loadNextRows(true)}>Retry loading rows</Button>}
         </div> : null}>

@@ -646,6 +646,8 @@ and inline typography/stroke/bar appearance overrides fail explicitly.
 | --- | --- |
 | appearance | Optional `document`; neutral shared defaults, workspace-owned reviewed values |
 | layout | `small-multiples` gives each line or area series a common value extent. `summary-trend` shows the first and last observed category on a line or area chart and hides its value axes. |
+| stacked | Optional boolean for vertical or horizontal bar series; direct series may retain existing stackId selections |
+| rowLimit | Existing authored block limit. Positive values retain rank limits; document zero means all already-returned rows. Legacy horizontal/funnel defaults remain ten |
 
 Use `chart.layout: summary-trend` for a compact time series alongside other
 record metrics. Keep the existing date format and value-mode bindings on
@@ -654,8 +656,6 @@ retains the same hover, keyboard and table inspection behavior. The endpoints
 reflect observations rendered by the chart. Missing buckets keep their places
 in the series. This layout uses the same semantic chart typography in light,
 dark and other workspace themes.
-| stacked | Optional boolean for vertical or horizontal bar series; direct series may retain existing stackId selections |
-| rowLimit | Existing authored block limit. Positive values retain rank limits; document zero means all already-returned rows. Legacy horizontal/funnel defaults remain ten |
 
 The [fixed two-set overlap chart](two-set-overlap.md) uses independently bound
 scalar regions, complete wrapped value lanes, an assistive table and canonical
