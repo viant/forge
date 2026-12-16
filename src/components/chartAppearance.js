@@ -4,8 +4,9 @@ const appearanceKeys = ['font', 'fontSize', 'fontFamily', 'fontWeight', 'lineHei
 
 export function validateChartAppearance(chart = {}) {
     if (chart.appearance != null && chart.appearance !== 'document') throw new Error(`Unknown chart appearance: ${chart.appearance}`);
-    if (chart.layout != null && chart.layout !== 'small-multiples') throw new Error(`Unknown chart layout: ${chart.layout}`);
-    if (chart.layout && !['line', 'area'].includes(chart.type)) throw new Error('Small multiples require line or area charts.');
+    if (chart.layout != null && !['small-multiples', 'summary-trend'].includes(chart.layout)) throw new Error(`Unknown chart layout: ${chart.layout}`);
+    if (chart.layout === 'small-multiples' && !['line', 'area'].includes(chart.type)) throw new Error('Small multiples require line or area charts.');
+    if (chart.layout === 'summary-trend' && !['line', 'area'].includes(chart.type ?? 'line')) throw new Error('A summary trend requires a line or area chart.');
     if (chart.appearance !== 'document') return;
     for (const source of [chart, chart.style || {}, chart.cartesianGrid || {}, ...(chart.series?.values || []), ...Object.values(chart.seriesOptions || {})]) {
         if (appearanceKeys.some(key => Object.hasOwn(source, key) && source[key] !== '' && source[key] != null)) throw new Error('Document charts use the shared appearance and tokens instead of inline styling.');

@@ -18,32 +18,46 @@
 .forge-list-page__actions .toolbar-left,.forge-list-page__actions .toolbar-right{gap:var(--forge-spacing-4);flex-wrap:wrap}
 .forge-list-page__actions .toolbar-right{margin-inline-start:auto}
 
-.forge-list-page__actions .toolbar-left:has(> .forge-editable-collection__operation-menu > .forge-toolbar-source-select) {
+.forge-list-page__actions .toolbar-left:has(> .forge-editable-collection__operation-menu > :is(.forge-toolbar-source-select, span.forge-toolbar-report-select)) {
     flex: 0 0 auto;
     max-inline-size: 100%;
 }
-.forge-list-page__actions .toolbar-left > .forge-editable-collection__operation-menu:has(> .forge-toolbar-source-select) {
+.forge-list-page__actions .toolbar-left:has(> span.forge-toolbar-report-select),
+.forge-list-page__actions .toolbar-left > .forge-editable-collection__operation-menu:has(> :is(.forge-toolbar-source-select, span.forge-toolbar-report-select)) {
     flex-wrap: nowrap;
     max-inline-size: 100%;
 }
-.forge-list-page__actions .forge-toolbar-source-select .forge-dropdown-trigger > .bp6-button-text {
+.forge-list-page__actions :is(.forge-toolbar-source-select, span.forge-toolbar-report-select) .forge-dropdown-trigger > .bp6-button-text {
     min-inline-size: 0;
     flex: 1 1 auto;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.forge-list-page__actions span.forge-toolbar-report-select {
+    inline-size: 13rem;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    margin-inline: 0 !important;
+}
+.forge-list-page__actions span.forge-toolbar-report-select :is(.bp6-popover-target, .forge-dropdown-trigger) {
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+}
 @media (max-width: 600px) {
-    .forge-list-page__actions .toolbar-left > .forge-editable-collection__operation-bar.forge-editable-collection__operation-menu:has(> .forge-toolbar-source-select) {
+    .forge-list-page__actions .toolbar-left:has(> span.forge-toolbar-report-select),
+    .forge-list-page__actions .toolbar-left > .forge-editable-collection__operation-bar.forge-editable-collection__operation-menu:has(> :is(.forge-toolbar-source-select, span.forge-toolbar-report-select)) {
         column-gap: var(--forge-spacing-2) !important;
     }
-    .forge-list-page__actions .forge-editable-collection__operation-menu:has(> .forge-toolbar-source-select) .forge-dropdown-trigger {
+    .forge-list-page__actions .forge-editable-collection__operation-menu:has(> :is(.forge-toolbar-source-select, span.forge-toolbar-report-select)) .forge-dropdown-trigger {
         --forge-control-padding-inline: var(--forge-spacing-2);
         padding-inline: var(--forge-control-padding-inline);
     }
 }
 @media (max-width: 359px) {
-    .forge-list-page__actions .toolbar-left > .forge-editable-collection__operation-menu:has(> .forge-toolbar-source-select) {
+    .forge-list-page__actions .toolbar-left:has(> span.forge-toolbar-report-select),
+    .forge-list-page__actions .toolbar-left > .forge-editable-collection__operation-menu:has(> :is(.forge-toolbar-source-select, span.forge-toolbar-report-select)) {
         flex-wrap: wrap;
     }
 }
@@ -78,6 +92,9 @@ section.forge-list-page:not(.forge-details-list-table *) .forge-list-page__table
 section.forge-list-page .forge-list-page__table .basic-table-wrapper button.bp6-button.bp6-minimal[aria-pressed]{background:transparent!important;border-color:transparent!important;box-shadow:none!important}
 section.forge-list-page .forge-list-page__table .basic-table-wrapper button.bp6-button.bp6-minimal[aria-pressed=true]{color:var(--forge-interaction-color)!important}
 .forge-list-page__summary{display:flex;flex:0 0 auto;justify-content:space-between;align-items:center;gap:var(--forge-spacing-4);min-height:var(--forge-control-height);padding:var(--forge-spacing-2) var(--forge-spacing-4);background:var(--forge-table-header-surface);color:var(--forge-text);font-size:var(--forge-type-small-size);line-height:var(--forge-type-small-line-height)}
+.forge-list-page__summary:has(> .pagination-bar){flex-wrap:wrap}
+.forge-list-page__summary > .pagination-bar{margin-inline-start:auto;max-inline-size:100%}
+.forge-list-page__summary .forge-pagination-announcement{position:static;inline-size:auto;block-size:auto;overflow:visible;clip-path:none;font-variant-numeric:tabular-nums}
 .forge-list-page__summary>span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
 .forge-list-page-drawer .forge-drawer-body{display:flex;flex-direction:column;gap:var(--forge-spacing-6)}
 .forge-list-page-drawer .forge-drawer-body h3{margin-block:var(--forge-spacing-2)}

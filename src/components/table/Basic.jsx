@@ -5,13 +5,13 @@ import {useSetting} from '../../core/context/Setting.jsx';
 import {applyTableColumnPreferences,sanitizeTablePreferences} from '../../core/preferences/tablePreferences.js';
 import {useTablePreferences} from './useTablePreferences.js';
 import {useTableViews} from './useTableViews.js';
-import {tablePrimaryToolbarItems} from './tableToolbarLayout.js';
+import {isTablePaginationItem, tablePrimaryToolbarItems} from './tableToolbarLayout.js';
 import { getViewSignal } from '../../core/store/signals.js';
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Spinner, Tag } from "@blueprintjs/core";
 import RemovableChip from '../RemovableChip.jsx';
 import {formatTableNumber} from './basic/tableNumericFormat.js';
-import { useColumnsHandlers, tableHandlers } from "../../hooks/event.js";
+import { useColumnsHandlers, tableHandlers, useToolbarControlEvents } from "../../hooks/event.js";
 import { useDataSourceState } from "../../hooks/useDataSourceState.js";
 import TableBody from "./basic/TableBody.jsx";
 import TableHeader from "./basic/TableHeader.jsx";
@@ -20,15 +20,16 @@ import FilterDialog from "./FilterDialog.jsx";
 import SettingsDialog from "./SettingsDialog.jsx";
 import "./Basic.css";
 import Table from "./Table.jsx";
-import Toolbar from "./basic/Toolbar.jsx";
+import Toolbar, {toolbarItemShouldDisable, toolbarItemShouldRender} from "./basic/Toolbar.jsx";
 import TableEmptyState from "./basic/TableEmptyState.jsx";
 import FullContentDialog from "./FullContentDialog.jsx";
 import {matchingRules, mergeClassNames, mergeStyles, normalizeRuleList} from "./formattingRules.js";
 import {resolveTableCellText, resolveTableLink} from "../../utils/tableLink.js";
-import {resolveKey} from "../../utils/selector.js";
+import {resolveKey, resolveSelector} from "../../utils/selector.js";
+import {formatDisplayValue} from "../../utils/formatValue.js";
 import {filterEmptyStateToolbarItems, resolveTableEmptyState, shouldRenderTableEmptyState} from "./tableEmptyState.js";
 import {tableAvailableHeight, tableTrailingSpace, tableSurfaceWidth, tableRowSlots, preserveDeclaredColumnWidths, scrollableTableWidth, tableBackfillCount, withStickyColumnOffsets, tableContentWidth} from './tableSizing.js';
-import {evaluatePlainVisibleWhen, trackVisibleWhen} from '../visibleWhen.js';
+import {evaluatePlainVisibleWhen, resolveChildContext, trackVisibleWhen} from '../visibleWhen.js';
 import {resolveClientPagination, usesClientPaginationInfo} from './clientPagination.js';
 import {requestServerTableSort} from './serverSort.js';
 import {useSignals} from '@preact/signals-react/runtime';
@@ -329,7 +330,8 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         || [...(dataSource?.filterSet || [])];
     const activeFilterSet = filterSets.find((entry) => entry?.default) || filterSets[0];
     const currentFilter = context?.signals?.input?.value?.filter || {};
-    const search = visibleColumnQuickSearch(container.table?.toolbar?.items, dataSource?.filterMode);
+    const toolbarItems = container?.table?.toolbar?.items || [];
+    const search = visibleColumnQuickSearch(toolbarItems, dataSource?.filterMode);
     const searchField = search?.field;
     const alwaysSearchFields = search?.alwaysSearchFields;
     const searchIndex = useMemo(
@@ -345,8 +347,22 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
     const clientPagination = pagingEnabled
         && String(dataSource?.paginationMode || '').toLowerCase() === 'client'
         && pagingSize > 0;
+    const footerPagers = listPage && clientPagination
+        ? toolbarItems.filter(item => isTablePaginationItem(item)
+            && ['footer', 'bottom'].includes(String(item.placement || '').toLowerCase()))
+        : [];
+    const footerPagerEvents = useToolbarControlEvents(context, footerPagers);
+    const listPagePager = footerPagers.find(item => {
+        const guardContext = resolveChildContext(context, item.dataSourceRef);
+        [item.visibleWhen, item.hiddenWhen, item.disabledWhen, item.readOnlyWhen]
+            .forEach(guard => trackVisibleWhen(guard, guardContext));
+        const state = footerPagerEvents[item.id]?.stateEvents;
+        return toolbarItemShouldRender(item, context, state?.onVisible?.() ?? true);
+    });
+    const pagerReadOnly = footerPagerEvents[listPagePager?.id]?.stateEvents?.onReadonly?.() ?? false;
+    const pageClientRows = clientPagination && (!listPage || Boolean(listPagePager));
     const requestedClientPage = Number(context?.signals?.input?.value?.page || 1);
-    const clientPageState = resolveClientPagination(displayedCollection, requestedClientPage, pagingSize, clientPagination && !listPage);
+    const clientPageState = resolveClientPagination(displayedCollection, requestedClientPage, pagingSize, pageClientRows);
     const clientPage = clientPageState.page;
     const pageScrollStateRef = useRef({
         page: requestedClientPage,
@@ -411,17 +427,17 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
     }, [displayedCollection, sortColumnId, sortDirection, dataSource?.sortMode]);
 
     const renderedCollection = useMemo(() => {
-        return resolveClientPagination(sortedCollection, clientPage, pagingSize, clientPagination && !listPage).rows;
-    }, [sortedCollection, clientPagination, clientPage, pagingSize, listPage]);
+        return resolveClientPagination(sortedCollection, clientPage, pagingSize, pageClientRows).rows;
+    }, [sortedCollection, pageClientRows, clientPage, pagingSize]);
 
     useEffect(() => {
-        if (listPage || !clientPagination || requestedClientPage === clientPage) return;
+        if (!pageClientRows || requestedClientPage === clientPage) return;
         handlers?.dataSource?.setPage?.(clientPage);
-    }, [listPage, clientPagination, requestedClientPage, clientPage, handlers]);
+    }, [pageClientRows, requestedClientPage, clientPage, handlers]);
 
     useEffect(() => {
         const state = pageScrollStateRef.current;
-        if (listPage) {
+        if (listPage && !pageClientRows) {
             if (state.collection !== collection && !context.signals.control?.peek()?.appending) resetPaginationScroll(scrollRef.current, false);
             state.page = requestedClientPage; state.collection = collection; state.pending = false;
             return;
@@ -439,6 +455,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         if (clientPagination || collectionChanged) state.pending = false;
     }, [
         listPage,
+        pageClientRows,
         requestedClientPage,
         collection,
         clientPagination,
@@ -658,7 +675,6 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         loading,
         error,
     });
-    const toolbarItems = container?.table?.toolbar?.items || [];
     const primaryToolbarItems = filterEmptyStateToolbarItems(
         tablePrimaryToolbarItems(toolbarItems.filter(item => item.placement !== 'header')),
         resolvedEmptyState,
@@ -756,7 +772,17 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
     const selectedCount=context.signals.selection?.value?.selection?.length || 0;
     const countParts=collectionCountParts(info,sortedCollection,{properties:{pluralLabel:container.title || 'records',singularLabel:container.title || 'record'}});
     const summaryLabel = loading && !appending ? 'Loading rows…' : error && !appending ? 'Rows could not be loaded' : <>Summary: <span data-forge-value-type="number">{countParts.count}</span> {countParts.label}{selectedCount?<>{' · '}<span data-forge-value-type="number">{selectedCount}</span> selected</>:''}</>;
-    const columnSummary = sharedDesignSystem && typeof renderSummaryCell === 'function' && !renderRows && !showEmptyState;
+    const hasSummaryBindings = columns.some(column => column.cellProperties?.summary?.field);
+    const summaryRenderer = sharedDesignSystem && typeof renderSummaryCell === 'function' ? renderSummaryCell
+        : hasSummaryBindings ? ({column}) => {
+            const binding = column.cellProperties?.summary;
+            if (!binding?.field) return null;
+            const summaryContext = resolveChildContext(context, binding.dataSourceRef);
+            const value = resolveSelector(summaryContext?.signals?.metrics?.value, binding.field);
+            if (value == null || value === '') return null;
+            return formatDisplayValue(value, binding.format || column.format || 'raw');
+        } : null;
+    const columnSummary = summaryRenderer && !renderRows && !showEmptyState;
     const TableScrollArea = sharedDesignSystem ? ScrollArea : 'div';
     const tableSurface = (
         <div
@@ -830,7 +856,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                         enforceColumnSize={enforceColumnSize}
                         onShowFullContent={handleShowFullContent}
                     />}
-                    summary={columnSummary && <TableSummary columns={columnsToUse} rows={sortedCollection} info={info} label={summaryLabel} renderCell={renderSummaryCell} ready={!loading && !error} fillerWidth={fillerWidth}/>}
+                    summary={columnSummary && <TableSummary columns={columnsToUse} rows={sortedCollection} info={info} label={summaryLabel} renderCell={summaryRenderer} ready={!loading && !error} fillerWidth={fillerWidth}/>}
                     />
                     )}
                 </TableScrollArea>
@@ -904,7 +930,14 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         filters={filterChips}
         period={headerItems.length ? <Toolbar context={toolbarContext} toolbarItems={headerItems}/> : null}
         actions={<Toolbar context={toolbarContext} toolbarItems={pageItems} leftContent={toolbarActions} className="forge-list-page__actions" exportRows={sortedCollection} exportPageRows={renderedCollection} exportColumns={exportColumns}/>}
-        summary={(!columnSummary || error && appending) ? <div className="forge-list-page__summary">{!columnSummary && <span role="status" aria-live="polite">{summaryLabel}</span>}{error && appending ? <Button variant="ghost" onClick={() => loadNextRows(true)}>Retry loading rows</Button> : null}</div> : null}>
+        summary={(!columnSummary || listPagePager || error && appending) ? <div className="forge-list-page__summary">
+            {!columnSummary && <span role="status" aria-live="polite">{summaryLabel}</span>}
+            {listPagePager && <PaginationBar context={toolbarContext}
+                disabled={queryDisabled || context.signals.control?.value?.inactive
+                    || toolbarItemShouldDisable(listPagePager, context, pagerReadOnly)}
+                pageSize={pagingSize} pageSizeOptions={pagination?.pageSizeOptions}/>}
+            {error && appending && <Button variant="ghost" onClick={() => loadNextRows(true)}>Retry loading rows</Button>}
+        </div> : null}>
         {tableSurface}
     </ListPagePattern>;
 };
