@@ -74,6 +74,19 @@ describe('applyWindowPermissionMetadata', () => {
     expect(isAdmittedPublishedWindowResponse(responseInfo,{...window,resourceRef:null},metadata)).toBe(false);
     expect(isAdmittedPublishedWindowResponse(responseInfo,window,{...metadata,resource:{uri:'window://other/list'}})).toBe(false);
   });
+  it('uses the admitted response for a canonical window key opened by navigation', () => {
+    const hash = 'b'.repeat(64);
+    const responseInfo = {artifactHash: hash, etag: `"${hash}.cohort-v3"`};
+    const window = {windowKey: 'window://example/detail'};
+    const metadata = {view: {content: {id: 'root'}}, authorization: {scope: 'window'}};
+    expect(isAdmittedPublishedWindowResponse(responseInfo, window, metadata)).toBe(true);
+    expect(isAdmittedPublishedWindowResponse({...responseInfo, etag: '"legacy"'}, window, metadata)).toBe(false);
+    expect(isAdmittedPublishedWindowResponse(responseInfo, {windowKey: 'detail'}, metadata)).toBe(false);
+    expect(isAdmittedPublishedWindowResponse(responseInfo, window, {...metadata, resource: {uri: 'window://other/detail'}})).toBe(false);
+    expect(isAdmittedPublishedWindowResponse(responseInfo, {...window, providerIdentity: 'expected'}, {
+        ...metadata, resource: {uri: window.windowKey, providerIdentity: 'other'},
+    })).toBe(false);
+  });
   it('consumes a resolved managing-provider delivery with authored authorization without another host check', async () => {
     const metadata = {
       resource: {uri: 'window://producer/record', providerIdentity: 'producer', kind: 'stamped', revision: '5', contentFingerprint: 'producer-fingerprint', authorityBinding: 'verified-owner'},

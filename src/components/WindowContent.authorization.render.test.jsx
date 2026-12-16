@@ -69,17 +69,19 @@ it('prepares the metadata request with the concrete rendered window instance', a
   }
 });
 
-it('uses the published cohort GET admission without a second permission GET',async()=>{
+it.each([
+  ['explicit provider and resource', {providerIdentity:'example-local',resourceRef:{uri:'window://sampleui/orderList'}}],
+  ['canonical navigation key', {}],
+])('uses one published cohort GET when opening by %s',async(_label,locator)=>{
   const originalFetch=globalThis.fetch;
   const hash='a'.repeat(64);
   const metadata={authorization:{scope:'window'},dataSource:{},view:{content:{id:'published-root',kind:'test.authorized'}}};
   const applyPermission=vi.fn(async()=>{throw new Error('redundant published preflight');});
   globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({data:metadata}),{
-    status:200,headers:{'Content-Type':'application/json','X-Artifact-Hash':hash,ETag:`"${hash}.cohort-v2"`},
+    status:200,headers:{'Content-Type':'application/json','X-Artifact-Hash':hash,ETag:`"${hash}.cohort-v3"`},
   }));
   try{
-    await mount({applyPermission},{windowId,windowKey:'window://sampleui/orderList',
-      providerIdentity:'example-local',resourceRef:{uri:'window://sampleui/orderList'}});
+    await mount({applyPermission},{windowId,windowKey:'window://sampleui/orderList',...locator});
     await flush();
     expect(element.querySelector('[data-authorized-renderer]')).not.toBeNull();
     expect(globalThis.fetch).toHaveBeenCalledTimes(1);

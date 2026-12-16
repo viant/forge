@@ -346,13 +346,17 @@ export async function applyWindowPermissionMetadata(completeMetadata, {
 export function isAdmittedPublishedWindowResponse(responseInfo, window, metadata) {
     const hash = String(responseInfo?.artifactHash || '');
     const etag = String(responseInfo?.etag || '');
-    const uri = String(window?.resourceRef?.uri || '');
+    const explicitURI = String(window?.resourceRef?.uri || '');
+    const windowKey = String(window?.windowKey || '').split('?')[0];
+    const uri = explicitURI || windowKey;
     const providerIdentity = String(window?.providerIdentity || '');
     const cohortETag = /^"([a-f0-9]{64})\.cohort-v\d+"$/i.exec(etag);
+    // Navigation can open a claimed namespace by its canonical key alone.
+    // A separate resource reference still requires its explicit provider.
     if (!/^[a-f0-9]{64}$/i.test(hash) || cohortETag?.[1]?.toLowerCase() !== hash.toLowerCase() ||
-        !/^window:\/\/[^/]+\/.+/.test(uri) || !providerIdentity || !metadata?.view) return false;
+        !/^window:\/\/[^/?#\s]+\/[^?#\s]+$/.test(uri) || (explicitURI && !providerIdentity) || !metadata?.view) return false;
     if (metadata.resource?.uri && metadata.resource.uri !== uri) return false;
-    if (metadata.resource?.providerIdentity && metadata.resource.providerIdentity !== providerIdentity) return false;
+    if (providerIdentity && metadata.resource?.providerIdentity && metadata.resource.providerIdentity !== providerIdentity) return false;
     return true;
 }
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	primitive "github.com/viant/forge/backend/provider/contract"
 	identity "github.com/viant/forge/backend/resource"
 	"github.com/viant/jsonrpc"
 	mcpcfg "github.com/viant/mcp/client/config"
@@ -186,18 +187,6 @@ func (r *MCPReferenceReader) rows(ctx context.Context, root Connection, namespac
 		query.Cursor = page.NextCursor
 	}
 }
-func (r *MCPReferenceReader) externalRoots(ctx context.Context) ([]Connection, error) {
-	roots := make([]Connection, 0, len(r.catalogs))
-	for _, ref := range r.catalogs {
-		config, err := r.internalDefinition(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
-		uri, _ := identity.ParseResourceURI(ref.URI)
-		roots = append(roots, Connection{Name: uri.Name, ProviderIdentity: config.PrimitiveProviderIdentity})
-	}
-	return roots, nil
-}
 func (r *MCPReferenceReader) internalDefinition(ctx context.Context, ref identity.ResourceRef) (*mcpcfg.MCPClient, error) {
 	result, err := GetFrom[*mcpcfg.MCPClient](ctx, r.gateway, r.internalRoot(), ref, func(raw json.RawMessage) (*mcpcfg.MCPClient, error) { return DecodeMCPDefinition(1, raw) })
 	if err != nil {
@@ -230,8 +219,9 @@ func configuredConnectionName(config *mcpcfg.MCPClient, fallback string) (string
 	return uri.String(), nil
 }
 
-func (r *MCPReferenceReader) catalogConnectionNames(ctx context.Context) (map[string]string, error) {
-	names, owners := map[string]string{}, map[string]string{}
+func (r *MCPReferenceReader) catalogConnections(ctx context.Context) (map[string]*mcpcfg.MCPClient, error) {
+	connections := make(map[string]*mcpcfg.MCPClient, len(r.catalogs))
+	owners := map[string]string{}
 	for _, ref := range r.catalogs {
 		uri, _ := identity.ParseResourceURI(ref.URI)
 		config, err := r.internalDefinition(ctx, ref)
@@ -242,9 +232,9 @@ func (r *MCPReferenceReader) catalogConnectionNames(ctx context.Context) (map[st
 		if previous := owners[name]; previous != "" && previous != uri.Name {
 			return nil, fmt.Errorf("%w: multiple configured connections claim one canonical MCP name", ErrCollision)
 		}
-		names[uri.Name], owners[name] = name, uri.Name
+		connections[uri.Name], owners[name] = config, uri.Name
 	}
-	return names, nil
+	return connections, nil
 }
 func (r *MCPReferenceReader) effectiveOptions(ctx context.Context, source Connection, namespace string, config *mcpcfg.MCPClient) (*mcpcfg.MCPClient, error) {
 	if _, ok := r.gateway.publishedByName(source.Name); ok {
@@ -284,20 +274,21 @@ func (r *MCPReferenceReader) effectiveOptions(ctx context.Context, source Connec
 	config.ResourceCacheScopes = scopes
 	return config, nil
 }
-func (r *MCPReferenceReader) inventory(ctx context.Context, external bool, targetNamespace ...string) ([]Located[json.RawMessage], error) {
-	rows, err := r.rows(ctx, r.internalRoot(), r.internal.Namespace)
-	if err != nil {
-		return nil, err
-	}
-	if external {
-		roots, err := r.externalRoots(ctx)
+func (r *MCPReferenceReader) inventory(ctx context.Context, rows []Located[json.RawMessage], configured map[string]*mcpcfg.MCPClient, targetNamespace string) ([]Located[json.RawMessage], error) {
+	if rows == nil {
+		var err error
+		rows, err = r.rows(ctx, r.internalRoot(), r.internal.Namespace)
 		if err != nil {
 			return nil, err
 		}
-		for _, root := range roots {
-			if len(targetNamespace) == 1 && targetNamespace[0] != "" {
+	}
+	if configured != nil {
+		for _, ref := range r.catalogs {
+			uri, _ := identity.ParseResourceURI(ref.URI)
+			root := Connection{Name: uri.Name, ProviderIdentity: configured[uri.Name].PrimitiveProviderIdentity}
+			if targetNamespace != "" {
 				if source, ok := r.gateway.publishedByName(root.Name); ok {
-					if !source.namespaces[targetNamespace[0]] {
+					if !source.namespaces[targetNamespace] {
 						continue
 					}
 				} else {
@@ -312,7 +303,7 @@ func (r *MCPReferenceReader) inventory(ctx context.Context, external bool, targe
 					if len(options.PrimitiveNamespaces) > 0 {
 						matches := false
 						for _, namespace := range options.PrimitiveNamespaces {
-							if namespace == targetNamespace[0] || namespace == "ns://"+targetNamespace[0] {
+							if namespace == targetNamespace || namespace == "ns://"+targetNamespace {
 								matches = true
 							}
 						}
@@ -331,15 +322,10 @@ func (r *MCPReferenceReader) inventory(ctx context.Context, external bool, targe
 	}
 	localNames := map[string]bool{}
 	canonicalNames := map[string]bool{}
-	if external {
-		configured, err := r.catalogConnectionNames(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for alias, name := range configured {
-			if alias != name {
-				canonicalNames[name] = true
-			}
+	for alias, config := range configured {
+		name := config.ResolvedIdentity.ServiceName
+		if alias != name {
+			canonicalNames[name] = true
 		}
 	}
 	for _, row := range rows {
@@ -380,11 +366,11 @@ func (r *MCPReferenceReader) metadataContext(ctx context.Context) context.Contex
 }
 func (r *MCPReferenceReader) List(ctx context.Context) ([]string, error) {
 	ctx = r.metadataContext(ctx)
-	canonical, err := r.catalogConnectionNames(ctx)
+	canonical, err := r.catalogConnections(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.inventory(ctx, true)
+	rows, err := r.inventory(ctx, nil, canonical, "")
 	if err != nil {
 		return nil, err
 	}
@@ -394,8 +380,8 @@ func (r *MCPReferenceReader) List(ctx context.Context) ([]string, error) {
 		name := row.Resource.Name
 		if row.Connection.Name != r.internal.ConnectionName {
 			name = row.Resource.URI
-		} else if resolved := canonical[name]; resolved != "" {
-			name = resolved
+		} else if resolved := canonical[name]; resolved != nil {
+			name = resolved.ResolvedIdentity.ServiceName
 		}
 		if !seen[name] {
 			names = append(names, name)
@@ -438,24 +424,27 @@ func (r *MCPReferenceReader) Load(ctx context.Context, name string) (*mcpcfg.MCP
 	}
 	// Canonical direct connections resolve locally before any management catalog
 	// access. The configured authentication and cache scopes remain authoritative.
-	if strings.HasPrefix(name, "mcp://") {
-		canonical, err := r.catalogConnectionNames(ctx)
+	target, parseErr := identity.ParseResourceURI(name)
+	canonical := parseErr == nil && target.Kind == "mcp"
+	var roots map[string]*mcpcfg.MCPClient
+	if canonical {
+		var err error
+		roots, err = r.catalogConnections(ctx)
 		if err != nil {
 			return nil, err
 		}
-		for _, ref := range r.catalogs {
-			uri, _ := identity.ParseResourceURI(ref.URI)
-			if canonical[uri.Name] == name {
-				return r.internalDefinition(ctx, ref)
+		for _, config := range roots {
+			if config.ResolvedIdentity.ServiceName == name {
+				return config, nil
 			}
 		}
 	}
-	internal, err := r.inventory(ctx, false)
+	internal, err := r.inventory(ctx, nil, nil, "")
 	if err != nil {
 		return nil, err
 	}
 	localName := name
-	if target, parseErr := identity.ParseResourceURI(name); parseErr == nil && target.Kind == "mcp" {
+	if canonical {
 		localName = target.Name
 	}
 	find := func(rows []Located[json.RawMessage]) (*Located[json.RawMessage], error) {
@@ -483,10 +472,33 @@ func (r *MCPReferenceReader) Load(ctx context.Context, name string) (*mcpcfg.MCP
 		return nil, err
 	}
 	var selectionStart mcpReferenceMemoKey
+	// A published namespace has a unique registered owner. Retain local
+	// overrides and require that owner to be a configured catalog root.
+	// GetFrom checks the actor, admission and current definition directly.
+	if selected == nil && canonical && target.Namespace != r.internal.Namespace {
+		if source, claimed := r.gateway.publishedNamespace(target.Namespace); claimed {
+			for alias := range source.aliases {
+				root := roots[alias]
+				if root == nil {
+					continue
+				}
+				if selected != nil || root.PrimitiveProviderIdentity != source.connection.ProviderIdentity {
+					return nil, ErrCollision
+				}
+				selected = &Located[json.RawMessage]{LocatedResource: LocatedResource{
+					Connection: Connection{Name: alias, ProviderIdentity: root.PrimitiveProviderIdentity},
+					Resource:   primitive.ResourceState{URI: name, Name: target.Name, Namespace: target.Namespace, Kind: target.Kind},
+				}}
+			}
+			if selected == nil {
+				return nil, fmt.Errorf("MCP definition not found: %w", fs.ErrNotExist)
+			}
+		}
+	}
 	if selected == nil {
 		// Check local precedence before reusing a remote URI-to-owner memo. A
 		// newly supplied operator definition must also win over a warm remote.
-		if target, parseErr := identity.ParseResourceURI(name); parseErr == nil && target.Kind == "mcp" && target.Namespace != r.internal.Namespace {
+		if canonical && target.Namespace != r.internal.Namespace {
 			selectionStart, _, err = r.memoKey(ctx, target.String())
 			if err != nil {
 				return nil, err
@@ -496,10 +508,16 @@ func (r *MCPReferenceReader) Load(ctx context.Context, name string) (*mcpcfg.MCP
 			}
 		}
 		namespace := ""
-		if target, parseErr := identity.ParseResourceURI(name); parseErr == nil && target.Kind == "mcp" {
+		if canonical {
 			namespace = target.Namespace
 		}
-		all, err := r.inventory(ctx, true, namespace)
+		if roots == nil {
+			roots, err = r.catalogConnections(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
+		all, err := r.inventory(ctx, internal, roots, namespace)
 		if err != nil {
 			return nil, err
 		}
@@ -512,7 +530,8 @@ func (r *MCPReferenceReader) Load(ctx context.Context, name string) (*mcpcfg.MCP
 		return nil, fmt.Errorf("MCP definition not found: %w", fs.ErrNotExist)
 	}
 	var result *Result[*mcpcfg.MCPClient]
-	if selected.Connection.Name != r.internal.ConnectionName {
+	_, published := r.gateway.publishedByName(selected.Connection.Name)
+	if selected.Connection.Name != r.internal.ConnectionName && !published {
 		// The exact URI came from the owning provider's authenticated mcp-only
 		// index above. Get still validates the provider's current read, actor,
 		// binding, fingerprint and lease before returning the definition.
@@ -534,7 +553,7 @@ func (r *MCPReferenceReader) Load(ctx context.Context, name string) (*mcpcfg.MCP
 	if err != nil {
 		r.reportFailure(ctx, "effective_options", selected.Connection.Name, selected.Resource.URI, err)
 	}
-	if err == nil && selected.Connection.Name != r.internal.ConnectionName && name == selected.Resource.URI && result.ResolvedResource != nil {
+	if err == nil && !published && selected.Connection.Name != r.internal.ConnectionName && name == selected.Resource.URI && result.ResolvedResource != nil {
 		r.memoSave(ctx, selected, result.ResolvedResource.ValidUntil, selectionStart)
 	}
 	return options, err

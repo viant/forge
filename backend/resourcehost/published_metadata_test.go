@@ -38,7 +38,7 @@ type syntheticPublishedSource struct {
 	states                      map[string]primitive.ResourceState
 	denied                      bool
 	namespace, owner, admission string
-	gets, hashes                atomic.Int64
+	gets, hashes, lists         atomic.Int64
 }
 
 func (s *syntheticPublishedSource) AdmissionKey(context.Context) (string, error) {
@@ -68,6 +68,7 @@ func (s *syntheticPublishedSource) Namespaces(context.Context) ([]primitive.Name
 	return []primitive.NamespaceCapabilities{{ProviderIdentity: owner, Namespace: namespace, Kinds: kinds}}, nil
 }
 func (s *syntheticPublishedSource) List(_ context.Context, kind, namespace string) ([]primitive.ResourceState, error) {
+	s.lists.Add(1)
 	if s.denied {
 		return nil, identity.ErrResourceDenied
 	}
@@ -187,7 +188,7 @@ func TestPublishedMetadataMissingDriftAndRegistrationAreTerminal(t *testing.T) {
 }
 
 func TestPublishedMCPDefinitionReaderNeverUsesCoveredTransport(t *testing.T) {
-	g, _, trap, _ := publishedFixture(t)
+	g, source, trap, _ := publishedFixture(t)
 	raw := []byte(`{"name":"catalog","primitiveProviderIdentity":"publisher","primitiveNamespaces":["ns://example"],"transport":{"type":"streamable","url":"https://example.invalid/catalog"}}`)
 	local := &syntheticPublishedSource{owner: "configuration", namespace: "workspace", states: map[string]primitive.ResourceState{"mcp://workspace/catalog": {URI: "mcp://workspace/catalog", Kind: "mcp", Namespace: "workspace", Name: "catalog", FormatVersion: 1, DefinitionBytes: raw, ContentFingerprint: identity.ContentFingerprint(raw)}}}
 	require.NoError(t, g.RegisterPublishedMetadataSource(Connection{Name: "configuration", ProviderIdentity: "configuration"}, []string{"workspace"}, local))
@@ -199,9 +200,46 @@ func TestPublishedMCPDefinitionReaderNeverUsesCoveredTransport(t *testing.T) {
 		require.Equal(t, "publisher", definition.ResolvedIdentity.ProviderIdentity)
 		require.Equal(t, "mcp://example/sample", definition.ResolvedIdentity.ResourceURI)
 	}
+	require.Zero(t, source.lists.Load(), "an exact published connection must not enumerate the provider")
+	require.EqualValues(t, 2, source.gets.Load(), "each load checks current admission")
+	require.EqualValues(t, 2, local.gets.Load(), "resolve each configured root once per load")
+	source.denied = true
+	_, err = reader.Load(t.Context(), "mcp://example/sample")
+	require.ErrorIs(t, err, identity.ErrResourceDenied)
+	source.denied = false
+	other, err := NewMCPReferenceReader(g, reader.internal, nil)
+	require.NoError(t, err)
+	_, err = other.Load(t.Context(), "mcp://example/sample")
+	require.Error(t, err, "a registered provider must also be configured for this reader")
 	names, err := reader.List(context.Background())
 	require.NoError(t, err)
 	require.Contains(t, names, "mcp://example/sample")
+	require.Positive(t, source.lists.Load(), "explicit inventory continues to list the provider")
+	require.EqualValues(t, 4, local.gets.Load(), "listing should read its configured root once")
+	require.Zero(t, trap.calls)
+}
+
+func TestPublishedMCPDefinitionKeepsLocalOverride(t *testing.T) {
+	g, source, trap, _ := publishedFixture(t)
+	local := &syntheticPublishedSource{owner: "configuration", namespace: "workspace", states: map[string]primitive.ResourceState{}}
+	for name, raw := range map[string]string{
+		"catalog": `{"name":"catalog","primitiveProviderIdentity":"publisher","transport":{"type":"streamable","url":"https://example.invalid/catalog"}}`,
+		"sample":  `{"name":"sample","transport":{"type":"streamable","url":"https://example.invalid/override"}}`,
+	} {
+		uri := "mcp://workspace/" + name
+		local.states[uri] = primitive.ResourceState{URI: uri, Kind: "mcp", Namespace: "workspace", Name: name, FormatVersion: 1, DefinitionBytes: []byte(raw), ContentFingerprint: identity.ContentFingerprint([]byte(raw))}
+	}
+	require.NoError(t, g.RegisterPublishedMetadataSource(Connection{Name: "configuration", ProviderIdentity: "configuration"}, []string{"workspace"}, local))
+	reader, err := NewMCPReferenceReader(g, MCPDefinitionSource{ConnectionName: "configuration", ProviderIdentity: "configuration", Namespace: "workspace"}, []identity.ResourceRef{{URI: "mcp://workspace/catalog"}})
+	require.NoError(t, err)
+	for _, name := range []string{"sample", "mcp://example/sample"} {
+		config, err := reader.Load(t.Context(), name)
+		require.NoError(t, err)
+		require.Equal(t, "https://example.invalid/override", config.Transport.URL)
+		require.Equal(t, "mcp://workspace/sample", config.ResolvedIdentity.ResourceURI)
+	}
+	require.Zero(t, source.gets.Load())
+	require.Zero(t, source.lists.Load())
 	require.Zero(t, trap.calls)
 }
 
