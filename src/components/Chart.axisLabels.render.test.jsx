@@ -2,6 +2,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import Chart from "./Chart.jsx";
+import {ForgeThemeBoundary, ForgeThemeProvider} from "./ThemeBoundary.jsx";
 import { buildExplicitReportBuilderChartContainer } from "./dashboard/reportBuilderUtils.js";
 import fixture from "../../doc/examples/chart-axis-labels.json";
 
@@ -92,6 +93,56 @@ it.each([
         expect(host.querySelector(".recharts-yAxis").textContent).toContain("Jun 13");
         expect(host.querySelector(".recharts-yAxis").textContent).not.toContain("T00:00:00Z");
         expect(host.querySelector(`[data-series-id="amount"][data-category="${day}"]`)).toBeTruthy();
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+        vi.unstubAllGlobals();
+    }
+});
+
+
+it.each([
+    ["design-system-2", "light", 1000],
+    ["design-system-2", "dark", 390],
+    ["partner-review", "light", 390],
+])("keeps summary trend endpoints and all observations for %s %s at %i", async (theme, mode, width) => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(320);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+        measureText: text => ({width: String(text).length * 7}),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const chart = {
+        type: "line", appearance: "document", layout: "summary-trend", animation: false,
+        xAxis: {dataKey: "day", tickFormat: "MMM d", valueMode: "civil"},
+        axes: {right: {format: "percentFraction"}},
+        series: {values: [{value: "visits", label: "Visits"}, {value: "rate", label: "Rate", axis: "right"}]},
+    };
+    const render = rows => {
+        const context = {signals: {collection: {value: rows}, control: {value: {}}, metrics: {value: {}}, windowForm: {value: {}}}};
+        return <ForgeThemeProvider themeId={theme} componentSystem="shared" mode={mode}>
+            <ForgeThemeBoundary><Chart container={{id: "service-trend", chart}} context={context}/></ForgeThemeBoundary>
+        </ForgeThemeProvider>;
+    };
+    const ticks = () => [...host.querySelectorAll(".recharts-xAxis .recharts-cartesian-axis-tick text")].map(tick => tick.textContent);
+    try {
+        await act(async () => root.render(render([
+            {day: "2027-01-01", visits: null, rate: null},
+            {day: "2027-01-02", visits: 0, rate: .15},
+            {day: "2027-01-03", visits: 4, rate: .1},
+            {day: "2027-01-04", visits: 8, rate: .2},
+            {day: "2027-01-05", visits: null, rate: null},
+        ])));
+        expect(ticks()).toEqual(["Jan 2", "Jan 4"]);
+        expect(host.querySelectorAll(".recharts-yAxis")).toHaveLength(0);
+        expect(host.querySelector('[data-category="2027-01-03"][data-series-id="visits"]')).not.toBeNull();
+        expect(host.querySelector('[data-category="2027-01-03"][data-series-id="rate"]')).not.toBeNull();
+        await act(async () => root.render(render([{day: "2027-01-03", visits: 4, rate: .1}])));
+        expect(ticks()).toEqual(["Jan 3"]);
     } finally {
         await act(async () => root.unmount());
         host.remove();

@@ -673,6 +673,8 @@ const Toolbar = ({
             </div>;
         }
         if (isSelect) {
+            const suppliedOptions = stateEvents?.onProperties?.()?.options;
+            const options = Array.isArray(suppliedOptions) ? suppliedOptions : item.options || [];
             const ctx = item.dataSourceRef ? context?.Context?.(item.dataSourceRef) || context : context;
             const form = item.scope === 'windowForm'
                 ? (ctx?.signals?.windowForm?.value || ctx?.handlers?.dataSource?.peekWindowFormData?.() || {})
@@ -691,10 +693,10 @@ const Toolbar = ({
                 targetSignal.value = {...previous, [field]: nextValue};
             };
             const selectValue=(next,strict=false)=>dispatchToolbarSelectChange({target:{value:next}},directChange,strict?(events.onChange?.operate || events.onChange):events.onChange);
-            if (sharedDesignSystem && item.appearance === 'starred-toggle' && item.options?.length === 2) {
-                const pressed = String(value ?? '') === String(item.options[1].value);
-                const toggle = () => selectValue(item.options[pressed ? 0 : 1].value);
-                return <span key={`toggle-${item.id}-${align}`}><NativeControlTarget context={ctx} item={{...item, type:'select', dataField:field}} value={value} options={item.options}
+            if (sharedDesignSystem && item.appearance === 'starred-toggle' && options.length === 2) {
+                const pressed = String(value ?? '') === String(options[1].value);
+                const toggle = () => selectValue(options[pressed ? 0 : 1].value);
+                return <span key={`toggle-${item.id}-${align}`}><NativeControlTarget context={ctx} item={{...item, type:'select', dataField:field}} value={value} options={options}
                     disabled={toolbarItemShouldDisable(item,context,isReadonly)||disabled}
                     actions={{click:toggle,setValue:({value:next})=>selectValue(next,true)}}>
                     <ForgeButton variant="ghost" icon="lucide:star" hideLabel aria-label={item.ariaLabel || 'Starred view'} title={sharedDesignSystem ? undefined : item.tooltip || 'Starred view'} aria-pressed={pressed}
@@ -706,11 +708,14 @@ const Toolbar = ({
                 : (align === 'right' ? { marginLeft: "10px", display: 'inline-flex', alignItems: 'center', gap: 6 } : { marginRight: "10px", display: 'inline-flex', alignItems: 'center', gap: 6 });
             return (
                 <span key={`select-${item.id}-${align}`} className={item.className || undefined} style={spanStyle}>
-                    {item.label ? <span>{item.label}</span> : null}
-                    <RegisteredPopover context={ctx} item={{...item,type:'select',dataField:field}} disabled={toolbarItemShouldDisable(item,context,isReadonly)||disabled} value={value} options={item.options || []}
-                        validate={next=>validateWidgetControlValue(next,{item:{type:'select'},props:{options:item.options || []}})} actions={{setValue:({value})=>selectValue(value,true)}} renderContent={close=>(
+                    {item.label && item.hideLabel !== true ? <span>{item.label}</span> : null}
+                    <RegisteredPopover context={ctx} item={{...item, type: 'select', dataField: field}}
+                        placement={listPageActions && item.className?.split(/\s+/).includes('forge-toolbar-report-select')
+                            ? 'bottom-start' : undefined}
+                        disabled={toolbarItemShouldDisable(item, context, isReadonly) || disabled} value={value} options={options}
+                        validate={next=>validateWidgetControlValue(next,{item:{type:'select'},props:{options}})} actions={{setValue:({value})=>selectValue(value,true)}} renderContent={close=>(
                             <Menu className="forge-toolbar-select-menu" aria-label={`${item.label || item.id || 'Toolbar'} options`}>
-                                {(item.options || []).map((option) => (
+                                {options.map((option) => (
                                     <MenuItem
                                         key={String(option.value)}
                                         text={option.label ?? option.text ?? String(option.value)}
@@ -725,11 +730,11 @@ const Toolbar = ({
                             type="button"
                             rightIcon={<UnifiedIcon name={listPageActions ? 'lucide:chevron-down' : 'caret-down'}/>}
                             disabled={toolbarItemShouldDisable(item, context, isReadonly) || disabled}
-                            aria-label={`${item.label || item.id || 'Select'}: ${toolbarSelectLabel(item.options, value)}`}
+                            aria-label={`${item.label || item.id || 'Select'}: ${toolbarSelectLabel(options, value)}`}
                             title={sharedDesignSystem ? undefined : item.tooltip || item.label || item.id}
                             className={['forge-toolbar-select-trigger', listPageActions && 'forge-button forge-dropdown-trigger', item.className].filter(Boolean).join(' ')}
                         >
-                            {toolbarSelectLabel(item.options, value)}
+                            {toolbarSelectLabel(options, value)}
                         </Button>
                     </RegisteredPopover>
                 </span>

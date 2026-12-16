@@ -33,3 +33,25 @@ the available row space. Its dropdown trigger supplies the visible surface.
 To show supporting copy below a toolbar menu option, set
 `menuItems[].properties.description`. The shared dropdown renders it as the
 option's accessible description while keeping the label and action distinct.
+
+### Values in the summary row
+
+An existing table column can use a read-only value from the current datasource's
+metrics. The table keeps its standard record count and aligns each value under
+the same visible column through horizontal scrolling and column preferences.
+
+```yaml
+columns:
+  - id: starts
+    name: Start
+    format: date
+    cellProperties:
+      summary:
+        field: scheduleBounds.starts
+```
+
+An optional `summary.dataSourceRef` selects an already bound datasource. An
+optional `summary.format` overrides the existing column format. The UI uses
+only available metrics and keeps the count when a summary value is absent or its
+column is hidden. Data owners calculate complete-result summaries. Page rows
+and filtered selections do not supply implicit totals.

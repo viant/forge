@@ -645,7 +645,15 @@ and inline typography/stroke/bar appearance overrides fail explicitly.
 | Property | Contract |
 | --- | --- |
 | appearance | Optional `document`; neutral shared defaults, workspace-owned reviewed values |
-| layout | Optional `small-multiples`, for line/area; uses the same Chart for each series with one common value extent and all observed dates |
+| layout | `small-multiples` gives each line or area series a common value extent. `summary-trend` shows the first and last observed category on a line or area chart and hides its value axes. |
+
+Use `chart.layout: summary-trend` for a compact time series alongside other
+record metrics. Keep the existing date format and value-mode bindings on
+`chart.xAxis`. A single observation gets one label, and each available point
+retains the same hover, keyboard and table inspection behavior. The endpoints
+reflect observations rendered by the chart. Missing buckets keep their places
+in the series. This layout uses the same semantic chart typography in light,
+dark and other workspace themes.
 | stacked | Optional boolean for vertical or horizontal bar series; direct series may retain existing stackId selections |
 | rowLimit | Existing authored block limit. Positive values retain rank limits; document zero means all already-returned rows. Legacy horizontal/funnel defaults remain ten |
 
