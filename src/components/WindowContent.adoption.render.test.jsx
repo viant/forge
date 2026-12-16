@@ -296,3 +296,54 @@ it('does not let a host association claim substitute for verified admission',()=
  const id=`unverified-context-${++counter}`;activeWindows.value=[{windowId:id,windowKey:'record',contextKey:'destination-context'}];getMetadataSignal(id).value={view:{},dataSource:{}};
  try{expect(capture(id,{getContextKey:()=> 'destination-context'})).toBeNull();}finally{activeWindows.value=[];removeSignalsForKey(id);}
 });
+
+it('retains action resources across parameter rebinding and isolates a new owner', async () => {
+  const id = 'synthetic-selection-lifetime';
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const starts = [], stops = [];
+  const actions = {
+    start({context}) {
+      starts.push(context.resources);
+      context.resources.selection = {id: 17};
+    },
+    stop({context}) {
+      stops.push(context.resources);
+    },
+  };
+  const metadata = {
+    window: {on: [{event: 'onInit', handler: 'fixture.start'}, {event: 'onDestroy', handler: 'fixture.stop'}]},
+    dataSource: {items: {id: 'items', autoFetch: false}, details: {id: 'details', autoFetch: false}},
+    view: {content: {id: 'chooser', dataSourceRef: 'items', items: [{id: 'caption', type: 'label', value: 'Select'}]}},
+  };
+  const show = async (actorRef, parameters) => {
+    await act(async () => {
+      root.render(<SettingProvider connectorConfig={{window: {service: {uri: '/window'}}}} services={{actorRef, fixture: actions}}>
+        <WindowContent window={{windowId: id, windowKey: 'chooser', parameters}} selectedMetadata={metadata}/>
+      </SettingProvider>);
+    });
+    return getWindowContext(id);
+  };
+  try {
+    const initial = await show('one', {});
+    const first = initial.Context('items').resources;
+    expect(starts).toHaveLength(1);
+    expect(first.selection).toEqual({id: 17});
+    const rebound = await show('one', {entityId: 17});
+    expect(rebound).not.toBe(initial);
+    expect(rebound.Context('details').resources).toBe(first);
+    expect(rebound.windowState.parameters).toEqual({entityId: 17});
+    expect(starts).toHaveLength(1);
+    expect(stops).toHaveLength(0);
+    const replacement = await show('two', {entityId: 17});
+    expect(replacement.resources).not.toBe(first);
+    expect(starts).toHaveLength(2);
+    expect(stops).toEqual([first]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    removeSignalsForKey(id);
+  }
+  expect(stops).toEqual(starts);
+});

@@ -929,6 +929,16 @@ function WindowContentInner({window, metadata, services}) {
     const datePresets = useMemo(() => compileWindowFormDatePresets(metadata, themeId, componentSystem), [metadata, themeId, componentSystem]);
 
     const hookContext = Context(windowId, metadata, defaultDataSourceRef, services);
+    // Window actions share resources for the lifetime of this mounted owner.
+    // Parameter changes can replace both metadata and datasource contexts
+    // while their onInit state is still in use by the next click.
+    const actionResources = useMemo(() => ({}), [
+        windowId, windowKey, window.contextKey, window.conversationId, window.providerIdentity,
+        hookContext.identity.actorRef, metadata.resource?.uri, metadata.resource?.contentFingerprint,
+        metadata.resource?.authorityBinding, metadata.localStateOwner?.binding,
+        metadata.authorizationSnapshot?.principal?.id, metadata.authorizationSnapshot?.account?.id,
+    ]);
+    hookContext.resources = actionResources;
     const existingContext = getWindowContext(windowId);
     const context = resolveWindowContentContext({
         existingContext,
@@ -1149,7 +1159,7 @@ function WindowContentInner({window, metadata, services}) {
             });
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [windowId]);
+    }, [actionResources]);
 
     useEffect(() => {
         if (!rootContainer || rootContainer.kind !== 'dashboard') return;
