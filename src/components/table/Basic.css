@@ -420,6 +420,18 @@
     backdrop-filter: blur(10px);
 }
 
+.forge-table-summary tr {
+    height: var(--forge-control-height, 40px);
+}
+
+.forge-table-summary td {
+    vertical-align: middle;
+}
+
+.forge-table-summary td[data-summary-column] > [role="status"] {
+    margin-inline-end: var(--forge-spacing-2, 8px);
+}
+
 .table-refresh-indicator {
     position: absolute;
     top: 8px;

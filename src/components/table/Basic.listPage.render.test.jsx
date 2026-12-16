@@ -11,6 +11,47 @@ let root, host;
 afterEach(async () => {if (root) await act(async () => root.unmount()); host?.remove(); root = null; host = null;});
 
 // Independently authored synthetic records exercise the native datasource path.
+it('uses the authored list-page footer pager on loaded client rows', async () => {
+    const metadata = {actions: {import: () => ({})}, dataSource: {records: {
+        autoFetch: false, cardinality: 'collection', selectionMode: 'none',
+        uniqueKey: [{field: 'id'}], paginationMode: 'client', paging: {enabled: true, size: 2},
+    }}};
+    const owner = Context('list-page-footer-pager', metadata, 'records', {});
+    owner.init();
+    const context = owner.Context('records');
+    context.handlers.dataSource.setCollection([1, 2, 3, 4, 5].map(id => ({id})));
+    context.signals.control.value = {loaded: true};
+    const container = {id: 'records', fetchData: false, table: {presentation: 'list-page',
+        toolbar: {items: [{id: 'pagination', type: 'pagination', placement: 'footer'}]}}};
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    const rowIds = () => [...host.querySelectorAll('tbody td[data-col="id"]')].map(cell => cell.textContent.trim());
+    try {
+        await act(async () => root.render(<BasicTable container={container} context={context} columns={[{id: 'id', name: 'ID'}]}/>));
+        const footer = host.querySelector('.forge-list-page__summary');
+        expect(footer.querySelector('.forge-pagination-announcement')?.textContent).toBe('Page 1 of 3');
+        expect(rowIds()).toEqual(['1', '2']);
+        await act(async () => footer.querySelector('button[aria-label="Next Page"]').click());
+        expect(rowIds()).toEqual(['3', '4']);
+        await act(async () => footer.querySelector('button[aria-label="Next Page"]').click());
+        expect(rowIds()).toEqual(['5']);
+        expect(footer.querySelector('button[aria-label="Next Page"]').disabled).toBe(true);
+        await act(async () => footer.querySelector('button[aria-label="First Page"]').click());
+        expect(rowIds()).toEqual(['1', '2']);
+
+        const unpaginatedContainer = {...container, table: {presentation: 'list-page'}};
+        await act(async () => root.render(<BasicTable container={unpaginatedContainer} context={context} columns={[{id: 'id', name: 'ID'}]}/>));
+        expect(host.querySelector('.forge-pagination-announcement')).toBeNull();
+        expect(rowIds()).toEqual(['1', '2', '3', '4', '5']);
+    } finally {
+        await act(async () => root.unmount());
+        root = null;
+        owner.dispose();
+    }
+});
+
+// Independently authored synthetic records exercise the native datasource path.
 it('applies the declared list-page presentation across brands and retains its existing select binding',async()=>{
  const metadata={actions:{import:()=>({})},dataSource:{records:{autoFetch:false,cardinality:'collection',selectionMode:'multi',uniqueKey:[{field:'id'}]}}};
  const windowContext=Context('native-list-pattern-test',metadata,'records',{});
@@ -197,3 +238,55 @@ it.each(['baseline', 'design-system-2'])('updates table height when its enclosin
     }
 });
 
+
+
+it.each([['baseline', 'light'], ['design-system-2', 'dark'], ['partner-review', 'light']])(
+    'reads summary values from the scoped native metrics in %s %s',
+    async (theme, mode) => {
+        const metadata = {
+            actions: {import: () => ({})},
+            dataSource: {
+                records: {autoFetch: false, cardinality: 'collection', uniqueKey: [{field: 'id'}]},
+                bounds: {autoFetch: false, cardinality: 'collection'},
+            },
+        };
+        const owner = Context('bound-table-summary-test', metadata, 'records', {});
+        owner.init();
+        const context = owner.Context('records');
+        const bounds = owner.Context('bounds');
+        context.handlers.dataSource.setCollection([{id: 1, name: 'Sample record'}]);
+        context.signals.control.value = {loaded: true};
+        bounds.signals.metrics.value = {bounds: {start: '2027-01-04', end: '2027-01-09'}};
+        const columns = [
+            {id: 'name', name: 'Name', sticky: 'left'},
+            {id: 'start', name: 'Start', format: 'date', cellProperties: {summary: {field: 'bounds.start', dataSourceRef: 'bounds'}}},
+            {id: 'end', name: 'End', format: 'date', cellProperties: {summary: {field: 'bounds.end', dataSourceRef: 'bounds'}}},
+        ];
+        const container = {id: 'records', fetchData: false, table: {presentation: 'list-page', toolbar: {items: []}}};
+        host = document.createElement('div');
+        document.body.append(host);
+        root = createRoot(host);
+        const render = async visibleColumns => act(async () => root.render(
+            <ForgeThemeProvider themeId={theme} componentSystem="shared" mode={mode}><ForgeThemeBoundary>
+                <BasicTable container={container} context={context} columns={visibleColumns}/>
+            </ForgeThemeBoundary></ForgeThemeProvider>));
+        const cell = id => host.querySelector(`[data-summary-column="${id}"]`);
+        const label = () => host.querySelector('tfoot [role="status"]').textContent;
+        try {
+            await render(columns);
+            expect(label()).toContain('Summary: 1');
+            expect(cell('start').textContent).toBe('Jan 4, 2027');
+            expect(cell('end').textContent).toBe('Jan 9, 2027');
+            await render(columns.filter(column => column.id !== 'name'));
+            expect(cell('start').textContent).toContain('Jan 4, 2027');
+            expect(label()).toContain('Summary: 1');
+            await act(async () => { bounds.signals.metrics.value = {bounds: {start: '2027-02-04'}}; });
+            expect(cell('start').textContent).toContain('Feb 4, 2027');
+            expect(cell('end').textContent).toBe('');
+        } finally {
+            await act(async () => root.unmount());
+            root = null;
+            owner.dispose();
+        }
+    }
+);

@@ -19,6 +19,31 @@ it('reacts when a declared guard changes on a different datasource',async()=>{
  }finally{await act(async()=>root.unmount());host.remove();}
 });
 
+it('hides a select label without changing the accessible name of its selected value', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const context = {
+        identity: {dataSourceRef: 'records'},
+        signals: {control: signal({}), formStatus: signal({}), form: signal({})},
+        handlers: {dataSource: {}},
+    };
+    const item = {id: 'report', type: 'select', label: 'Report', value: 'site',
+        options: [{value: 'site', label: 'Site'}]};
+    const trigger = () => host.querySelector('button[aria-label="Report: Site"]');
+    try {
+        await act(async () => root.render(<Toolbar context={context} toolbarItems={[item]}/>));
+        expect(trigger()?.textContent).toBe('Site');
+        expect(host.textContent).toContain('Report');
+        await act(async () => root.render(<Toolbar context={context} toolbarItems={[{...item, hideLabel: true}]}/>));
+        expect(trigger()?.textContent).toBe('Site');
+        expect(host.textContent).not.toContain('Report');
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
 it.each(['light','dark'])('reuses owned DS2 hints without losing menu, sort or selection actions (%s)',async mode=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  const onSort=vi.fn(),selectAll=vi.fn();

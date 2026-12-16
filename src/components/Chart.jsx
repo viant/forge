@@ -608,6 +608,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
     const presentation = useWorkspacePresentation();
     const sectionTitle = documentReport && documentAppearance ? distinctWorkspaceTitle(container.title,presentation?.sectionLabel) : '';
     const smallMultiples = chart.layout === 'small-multiples';
+    const summaryTrend = chart.layout === 'summary-trend';
     const chartRootRef = React.useRef(null);
     const [setChartViewport, chartSize, chartViewport] = useMeasuredContainer(chartRootRef);
 
@@ -1108,6 +1109,23 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
         __seriesAxes: Object.fromEntries(renderableSeriesDefinitions.map((entry) => [entry.value, entry.axis === "right" ? rightAxis?.format : leftAxis.format])),
     }));
     const normalizedChartData = normalizedAllChartData;
+    const trendDates = summaryTrend
+        ? normalizedChartData.filter(row => selectedSeriesDefinitions.some(series =>
+            isChartNumericValue(readChartDataValue(row, series.value))))
+            .map(row => readChartDataValue(row, xAxis.dataKey || "name"))
+            .filter(value => value != null && value !== "")
+        : [];
+    const firstTrendDate = trendDates[0];
+    const lastTrendDate = trendDates.at(-1);
+    const summaryTrendTicks = trendDates.length === 0 ? []
+        : firstTrendDate === lastTrendDate ? [firstTrendDate] : [firstTrendDate, lastTrendDate];
+    const renderSummaryTrendTick = ({x, y, payload}) => (
+        <Text x={x} y={y} verticalAnchor="start"
+            textAnchor={summaryTrendTicks.length === 1 ? 'middle' : payload.value === firstTrendDate ? 'start' : 'end'}
+            {...axisTickStyle}>
+            {formatChartXAxisValue(payload.value, resolvedTickFormat, resolvedTickValueMode)}
+        </Text>
+    );
     const smallMultiplesDomain = smallMultiples ? sharedChartDomain(normalizedChartData,renderableSeriesDefinitions,leftAxis.domain) : null;
     const inspectTooltip = (category,seriesKey) => {const entry=tooltipEntries.find(entry=>entry.id===chartTooltipEntryId(category,seriesKey));if(entry){setTooltipActiveId(entry.id);onTooltipInspect?.(entry.id);}};
     const documentPoint = (props,entry) => {
@@ -1288,17 +1306,19 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                     </pattern>
                 ))}
             </defs>}
-            <CartesianGrid {...gridAppearance} vertical={!sharedDesignSystem && !documentAppearance}/>
+            <CartesianGrid {...gridAppearance} vertical={!summaryTrend && !sharedDesignSystem && !documentAppearance}/>
             {resolvedChartAnnotations.background}
             <XAxis
                 dataKey={xAxis?.dataKey || "name"}
-                ticks={responsiveCivilDateAxis.ticks}
+                ticks={summaryTrend ? summaryTrendTicks : responsiveCivilDateAxis.ticks}
+                interval={summaryTrend ? 0 : undefined}
+                padding={summaryTrend ? {left: documentStyle.pointRadius + 2, right: documentStyle.pointRadius + 2} : undefined}
                 tickFormatter={(val) => formatChartXAxisValue(
                     val,
                     documentAppearance ? resolvedTickFormat : responsiveCivilDateAxis.tickFormat || resolvedTickFormat,
                     responsiveCivilDateAxis.compact ? "civil" : resolvedTickValueMode,
                 )}
-                tick={renderXAxisCategoryTick}
+                tick={summaryTrend ? renderSummaryTrendTick : renderXAxisCategoryTick}
                 axisLine={false}
                 tickLine={false}
                 tickMargin={sharedTrendChart ? 8 : sharedBarChart ? 10 : undefined}
@@ -1312,7 +1332,8 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
             />
             <YAxis
                 yAxisId="left"
-                width={documentAppearance ? documentValueAxisWidth(leftAxis) : embedded ? 56 : 76}
+                hide={summaryTrend}
+                width={summaryTrend ? 0 : documentAppearance ? documentValueAxisWidth(leftAxis) : embedded ? 56 : 76}
                 tickMargin={documentAppearance ? documentStyle.axisTickMargin : undefined}
                 tickFormatter={createAxisTickFormatter(leftAxis.format,documentAppearance)}
                 tick={axisTickStyle}
@@ -1331,7 +1352,8 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                 <YAxis
                     yAxisId="right"
                     orientation="right"
-                    width={documentAppearance ? documentValueAxisWidth(rightAxis, 'right') : embedded ? 56 : 68}
+                    hide={summaryTrend}
+                    width={summaryTrend ? 0 : documentAppearance ? documentValueAxisWidth(rightAxis, 'right') : embedded ? 56 : 68}
                     tickMargin={documentAppearance ? documentStyle.axisTickMargin : undefined}
                     tickFormatter={createAxisTickFormatter(rightAxis?.format,documentAppearance)}
                     tick={axisTickStyle}
