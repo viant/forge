@@ -56,8 +56,8 @@ export function WorkspaceRuntimeTabs({id='workspace',entries=[],selectedId,onSel
                     if(result && typeof result.then==='function')return result.then(admitted=>{if(admitted!==false)focus();});
                     if(result!==false)focus();
                 }}>{renderLabel(entry,{selected:isActive})}</button>
-            {renderClose?renderClose(entry,{close:event=>close(entry,event),disabled:!canClose(entry)}):onClose?<button type="button" disabled={!canClose(entry)} aria-label={`Close ${label(entry)}`} onClick={event=>close(entry,event)}>×</button>:null}
             {renderTrailing?.(entry,{selected:isActive})}
+            {renderClose?renderClose(entry,{close:event=>close(entry,event),disabled:!canClose(entry)}):onClose?<button type="button" disabled={!canClose(entry)} aria-label={`Close ${label(entry)}`} onClick={event=>close(entry,event)}>×</button>:null}
         </span>;
     })}</div>;
 }
