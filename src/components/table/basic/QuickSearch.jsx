@@ -4,6 +4,7 @@ import React, {useLayoutEffect, useRef, useState} from 'react';
 import {Button, InputGroup} from '@blueprintjs/core';
 import {useSignals} from '@preact/signals-react/runtime';
 import {useForgeTheme, usesSharedDesignSystem} from '../../ThemeBoundary.jsx';
+import {TextInput} from '../../../packs/blueprint/index.jsx';
 
 export function quickSearchFields(columns, binding) {
     if (!binding?.parameter || !Array.isArray(binding.columns)) return undefined;
@@ -65,6 +66,11 @@ export default function QuickSearch({context, item, columns = [], disabled = fal
         setExpanded(false);
         if (fieldAppearance) input.current?.focus(); else button.current?.focus();
     };
+    const SearchInput = fieldAppearance ? TextInput : InputGroup;
+    const changeDraft = next => {
+        setDraft(next);
+        if (trigger === 'change') commit(next);
+    };
     return <NativeControlTarget context={context} item={{...item,scope:windowFormBinding?'windowForm':'filter',dataField:field}} disabled={disabled} value={value}
         validate={next=>typeof next==='string'?null:'search text must be a string'} actions={{setValue:({value:next})=>{setDraft(next);setExpanded(true);return commit(next,true);},click:()=>expanded?close():setExpanded(true)}}><div className="forge-quick-search">
         {!fieldAppearance && <Button type="button" icon={<UnifiedIcon name="search"/>} minimal elementRef={button}
@@ -73,11 +79,11 @@ export default function QuickSearch({context, item, columns = [], disabled = fal
             title={expanded ? 'Clear and close quick search' : label}
             aria-expanded={expanded} aria-pressed={expanded || !!value}
             onClick={() => expanded ? close() : setExpanded(true)}/>}
-        {expanded || fieldAppearance ? <InputGroup inputRef={input} type="search" value={draft}
+        {expanded || fieldAppearance ? <SearchInput inputRef={input} type="search" value={draft}
             className={`forge-quick-search-input${fieldAppearance?' forge-list-page__search':''}`} data-forge-part="input"
             leftElement={fieldAppearance?<UnifiedIcon name="lucide:search" className="bp6-icon"/>:undefined}
             aria-label={fieldAppearance ? item?.properties?.placeholder || label : label} placeholder={fieldAppearance ? item?.properties?.placeholder || label : `${label}…`} disabled={disabled}
-            onChange={event => { setDraft(event.target.value); if (trigger === 'change') commit(event.target.value); }}
+            onChange={fieldAppearance ? changeDraft : event => changeDraft(event.target.value)}
             onBlur={event => { if (event.relatedTarget !== button.current) commit(event.target.value); }}
             onKeyDown={event => {if (event.key === 'Enter') {event.preventDefault(); commit(draft);} if (event.key === 'Escape') {event.preventDefault(); close();}}}/> : null}
     </div></NativeControlTarget>;

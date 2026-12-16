@@ -11,7 +11,10 @@ let root, host;
 afterEach(async () => {if (root) await act(async () => root.unmount()); host?.remove(); root = null; host = null;});
 
 // Independently authored synthetic records exercise the native datasource path.
-it('uses the authored list-page footer pager on loaded client rows', async () => {
+it.each([
+    ['ListPage', 'list-page', '.forge-list-page__summary'],
+    ['ordinary table', undefined, '.basic-table-footer'],
+])('uses the authored %s footer pager on loaded client rows', async (label, presentation, footerSelector) => {
     const metadata = {
         actions: {import: () => ({
             showPager: ({context}) => context.signals.windowForm.value.showPager === true,
@@ -23,13 +26,13 @@ it('uses the authored list-page footer pager on loaded client rows', async () =>
             pagerPolicy: {autoFetch: false, cardinality: 'collection'},
         },
     };
-    const owner = Context('list-page-footer-pager', metadata, 'records', {});
+    const owner = Context('footer-pager-' + presentation, metadata, 'records', {});
     owner.init();
     const context = owner.Context('records');
     context.handlers.dataSource.setCollection([1, 2, 3, 4, 5].map(id => ({id})));
     context.signals.control.value = {loaded: true};
     const policy = owner.Context('pagerPolicy');
-    const container = {id: 'records', fetchData: false, table: {presentation: 'list-page',
+    const container = {id: 'records', fetchData: false, table: {presentation,
         toolbar: {items: [{
             id: 'pagination', type: 'pagination', placement: 'footer', dataSourceRef: 'pagerPolicy',
             visibleWhen: {source: 'metrics', field: 'allowed', equals: true},
@@ -43,7 +46,7 @@ it('uses the authored list-page footer pager on loaded client rows', async () =>
     const rowIds = () => [...host.querySelectorAll('tbody td[data-col="id"]')].map(cell => cell.textContent.trim());
     try {
         await act(async () => root.render(<BasicTable container={container} context={context} columns={[{id: 'id', name: 'ID'}]}/>));
-        const footer = host.querySelector('.forge-list-page__summary');
+        const footer = host.querySelector(footerSelector);
         expect(footer.querySelector('.forge-pagination-announcement')?.textContent).toBe('Page 1 of 3');
         expect(rowIds()).toEqual(['1', '2']);
         await act(async () => footer.querySelector('button[aria-label="Next Page"]').click());
@@ -59,12 +62,12 @@ it('uses the authored list-page footer pager on loaded client rows', async () =>
         expect(rowIds()).toEqual(['1', '2']);
 
         await act(async () => { context.signals.windowForm.value = {showPager: false}; });
-        expect(footer.querySelector('.forge-pagination-announcement')).toBeNull();
+        expect(host.querySelector('.forge-pagination-announcement')).toBeNull();
         expect(rowIds()).toEqual(['1', '2', '3', '4', '5']);
         await act(async () => { context.signals.windowForm.value = {showPager: true}; });
         expect(rowIds()).toEqual(['1', '2']);
         await act(async () => { policy.signals.metrics.value = {allowed: false}; });
-        expect(footer.querySelector('.forge-pagination-announcement')).toBeNull();
+        expect(host.querySelector('.forge-pagination-announcement')).toBeNull();
         expect(rowIds()).toEqual(['1', '2', '3', '4', '5']);
         await act(async () => { policy.signals.metrics.value = {allowed: true}; });
         expect(rowIds()).toEqual(['1', '2']);

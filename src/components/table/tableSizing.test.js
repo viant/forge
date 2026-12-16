@@ -60,6 +60,17 @@ assert.equal(tableAvailableHeight(table,844,node=>node.style),714,'standalone ta
 body.clientHeight=100;body.style.maxHeight='688px';table.parentElement=body;
 assert.equal(tableAvailableHeight(table,844,node=>node.style),656,'an empty dialog can grow as rows arrive without feeding back its old table cap');
 
+const section = {parentElement:body, clientHeight:160, getBoundingClientRect:()=>({top:106}),
+    matches:selector=>selector==='.forge-fullscreen-section', style:{overflowY:'hidden', maxHeight:'none'}};
+table.parentElement=section;
+assert.equal(tableAvailableHeight(table,844,node=>node.style),656,'clearing search can expand a table inside a content-sized full-screen card');
+section.style.maxHeight='300px';
+assert.equal(tableAvailableHeight(table,844,node=>node.style),292,'a full-screen card with an explicit maximum still constrains its table');
+section.style.maxHeight='none';
+section.matches=()=>false;
+assert.equal(tableAvailableHeight(table,844,node=>node.style),160,'other clipped ancestors still constrain the available height');
+table.parentElement=body;
+
 body.style.maxHeight='100%';body.clientHeight=500;
 assert.equal(tableAvailableHeight(table,844,node=>node.style),468,'unresolved percentages are not interpreted as pixel heights');
 body.style.maxHeight='500px';body.style.boxSizing='content-box';body.style.paddingTop='16px';

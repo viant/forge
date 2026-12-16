@@ -386,7 +386,7 @@
     --forge-lookup-bg: var(--forge-control-bg);
     --forge-required-border: var(--forge-control-border);
 }
-.bp6-dialog.forge-fullscreen-dialog .forge-fullscreen-form[data-validation-attempted="false"] .forge-fullscreen-fields :is(input,textarea,select,button[data-forge-widget="select"]):not(:disabled,[readonly],[aria-disabled="true"]) {
+.bp6-dialog.forge-fullscreen-dialog .forge-fullscreen-form[data-validation-attempted="false"] .forge-fullscreen-fields :is(input:not([type="checkbox"]),textarea,select,button[data-forge-widget="select"]):not(:disabled,[readonly],[aria-disabled="true"]) {
     border-color:var(--forge-required-border) !important;
     background:var(--forge-required-bg) !important;
 }
@@ -395,7 +395,7 @@
     border-color: var(--forge-required-border) !important;
     background: var(--forge-required-bg) !important;
 }
-.bp6-dialog.forge-fullscreen-dialog .forge-fullscreen-form[data-validation-attempted="false"] .forge-fullscreen-fields :is(input,textarea,select,button[data-forge-widget="select"]):not(:disabled,[readonly],[aria-disabled="true"]):focus {
+.bp6-dialog.forge-fullscreen-dialog .forge-fullscreen-form[data-validation-attempted="false"] .forge-fullscreen-fields :is(input:not([type="checkbox"]),textarea,select,button[data-forge-widget="select"]):not(:disabled,[readonly],[aria-disabled="true"]):focus {
     border-color:var(--forge-interaction-color) !important;
 }
 .forge-fullscreen-form[data-validation-attempted="true"] .forge-fullscreen-fields :is(input,textarea,select,button)[aria-invalid="true"] {

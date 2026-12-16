@@ -93,6 +93,10 @@ export function tableAvailableHeight(element, viewportBottom, readStyle = getCom
         // A max-height body is content-sized until rows arrive. Measuring its
         // current height would feed the table's previous cap back into itself.
         const maximum = /px$/.test(style.maxHeight) ? Number.parseFloat(style.maxHeight) : NaN;
+        // Full-screen cards clip to their rounded surface, but their height
+        // follows the rows. The form's scrollport supplies the actual limit.
+        if (!Number.isFinite(maximum) && ['hidden', 'clip'].includes(style.overflowY)
+            && ancestor.matches?.('.forge-fullscreen-section')) continue;
         const borders = (Number.parseFloat(style.borderTopWidth) || 0) + (Number.parseFloat(style.borderBottomWidth) || 0);
         const paddingTop = Number.parseFloat(style.paddingTop) || 0;
         const height = Number.isFinite(maximum)
