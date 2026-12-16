@@ -12,17 +12,31 @@ afterEach(async () => {if (root) await act(async () => root.unmount()); host?.re
 
 // Independently authored synthetic records exercise the native datasource path.
 it('uses the authored list-page footer pager on loaded client rows', async () => {
-    const metadata = {actions: {import: () => ({})}, dataSource: {records: {
-        autoFetch: false, cardinality: 'collection', selectionMode: 'none',
-        uniqueKey: [{field: 'id'}], paginationMode: 'client', paging: {enabled: true, size: 2},
-    }}};
+    const metadata = {
+        actions: {import: () => ({
+            showPager: ({context}) => context.signals.windowForm.value.showPager === true,
+            readOnlyPager: ({context}) => context.signals.windowForm.value.readOnlyPager === true,
+        })},
+        dataSource: {
+            records: {autoFetch: false, cardinality: 'collection', selectionMode: 'none',
+                uniqueKey: [{field: 'id'}], paginationMode: 'client', paging: {enabled: true, size: 2}},
+            pagerPolicy: {autoFetch: false, cardinality: 'collection'},
+        },
+    };
     const owner = Context('list-page-footer-pager', metadata, 'records', {});
     owner.init();
     const context = owner.Context('records');
     context.handlers.dataSource.setCollection([1, 2, 3, 4, 5].map(id => ({id})));
     context.signals.control.value = {loaded: true};
+    const policy = owner.Context('pagerPolicy');
     const container = {id: 'records', fetchData: false, table: {presentation: 'list-page',
-        toolbar: {items: [{id: 'pagination', type: 'pagination', placement: 'footer'}]}}};
+        toolbar: {items: [{
+            id: 'pagination', type: 'pagination', placement: 'footer', dataSourceRef: 'pagerPolicy',
+            visibleWhen: {source: 'metrics', field: 'allowed', equals: true},
+            on: [{event: 'onVisible', handler: 'showPager'}, {event: 'onReadonly', handler: 'readOnlyPager'}],
+        }]}}};
+    policy.signals.metrics.value = {allowed: true};
+    context.signals.windowForm.value = {showPager: true};
     host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
@@ -38,6 +52,21 @@ it('uses the authored list-page footer pager on loaded client rows', async () =>
         expect(rowIds()).toEqual(['5']);
         expect(footer.querySelector('button[aria-label="Next Page"]').disabled).toBe(true);
         await act(async () => footer.querySelector('button[aria-label="First Page"]').click());
+        expect(rowIds()).toEqual(['1', '2']);
+
+        await act(async () => { context.signals.windowForm.value = {showPager: true, readOnlyPager: true}; });
+        expect(footer.querySelector('button[aria-label="Next Page"]').disabled).toBe(true);
+        expect(rowIds()).toEqual(['1', '2']);
+
+        await act(async () => { context.signals.windowForm.value = {showPager: false}; });
+        expect(footer.querySelector('.forge-pagination-announcement')).toBeNull();
+        expect(rowIds()).toEqual(['1', '2', '3', '4', '5']);
+        await act(async () => { context.signals.windowForm.value = {showPager: true}; });
+        expect(rowIds()).toEqual(['1', '2']);
+        await act(async () => { policy.signals.metrics.value = {allowed: false}; });
+        expect(footer.querySelector('.forge-pagination-announcement')).toBeNull();
+        expect(rowIds()).toEqual(['1', '2', '3', '4', '5']);
+        await act(async () => { policy.signals.metrics.value = {allowed: true}; });
         expect(rowIds()).toEqual(['1', '2']);
 
         const unpaginatedContainer = {...container, table: {presentation: 'list-page'}};
