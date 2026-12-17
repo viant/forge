@@ -253,6 +253,9 @@ it.each([['baseline','light'],['sample-brand','dark']])('shares nested menu acti
   const controls = [...f.host.querySelector('.forge-list-page__actions .toolbar-left').querySelectorAll('button')];
   expect(controls.map(button => button.textContent.trim())).toEqual(['New record', 'New grouped record', 'Actions']);
   await f.click(f.button('Actions'));
+  const menu = document.querySelector('[aria-label="Actions menu"]');
+  expect([...menu.querySelectorAll('[role="menuitem"] .bp6-fill')].map(label => label.textContent.trim()))
+   .toEqual(['Archive', 'Edit fields', 'Export', 'Upload entries']);
   const branch = () => document.querySelector('[role="menuitem"][aria-label="Edit fields"]');
   expect(branch().getAttribute('aria-disabled')).toBe('true');
   expect(branch().querySelector('.forge-toolbar-submenu--text-only')).toBeTruthy();

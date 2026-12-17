@@ -5,7 +5,7 @@ import React from 'react';
 import {Button, ButtonGroup, Menu, MenuItem} from '@blueprintjs/core';
 import {useSignals} from '@preact/signals-react/runtime';
 import TablePanel from '../TablePanel.jsx';
-import {DrawerFieldMenu, TableExportSubmenu, ToolbarMenuItems} from '../table/basic/Toolbar.jsx';
+import {DrawerFieldMenu, ToolbarMenuItems} from '../table/basic/Toolbar.jsx';
 import ResponsiveDataGrid from './ResponsiveDataGrid.jsx';
 import {resolveParameters} from '../../hooks/parameters.js';
 import {
@@ -145,49 +145,52 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
   const menuItems = operationToolbar?.menu?.menuItems;
   const hasMenuItems = Array.isArray(menuItems) && menuItems.length > 0;
   const operationMenuDisabled = !hasMenuItems && !menuOperations.some(operation => operationState(operation).visible);
+  const renderOperationMenu = (close, exportState) => {
+    const operationItems = menuOperations.flatMap(operation => {
+      const state = operationState(operation);
+      if (!state.visible) return [];
+      const label = operationToolbar.menu.labels?.[operation.id] || operation.label || operation.id;
+      const mutation = mutationForOperation(operation, spec.mutation);
+      if (mutation) {
+        const trigger = mutationTriggers.get(operation.id);
+        const explanation = trigger?.blockedExplanation || undefined;
+        return [{label, element: <MenuItem key={`operation:${operation.id}`} text={label} intent={operation.intent || mutation.intent}
+          aria-haspopup={mutation.confirm || mutation.confirmSelection ? 'dialog' : undefined}
+          title={explanation} aria-description={explanation}
+          disabled={state.disabled || !trigger || trigger.disabled} shouldDismissPopover={false}
+          onClick={() => { if (trigger?.invoke()) close(); }}/> }];
+      }
+      const option = operationToolbar.menu.drawerLabels?.[operation.id];
+      const inDrawer = typeof option === 'string' && option.trim().length > 0;
+      const disabled = state.disabled || (inDrawer && !drawer);
+      const activate = () => {
+        const liveState = operationState(operation);
+        if (!liveState.visible || liveState.disabled || (inDrawer && !drawer)) return false;
+        close();
+        if (!inDrawer) return invoke(operation);
+        drawer.open({title:label, returnFocus:() => operationTrigger.current?.focus(),
+          renderFields:(choose, pending, query) => <OperationDrawerField context={dataContext}
+            operation={operation} label={option} getState={() => operationState(operation)}
+            invoke={isCurrent => invoke(operation, isCurrent)} choose={choose} pending={pending} query={query}/>});
+        return true;
+      };
+      return [{label, element: <MenuItem key={`operation:${operation.id}`} text={label} aria-haspopup={inDrawer ? 'dialog' : undefined}
+        disabled={disabled} onClick={activate}/> }];
+    });
+    return <Menu className="forge-toolbar-select-menu forge-dropdown-menu" aria-label={`${operationToolbar.menu.label || 'Actions'} menu`}>
+      <ToolbarMenuItems context={dataContext} items={hasMenuItems ? menuItems : undefined} owner={`${container.id}-operations`}
+        close={close} hasSelection={selectedRows.length > 0} enforceGuards textOnly alphabetical
+        additionalItems={operationItems} exportState={exportState} returnFocus={() => operationTrigger.current?.focus()}/>
+    </Menu>;
+  };
   const groupedActions = (exportState, renderItems) => operationToolbar && (primaryState?.visible || hasMenuItems || menuOperations.length > 0 || exportState) ? <div className="forge-editable-collection__operation-bar forge-editable-collection__operation-menu">
     {renderItems?.('before-primary')}
     {primaryState?.visible && <Button intent="primary" className="forge-toolbar-action" disabled={primaryState.disabled} onClick={() => invoke(primary)}>{primary.label || primary.id}</Button>}
     {renderItems?.('after-primary')}
     {(hasMenuItems || !!menuOperations.length || !!exportState) && <RegisteredPopover
       context={dataContext} item={{id:`${container.id}-operations`,type:'menu',label:operationToolbar.menu.label || 'Actions'}}
-      disabled={!exportState && operationMenuDisabled} placement="bottom-start" renderContent={close => <Menu className="forge-toolbar-select-menu forge-dropdown-menu" aria-label={`${operationToolbar.menu.label || 'Actions'} menu`}>
-        {hasMenuItems && <ToolbarMenuItems context={dataContext} items={menuItems} owner={`${container.id}-operations`}
-          close={close} hasSelection={selectedRows.length > 0} enforceGuards textOnly
-          returnFocus={() => operationTrigger.current?.focus()}/>}
-        {menuOperations.map(operation => {
-          const state = operationState(operation);
-          if (!state.visible) return null;
-          const label = operationToolbar.menu.labels?.[operation.id] || operation.label || operation.id;
-          const mutation = mutationForOperation(operation, spec.mutation);
-          if (mutation) {
-            const trigger = mutationTriggers.get(operation.id);
-            const explanation = trigger?.blockedExplanation || undefined;
-            return <MenuItem key={operation.id} text={label} intent={operation.intent || mutation.intent}
-              aria-haspopup={mutation.confirm || mutation.confirmSelection ? 'dialog' : undefined}
-              title={explanation} aria-description={explanation}
-              disabled={state.disabled || !trigger || trigger.disabled} shouldDismissPopover={false}
-              onClick={() => { if (trigger?.invoke()) close(); }}/>;
-          }
-          const option = operationToolbar.menu.drawerLabels?.[operation.id];
-          const inDrawer = typeof option === 'string' && option.trim().length > 0;
-          const disabled = state.disabled || (inDrawer && !drawer);
-          const activate = () => {
-            const liveState = operationState(operation);
-            if (!liveState.visible || liveState.disabled || (inDrawer && !drawer)) return false;
-            close();
-            if (!inDrawer) return invoke(operation);
-            drawer.open({title:label, returnFocus:() => operationTrigger.current?.focus(),
-              renderFields:(choose, pending, query) => <OperationDrawerField context={dataContext}
-                operation={operation} label={option} getState={() => operationState(operation)}
-                invoke={isCurrent => invoke(operation, isCurrent)} choose={choose} pending={pending} query={query}/>});
-            return true;
-          };
-          return <MenuItem key={operation.id} text={label} aria-haspopup={inDrawer ? 'dialog' : undefined}
-            disabled={disabled} onClick={activate}/>;
-        })}
-        {exportState && <TableExportSubmenu context={dataContext} exportState={exportState} close={close}/>}
-      </Menu>}>
+      disabled={!exportState && operationMenuDisabled} placement="bottom-start"
+      renderContent={close => renderOperationMenu(close, exportState)}>
       <Button ref={operationTrigger} className={sharedDesignSystem ? "forge-toolbar-action forge-button forge-dropdown-trigger" : "forge-toolbar-action"} rightIcon={<Icon name="lucide:chevron-down"/>} disabled={!exportState && operationMenuDisabled}>{operationToolbar.menu.label || 'Actions'}</Button>
     </RegisteredPopover>}
     {exportState?.error ? <span className="forge-toolbar-export-error" role="alert">{exportState.error}</span> : null}

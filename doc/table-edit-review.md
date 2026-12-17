@@ -137,7 +137,12 @@ toolbar:
 
 On an editable list page, put the same item definitions under
 `operationToolbar.menu.menuItems` to place them in the Actions menu alongside
-the existing collection operations and exporter. An optional `onOpen` event on
+the existing collection operations and exporter. Shared table Actions menus
+sort their top-level options together by label, using case-insensitive natural
+ordering. This applies to both authored toolbars and editable collections in
+every theme. Data-bound options retain explicit producer priority and sort
+by label within each priority. Submenus retain their declared order.
+An optional `onOpen` event on
 a nested menu item runs when its submenu opens by pointer or keyboard.
 
 Use `menu.operations` to list the IDs of existing collection mutations as
