@@ -288,10 +288,10 @@ func TestTextElementUsesMissingValueMarkerForBlankText(t *testing.T) {
 }
 
 func TestFormatValueDoesNotAddMeaninglessDecimalZeros(t *testing.T) {
-	require.Equal(t, "1", formatValue(float64(1), "number"))
-	require.Equal(t, "0.684", formatValue(0.684, "number"))
-	require.Equal(t, "6,226,971", formatValue(float64(6226971), "integer"))
-	require.Equal(t, "6.23M", formatValue(float64(6226971), "compact"))
+	require.Equal(t, "1", FormatValue(float64(1), "number"))
+	require.Equal(t, "0.684", FormatValue(0.684, "number"))
+	require.Equal(t, "6,226,971", FormatValue(float64(6226971), "integer"))
+	require.Equal(t, "6.23M", FormatValue(float64(6226971), "compact"))
 }
 
 type jsonRaw []byte

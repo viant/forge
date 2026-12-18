@@ -428,56 +428,8 @@ func buildFillBlocks(blocks []map[string]any, datasets []any) []any {
 				}
 			}
 			block["content"] = content
-		case "tableBlock":
-			columns := normalizeColumns(block["columns"])
-			block["columns"] = columns
-			resolved := make([]any, 0, len(rows))
-			for index, row := range rows {
-				cells := make([]any, 0, len(columns))
-				for _, column := range columns {
-					key := textValue(column["key"])
-					sourceKey := textValue(column["sourceKey"])
-					if sourceKey == "" {
-						sourceKey = key
-					}
-					displayKey := textValue(column["displayKey"])
-					if displayKey == "" {
-						displayKey = sourceKey
-					}
-					value := row[sourceKey]
-					display := value
-					if candidate, ok := row[displayKey]; ok {
-						display = candidate
-					}
-					cells = append(cells, map[string]any{"key": key, "sourceKey": sourceKey, "displayKey": displayKey, "value": value, "displayValue": display, "visualState": nil})
-				}
-				resolved = append(resolved, map[string]any{"rowIndex": index, "cells": cells})
-			}
-			block["content"] = map[string]any{"columns": columns, "rowCount": len(rows), "resolvedRows": resolved}
-		case "kpiBlock":
-			field := textValue(block["valueField"])
-			secondaryField := textValue(block["secondaryField"])
-			if field == "" {
-				field = textValue(block["valueKey"])
-				delete(block, "valueKey")
-				block["valueField"] = field
-			}
-			value := any(nil)
-			secondaryValue := any(nil)
-			if len(rows) > 0 {
-				value = rows[0][field]
-				if secondaryField != "" {
-					secondaryValue = rows[0][secondaryField]
-				}
-			}
-			block["content"] = map[string]any{
-				"title": block["title"], "description": block["description"],
-				"valueField": field, "valueLabel": block["valueLabel"], "valueFormat": block["valueFormat"],
-				"suffix": block["suffix"], "tone": block["tone"],
-				"value": value, "rowCount": len(rows), "secondaryField": secondaryField,
-				"secondaryLabel": block["secondaryLabel"], "secondaryFormat": block["secondaryFormat"],
-				"secondaryTrend": block["secondaryTrend"], "secondaryValue": secondaryValue,
-			}
+		case "tableBlock", "kpiBlock":
+			fillStaticBlock(block, rows)
 		case "markdownBlock":
 			block["content"] = map[string]any{"title": block["title"], "markdown": textValue(block["markdown"])}
 		case "badgesBlock":
@@ -687,7 +639,7 @@ func buildGeoFillContent(block map[string]any, rows []map[string]any) map[string
 		if label == "" {
 			label = key
 		}
-		regions = append(regions, map[string]any{"key": key, "label": label, "rawValue": entry.value, "displayValue": formatValue(entry.value, format), "color": palette[index], "statusColor": "", "statusLabel": "", "rowCount": count})
+		regions = append(regions, map[string]any{"key": key, "label": label, "rawValue": entry.value, "displayValue": FormatValue(entry.value, format), "color": palette[index], "statusColor": "", "statusLabel": "", "rowCount": count})
 	}
 	ranking := append([]any{}, regions...)
 	sort.SliceStable(ranking, func(i, j int) bool {
@@ -699,9 +651,9 @@ func buildGeoFillContent(block map[string]any, rows []map[string]any) map[string
 		topKey = textValue(ranking[0].(map[string]any)["key"])
 		active = ranking[0]
 	}
-	resolved := map[string]any{"shape": shape, "keyField": keyField, "labelField": labelField, "metricKey": metricKey, "metricLabel": metricLabel, "format": format, "aggregate": aggregate, "regions": regions, "ranking": ranking, "activeRegion": active, "summary": map[string]any{"regionCount": len(regions), "totalValue": formatValue(total, format), "topKey": topKey}}
+	resolved := map[string]any{"shape": shape, "keyField": keyField, "labelField": labelField, "metricKey": metricKey, "metricLabel": metricLabel, "format": format, "aggregate": aggregate, "regions": regions, "ranking": ranking, "activeRegion": active, "summary": map[string]any{"regionCount": len(regions), "totalValue": FormatValue(total, format), "topKey": topKey}}
 	if geo["legend"] != false {
-		resolved["legend"] = map[string]any{"min": formatValue(minValue, format), "max": formatValue(maxValue, format), "palette": palette}
+		resolved["legend"] = map[string]any{"min": FormatValue(minValue, format), "max": FormatValue(maxValue, format), "palette": palette}
 	}
 	return map[string]any{"geo": geo, "rowCount": len(rows), "resolvedGeo": resolved}
 }
@@ -849,7 +801,7 @@ func buildPrint(title, subtitle string, source map[string]any, specRaw, fillRaw 
 				rowHeight := 24.0
 				for columnIndex, column := range columns {
 					key := textValue(column["key"])
-					displayValues[columnIndex] = formatValue(row[key], textValue(column["format"]))
+					displayValues[columnIndex] = FormatValue(row[key], textValue(column["format"]))
 					lines := estimatedWrappedLineCount(displayValues[columnIndex], columnWidths[columnIndex]-12, 8.5)
 					rowHeight = math.Max(rowHeight, 8+float64(lines)*11)
 				}
@@ -994,13 +946,13 @@ func buildPrint(title, subtitle string, source map[string]any, specRaw, fillRaw 
 			card["strokeColor"] = border
 			elements = append(elements, card)
 			elements = append(elements, textElement(titleID, x+10, y+5, cardWidth-20, 14, fitTableText(blockTitle, cardWidth-20, 9), 9, "600"))
-			displayValue := formatValue(value, textValue(block["valueFormat"])) + textValue(block["suffix"])
+			displayValue := FormatValue(value, textValue(block["valueFormat"])) + textValue(block["suffix"])
 			valueElement := textElement(id+"__value", x+10, y+20, cardWidth-20, 20, fitTableText(displayValue, cardWidth-20, 16), 16, "700")
 			valueElement["color"] = foreground
 			elements = append(elements, valueElement)
 			secondaryField := textValue(block["secondaryField"])
 			if secondaryField != "" && len(rows) > 0 && rows[0][secondaryField] != nil {
-				secondary := formatValue(rows[0][secondaryField], textValue(block["secondaryFormat"]))
+				secondary := FormatValue(rows[0][secondaryField], textValue(block["secondaryFormat"]))
 				if block["secondaryTrend"] == true {
 					if numeric, ok := numberValue(rows[0][secondaryField]); ok {
 						if numeric > 0 {
@@ -1208,7 +1160,7 @@ func normalizeBadgeItems(value any, rows []map[string]any) []any {
 			}
 		}
 		if textValue(next["displayValue"]) == "" {
-			next["displayValue"] = formatValue(value, textValue(next["format"]))
+			next["displayValue"] = FormatValue(value, textValue(next["format"]))
 		}
 		result = append(result, next)
 	}
@@ -1348,7 +1300,12 @@ func wrapPlain(value string, width int) []string {
 	}
 	return result
 }
-func formatValue(value any, format string) string {
+
+// FormatValue applies the fenced export's existing scalar display formatting.
+// Nil values use an em dash; numeric inputs and numeric strings follow its
+// numeric conversion rules, including the native fallback for unknown formats.
+// Callers preserving literal identifiers should retain their original spelling.
+func FormatValue(value any, format string) string {
 	if value == nil {
 		return "—"
 	}
@@ -1416,7 +1373,10 @@ func formatCompactNumber(value float64) string {
 }
 
 func formatGroupedFixed(value float64, precision int) string {
-	formatted := strconv.FormatFloat(value, 'f', precision, 64)
+	return groupDecimalText(strconv.FormatFloat(value, 'f', precision, 64))
+}
+
+func groupDecimalText(formatted string) string {
 	parts := strings.SplitN(formatted, ".", 2)
 	sign, whole := "", parts[0]
 	if strings.HasPrefix(whole, "-") {
@@ -1464,7 +1424,7 @@ func resolveColumnLayout(columns []map[string]any, rows []map[string]any, left, 
 			longest = min(12, longest)
 		}
 		for _, row := range rows[:min(50, len(rows))] {
-			displayValue := formatValue(row[key], textValue(column["format"]))
+			displayValue := FormatValue(row[key], textValue(column["format"]))
 			length := len([]rune(displayValue))
 			if length > longest {
 				longest = length
@@ -1684,7 +1644,7 @@ func numberValue(value any) (float64, bool) {
 func textElement(id string, x, y, width, height float64, text string, size float64, weight string) map[string]any {
 	// Authored tables can legitimately contain blank cells. ReportPrint text
 	// elements, however, require non-empty text. Render missing display values
-	// with the same em dash used by formatValue(nil, ...) so a sparse dataset
+	// with the same em dash used by FormatValue(nil, ...) so a sparse dataset
 	// cannot invalidate the entire PDF export.
 	if strings.TrimSpace(text) == "" {
 		text = "—"
