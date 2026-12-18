@@ -16,6 +16,7 @@ import {getBusSignal, getDashboardFilterSignal, getDashboardSelectionSignal} fro
 import {buildDashboardDefaultFilters, setDashboardSelectionState} from "../components/dashboard/dashboardUtils.js";
 import {sendBusMessage} from "../core/bus.js";
 import {openOwnedForm} from '../core/ui/ownedForm.js';
+import {beginPrivateResult, showPrivateResult, clearPrivateResult} from '../core/ui/privateResult.js';
 
 const openViewDialog = (dialogSignal, props) => {
     dialogSignal.value = {...dialogSignal.peek(), open: true, props};
@@ -968,6 +969,9 @@ export function useWindowHandlers(windowId) {
         ...Object.fromEntries(['verify', 'review', 'validate', 'invalidate', 'output', 'load'].map(operation =>
             [operation + 'ConfiguredField', input => configuredVerification(operation, input)])),
         runVerificationProbe,
+        beginPrivateResult: ({context}) => beginPrivateResult(windowId, context),
+        showPrivateResult: ({context, label, sealed}) => showPrivateResult(windowId, context, label, sealed),
+        clearPrivateResult: () => clearPrivateResult(windowId),
         createFieldVerification: options => createFieldVerification(windowId, options),
         openWindow,
         openTarget,

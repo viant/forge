@@ -1,4 +1,5 @@
 import {acceptFormValue} from './formBaseline.js';
+import {clearPrivateResult} from '../ui/privateResult.js';
 import {signal} from '@preact/signals-react';
 
 import {generateIntHash} from "../../utils/hash.js";
@@ -402,6 +403,7 @@ let nextProtectedWindowEpoch = 0;
 export const protectedWindowEpoch = (windowId) => protectedWindowEpochs.get(String(windowId || '').trim()) || 0;
 
 export const clearProtectedWindowState = (windowId) => {
+    clearPrivateResult(windowId);
     const id = String(windowId || '').trim();
     if (!id) return;
     protectedWindowEpochs.set(id, ++nextProtectedWindowEpoch);
@@ -470,6 +472,7 @@ export const clearProtectedWindowDenial = (windowId) => {
 
 // Remove signals for a unique window key
 export const removeSignalsForKey = (windowId) => {
+    clearPrivateResult(windowId);
     const id = String(windowId || '').trim();
     if (!id) return;
     // Keep the epoch monotonic across close/reopen with the same window ID.
