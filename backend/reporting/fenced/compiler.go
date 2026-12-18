@@ -428,14 +428,10 @@ func buildFillBlocks(blocks []map[string]any, datasets []any) []any {
 				}
 			}
 			block["content"] = content
-		case "tableBlock", "kpiBlock":
+		case "tableBlock", "kpiBlock", "badgesBlock":
 			fillStaticBlock(block, rows)
 		case "markdownBlock":
 			block["content"] = map[string]any{"title": block["title"], "markdown": textValue(block["markdown"])}
-		case "badgesBlock":
-			items := normalizeBadgeItems(block["items"], rows)
-			block["items"] = items
-			block["content"] = map[string]any{"title": block["title"], "rowCount": len(rows), "items": items}
 		case "chartBlock":
 			chartSpec, _ := block["chartSpec"].(map[string]any)
 			xField := textValue(chartSpec["xField"])
