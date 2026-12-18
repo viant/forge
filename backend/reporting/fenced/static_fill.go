@@ -6,14 +6,14 @@ import (
 	"fmt"
 )
 
-// FillStaticBlock resolves a tableBlock or kpiBlock against supplied static rows
-// using the same column, source/display key, and KPI rules as the fenced compiler.
+// FillStaticBlock resolves a tableBlock, kpiBlock or badgesBlock against supplied static rows
+// using the same column, source/display key, KPI, and badge rules as the fenced compiler.
 // It does not fetch data or validate an entire report. The returned block owns a
 // JSON clone of the definition; number tokens retain their original precision.
 // Unsupported kinds and non-JSON definitions return nil and an error.
 func FillStaticBlock(block map[string]any, rows []map[string]any) (map[string]any, error) {
 	kind := textValue(block["kind"])
-	if kind != "tableBlock" && kind != "kpiBlock" {
+	if kind != "tableBlock" && kind != "kpiBlock" && kind != "badgesBlock" {
 		return nil, fmt.Errorf("unsupported static report block kind %q", kind)
 	}
 	raw, err := json.Marshal(block)
@@ -34,6 +34,10 @@ func FillStaticBlock(block map[string]any, rows []map[string]any) (map[string]an
 // normalization and field lookup behavior remain unchanged.
 func fillStaticBlock(block map[string]any, rows []map[string]any) {
 	switch textValue(block["kind"]) {
+	case "badgesBlock":
+		items := normalizeBadgeItems(block["items"], rows)
+		block["items"] = items
+		block["content"] = map[string]any{"title": block["title"], "rowCount": len(rows), "items": items}
 	case "tableBlock":
 		columns := normalizeColumns(block["columns"])
 		block["columns"] = columns
