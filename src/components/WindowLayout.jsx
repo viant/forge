@@ -28,6 +28,8 @@ export function resolveWindowLayoutOverflow(content, fillParent = true) {
 const WindowLayout = ({
                           title,
                           context,
+                          metadata,
+                          renderLayout,
                           contentOverride = null,
                           onClose,
                           isInTab = false,
@@ -64,11 +66,11 @@ const WindowLayout = ({
             className="window-layout"
             style={style}
         >
-            <LayoutRenderer
+            {renderLayout ? renderLayout({context: renderContext, metadata}) : <LayoutRenderer
                 context={renderContext}
                 container={layoutContent}
                 sizingMode={!fillParent || overflow === 'auto' ? 'content' : 'fill'}
-            />
+            />}
         </div>
     );
 };

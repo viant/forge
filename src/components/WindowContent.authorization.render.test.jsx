@@ -38,14 +38,71 @@ afterEach(async () => {
   await act(async () => root.unmount()); element.remove();
   removeSignalsForKey(windowId); vi.useRealTimers();
 });
-function mount(services, window = {windowId, windowKey: 'mcp://opaque/window'}) {
-  return act(async () => root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:"/window"}}}} services={services} targetContext={target}><WindowContent window={window}/></SettingProvider>));
+function mount(services, window = {windowId, windowKey: 'mcp://opaque/window'}, options = {}) {
+  return act(async () => root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:"/window"}}}} services={services} targetContext={target}><WindowContent window={window} {...options}/></SettingProvider>));
 }
 function definition(withRows = false) {
   return {authorization: {scope: 'window'}, authorizationSnapshot: {authorizationVersion:'v1', expiresAt:'2026-10-10T12:00:10Z', principal:{id:'actor-a'}},
     dataSource: withRows ? {rows:{service:{uri:'mcp://opaque/rows'}, selectionMode:'none'}} : {},
     view:{content:{id:'authorized-root',kind:'test.authorized', ...(withRows ? {dataSourceRef:'rows'} : {})}}};
 }
+
+it.each([
+  ['the resource URI', {resourceRef:{uri:'window://sample/other', revision:1}}],
+  ['the resource revision', {resourceRef:{uri:'window://sample/record', revision:2}}],
+  ['the provider', {providerIdentity:'other-provider'}],
+])('requires fresh admission for a host layout when %s changes', async (_label, change) => {
+  const renderLayout = vi.fn(({metadata}) => <div data-host-layout>{metadata.view.content.id}</div>);
+  const denied = Object.assign(new Error('denied'), {status:403,scope:'window',code:'resource_denied'});
+  const services = {
+    dataConnectorTransport: async () => ({data:definition()}),
+    applyPermission: vi.fn().mockRejectedValueOnce(denied).mockResolvedValueOnce(definition()),
+  };
+  await mount(services, undefined, {renderLayout});
+  await flush();
+  expect(renderLayout).not.toHaveBeenCalled();
+  expect(element.textContent).toContain('Access denied');
+
+  const window = {windowId, windowKey:'mcp://opaque/record',
+    providerIdentity:'original-provider', resourceRef:{uri:'window://sample/record', revision:1}};
+  await mount(services, window, {renderLayout});
+  await flush();
+  expect(element.querySelector('[data-host-layout]')?.textContent).toBe('authorized-root');
+
+  let rejectRefresh;
+  services.applyPermission.mockImplementationOnce(() => new Promise((_, reject) => {
+    rejectRefresh = reject;
+  }));
+  renderLayout.mockClear();
+  await mount(services, {...window, ...change}, {renderLayout});
+  await flush();
+  expect(element.querySelector('[data-host-layout]')).toBeNull();
+  expect(renderLayout).not.toHaveBeenCalled();
+  await act(async () => rejectRefresh(denied));
+  await flush();
+  expect(element.textContent).toContain('Access denied');
+  expect(renderLayout).not.toHaveBeenCalled();
+});
+
+it('shows Retry for a host layout when the public inline copy has not been admitted', async () => {
+  const publicDefinition = id => ({dataSource:{}, view:{content:{id, kind:'test.authorized'}}});
+  const error = Object.assign(new Error('Service unavailable'), {status:503});
+  const renderLayout = vi.fn(({metadata}) => <div data-host-layout>{metadata.view.content.id}</div>);
+  const services = {dataConnectorTransport: vi.fn()
+    .mockRejectedValueOnce(error).mockResolvedValueOnce({data:publicDefinition('admitted-root')})};
+  const window = {windowId, windowKey:'records', inlineMetadata:publicDefinition('inline-root')};
+
+  await mount(services, window, {renderLayout});
+  await flush();
+  expect(renderLayout).not.toHaveBeenCalled();
+  expect(element.textContent).toContain('Unable to load this window');
+  const retry = [...element.querySelectorAll('button')].find(button => button.textContent === 'Try again');
+  expect(retry).toBeDefined();
+  await act(async () => retry.click());
+  await flush();
+  expect(element.querySelector('[data-host-layout]')?.textContent).toBe('admitted-root');
+  expect(services.dataConnectorTransport).toHaveBeenCalledTimes(2);
+});
 
 it('prepares the metadata request with the concrete rendered window instance', async () => {
   const originalFetch = globalThis.fetch;

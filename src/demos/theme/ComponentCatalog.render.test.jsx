@@ -24,9 +24,10 @@ const mount=async(spec,props={})=>{
 };
 
 it('covers the reference inventory, preserves unique routes and supplies the full documentation contract',()=>{
- expect(referenceComponents).toHaveLength(85);
- expect(componentCatalog).toHaveLength(107);
+ expect(referenceComponents).toHaveLength(86);
+ expect(componentCatalog).toHaveLength(108);
  expect(findComponent('table-edit-review-bar')).toMatchObject({implementation:'TableEditReview',family:'table',section:'components',navigationGroup:'table'});
+ expect(findComponent('global-search-bar')).toMatchObject({implementation:'GlobalSearchBar',navigationGroup:'navigation',anatomy:['Global Search field','Category tabs','Grouped result rows','Search status']});
  expect(findComponent('table-edit-review-bar').states).toEqual(['Default','Changes Applying','Changes Applied Successfully']);
  expect(new Set(componentCatalog.map(item=>item.id)).size).toBe(componentCatalog.length);
  expect(componentFamilies.filter(f=>referenceComponents.some(item=>item.family===f.id))).toHaveLength(11);

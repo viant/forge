@@ -353,6 +353,7 @@
 
 :is(
     .bp6-input:is([data-forge-widget="text"], [data-forge-widget="number"], [data-forge-widget="textarea"]),
+    .forge-global-search-field :where(.forge-text-search) > .bp6-input,
     .bp6-date-input > input.bp6-input,
     .forge-date-range-preset .bp6-button[aria-haspopup="dialog"],
     button.forge-time-zone-trigger[data-forge-part="input"],
@@ -510,6 +511,7 @@
 :is(.agently-application, .agently-workspace)
     :is(
         .bp6-input:is([data-forge-widget="text"], [data-forge-widget="number"], [data-forge-widget="textarea"]),
+        .forge-global-search-field :where(.forge-text-search) > .bp6-input,
         .bp6-date-input > input.bp6-input,
         .forge-date-range-preset .bp6-button[aria-haspopup="dialog"],
         button.forge-time-zone-trigger[data-forge-part="input"],
@@ -522,6 +524,7 @@
 :is(.agently-application, .agently-workspace)
     :is(
         .bp6-input:is([data-forge-widget="text"], [data-forge-widget="number"], [data-forge-widget="textarea"]),
+        .forge-global-search-field :where(.forge-text-search) > .bp6-input,
         .bp6-date-input > input.bp6-input,
         .forge-date-range-preset .bp6-button[aria-haspopup="dialog"],
         button.forge-time-zone-trigger[data-forge-part="input"],

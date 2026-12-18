@@ -28,6 +28,7 @@ import DropdownMenu, {DropdownOptionText} from '../../components/DropdownMenu.js
 import MenuField, {MenuFields} from '../../components/MenuField.jsx';
 import List, {ListItem} from '../../components/content/List.jsx';
 import NavigationFlyout from '../../components/NavigationFlyout.jsx';
+import GlobalSearchBarExample from './GlobalSearchBarExample.jsx';
 import {CheckboxCompositions, ChoiceCopy, SwitchCompositions} from './ChoiceExamples.jsx';
 import SectionTabRail from '../../components/SectionTabRail.jsx';
 import {WorkspaceRuntimeTabs,workspaceTabID,workspacePanelID} from '../../components/WorkspaceRuntimeSurface.jsx';
@@ -593,6 +594,7 @@ export default function CatalogExample({spec,variant=spec.variants[0],state='Def
     const action=(label='Save changes',extra={})=><Button variant={actionVariant} disabled={disabled} readOnly={state==='Read only'} loading={state==='Loading'} onClick={()=>setCount(count+1)} {...extra}>{label}</Button>;
     const status=thumbnail?null:count>0?<span role="status" className="catalog-muted">Action completed {count} {count===1?'time':'times'}.</span>:null;
     const fieldProps={disabled,readOnly:state==='Read only',intent:invalid?'danger':'none'};
+    if(id==='global-search-bar')return <GlobalSearchBarExample state={state}/>;
     if(id==='button')return <div className="catalog-stack">{action()}{status}</div>;
     if(id==='icon-button')return <div className="catalog-stack">{action('',{icon:'lucide:plus',hideLabel:true,'aria-label':'Create document',size:iconSize==='small'?'compact':'default'})}{status}</div>;
     if(id==='button-group')return <div className="catalog-stack"><ButtonGroup vertical={variant.toLowerCase().includes('vertical')} role="group" aria-label="Document actions" style={{gap:'var(--forge-spacing-2)',flexWrap:'wrap'}}>{['Copy','Duplicate','Save'].map(label=><Button key={label} variant={variant.startsWith('Ghost')?'ghost':'secondary'} disabled={disabled} readOnly={state==='Read only'} loading={state==='Loading'} onClick={()=>setCount(count+1)}>{label}</Button>)}</ButtonGroup>{status}</div>;

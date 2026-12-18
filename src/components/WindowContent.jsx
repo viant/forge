@@ -256,6 +256,8 @@ export function windowMetadataFetchKey(window = {}, targetContext = null) {
         conversationId: window.conversationId,
         parameters: window.parameters,
         resource: window.resource,
+        providerIdentity: window.providerIdentity ? String(window.providerIdentity) : undefined,
+        resourceRef: window.resourceRef?.uri ? window.resourceRef : undefined,
         pickerRoot: window.pickerRoot,
         targetContext,
         selectionBinding: canonicalSelectionBinding(window),
@@ -911,7 +913,7 @@ export function syncWindowRuntimeHints(windowId, metadata, windowState = null) {
  * React hooks (including Context() which internally uses hooks) lives here.
  * ------------------------------------------------------------------ */
 
-function WindowContentInner({window, metadata, services}) {
+function WindowContentInner({window, metadata, services, renderLayout}) {
     useSignals();
     const log = getLogger('window');
     const {windowKey, windowData, windowId, parameters = {}} = window;
@@ -1414,6 +1416,8 @@ function WindowContentInner({window, metadata, services}) {
                     {!window.pickerDialogId && <WindowLayout
                         title={`${windowKey.toUpperCase()}${windowData ? ` (${windowData})` : ''}`}
                         context={context}
+                        metadata={metadata}
+                        renderLayout={renderLayout}
                         contentOverride={rootContainer}
                         onClose={() => {
                             removeWindow(windowId);
@@ -1445,7 +1449,7 @@ function WindowContent(props) {
 // skips unrelated parent renders when the window's props retain their identity.
 export default React.memo(WindowContent);
 
-function WindowContentRuntime({window, isInTab = false, selectedMetadata = null}) {
+function WindowContentRuntime({window, isInTab = false, selectedMetadata = null, renderLayout}) {
     useSignals();
     const {windowTitle, ...runtimeWindowEntries} = window;
     const {windowKey, windowId} = runtimeWindowEntries;
@@ -1558,6 +1562,10 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null}
     }, [windowId]);
 
     const metadataFetchKey = windowMetadataFetchKey({...window, windowId, windowKey: baseKey}, targetContext);
+    const layoutScope = useMemo(() => ({metadataFetchKey, auth, selectedMetadata, resourceFS: services.resourceFS}),
+        [metadataFetchKey, auth, selectedMetadata, services.resourceFS]);
+    const admittedLayoutScope = useRef(null);
+    const needsAdmittedLayout = typeof renderLayout === 'function';
 
     // Fetch again only when the resource scope or authentication changes.
     useEffect(() => {
@@ -1567,6 +1575,7 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null}
             return () => { cancelled = true; };
         }
         const existingMetadata = metadataSignalHandle.peek?.();
+        admittedLayoutScope.current = null;
         const adoption = beginWindowStateAdoption(window, existingMetadata);
         const targetKey = normalizeTargetKey(targetContext);
         // Registered windows always fetch fresh metadata and authorization.
@@ -1591,6 +1600,7 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null}
                 const admittedMetadata = compilePermissionAppliedMetadata(definition,
                     targetContext, window?.parameters || {}, admittedBinding);
                 injectActions(admittedMetadata);
+                admittedLayoutScope.current = layoutScope;
                 metadataSignalHandle.value = bindPublishedWindowNavigation({...admittedMetadata, __windowKey: baseKey,
                     __targetKey: targetKey, __provisionalInline: false}, window, admittedBinding);
             };
@@ -1608,7 +1618,7 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null}
 
         let hasInlineFallback = false;
         let fetchedProtectedMetadata = false;
-        if (!adoption && window && canUseInlineMetadataFallback(window.inlineMetadata)) {
+        if (!needsAdmittedLayout && !adoption && window && canUseInlineMetadataFallback(window.inlineMetadata)) {
             try {
                 const resolvedMetadata = resolveWindowMetadataForTarget(window.inlineMetadata, targetContext);
                 injectActions(resolvedMetadata);
@@ -1694,6 +1704,7 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null}
                     __targetKey: targetKey,
                     __provisionalInline: false,
                 };
+                admittedLayoutScope.current = layoutScope;
                 metadataSignalHandle.value = bindPublishedWindowNavigation(heldMetadata, window, admittedSource);
                 recordWindowPerfPhase('metadata-signal-published',windowId);
             });
@@ -1723,7 +1734,7 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null}
 
         return () => { cancelled = true; rejectWindowStateAdoption(adoption); };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [windowId, baseKey, metadataSignalHandle, metadataFetchKey, auth, selectedMetadata, metadataRetryVersion, services.resourceFS]);
+    }, [windowId, baseKey, metadataSignalHandle, metadataFetchKey, auth, selectedMetadata, metadataRetryVersion, services.resourceFS, needsAdmittedLayout]);
 
     useEffect(() => {
         const metadata = metadataSignalHandle?.value;
@@ -1735,7 +1746,13 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null}
     }, [windowId, metadataSignalHandle?.value, resolvedServices, window]);
 
     const protectedDenial = protectedWindowDenials.value[windowId];
-    const displayState = resolveWindowMetadataDisplayState({loading, signalsReady: protectedDenial ? false : signalsReady, metadata, fetchError: protectedDenial || fetchError});
+    const layoutAdmitted = admittedLayoutScope.current === layoutScope;
+    const displayState = resolveWindowMetadataDisplayState({
+        loading,
+        signalsReady: signalsReady && !protectedDenial && (!needsAdmittedLayout || layoutAdmitted),
+        metadata,
+        fetchError: protectedDenial || fetchError,
+    });
 
     // Keep the service runtime referentially stable while the effective
     // window, metadata authorization, and host services are unchanged.
@@ -1869,6 +1886,7 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null}
             window={presentedWindow}
             metadata={metadata}
             services={runtimeServices}
+            renderLayout={layoutAdmitted ? renderLayout : undefined}
         />
     );
 }
