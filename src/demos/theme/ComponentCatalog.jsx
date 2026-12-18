@@ -11,6 +11,7 @@ import BulkEditDrawerExample from './BulkEditDrawerExample.jsx';
 import FoundationSpecimen from './FoundationSpecimen.jsx';
 import ChartSpecimen from './ChartSpecimen.jsx';
 import exampleSource from './CatalogExamples.jsx?raw';
+import globalSearchSource from './GlobalSearchBarExample.jsx?raw';
 import listPageSource from './ListPageSpecimen.jsx?raw';
 import tableSource from './BasicTableSpecimen.jsx?raw';
 import editReviewSource from './TableEditReviewSpecimen.jsx?raw';
@@ -40,6 +41,12 @@ const relatedExamplesByComponent = {
 };
 
 const usageExamples={
+ 'global-search-bar':`import {GlobalSearchBar} from 'forge/components';
+
+<GlobalSearchBar query={query} onQueryChange={search}
+  categories={categories} category={category} onCategoryChange={setCategory}
+  groups={visibleGroups} status={status} message={message}
+  onSelectResult={openResult} onRetry={retry}/>`,
  'dashboard':`// A composition recipe, using existing shared components.
 // See Complete source for the working local data and callbacks.
 import {AccessibleSection, Chart, Button, StatusChip, Typography} from 'forge/components';
@@ -89,9 +96,14 @@ const apiEntries={
  'icon':[['name','registered lucide: name','The finite shared icon identifier.'],['label','string; optional','Name an informative icon. Omit for decoration.'],['size','number; optional','Retain an explicitly declared glyph size through the existing icon-size role. Omit to inherit the theme size; this does not resize its control target.']],
  'section':[['title','string','Name the section.'],['appearance','primary | quiet','Select the supported surface appearance.'],['contentInset','flush; optional','Let composition control its own content inset.'],['collapsible','boolean','Expose a keyboard-operable disclosure.']],
  'selector':[['value','string','The currently selected value.'],['onChange','native change event','Read the next value from event.target.value.'],['disabled','boolean','Retain native disabled semantics.'],['children','option elements','Provide genuine native options.']],
+ 'global-search-bar':[['query / onQueryChange','string / function','Connect the producer’s existing search.'],['categories / category / onCategoryChange','Choices, selected ID and change callback','Supply the permitted categories and their counts.'],['groups / onSelectResult','Visible result groups / function','Render the existing result order and invoke the host’s navigation.'],['status / message / onRetry','Producer-owned request status','Show pending, empty and error outcomes in the same panel.']],
  'popover':[['content','React node','The contextual content.'],['children','trigger element','An operable trigger with a meaningful name.'],['position','Blueprint placement','Request placement; existing constraints keep it in view.']],
 };
 const AnatomyDescriptions={
+ 'Global Search field':'The shared text field opens the panel and provides its native clear action.',
+ 'Category tabs':'The left column shows producer-supplied categories and result counts.',
+ 'Grouped result rows':'A result can include an identifier alongside its label. Activation uses the host callback.',
+ 'Search status':'The result area keeps loading, empty, and retry feedback in the same panel.',
  'Review surface':'The floating surface stays centered above its table summary. Reuse its existing padding, border, radius and elevation; success hugs only the checkmark and message.',
  'Changed-cell count':'Use Body typography for 1 unsaved change or N unsaved changes. Count currently changed cells; omit row counts.',
  'Applying feedback':'Keep the current counter and buttons. Disable Revert all and set the existing Apply changes Button to loading, retaining its label and native spinner.',
@@ -406,8 +418,10 @@ function ComponentPage({spec,mode,initialVariant=spec.variants[0]}){
  const relatedExamples=relatedExamplesByComponent[spec.id]?.map(findComponent) || [];
  const isDocumentPattern=['dashboard','document-form','analytical-report','comparison-layout'].includes(spec.id);
  const isDiscoveryExample=['carousel','card-rail','card-rail-group','data-state'].includes(spec.id);
- const hasWidthPreview=isDocumentPattern||isDiscoveryExample||['charts','metrics','table','table-edit-review-bar'].includes(spec.id);
- const completeSource=spec.id==='dashboard'?dashboardSource:spec.id==='table-edit-review-bar'?editReviewSource:spec.id==='full-screen'?fullScreenSource:spec.id==='table'?tableSource:spec.id==='list-page'?listPageSource:isDiscoveryExample?discoverySource:isDocumentPattern?patternSource:exampleSource;
+ const isGlobalSearch=spec.id==='global-search-bar';
+ const hasWidthPreview=isDocumentPattern||isDiscoveryExample||isGlobalSearch||['charts','metrics','table','table-edit-review-bar'].includes(spec.id);
+ const previewContext=hasWidthPreview&&<label className="catalog-analysis-width">Preview context<SelectControl aria-label="Preview context" value={previewWidth} onChange={event=>setPreviewWidth(event.target.value)}><option value="full">Full width</option><option value="560">Split view · 560px</option><option value="320">{['table','table-edit-review-bar','global-search-bar'].includes(spec.id)?'Narrow · 320px':'Chat · 320px'}</option></SelectControl></label>;
+ const completeSource=spec.id==='global-search-bar'?globalSearchSource:spec.id==='dashboard'?dashboardSource:spec.id==='table-edit-review-bar'?editReviewSource:spec.id==='full-screen'?fullScreenSource:spec.id==='table'?tableSource:spec.id==='list-page'?listPageSource:isDiscoveryExample?discoverySource:isDocumentPattern?patternSource:exampleSource;
  const previewExample=<CatalogExample key={`${spec.id}:${variant}:${state}:${iconSize}`} spec={spec} variant={variant} state={state} iconSize={iconSize}/>;
  useEffect(()=>{setVariant(initialVariant);setState('Default');setIconSize('default');setActiveTab('overview');setPreviewWidth('full');},[spec.id,initialVariant]);
  const examples=spec.variants;
@@ -417,10 +431,10 @@ function ComponentPage({spec,mode,initialVariant=spec.variants[0]}){
    <a href={`#category/${spec.family}`} className="catalog-back"><Icon name="lucide:arrow-left"/>{componentFamilies.find(f=>f.id===spec.family)?.name}</a>
    <header className="catalog-detail-header"><div className="catalog-row"><h1>{spec.name}</h1><span className={`catalog-kind ${spec.kind==='gap'?'is-gap':''}`}>{spec.deprecated?'Deprecated reference pattern':kindLabel[spec.kind]}</span></div><p>{spec.description}</p><span className="catalog-implementation">{spec.implementation}</span></header>
    <nav className="catalog-detail-tabs" aria-label="Component documentation">{[['overview','Overview'],['examples','Examples'],['anatomy','Anatomy'],['usage','Usage'],['behavior','Behavior'],['accessibility','Accessibility'],['variables','Variables']].map(([id,label])=><button type="button" key={id} aria-current={activeTab===id?'location':undefined} onClick={()=>{setActiveTab(id);document.getElementById(`component-${id}`)?.scrollIntoView({behavior:'instant',block:'start'});}}>{label}</button>)}</nav>
-   <section id="component-overview" className="catalog-doc-section"><h2>Interactive preview</h2><div className="catalog-playground-controls"><label>{spec.id==='table'?'Configuration':'Variant'}<SelectControl aria-label="Preview variant" value={variant} onChange={e=>changeVariant(e.target.value)}>{spec.variants.map(v=><option key={v}>{v}</option>)}</SelectControl></label><label>State<SelectControl aria-label="Preview state" value={state} onChange={e=>changeState(e.target.value)}>{previewStates.map(v=><option key={v}>{v}</option>)}</SelectControl></label>{spec.id==='icon-button'&&<label>Size<SelectControl aria-label="Preview size" value={iconSize} onChange={event=>setIconSize(event.target.value)}><option value="default">Default</option><option value="small">Small</option></SelectControl></label>}</div>
-     {hasWidthPreview&&<label className="catalog-analysis-width">Preview context<SelectControl aria-label="Preview context" value={previewWidth} onChange={event=>setPreviewWidth(event.target.value)}><option value="full">Full width</option><option value="560">Split view · 560px</option><option value="320">{['table','table-edit-review-bar'].includes(spec.id)?'Narrow · 320px':'Chat · 320px'}</option></SelectControl></label>}
+   <section id="component-overview" className="catalog-doc-section"><h2>Interactive preview</h2><div className="catalog-playground-controls">{!isGlobalSearch&&<label>{spec.id==='table'?'Configuration':'Variant'}<SelectControl aria-label="Preview variant" value={variant} onChange={e=>changeVariant(e.target.value)}>{spec.variants.map(v=><option key={v}>{v}</option>)}</SelectControl></label>}<label>State<SelectControl aria-label="Preview state" value={state} onChange={e=>changeState(e.target.value)}>{previewStates.map(v=><option key={v}>{v}</option>)}</SelectControl></label>{spec.id==='icon-button'&&<label>Size<SelectControl aria-label="Preview size" value={iconSize} onChange={event=>setIconSize(event.target.value)}><option value="default">Default</option><option value="small">Small</option></SelectControl></label>}{isGlobalSearch&&previewContext}</div>
+     {!isGlobalSearch&&previewContext}
      <div className={`catalog-preview catalog-preview--detail ${spec.kind==='gap'?'has-gap':''}`} data-example-id={spec.id}>{hasWidthPreview?<div className="catalog-preview-content" style={{width:'100%',minWidth:0,maxWidth:previewWidth==='full'?undefined:`${previewWidth}px`}}>{previewExample}</div>:previewExample}</div>
-     <p className="catalog-caption">Try the controls directly. Hover, keyboard focus and pressed feedback come from the underlying component. The preview uses the selected {mode} semantic values.</p>
+     <p className="catalog-caption">{isGlobalSearch?'Try “Field” to see grouped results, then choose a category or a result.':'Try the controls directly. Hover, keyboard focus and pressed feedback come from the underlying component. The preview uses the selected '+mode+' semantic values.'}</p>
      {spec.id==='status-chip'&&<><h3 className="catalog-subsection">Labels vary by list</h3><p>The same component supports any written status. Each list supplies its labels and a semantic tone mapping; these examples are not a fixed status enum. Unmapped labels retain a neutral appearance.</p><div className="catalog-row">{[['Draft','neutral'],['Scheduled','info'],['Active','success'],['Paused','warning'],['Archived','neutral'],['Completed','success'],['Needs review','warning'],['Failed','danger'],['Custom status','neutral']].map(([label,tone])=><StatusChip key={label} tone={tone}>{label}</StatusChip>)}</div><p className="catalog-caption">Use Filter Chips for selectable filters and Token for removable values. Written status chips do not add a click action, hover state or keyboard stop.</p></>}
      {spec.id==='filter-chips'&&variant==='Removable Chip'&&<p className="catalog-caption">This is the same component used above the table in List Page. It represents a value that is already applied. <a href="#components/filter-chips">Filter Chips</a> select filters; <a href="#components/status-chip">Chip</a> displays a written status. The compact X has a 24px target, 4px hover corners and a 16px glyph and uses the shared focus policy.</p>}
      {spec.id==='card-rail-group'&&<p className="catalog-caption">Discovery composition: use <a href="#components/tab-list">Tab List</a>, <a href="#components/carousel">Carousel</a>, <a href="#components/power-search">Power Search</a>, <a href="#components/filter-chips">Filter Chips</a> and the native <a href="#components/card-rail">Card Rail</a> anatomy. Wrap datasource presentation in <a href="#components/data-state">Data State</a>; use <a href="#components/list-page">List Page</a> for the complete inventory table. These are existing shared components; the example introduces no new page API.</p>}

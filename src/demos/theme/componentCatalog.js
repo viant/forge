@@ -246,6 +246,7 @@ const rows = {
  ['Tokenizer','Default,With tokens,Many tokens,With icons','TagInput + OverflowList + Popover composition','text','Enter several discrete text values.','Keep a compact summary and allow editing the complete collection.','Allowing a long token collection to distort the field.'],
  ],
  navigation:[
+ ['Global Search Bar','Default','GlobalSearchBar','navigation','Search across several collections from one persistent field.','Use an anchored panel with category counts, grouped results and clear empty or error states.','Adding a second search, permission check or page router inside the component.'],
  ['Breadcrumbs','Default,With icons,With overflow','Blueprint Breadcrumbs and Select composition','navigation','Switch quickly between workspaces, collections and documents at every level.','Give each level a dropdown of sibling destinations and identify the current document.','Showing destinations the user cannot access.'],
  ['Outline','Default,Nested','Semantic anchor composition','navigation','Navigate between document sections.','Link to real heading targets and preserve hierarchy.','Publishing outline links with missing targets.'],
  ['Pagination','Default,Numbered','Button composition','navigation','Navigate a bounded result set with compact controls.','Keep one page indicator, quiet arrows and the current filters.','Allowing navigation beyond the first or last page.'],
@@ -290,6 +291,7 @@ const overrides = {
  'complex-selector':{states:selectLoadingStates},
  'icon':{tokens:['icon-size','icon-stroke-width','text'],behavior:['Use the shared glyph and inherited currentColor in every theme. Default size follows icon-size; an optional explicit size preserves an existing compact or large glyph without changing its control target.','An informative glyph uses label; decorative glyphs remain hidden from accessibility. The owning control retains all hover, focus, disabled, loading and keyboard states.']},
  'field-label':{states:['Default']},
+ 'global-search-bar':{responsive:'The field fits the available header width. Narrow panels keep categories on the left and give result names room to wrap.',states:['Default','Hover','Results','Loading','No matches','Error','Disabled'],anatomy:['Global Search field','Category tabs','Grouped result rows','Search status'],tokens:['surface','border-color','text-input-hover-border','menu-radius','control-radius','radius-pill','text','text-secondary','interaction-color','selected-background','type-body-size','type-metadata-size'],behavior:['The centered search field stays available while its anchored result panel opens and closes.','The caller owns the query, loading and results, category counts, access, and navigation. The component owns focus, overlay positioning and category presentation.'],keyboard:[['Arrow Down','Open results and move to the selected category.'],['Arrow keys','Move between categories in the native tab list.'],['Escape','Close results and return focus to the field.']]},
  'searchable-dropdown':{variantStates:{'In a prompt':['Default','Disabled']}},
  'editable-table':{states:['Default','Empty','Loading','Error'],behavior:['Edit demonstrates the native row editors and add action.','Validation starts with an out-of-range number. Correct it to clear the error border and guidance.']},
  'overflow-list':{states:['Default','Disabled'],keyboard:[['Tab','Focus the overflow action when values are hidden.'],['Enter / Space','Show hidden values or collapse the list. Focus stays on the same action.']]},
@@ -387,6 +389,7 @@ const overrides = {
 };
 
 const anatomyById={
+ 'global-search-bar':overrides['global-search-bar'].anatomy,
  'dashboard':overrides.dashboard.anatomy,
  'table-edit-review-bar':contracts.editReview.anatomy,
  'full-screen':['Full screen modal','Persistent task header','Section outline','Numbered form cards','Field validation','Persistent task footer'],

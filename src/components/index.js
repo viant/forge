@@ -99,6 +99,7 @@ export {default as SearchableDropdown} from './SearchableDropdown.jsx';
 export {default as ReviewTable} from './dashboard/ReviewTable.jsx';
 
 export {default as Popover} from './Popover.jsx';
+export {default as GlobalSearchBar} from './GlobalSearchBar.jsx';
 export {default as DropdownMenu} from './DropdownMenu.jsx';
 export {default as NavigationFlyout} from './NavigationFlyout.jsx';
 export {anchoredPopoverProps} from './anchoredPopoverProps.js';

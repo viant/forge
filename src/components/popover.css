@@ -35,7 +35,9 @@
     background: var(--forge-surface);
     color: var(--forge-text);
 }
-:is(.forge-dropdown-menu.bp6-popover, .forge-anchored-popover.bp6-popover, [data-forge-theme], [data-agently-theme]) .bp6-menu-item {
+:is(.forge-dropdown-menu.bp6-popover, .forge-anchored-popover.bp6-popover, [data-forge-theme], [data-agently-theme]) .bp6-menu-item,
+.forge-anchored-popover .bp6-tabs > .bp6-tab-list > .bp6-tab[data-forge-menu-option],
+.forge-anchored-popover button[data-forge-menu-option] {
     box-sizing: border-box;
     display: flex;
     align-items: center;
@@ -77,11 +79,13 @@
 .forge-dropdown-menu .bp6-popover.bp6-submenu.forge-anchored-popover { padding: calc(var(--forge-spacing-2, 8px) + var(--forge-border-width, 1px)) !important; }
 
 /* Keyboard-active options are hover; only committed native selection is selected. */
-:is(.forge-dropdown-menu.bp6-popover, .forge-anchored-popover.bp6-popover, [data-forge-theme], [data-agently-theme]) .bp6-menu-item:not(.bp6-disabled):not([aria-disabled="true"]):not(.bp6-selected, [aria-selected="true"], [aria-checked="true"], [aria-current="true"], [aria-current="page"], [role="menuitem"].bp6-active):is(:hover, :focus-visible, .bp6-active) {
+:is(.forge-dropdown-menu.bp6-popover, .forge-anchored-popover.bp6-popover, [data-forge-theme], [data-agently-theme]) .bp6-menu-item:not(.bp6-disabled):not([aria-disabled="true"]):not(.bp6-selected, [aria-selected="true"], [aria-checked="true"], [aria-current="true"], [aria-current="page"], [role="menuitem"].bp6-active):is(:hover, :focus-visible, .bp6-active),
+.forge-anchored-popover [data-forge-menu-option]:not(:disabled, [aria-disabled="true"], [aria-selected="true"]):is(:hover, :focus-visible) {
     background: var(--forge-menu-hover-background, var(--forge-surface-subtle)) !important;
     color: var(--forge-text);
 }
-:is(.forge-dropdown-menu.bp6-popover, .forge-anchored-popover.bp6-popover, [data-forge-theme], [data-agently-theme]) .bp6-menu-item:is(.bp6-selected, [aria-selected="true"], [aria-checked="true"], [aria-current="true"], [aria-current="page"], [role="menuitem"].bp6-active) {
+:is(.forge-dropdown-menu.bp6-popover, .forge-anchored-popover.bp6-popover, [data-forge-theme], [data-agently-theme]) .bp6-menu-item:is(.bp6-selected, [aria-selected="true"], [aria-checked="true"], [aria-current="true"], [aria-current="page"], [role="menuitem"].bp6-active),
+.forge-anchored-popover [data-forge-menu-option][aria-selected="true"] {
     background: var(--forge-menu-selected-background, var(--forge-selected-background)) !important;
     color: var(--forge-menu-selected-text, var(--forge-interaction-color)) !important;
 }

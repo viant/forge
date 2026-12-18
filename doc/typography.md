@@ -599,6 +599,27 @@ existing required workspace-theme command checks viewport edges, clipped
 parents, scrolling, resize and Escape/focus, and rejects new raw Popover imports.
 This is web behavior; native applications retain their platform interaction.
 
+## Global Search Bar
+
+Use `GlobalSearchBar` from `forge/components` for a persistent search field with an
+anchored panel and vertical result categories. Compose it into the host's header or
+navigation. The component reuses the shared search input, theme portal, tab list and
+buttons. Arrow Down moves focus to the categories. Escape dismisses the panel and
+returns focus to the input.
+
+The closed input uses the pill radius and the shared field hover border. When the panel opens, the exposed input
+and panel corners use the shared menu radius and meet at a square seam. Category
+tabs and result buttons use the Dropdown Option visual recipe for row padding,
+corners and state fills, with their native tab and button interactions.
+
+Connect `query`, `onQueryChange`, optional `onSubmit`, `categories`, `category`
+and `onCategoryChange` to the existing search. Pass visible `groups` with
+`{id, label, results, hasMore}` and results with `{id, label, identifier, disabled}`.
+Supply the producer's `status`, `message` and optional `onRetry`. Use
+`onSelectResult(groupId, result)` to open the authorized destination and
+`onShowMore(groupId)` to select or expand a category. Search requests, result
+ordering, permissions and page navigation belong to the host and producer.
+
 ## Semantic typography
 
 Forge consumes the existing portable workspace contract. Workspace theme values
