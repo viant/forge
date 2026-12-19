@@ -738,7 +738,9 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const quickSearch = <DialogQuickSearch dsCtx={dsCtx} dialog={dialog} quickFilterSpecs={quickFilterSpecs}/>;
     const footer = formDrawer ? formFooter : dialog.actions?.length ? visibleDialogActions.map(action => (
         <ViewDialogFooterAction key={action.id} action={action} dialogId={dialog.id} context={dsCtx}
-            variant={fullScreen || useDrawer ? (action.intent === 'primary' ? 'primary' : 'ghost') : undefined}
+            variant={fullScreen || useDrawer
+                ? (action.intent === 'primary' || (useDrawer && action.intent === 'danger') ? action.intent : 'ghost')
+                : undefined}
             commandFeedbackTarget={fullScreen ? commandFeedbackTarget : undefined}
             onValidate={fullScreen && action.intent === 'primary' && (!action.close || action.mutationCommand) ? validateFullScreen : undefined}
             onOperateInvoke={event => events.actions?.[action.id]?.onClick?.executeStrict?.({event, action: action.id, context: dsCtx})}
