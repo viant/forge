@@ -149,3 +149,45 @@ it.each([
         vi.unstubAllGlobals();
     }
 });
+
+it.each([
+    ["bar", "design-system-2", "light", 1000],
+    ["horizontal_bar", "design-system-2", "dark", 390],
+    ["bar", "partner-review", "dark", 390],
+    ["horizontal_bar", "partner-review", "light", 1000],
+])("renders numeric grid guides on %s charts for %s %s at %i", async (type, theme, mode, width) => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} unobserve() {} });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(320);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, width, 320));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+        measureText: text => ({width: String(text).length * 7}),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const rows = [{item: "A", quantity: 24}, {item: "B", quantity: 12}];
+    const chart = {
+        type, animation: false, xAxis: {dataKey: "item"},
+        series: {values: [{value: "quantity", label: "Quantity"}]},
+    };
+    const context = {signals: {collection: {value: rows}, control: {value: {}}, metrics: {value: {}}, windowForm: {value: {}}}};
+    try {
+        await act(async () => root.render(
+            <ForgeThemeProvider themeId={theme} componentSystem="shared" mode={mode}>
+                <ForgeThemeBoundary><Chart container={{id: "quantities", chart}} context={context}/></ForgeThemeBoundary>
+            </ForgeThemeProvider>
+        ));
+        const guides = [...host.querySelectorAll(".recharts-cartesian-grid line")];
+        const coordinate = guides[0]?.getAttribute("x1") === guides[0]?.getAttribute("x2") ? "x1" : "y1";
+        const points = guides.map(line => Number(line.getAttribute(coordinate)));
+        expect(new Set(points).size).toBeGreaterThan(1);
+        expect(points.every(Number.isFinite)).toBe(true);
+        expect(host.querySelectorAll(".recharts-bar-rectangle")).toHaveLength(rows.length);
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+        vi.unstubAllGlobals();
+    }
+});

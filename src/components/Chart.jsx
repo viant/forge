@@ -583,7 +583,8 @@ function numericGridCoordinates(axis) {
     const scale = axis?.scale;
     if (typeof scale?.ticks !== 'function') return [];
     const ticks = axis.niceTicks ?? scale.ticks(axis.tickCount);
-    const points = ticks.map(value => scale(value)).filter(Number.isFinite);
+    // Recharts 2 exposes a callable scale. Recharts 3 maps through the scale object.
+    const points = ticks.map(value => typeof scale === 'function' ? scale(value) : scale.map(value)).filter(Number.isFinite);
     if (points.length < 3) return points;
 
     // Native fixed domains may append the exact bound after the regular ticks.
@@ -1306,7 +1307,7 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                     </pattern>
                 ))}
             </defs>}
-            <CartesianGrid {...gridAppearance} vertical={!summaryTrend && !sharedDesignSystem && !documentAppearance}/>
+            <CartesianGrid {...gridAppearance} yAxisId="left" vertical={!summaryTrend && !sharedDesignSystem && !documentAppearance}/>
             {resolvedChartAnnotations.background}
             <XAxis
                 dataKey={xAxis?.dataKey || "name"}
