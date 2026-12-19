@@ -110,3 +110,9 @@ function extractValidationMessage(message) {
         return '';
     }
 }
+
+export function isTransientReadError(error) {
+    if (!error || error.isUnauthorized || [401, 403].includes(Number(error.status))) return false;
+    return [500, 502, 503, 504].includes(Number(error.status))
+        || (error.status == null && error.name === 'TypeError');
+}

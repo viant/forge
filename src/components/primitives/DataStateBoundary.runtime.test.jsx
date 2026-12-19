@@ -34,3 +34,31 @@ it('mounts controls and independent loaders before data completes and preserves 
     expect(mounted).toBe(1);
   } finally {await act(async () => root.unmount());host.remove();}
 });
+
+it('retries only failed reads in the boundary and coalesces repeated clicks', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const calls = [];
+  const entries = {};
+  for (const name of ['ready','failed','second','denied','writer','busy','outside']) {
+    const error = name === 'ready' ? null : {status:name === 'denied' ? 403 : 500};
+    entries[name] = {
+      signals:{control:signal({loaded:true, loading:name === 'busy', error, failedRequestSignature:'read'}),
+        input:signal({reviewedRequest:name === 'writer'}),collection:signal([])},
+      handlers:{dataSource:{fetchCollection:options => {
+        calls.push([name, options.cache.bypassCache]);
+        entries[name].signals.input.value = {fetch:true};
+      }}}
+    };
+  }
+  const context = {Context:ref => entries[ref]};
+  const container = {dataStateBoundary:{dataSourceRefs:['ready','failed','second','second','denied','writer','busy']}};
+  try {
+    await act(async () => root.render(<DataStateBoundary context={context} container={container}><input defaultValue="draft"/></DataStateBoundary>));
+    const retry = host.querySelector('button[aria-label="Retry"]');
+    expect(retry).not.toBeNull();
+    await act(async () => {retry.click();retry.click();});
+    expect(calls).toEqual([['failed',true],['second',true]]);
+  } finally {await act(async () => root.unmount());host.remove();}
+});

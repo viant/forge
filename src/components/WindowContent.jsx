@@ -1,3 +1,4 @@
+import {isTransientReadError as isTransientWindowMetadataError} from '../utils/dataSourceError.js';
 import {useWorkspaceRefresh,workspaceRefreshScopeIdentity} from '../runtime/useWorkspaceRefresh.js';
 import {windowFillsAllocatedSpace, showWindowSelectionFooter} from './windowPresentationPolicy.js';
 import {beginWindowStateAdoption, windowStateAdoptionCleared, completeWindowStateAdoption, rejectWindowStateAdoption} from '../runtime/windowStateAdoption.js';
@@ -274,11 +275,7 @@ export function withWindowPermissionDeadline(work, timeoutMs = 15000) {
     return Promise.race([Promise.resolve().then(work), deadline]).finally(() => clearTimeout(timer));
 }
 
-export function isTransientWindowMetadataError(error) {
-    if (!error || error.isUnauthorized || [401, 403].includes(Number(error.status))) return false;
-    return [500, 502, 503, 504].includes(Number(error.status))
-        || (error.status == null && error.name === 'TypeError');
-}
+export {isTransientWindowMetadataError};
 
 export function isStaleWindowMetadataTransport(error, previous, current) {
     // A replaced bridge can invalidate an instance binding without changing

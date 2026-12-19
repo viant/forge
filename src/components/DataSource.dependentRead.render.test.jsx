@@ -227,3 +227,42 @@ it('preserves an explicit invocation receipt when reading the bound child', asyn
     expect(await result).toEqual([{ name: 'specific receipt' }]);
     expect(reads.map((r) => r.parameters.Term)).toEqual(['A', 'A']);
   }));
+
+it('retries the failed HTTP reads without replaying successful reads or reloading the window', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const id = crypto.randomUUID();
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  let offline = true;
+  const fetch = vi.fn(async url => offline && url !== '/ready'
+    ? Response.json({error:'Service unavailable'}, {status:503})
+    : Response.json({rows:[{id:1}]}));
+  vi.stubGlobal('fetch',fetch);
+  const refs = ['ready','items','labels'];
+  const metadata = {
+    namespace:'Sample',
+    dataSource:Object.fromEntries(refs.map(ref => [ref, {service:{URL:'/'+ref},selectors:{data:'rows'},selectionMode:'none'}])),
+    view:{content:{id:'root',dataStateBoundary:{dataSourceRefs:refs},containers:refs.map(ref => ({
+      id:ref,dataSourceRef:ref,fetchData:true,items:[{id:ref+'Label',type:'label',value:ref}],
+    }))}},
+  };
+  try {
+    await flush(() => root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}}>
+      <WindowContent window={{windowId:id,windowKey:'sample'}} selectedMetadata={metadata}/>
+    </SettingProvider>));
+    await flush();
+    const retry = host.querySelector('button[aria-label="Retry"]');
+    expect(retry).not.toBeNull();
+    offline = false;
+    await flush(() => retry.click());
+    await flush();
+    expect(host.querySelector('[role=alert]')).toBeNull();
+    expect(fetch.mock.calls.map(([url]) => url).sort()).toEqual(['/items','/items','/labels','/labels','/ready']);
+    for (const ref of refs) expect(getWindowContext(id).Context(ref).signals.collection.peek()).toEqual([{id:1}]);
+  } finally {
+    await act(async () => root.unmount());
+    removeSignalsForKey(id);
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

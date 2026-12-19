@@ -1,6 +1,7 @@
 import StudioIcon from '../Icon.jsx';
 import {isDataSourceLocalDenial} from '../dataSourceAuthorization.js';
-import {formatDataSourceError} from '../../utils/dataSourceError.js';
+import {dataSourceRequestId} from './bindingGeneration.js';
+import {formatDataSourceError, isTransientReadError} from '../../utils/dataSourceError.js';
 import {containerSizingStyle} from '../containerSizing.js';
 import React from 'react';
 import {Button, Callout, Icon, Spinner} from '@blueprintjs/core';
@@ -39,10 +40,26 @@ export default function DataStateBoundary({sizingMode = 'fill', container, conte
   // behind the outer loading boundary.
   const tableOwnsLoading = state.kind === 'loading' && !!container.table;
   const errorAction = spec.errorAction && typeof spec.errorAction === 'object' ? spec.errorAction : null;
+  // Only ordinary failed fetches owned by this boundary can be replayed.
+  // Never infer a retry from a writer, invocation receipt or an idle source.
+  const retryable = (entry) => {
+    const control = entry?.signals?.control?.peek();
+    const input = entry?.signals?.input?.peek();
+    return control?.failedRequestSignature && isTransientReadError(control.error)
+      && !control.loading && !control.inactive && input && !input.fetch && !input.refresh
+      && !input.reviewedRequest && !dataSourceRequestId(input);
+  };
+  const canRetry = errorAction || (state.kind === 'error' && spec.errorAction == null && contexts.some(retryable));
+  const retryIcon = errorAction?.icon || 'refresh';
   const retryError = () => {
-    const ref = errorAction?.dataSourceRef || spec.dataSourceRefs?.[0] || container.dataSourceRef;
-    const target = ref ? (context.Context?.(ref) || context) : context;
-    return target?.handlers?.dataSource?.fetchCollection?.({cache: {bypassCache: errorAction?.bypassCache !== false}});
+    // An explicit action may point at an upstream source outside this boundary.
+    const ref = errorAction?.dataSourceRef;
+    const targets = ref ? [context.Context?.(ref)] : [...new Set(contexts.filter(retryable))];
+    if (!targets.length && errorAction) targets.push(contexts[0] || context);
+    for (const target of targets) {
+      if (target?.signals?.control?.peek()?.loading || target?.signals?.input?.peek()?.fetch) continue;
+      target?.handlers?.dataSource?.fetchCollection?.({cache: {bypassCache: errorAction?.bypassCache !== false}});
+    }
   };
   // Dataset denial belongs to the datasource notification, not the window shell.
   // Keep fields, tabs, filters and unrelated content mounted.
@@ -53,7 +70,7 @@ export default function DataStateBoundary({sizingMode = 'fill', container, conte
     const errorContent=<div className="forge-data-error" role="alert" data-forge-primitive="dataStateBoundary" {...observedState}>
     <Icon icon={<StudioIcon name={"error"} className="bp6-icon"/>} aria-hidden="true"/>
     <div><strong>Unable to load data</strong><div>{String(spec.errorMessage || '').trim() || formatDataSourceError(state.errors[0]) || 'Please retry. If the problem continues, check the connection.'}</div></div>
-    {errorAction ? <Button minimal icon={typeof (errorAction.icon || 'refresh') === "string" && (errorAction.icon || 'refresh') ? <StudioIcon name={errorAction.icon || 'refresh'} className="bp6-icon"/> : (errorAction.icon || 'refresh')} onClick={retryError} aria-label={errorAction.label || 'Retry'} title={errorAction.label || 'Retry'}/> : null}
+    {canRetry ? <Button minimal icon={typeof retryIcon === "string" ? <StudioIcon name={retryIcon} className="bp6-icon"/> : retryIcon} onClick={retryError} aria-label={errorAction?.label || 'Retry'} title={errorAction?.label || 'Retry'}/> : null}
     </div>;
     // Preserve filters, tabs and sibling loaders when one datasource fails.
     return <div style={containerSizingStyle(container,sizingMode,{chrome:true})} data-forge-primitive="dataStateBoundary" {...observedState}>{errorContent}{children}</div>;
