@@ -323,7 +323,11 @@ it.each([
             id: 'edit', title: 'Edit record', dataSourceRef: 'draft', fetchOnOpen: false,
             properties: {presentation: 'action-drawer', drawerSize, bodyClassName, portalClassName: 'example-editor-portal'},
             content: {id: 'editor', items: [{id: 'name', label: 'Name', dataField: 'name', type: 'text'}]},
-            actions: [{id: 'cancel', label: 'Cancel', close: true}],
+            actions: [
+                {id: 'cancel', label: 'Cancel', close: true},
+                {id: 'remove', label: 'Remove record', intent: 'danger', disabled: true,
+                    mutationCommand: {dataSourceRef: 'draft'}},
+            ],
         }],
     };
     recordDrawerSize.mockClear();
@@ -346,7 +350,10 @@ it.each([
             expect(drawer.querySelector('.forge-drawer-scroll input')).toBeTruthy();
         }
         const cancel = [...drawer.querySelectorAll('button')].find(button => button.textContent.trim() === 'Cancel');
-        expect(cancel).toBeTruthy();
+        expect(cancel?.dataset.forgeVariant).toBe('ghost');
+        const destructive = drawer.querySelector('.forge-drawer-actions button[data-forge-variant="danger"]');
+        expect(destructive?.textContent.trim()).toBe('Remove record');
+        expect(destructive?.disabled).toBe(true);
         await act(async () => {cancel.click();});
         expect(findDialogSignal(windowId + 'Dialogedit')?.peek().open).toBeFalsy();
     } finally {

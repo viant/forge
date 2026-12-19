@@ -343,7 +343,8 @@ dialog-opening handler and validation. Record editors opened by these fields use
 drawer; Back and a successful close return to the field list. Existing editor
 dialogs that already contain the fields use `properties.presentation:
 action-drawer`. Set `properties.drawerSize: medium` for a 520px drawer or
-`wide` for 560px. Both fit narrower viewports. Omitting the size uses the 360px default.
+`wide` for 560px. Both fit narrower viewports. Omitting the size uses the 360px default. An authored footer action with
+`intent: danger` uses the shared danger variant and retains its existing command guards.
 `properties.portalClassName` sets a class on the existing portal. Filter,
 Customize and Bulk Edit keep their existing list drawer frame, body and footer.
 
