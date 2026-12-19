@@ -158,6 +158,76 @@ func (execute fanoutSeedExecutor) Execute(ctx context.Context, name string, args
 	return execute(ctx, name, args)
 }
 
+func TestFanoutResultRows(t *testing.T) {
+	denied := &dsproto.UpstreamAuthorizationError{Status: 403}
+	for _, tc := range []struct {
+		name, seed, rows    string
+		seedErr, childErr   error
+		wantRows, wantCalls int
+		wantErr             bool
+	}{
+		{"authorized", `{"data":[{"id":7}]}`, `{"data":[{"key":"a","internal":1},{"key":"b"}]}`, nil, nil, 2, 1, false},
+		{"none", `{"data":[]}`, "", nil, nil, 0, 0, false},
+		{"denied", "", "", denied, nil, 0, 0, true},
+		{"invalid seed", `{"data":[null]}`, "", nil, nil, 0, 0, true},
+		{"absent identity", `{"data":[{}]}`, "", nil, nil, 0, 0, true},
+		{"missing rows", `{"data":[{"id":7}]}`, `{}`, nil, nil, 0, 1, true},
+		{"invalid child", `{"data":[{"id":7}]}`, `{"data":[{"key":"a"},false]}`, nil, nil, 0, 1, true},
+		{"empty child", `{"data":[{"id":7}]}`, `{"data":[]}`, nil, nil, 0, 1, false},
+		{"cancelled", `{"data":[{"id":7}]}`, "", nil, context.Canceled, 0, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var source dsproto.DataSource
+			if err := yaml.Unmarshal([]byte(`id: scoped
+cache: {enabled: false}
+backend:
+  kind: mcp_fanout
+  fanout:
+    seed: {service: directory, method: visible, args: {id: inputs.requested}}
+    itemsSelector: data
+    call: {service: analytics, method: rows, args: {filters.ids.0: item.id}}
+    resultRows: data
+    fieldMap: {owner: item.id, label: result.key}
+`), &source); err != nil {
+				t.Fatal(err)
+			}
+			store := datasource.NewMemoryStore()
+			store.Put(&source)
+			seeds, calls := 0, 0
+			executor := fanoutSeedExecutor(func(_ context.Context, name string, args map[string]interface{}) (string, error) {
+				if name == "directory:visible" {
+					seeds++
+					return tc.seed, tc.seedErr
+				}
+				calls++
+				wire, _ := json.Marshal(args)
+				if name != "analytics:rows" || string(wire) != `{"filters":{"ids":[7]}}` {
+					t.Errorf("unexpected child %s %s", name, wire)
+				}
+				return tc.rows, tc.childErr
+			})
+			svc := datasource.New(datasource.Options{Store: store, Executor: executor})
+			for i := 1; i <= 2; i++ {
+				got, err := svc.Fetch(aliceCtx(), "scoped", map[string]interface{}{"requested": 99, "filters.ids.0": 99}, datasource.FetchOptions{})
+				if (err != nil) != tc.wantErr || seeds != i || calls != i*tc.wantCalls {
+					t.Fatalf("seed=%d child=%d error=%v", seeds, calls, err)
+				}
+				if tc.seedErr == denied && !errors.Is(err, dsproto.ErrDatasourceDenied) || tc.childErr != nil && !errors.Is(err, tc.childErr) {
+					t.Fatalf("lost cause: %v", err)
+				}
+				if err == nil {
+					if len(got.Rows) != tc.wantRows {
+						t.Fatalf("got %d rows", len(got.Rows))
+					}
+					if tc.wantRows == 2 && (got.Rows[0]["owner"] != float64(7) || got.Rows[0]["label"] != "a" || got.Rows[1]["label"] != "b" || len(got.Rows[0]) != 2) {
+						t.Fatalf("bad projection: %v", got.Rows)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestFetchMCPFanoutEmptyItemsWhen(t *testing.T) {
 	unavailable := errors.New("upstream unavailable")
 	for _, tc := range []struct {

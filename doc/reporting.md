@@ -1625,6 +1625,30 @@ For single-tool `args`, missing selectors are omitted; existing composite
 targets are excluded again after projection. Indexed paths can create null gaps
 in sparse arrays; the producer validates whether its input allows those gaps.
 
+### Rows from a scoped fanout
+
+Use `resultRows` for a child tool that returns an array of objects. Each
+row can read `item.*` from the selected seed and `result.*` from the child.
+Disable the datasource cache when the seed must check current access on every
+request. Bind the child identity from the seed. Project only the intended fields.
+
+```yaml
+cache: {enabled: false}
+backend:
+  kind: mcp_fanout
+  fanout:
+    seed: {service: directory, method: visible, args: {id: inputs.requested}}
+    itemsSelector: data
+    call: {service: analytics, method: rows, args: {filters.ids.0: item.id}}
+    resultRows: data
+    fieldMap: {owner: item.id, label: result.key}
+```
+
+An empty seed issues no child calls. A missing `item.*` argument fails
+before dispatch for that item. An empty child array is a valid result.
+Malformed rows and upstream failures fail the read. Use `fieldMap` with
+this mode and omit key, list and value-set selection options.
+
 ### Conditional KPI comparisons
 
 `kpiBlock.secondaryVisibleWhen` accepts the existing report runtime condition

@@ -189,13 +189,16 @@ type SeedStringMatch struct {
 // MCPFanout runs Seed once, expands ValueSets from ItemsSelector, and invokes
 // Call once per seed item. Selector prefixes are inputs, item, selection, and result.
 type MCPFanout struct {
-	Seed                 MCPCall           `json:"seed" yaml:"seed"`
-	ItemsSelector        string            `json:"itemsSelector,omitempty" yaml:"itemsSelector,omitempty"`
-	Call                 MCPCall           `json:"call" yaml:"call"`
-	ValueSets            []ValueSet        `json:"valueSets,omitempty" yaml:"valueSets,omitempty"`
-	ListArgument         *ListArgument     `json:"listArgument,omitempty" yaml:"listArgument,omitempty"`
-	ResultMap            string            `json:"resultMap,omitempty" yaml:"resultMap,omitempty"`
-	ResultKey            string            `json:"resultKey,omitempty" yaml:"resultKey,omitempty"`
+	Seed          MCPCall       `json:"seed" yaml:"seed"`
+	ItemsSelector string        `json:"itemsSelector,omitempty" yaml:"itemsSelector,omitempty"`
+	Call          MCPCall       `json:"call" yaml:"call"`
+	ValueSets     []ValueSet    `json:"valueSets,omitempty" yaml:"valueSets,omitempty"`
+	ListArgument  *ListArgument `json:"listArgument,omitempty" yaml:"listArgument,omitempty"`
+	ResultMap     string        `json:"resultMap,omitempty" yaml:"resultMap,omitempty"`
+	ResultKey     string        `json:"resultKey,omitempty" yaml:"resultKey,omitempty"`
+	// ResultRows selects an array of child objects. Project each result
+	// alongside its seed item instead of looking up individual selection keys.
+	ResultRows           string            `json:"resultRows,omitempty" yaml:"resultRows,omitempty"`
 	IncludeUnresolved    bool              `json:"includeUnresolved,omitempty" yaml:"includeUnresolved,omitempty"`
 	UnmappedAsUnresolved bool              `json:"unmappedAsUnresolved,omitempty" yaml:"unmappedAsUnresolved,omitempty"`
 	FieldMap             map[string]string `json:"fieldMap,omitempty" yaml:"fieldMap,omitempty"`

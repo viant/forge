@@ -84,6 +84,11 @@ func (s *Service) runMCPFanout(ctx context.Context, backend *dsproto.Backend, in
 		return nil, fmt.Errorf("mcp_fanout backend missing fanout")
 	}
 	fanout := backend.Fanout
+	rowsMode := fanout.ResultRows != ""
+	if rowsMode && (strings.TrimSpace(fanout.ResultRows) == "" || fanout.ResultMap != "" || fanout.ResultKey != "" ||
+		len(fanout.ValueSets) != 0 || fanout.ListArgument != nil || fanout.IncludeUnresolved || fanout.UnmappedAsUnresolved || len(fanout.FieldMap) == 0) {
+		return nil, fmt.Errorf("resultRows requires a fieldMap and cannot use keyed fanout selections")
+	}
 	seedPayload, err := s.executeCompositeCall(ctx, fanout.Seed, compositeCallArgs(fanout.Seed, inputs, nil, nil, nil), backend.RequestMetadata)
 	if err != nil {
 		return nil, fmt.Errorf("seed %q: %w", fanout.Seed.Method, err)
@@ -99,7 +104,7 @@ func (s *Service) runMCPFanout(ctx context.Context, backend *dsproto.Backend, in
 		}
 	}
 	items := coerceRows(selectedItems)
-	if fanout.EmptyItemsWhen != nil && selectedItems != nil {
+	if (fanout.EmptyItemsWhen != nil || rowsMode) && selectedItems != nil {
 		array, ok := selectedItems.([]interface{})
 		if !ok || len(array) != len(items) {
 			return nil, fmt.Errorf("seed items selector %q must resolve to an array of objects", fanout.ItemsSelector)
@@ -114,8 +119,11 @@ func (s *Service) runMCPFanout(ctx context.Context, backend *dsproto.Backend, in
 		go func() {
 			defer wg.Done()
 			item := items[index]
-			selections := expandFanoutSelections(item, fanout.ValueSets)
-			if len(selections) == 0 {
+			var selections []map[string]interface{}
+			if !rowsMode {
+				selections = expandFanoutSelections(item, fanout.ValueSets)
+			}
+			if !rowsMode && len(selections) == 0 {
 				return
 			}
 			if fanout.UnmappedAsUnresolved && compositeCallHasUnmappedValue(fanout.Call, inputs, item) {
@@ -126,8 +134,18 @@ func (s *Service) runMCPFanout(ctx context.Context, backend *dsproto.Backend, in
 				results[index] = mapped
 				return
 			}
-			args := expandNestedArgs(compositeCallArgs(fanout.Call, inputs, item, nil, nil))
+			args := compositeCallArgs(fanout.Call, inputs, item, nil, nil)
+			if rowsMode {
+				// A missing seed binding must never become an unscoped read.
+				for target, selector := range fanout.Call.Args {
+					if strings.HasPrefix(strings.TrimSpace(selector), "item.") && args[target] == nil {
+						errs[index] = fmt.Errorf("fanout item %d: seed binding for %q is missing", index, target)
+						return
+					}
+				}
+			}
 			if fanout.ListArgument != nil && strings.TrimSpace(fanout.ListArgument.Target) != "" {
+				args = expandNestedArgs(args)
 				list := make([]map[string]interface{}, 0, len(selections))
 				for _, selection := range selections {
 					entry := map[string]interface{}{}
@@ -141,6 +159,24 @@ func (s *Service) runMCPFanout(ctx context.Context, backend *dsproto.Backend, in
 			payload, callErr := s.executeCompositeCall(ctx, fanout.Call, args, backend.RequestMetadata)
 			if callErr != nil {
 				errs[index] = fmt.Errorf("fanout item %d: %w", index, callErr)
+				return
+			}
+			if rowsMode {
+				rows, ok := selectPath(fanout.ResultRows, payload).([]interface{})
+				if !ok {
+					errs[index] = fmt.Errorf("fanout item %d: resultRows %q must select an array", index, fanout.ResultRows)
+					return
+				}
+				mapped := make([]map[string]interface{}, len(rows))
+				for i, row := range rows {
+					record, ok := row.(map[string]interface{})
+					if !ok {
+						errs[index] = fmt.Errorf("fanout item %d: result row %d must be an object", index, i)
+						return
+					}
+					mapped[i] = mapCompositeRow(fanout.FieldMap, nil, inputs, item, nil, record)
+				}
+				results[index] = mapped
 				return
 			}
 			resultMap, _ := selectPath(fanout.ResultMap, payload).(map[string]interface{})
