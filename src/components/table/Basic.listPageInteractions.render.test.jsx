@@ -6,6 +6,8 @@ import {Context} from '../../core/context/Context.jsx';
 import {SettingProvider} from '../../core/context/Setting.jsx';
 import {ForgeThemeProvider, ForgeThemeBoundary} from '../ThemeBoundary.jsx';
 import Basic from './Basic.jsx';
+import EditableTextCell from './basic/EditableTextCell.jsx';
+import '../../packs/blueprint/index.jsx';
 
 let host, root, owner, fixtureSequence=0;
 beforeEach(() => {
@@ -15,6 +17,65 @@ beforeEach(() => {
     root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); owner?.dispose(); host.remove(); });
+
+it.each([['light','design-system-2',1280],['dark','synthetic',390],['light','synthetic',390],['dark','design-system-2',1280]])
+('keeps activation separate from a committed cell edit in %s %s at %i',async(mode,themeId,width)=>{
+    const save=vi.fn(), open=vi.fn();
+    const render=(props={})=>act(async()=>root.render(
+        <SettingProvider endpoints={{}} connectorConfig={{}}>
+          <ForgeThemeProvider themeId={themeId} mode={mode} componentSystem="shared">
+            <ForgeThemeBoundary><EditableTextCell value="Original" label="Record name" commitOnBlur
+              onClick={open} onChange={save} operationControlId="row1" required {...props}/>
+            </ForgeThemeBoundary>
+          </ForgeThemeProvider>
+        </SettingProvider>));
+    const input=()=>host.querySelector('input');
+    const start=async()=>{
+        await act(async()=>host.querySelector('[aria-label="Edit Record name"]').click());
+        expect(document.activeElement).toBe(input());
+    };
+    const type=async value=>act(async()=>{
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input(),value);
+        input().dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    const key=async(key,composing=false)=>act(async()=>{
+        input().dispatchEvent(new KeyboardEvent('keydown',{key,isComposing:composing,bubbles:true,cancelable:true}));
+    });
+    vi.stubGlobal('innerWidth',width);
+    try {
+        await render();
+        await act(async()=>host.querySelector('.forge-table-link').click());
+        expect(open).toHaveBeenCalledTimes(1);
+        await start(); await type('A'); await type('Edited');
+        await key('Enter',true);
+        expect(save).not.toHaveBeenCalled();
+        await key('Enter');
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(save.mock.calls[0][0].target.value).toBe('Edited');
+        await start(); await type('Discard'); await key('Escape');
+        expect(host.textContent).toContain('Original');
+        await start(); await type('Original'); await act(async()=>input().blur());
+        await start(); await type(''); await key('Enter');
+        expect(input().getAttribute('aria-invalid')).toBe('true');
+        await type('After blur'); await act(async()=>input().blur());
+        expect(save).toHaveBeenCalledTimes(2);
+        expect(save.mock.calls[1][0].target.value).toBe('After blur');
+        await start(); await type('Stale'); await render({operationControlId:'row2',value:'Different'});
+        expect(save).toHaveBeenCalledTimes(2);
+        await start(); await type('Revoked');
+        await render({operationControlId:'row2',value:'Different',readOnly:true});
+        expect(input()).toBeNull();
+        expect(save).toHaveBeenCalledTimes(2);
+        await render({readOnly:true});
+        expect(host.querySelector('[aria-label="Edit Record name"]')).toBeNull();
+        await act(async()=>host.querySelector('.forge-table-link').click());
+        expect(open).toHaveBeenCalledTimes(2);
+        await render({disabled:true});
+        expect(host.querySelector('button')).toBeNull();
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
 
 async function fixture(mode = 'light', themeId = 'design-system-2', options = {}) {
     const rows = [{id: 1, name: 'Zulu', group: 'A', email: 'one@example.com', editable: true}, {id: 2, name: 'Alpha', group: 'B', email: 'two@example.com', editable: false}];

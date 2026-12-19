@@ -2139,6 +2139,15 @@ the native pointer and inset keyboard-focus behavior and every other theme.
 
 ### Shared table edit review
 
+Web tables can opt a text column into a single edit per change with
+`type: editableText` and `cellProperties: {commitOnBlur: true}`. Use the
+column's `onClick` for the existing record action and `onChange` for the
+accepted text. The pencil edits the value locally. Enter or blur sends one
+changed value. Escape restores the source value. Invalid text never invokes
+the writer. A read-only row retains its permitted record action. A disabled
+cell has neither action. Omit the option for immediate change notifications.
+The native mobile renderers retain their existing editing behavior.
+
 DS2 staged tables reuse the native review region: Ghost Revert all and Primary
 Apply changes, retaining their producer handlers, permissions, validation and
 disabled states. Authored query toolbars and editable collections consume the

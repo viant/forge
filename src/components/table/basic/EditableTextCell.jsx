@@ -1,6 +1,6 @@
 import NativeControlTarget from '../../../runtime/NativeControlTarget.jsx';
 import {validateWidgetControlValue} from '../../../core/ui/controlActions.js';
-import React, {useEffect, useId, useState} from 'react';
+import React, {useEffect, useId, useRef, useState} from 'react';
 import {useForgeTheme, usesSharedDesignSystem} from '../../ThemeBoundary.jsx';
 import {getWidgetEntry} from '../../../runtime/widgetRegistry.jsx';
 import ControlWrapper from '../../../runtime/ControlWrapper.jsx';
@@ -11,28 +11,62 @@ import {resolveTableLink} from '../../../utils/tableLink.js';
 import {renderTableLink} from './renderTableLink.jsx';
 import Button from '../../Button.jsx';
 
-export default function EditableTextCell({value, label, readOnly = false, disabled = false, onChange, operationContext, operationItem, operationControlId, operationRow, operationState, ...properties}) {
+export default function EditableTextCell({value, label, readOnly = false, disabled = false, onChange, onClick, commitOnBlur = false, operationContext, operationItem, operationControlId, operationRow, operationState, ...properties}) {
     const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
+    const deferred = commitOnBlur && editableCellKind(properties) === 'text';
+    const edit = useRef(null);
     const kind = sharedDesignSystem ? editableCellKind(properties) : 'text';
     const text = kind === 'number' ? (value ?? (properties.nullable ? null : '')) : String(value ?? '');
     const generatedId = useId();
     const [draft, setDraft] = useState(text);
     const [editing, setEditing] = useState(false);
-    useEffect(() => setDraft(text), [text]);
+    const editOwner = deferred ? operationControlId : undefined;
+    const mayEdit = deferred && !readOnly && !disabled;
+    useEffect(() => {
+        setDraft(text);
+        if (deferred) {
+            edit.current = null;
+            setEditing(false);
+        }
+    }, [text, deferred, editOwner, mayEdit]);
     const change = (event,strict=false) => {
         event.stopPropagation();
         if (readOnly || disabled) return;
-        if (sharedDesignSystem && !strict) setEditing(true);
+        if ((sharedDesignSystem || deferred) && !strict) setEditing(true);
         setDraft(event.target.value);
+        if (deferred && !strict) return;
         return (strict && onChange?.operate?onChange.operate:onChange)?.(event);
     };
+    const beginEdit = event => {
+        if (mayEdit) edit.current = {id:operationControlId, original:text};
+        setEditing(true);
+        properties.onFocus?.(event);
+    };
+    const finishEdit = event => {
+        const session = edit.current;
+        edit.current = null;
+        setEditing(false);
+        if (deferred) {
+            const next = event.currentTarget.value;
+            // The producer controls the accepted value, including after a rejected save.
+            setDraft(text);
+            if (session && session.id === operationControlId && session.original === text &&
+                !readOnly && !disabled && next !== text && !properties.validationError && !editableCellError(next, properties)) {
+                onChange?.({target:{value:next},stopPropagation(){}});
+            }
+        }
+        properties.onBlur?.(event);
+    };
     const keyDown = event => {
-            // Let the existing Blueprint modality owner observe native Tab
-            // navigation in DS2. Editing keys remain isolated from the table.
-            if (!sharedDesignSystem || event.key !== 'Tab') event.stopPropagation();
+        if (!(sharedDesignSystem || deferred) || event.key !== 'Tab') event.stopPropagation();
+        if (!deferred || event.nativeEvent?.isComposing || !['Enter','Escape'].includes(event.key)) return;
+        event.preventDefault();
+        if (event.key === 'Escape') edit.current = null;
+        else if (properties.validationError || editableCellError(event.currentTarget.value, properties)) return;
+        event.currentTarget.blur();
     };
     let field;
-    if (sharedDesignSystem) {
+    if (sharedDesignSystem || deferred) {
         const {type, validationError, ...fieldProperties} = properties;
         const {factory: Field, defaults, framework} = getWidgetEntry(kind === 'number' ? 'number' : 'text');
         const error = editing || properties['data-edit-state'] === 'pending' || validationError ? validationError || editableCellError(draft, properties) : null;
@@ -50,12 +84,14 @@ export default function EditableTextCell({value, label, readOnly = false, disabl
             <Field {...defaults} {...fieldProperties} id={id} {...(kind === 'number' ? {asyncControl: true, onValueChange: update} : {type: type || 'text', onChange: update})}
                 value={renderedValue} autoFocus={editing} aria-label={properties['aria-label'] || label} aria-invalid={error ? true : undefined} aria-errormessage={error ? errorId : undefined}
                 aria-describedby={[fieldProperties['aria-describedby'], error ? errorId : ''].filter(Boolean).join(' ') || undefined}
-                onFocus={event=>{setEditing(true);properties.onFocus?.(event);}} onBlur={event=>{setEditing(false);properties.onBlur?.(event);}}
+                onFocus={beginEdit} onBlur={finishEdit}
                 readOnly={readOnly} disabled={disabled} onClick={event=>event.stopPropagation()} onKeyDown={keyDown}/>
             </ControlWrapper>
         </Tooltip>{error && <span id={errorId} className="bp6-visually-hidden" role="alert">{error}</span>}</>;
         if (!editing && !error) field = <div className="forge-table-cell-edit" data-forge-value-type={kind === 'number' ? 'number' : undefined} data-edit-state={properties['data-edit-state']} aria-description={properties['aria-description']}>
-            {link && !disabled ? renderTableLink({link,context:operationContext,text:String(draft ?? ''),showTitle:false}) : <span data-forge-part="cell-value">{renderedValue ?? ''}</span>}
+            {(link || (deferred && onClick)) && !disabled
+                ? renderTableLink({link:link || {},context:operationContext,text:String(draft ?? ''),showTitle:false,onActivate:deferred ? onClick : undefined})
+                : <span data-forge-part="cell-value" title={properties.title} aria-description={properties['aria-description']}>{renderedValue ?? ''}</span>}
             {!readOnly && !disabled && <Button variant="ghost" size="compact" icon="lucide:pencil" hideLabel aria-label={`Edit ${properties['aria-label'] || label}`} onClick={event=>{event.stopPropagation();setEditing(true);}}/>}
         </div>;
     } else {
@@ -63,6 +99,7 @@ export default function EditableTextCell({value, label, readOnly = false, disabl
             readOnly={readOnly} disabled={disabled} onChange={change} onClick={event=>event.stopPropagation()} onKeyDown={keyDown}/>;
     }
     return <NativeControlTarget context={operationContext} item={operationItem || {type:'text'}} controlId={operationControlId} row={operationRow} invokeState={operationState} readOnly={readOnly} disabled={disabled} value={draft}
-        validate={value=>sharedDesignSystem ? editableCellError(value,properties) : validateWidgetControlValue(value,{item:{type:'text'},props:properties})}
-        actions={{setValue:({value})=>change({target:{value},stopPropagation(){}},true)}}>{field}</NativeControlTarget>;
+        validate={value=>sharedDesignSystem || deferred ? editableCellError(value,properties) : validateWidgetControlValue(value,{item:{type:'text'},props:properties})}
+        actions={{setValue:({value})=>change({target:{value},stopPropagation(){}},true),
+            ...(deferred && onClick ? {click:({event})=>(onClick.operate || onClick)(event)} : {})}}>{field}</NativeControlTarget>;
 }
