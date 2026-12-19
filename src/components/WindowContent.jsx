@@ -44,6 +44,7 @@ import {openWindowPickerDialog} from './windowPickerDialog.js';
 import DataSourceContainer from './WindowContentDataSourceContainer.jsx';
 
 import {createDataConnector} from '../hooks/dataconnector.js';
+import {isLocalCollectionBinding} from './dataSourceFetchState.js';
 import { mergeWindowFormValues } from '../hooks/dataSource.js';
 import {isSelectWithOptionsSource, usesLazyOptions} from '../runtime/optionsFetch.js';
 import {resolveSectionOpenState, resolveSectionProperties} from './containerChrome.js';
@@ -1243,8 +1244,10 @@ function WindowContentInner({window, metadata, services, renderLayout}) {
             const paramsChanged = JSON.stringify(prevParams) !== JSON.stringify(nextParams);
             const collection = collectionSignal?.peek?.() || [];
             const control = controlSignal?.peek?.() || {};
-            const shouldFetch = shouldPrimeDataSourceFetch(dataSourceDef, prevInput, collection, paramsChanged, control, {deferAutomatic: deferredDataSourceRefs.has(ref)});
             const fetchOwnedByContainer = fetcherOwnedDataSourceRefs.has(ref);
+            const shouldFetch = shouldPrimeDataSourceFetch(dataSourceDef, prevInput, collection, paramsChanged, control, {deferAutomatic: deferredDataSourceRefs.has(ref)})
+                || (paramsChanged && fetchOwnedByContainer && (control.loaded || control.inactive)
+                    && isLocalCollectionBinding(dataSourceDef, services));
             if (!ownsParameters && !shouldFetch) {
                 continue;
             }
@@ -1284,7 +1287,7 @@ function WindowContentInner({window, metadata, services, renderLayout}) {
                 }),
             };
         }
-    }, [windowFormSignal, windowFormSnapshot, metadata, defaultDataSourceRef, initialWindowFormSeed, context, parameters, windowId, log, fetcherOwnedDataSourceRefs, requiredDataSourceRefs, deferredDataSourceRefs]);
+    }, [windowFormSignal, windowFormSnapshot, metadata, defaultDataSourceRef, initialWindowFormSeed, context, parameters, windowId, log, fetcherOwnedDataSourceRefs, requiredDataSourceRefs, deferredDataSourceRefs, services]);
 
     const renderDataSources = () => {
         if (!context) return null;

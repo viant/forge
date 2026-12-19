@@ -206,22 +206,12 @@ export function useDataSourceHandlers(identity, signals, dataSources, connector,
     const setError = (error) => {
         try {
             const log = getLogger('ds');
-            let caller = 'unknown';
-            try {
-                const stack = new Error().stack || '';
-                const lines = String(stack).split('\n').map((l) => l.trim());
-                // 0: Error, 1: this line, 2+: callers; find the first frame not containing handleSave
-                caller = lines.find((l, idx) => idx > 1 && !l.includes('handleSave')) || lines[2] || 'unknown';
-            } catch (_) {
-                // ignore
-            }
-            // Debug: log error types and DS id for troubleshooting
+            // Keep parser fragments and provider response bodies out of diagnostics.
             log.error('setError', {
                 ds: identity?.dataSourceRef,
-                type: typeof error,
-                message: error && error.message,
-                value: error,
-                caller: caller,
+                status: error?.status,
+                code: error?.code,
+                requestId: error?.requestId,
             });
         } catch (_) { /* ignore */ }
         const normalized = normalizeDataSourceError(error);

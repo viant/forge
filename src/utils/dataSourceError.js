@@ -69,6 +69,12 @@ function resolveDisplayMessage(status, message, code) {
     if (status === 403) {
         return 'Access denied. You do not have permission to load this data.';
     }
+    // Host transports can reject with the browser's own JSON parser message.
+    // That message may contain the beginning of a private response.
+    if (code === 'invalid_response' || /^\s*</.test(message)
+        || /(?:is not valid JSON|unexpected end of JSON input|JSON\.parse:)/i.test(message)) {
+        return 'The data provider returned an invalid response.';
+    }
     if (code === 'business_validation') {
         return message;
     }

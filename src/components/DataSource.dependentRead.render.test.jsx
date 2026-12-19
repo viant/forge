@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import WindowContent from './WindowContent.jsx';
 import { SettingProvider } from '../core/context/Setting.jsx';
 import { getWindowContext } from '../core/context/registry.js';
@@ -11,6 +11,63 @@ const flush = async (action) =>
     action?.();
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
+
+it('keeps a failed HTTP panel local, runs inline bindings and recovers without reloading siblings', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const id = crypto.randomUUID();
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  let failed = true;
+  const fetch = vi.fn(async url => url === '/trend' && failed
+    ? new Response('<!doctype html>private')
+    : Response.json({rows:[{id:1}]}));
+  vi.stubGlobal('fetch',fetch);
+  const remote = URL => ({service:{URL}, selectors:{data:'rows'}, selectionMode:'none'});
+  const metadata = {
+    namespace:'Probe',
+    dataSource:{
+      summary:remote('/summary'), trend:remote('/trend'),
+      computed:{cardinality:'collection', autoFetch:false, autoSelect:false, selectionMode:'none',
+        selectors:{data:'rows'}, parameters:[{name:'Interval',in:'windowForm',location:'interval',required:false}],
+        on:[{event:'onSuccess',handler:'Probe.update'}]},
+    },
+    actions:{code:`(() => ({
+      update({context}) {
+        const state = context.signals.windowForm.peek();
+        context.signals.windowForm.value = {...state, updates:(state.updates || 0)+1};
+      }
+    }))()`},
+    view:{content:{id:'root',containers:['summary','trend','computed'].map(ref => ({
+      id:ref, dataSourceRef:ref, fetchData:true, dataStateBoundary:{dataSourceRefs:[ref]},
+      items:[{id:ref+'Label', type:'label', value:ref}],
+    }))}},
+  };
+  try {
+    await flush(() => root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}}>
+      <WindowContent window={{windowId:id,windowKey:'example'}} selectedMetadata={metadata}/>
+    </SettingProvider>));
+    await flush();
+    const owner = getWindowContext(id);
+    const form = owner.Context('computed').signals.windowForm;
+    expect(owner.Context('summary').signals.collection.peek()).toEqual([{id:1}]);
+    expect(host.textContent).not.toMatch(/doctype|private|unexpected token/i);
+    expect(host.textContent).toContain('invalid response');
+    expect(form.peek().updates).toBe(1);
+    await flush(() => {form.value = {...form.peek(),interval:'hour'};});
+    expect(form.peek().updates).toBe(2);
+    failed = false;
+    await flush(() => owner.Context('trend').handlers.dataSource.fetchCollection({cache:{bypassCache:true}}));
+    await flush();
+    expect(host.querySelector('[role=alert]')).toBeNull();
+    expect(owner.Context('trend').signals.collection.peek()).toEqual([{id:1}]);
+    expect(fetch.mock.calls.map(([url]) => url).sort()).toEqual(['/summary','/trend','/trend']);
+  } finally {
+    await act(async () => root.unmount());
+    removeSignalsForKey(id);
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
 
 async function fixture(run) {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;

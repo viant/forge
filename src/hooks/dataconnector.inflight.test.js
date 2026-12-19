@@ -15,6 +15,43 @@ vi.mock('../utils/logger.js', () => ({
 
 import { createDataConnector } from './dataconnector.js';
 
+describe('HTTP datasource isolation', () => {
+    it.each(['get','post','put','patch','del'])('keeps malformed %s responses out of the UI', async operation => {
+        global.fetch = vi.fn(async () => new Response('<!doctype html>private', {
+            headers: {'Content-Type':'text/html', 'X-Request-Id':'example-id'},
+        }));
+        const connector = createDataConnector({service:{URL:'/rows/{id}'}});
+        const error = await connector[operation]({id:1}).catch(error => error);
+        expect(error).toMatchObject({status:200, code:'invalid_response', requestId:'example-id'});
+        expect(error.message).not.toMatch(/doctype|private|unexpected token/i);
+        expect(global.fetch).toHaveBeenCalledOnce();
+    });
+
+    it('retains decode causes and propagates aborts without changing their meaning', async () => {
+        const connector = createDataConnector({service:{URL:'/rows'}});
+        const abort = new DOMException('Cancelled', 'AbortError');
+        global.fetch = vi.fn().mockResolvedValueOnce(new Response('{bad json'))
+            .mockResolvedValueOnce({ok:true, json:async () => {throw abort;}});
+        await expect(connector.get()).rejects.toMatchObject({code:'invalid_response', cause:expect.any(SyntaxError)});
+        await expect(connector.get()).rejects.toBe(abort);
+    });
+
+    it('never sends an unbound request to the current document, even with filters', async () => {
+        global.fetch = vi.fn();
+        const source = createDataConnector({});
+        await expect(source.get({filter:{q:'demo'}})).rejects.toMatchObject({code:'missing_endpoint'});
+        await expect(source.post({})).rejects.toMatchObject({code:'missing_endpoint'});
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('keeps the status from a gateway error without exposing its page', async () => {
+        global.fetch = vi.fn(async () => new Response('<html>private</html>', {status:502}));
+        const error = await createDataConnector({service:{URL:'/rows'}}).get().catch(error => error);
+        expect(error.status).toBe(502);
+        expect(error.message).not.toContain('private');
+    });
+});
+
 describe('published window binding recovery',()=>{
     const datasource={service:{URL:'/v1/api/datasources/rows/fetch?cohort=1',method:'POST'}};
     const runtime=recoverWindowBinding=>({windowId:'current-window',dataSourceRef:'rows',recoverWindowBinding,

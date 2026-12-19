@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
     beginDataSourceFetch,
+    isLocalCollectionBinding,
     suppressRepeatedFailedFetch,
     consumeDataSourceFetchRequest,
     reconcileRestoredPendingFetch,
@@ -13,6 +14,17 @@ import {
     snapshotFilter,
     withFetchedPageInfo,
 } from "./dataSourceFetchState.js";
+
+const binding = {
+    autoFetch:false, autoSelect:false, cardinality:'collection', selectors:{data:'rows'},
+    parameters:[{name:'interval'}], on:[{event:'onSuccess', handler:'test.populate'}],
+};
+assert.equal(isLocalCollectionBinding(binding), true);
+for (const change of [{service:{}}, {dataSourceRef:'parent'}, {backend:{kind:'remote'}},
+    {autoFetch:true}, {paging:{enabled:true}}, {on:[]}, {parameters:[]}, {selectors:undefined}]) {
+    assert.equal(isLocalCollectionBinding({...binding, ...change}), false);
+}
+assert.equal(isLocalCollectionBinding(binding, {dataConnectorTransport:async () => {}}), false);
 
 const begunRefresh = beginDataSourceFetch({loading: false, loaded: true, error: new Error('old'), stale: true});
 assert.deepEqual(begunRefresh, {loading: true, loaded: false, error: null, stale: false});

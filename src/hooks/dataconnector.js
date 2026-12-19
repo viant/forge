@@ -9,6 +9,10 @@ import { buildDatasourceFetchPayload } from "./datasourceRequest.js";
 const inFlightGetRequests = new Map();
 
 function appendQueryParams(url, queryParams) {
+    // An empty URL would fetch the host page, possibly with datasource inputs.
+    if (!url?.trim()) {
+        throw Object.assign(new Error('This data source has no configured endpoint.'), {code:'missing_endpoint'});
+    }
     const encoded = queryParams?.toString?.() || '';
     if (!encoded) return url;
     const fragmentAt = url.indexOf('#');
@@ -107,9 +111,32 @@ export function createDataConnector(dataSource, runtime = {}) {
         }
     }
 
+    function logRejection(error) {
+        if (error?.code !== 'invalid_response' && error?.name !== 'AbortError') {
+            getLogger('connector').debug('request rejected', {dataSourceRef, status:error?.status, code:error?.code});
+        }
+    }
+
+    async function readJSON(resp, operation, started) {
+        try {
+            return await resp.json();
+        } catch (cause) {
+            if (cause?.name !== 'SyntaxError') throw cause;
+            const requestId = resp.headers?.get?.('X-Request-Id') || undefined;
+            const error = Object.assign(new Error('The data provider returned an invalid response.', {cause}), {
+                code: 'invalid_response', status: resp.status, requestId,
+            });
+            getLogger('connector').warn('request failed', JSON.stringify({
+                operation, phase:'decode', elapsedMs:Date.now() - started, requestId,
+                dataSourceRef, status:resp.status, code:error.code,
+            }));
+            throw error;
+        }
+    }
+
     function summarizeErrorPayload(raw) {
         const text = String(raw || '').trim();
-        if (!text) {
+        if (!text || text.startsWith('<')) {
             return '';
         }
         try {
@@ -221,7 +248,7 @@ export function createDataConnector(dataSource, runtime = {}) {
 
     function getUrlAndHeaders(requestMethod) {
         const {service = {}} = dataSource;
-        let url = service.URL || "";
+        let url = service.URL || (!service.endpoint && /^\/(?![\\/])/.test(service.uri) ? service.uri : "");
         const method = requestMethod || service.method || "GET";
         if (service.uri && service.endpoint) {
             const baseEndpoint = endpoints[service.endpoint];
@@ -296,7 +323,7 @@ export function createDataConnector(dataSource, runtime = {}) {
             // Return parsed JSON response
             return data;
         } catch (err) {
-            console.error("Failed to fetch data", err);
+            logRejection(err);
             throw err;
         }
     }
@@ -384,6 +411,7 @@ export function createDataConnector(dataSource, runtime = {}) {
             const performRequest = (async () => {
                 admitWriter?.();
                 if (dataSourceRef) recordWindowPerfPhase('datasource-fetch-start',windowId);
+                const started = Date.now();
                 const resp = await fetch(finalUrl, request);
                 if (responseInfo && typeof responseInfo === 'object') {
                     responseInfo.artifactHash = resp.headers?.get?.('X-Artifact-Hash') || '';
@@ -397,7 +425,7 @@ export function createDataConnector(dataSource, runtime = {}) {
                     notifyUnauthorized(err);
                     throw err;
                 }
-                const json = await resp.json();
+                const json = await readJSON(resp, request.method, started);
                 try { log.debug('[response]', { url: finalUrl, status: resp.status }); } catch(_) {}
                 return json;
             })();
@@ -423,7 +451,7 @@ export function createDataConnector(dataSource, runtime = {}) {
             if (requestKey)inFlightGetRequests.set(requestKey,completion);
             return await completion;
         } catch (err) {
-            console.error("Failed to fetch data", err);
+            logRejection(err);
             throw err;
 
         }
@@ -451,6 +479,7 @@ export function createDataConnector(dataSource, runtime = {}) {
             const finalUrl = appendQueryParams(url, queryParams);
             const log = getLogger('connector');
             try { log.debug('[request][POST]', { url: finalUrl, body }); } catch(_) {}
+            const started = Date.now();
             const resp = await fetch(finalUrl, {
                 method: String(method || 'POST').toUpperCase(),
                 headers: {...headers, "Content-Type": "application/json"},
@@ -461,11 +490,11 @@ export function createDataConnector(dataSource, runtime = {}) {
                 notifyUnauthorized(err);
                 throw err;
             }
-            const json = await resp.json();
+            const json = await readJSON(resp, method, started);
             try { log.debug('[response][POST]', { url: finalUrl, status: resp.status }); } catch(_) {}
             return json;
         } catch (err) {
-            console.error("Failed to fetch data", err);
+            logRejection(err);
             throw err;
 
         }
@@ -489,6 +518,7 @@ export function createDataConnector(dataSource, runtime = {}) {
                 body,
             }));
             const finalUrl = appendQueryParams(url, queryParams);
+            const started = Date.now();
             const resp = await fetch(finalUrl, {
                 method: String(method || 'PATCH').toUpperCase(),
                 headers: {...headers, "Content-Type": "application/json"},
@@ -499,9 +529,9 @@ export function createDataConnector(dataSource, runtime = {}) {
                 notifyUnauthorized(err);
                 throw err;
             }
-            return await resp.json();
+            return await readJSON(resp, method, started);
         } catch (err) {
-            console.error("Failed to fetch data", err);
+            logRejection(err);
             throw err;
 
         }
@@ -524,17 +554,20 @@ export function createDataConnector(dataSource, runtime = {}) {
                 body,
             }));
             const finalUrl = appendQueryParams(url, queryParams);
+            const started = Date.now();
             const resp = await fetch(finalUrl, {
                 method: String(method || 'PUT').toUpperCase(),
                 headers: {...headers, "Content-Type": "application/json"},
                 body: JSON.stringify(body),
             });
             if (!resp.ok) {
-                throw new Error(`PUT error: ${resp.statusText}`);
+                const err = await makeRequestError(resp, 'PUT error');
+                notifyUnauthorized(err);
+                throw err;
             }
-            return await resp.json();
+            return await readJSON(resp, method, started);
         } catch (err) {
-            console.error('PUT failed', err);
+            logRejection(err);
             throw err;
         }
     }
@@ -549,7 +582,7 @@ export function createDataConnector(dataSource, runtime = {}) {
         try {
             let {method, url, headers} = getUrlAndHeaders('DELETE');
             let queryParams = new URLSearchParams();
-            url = `${url}/${id}`;
+            if (url) url = `${url}/${id}`;
             appendServiceTargetContext(queryParams);
             ({url, method, headers, queryParams} = await applyRequestPreparation({
                 url,
@@ -559,13 +592,16 @@ export function createDataConnector(dataSource, runtime = {}) {
                 body: undefined,
             }));
             const finalUrl = appendQueryParams(url, queryParams);
+            const started = Date.now();
             const resp = await fetch(finalUrl, {method: String(method || 'DELETE').toUpperCase(), headers});
             if (!resp.ok) {
-                throw new Error(`DELETE error: ${resp.statusText}`);
+                const err = await makeRequestError(resp, 'DELETE error');
+                notifyUnauthorized(err);
+                throw err;
             }
-            return await resp.json();
+            return await readJSON(resp, method, started);
         } catch (err) {
-            console.error('DELETE failed', err);
+            logRejection(err);
             throw err;
         }
     }

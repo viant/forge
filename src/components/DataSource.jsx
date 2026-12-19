@@ -11,6 +11,7 @@ import { beginDataSourceFetch, consumeDataSourceFetchRequest, reconcileRestoredP
 import {filterSelectionScope, pageSelectionPolicy, reconcileMultiSelection, reconcileSingleSelection} from "./dataSourceSelection.js";
 import {applyFetchTransform} from "./dataSourceTransform.js";
 import {hasResolvedDependencies} from "./dataSourceDependencies.js";
+import {isLocalCollectionBinding} from './dataSourceFetchState.js';
 import {bindingFinalizationAction, dataSourceRequestId, isCurrentBindingGeneration} from "./primitives/bindingGeneration.js";
 import {resourceModelRefForDataSource, unmarshalResourceCollection} from "./primitives/resourceModel.js";
 import {admitReviewedWriter, reviewedWriterInput, requestedResultMode, settleDataSourceRequest, settleUnmountedDataSourceResponse} from './dataSourceRequestLifecycle.js';
@@ -281,6 +282,10 @@ export default function DataSource({context, hasScheduledFetch}) {
                 return
             }
             try { log.debug('[watch] refresh: direct branch', { ds: context?.identity?.dataSourceRef }); } catch(_) {}
+            if (isLocalCollectionBinding(dataSource, context.services)) {
+                void doFetchRecords();
+                return;
+            }
             void refreshRecords().finally(() => {
                 flagReadDone();
             });
@@ -643,7 +648,10 @@ export default function DataSource({context, hasScheduledFetch}) {
                     && isCurrentBindingGeneration(input.peek()?.bindingGeneration, bindingGeneration),
             }) : null;
             if (aggregate) page = 1;
-            const payload = aggregate ? collected.payload : await fetchPage(page);
+            // Only a bound view may initialize an inline collection. An explicit
+            // request/receipt or a writer must always go through its transport.
+            const local = !requestId && !inputVal.reviewedRequest && isLocalCollectionBinding(dataSource, context.services);
+            const payload = aggregate ? collected.payload : local ? {rows: []} : await fetchPage(page);
             receivedResponse = true;
             if (!authorizationIsCurrent()) return;
             if (!retainedFilterScopeIsCurrent()) {
@@ -884,7 +892,6 @@ export default function DataSource({context, hasScheduledFetch}) {
                 denyProtectedWindow(identity.windowId, Number(err.status));
                 return;
             }
-            log.warn('doFetchRecords error', err)
             setError(err);
             control.value = {...control.peek(), failedRequestSignature: requestSig};
 

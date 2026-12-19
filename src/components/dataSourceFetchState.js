@@ -193,3 +193,13 @@ export function snapshotFetchedPageResult(records = [], paging = {}) {
         openEnded: paging?.openEnded === true,
     };
 }
+
+// Published empty inline collections have no service and disable automatic I/O.
+// Their onSuccess binding computes the rows when a view requests the collection.
+export function isLocalCollectionBinding(source, services) {
+    return source?.autoFetch === false && source.autoSelect === false && source.cardinality === 'collection'
+        && source.selectors?.data === 'rows'
+        && !source.service && !source.dataSourceRef && !source.backend && !source.paging?.enabled
+        && !services?.dataConnectorTransport && source.parameters?.length > 0
+        && Array.isArray(source.on) && source.on.some(event => event?.event === 'onSuccess' && event.handler);
+}

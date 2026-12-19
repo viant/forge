@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { formatDataSourceError, normalizeDataSourceError } from './dataSourceError.js';
 
 describe('dataSourceError', () => {
+    it('does not render response fragments from a host transport', () => {
+        const cause = new SyntaxError("Unexpected token '<', \"<!doctype private\" is not valid JSON");
+        const normalized = normalizeDataSourceError(cause);
+        expect(normalized.raw).toBe(cause);
+        expect(formatDataSourceError(normalized)).toBe('The data provider returned an invalid response.');
+        expect(formatDataSourceError({status:401,message:cause.message})).toContain('sign in');
+    });
+
     it('preserves auth status on normalized request errors', () => {
         const normalized = normalizeDataSourceError({
             message: 'GET error: 403 Forbidden',
