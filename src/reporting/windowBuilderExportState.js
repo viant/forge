@@ -53,8 +53,11 @@ export function snapshotWindowBuilderExportSelection(container = {}, state = {})
 
 export function snapshotWindowBuilderParameters(metadata = {}, windowForm = {}) {
     const declarations=metadata.parameters ?? [];
-    if (!Array.isArray(declarations) || declarations.length>128) throw new Error('The window parameter declarations are unavailable.');
+    if (!Array.isArray(declarations)) throw new Error('The window parameter declarations are unavailable.');
     const result={};
+    // Bound the exported keys, including defaults. Optional declarations
+    // and repeated bindings to an existing key consume no additional slots.
+    let supplied = 0;
     for (const parameter of declarations) {
         if (!object(parameter) || typeof parameter.name!=='string' || !parameter.name || forbidden.has(parameter.name)) throw new Error('Invalid window parameter declaration.');
         const path=typeof parameter.bindTo==='string' && parameter.bindTo ? parameter.bindTo : parameter.name;
@@ -63,7 +66,12 @@ export function snapshotWindowBuilderParameters(metadata = {}, windowForm = {}) 
         let value=windowForm;
         for (const part of parts) value=object(value) && Object.hasOwn(value,part) ? value[part] : undefined;
         if (value===undefined && Object.hasOwn(parameter,'default')) value=parameter.default;
-        if (value!==undefined) result[parameter.name]=copy(value);
+        if (value === undefined) continue;
+        if (!Object.hasOwn(result, parameter.name)) {
+            if (supplied === 128) throw new Error('The window export exceeds the limit of 128 supplied parameters.');
+            supplied++;
+        }
+        result[parameter.name] = copy(value);
     }
     if (JSON.stringify(result).length>256*1024) throw new Error('The window parameter selection exceeds the size limit.');
     return result;

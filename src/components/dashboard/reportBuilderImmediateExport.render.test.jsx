@@ -1,6 +1,7 @@
 import React,{act,StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {afterEach,expect,it,vi} from 'vitest';
+import {snapshotWindowBuilderParameters} from '../../reporting/windowBuilderExportState.js';
 import {useReportBuilderExportExecution} from './useReportBuilderExportExecution.js';
 
 const request={version:1,kind:'reportExportRequest',source:{from:'draft',artifactKind:'dashboard.reportBuilder',artifactRef:'dashboard.reportBuilder://fixture',title:'Synthetic window'},target:{format:'pdf'}};
@@ -70,6 +71,23 @@ it('a live advertiser switch aborts the previous scope and snapshots the current
   await v.render({parameters:()=>({AdvertiserId:[42],Trial:false})});expect(first[1].signal.aborted).toBe(true);
   await act(async()=>pending.resolve(artifact()));expect(v.click).not.toHaveBeenCalled();
   await v.submit();expect(handler.exportCurrent.mock.calls[1][0].parameters).toEqual({AdvertiserId:[42],Trial:false});expect(v.click).toHaveBeenCalledOnce();
+ }finally{await v.close()}
+});
+it('submits sparse parameters from a wide window and rejects excess values before dispatch',async()=>{
+ const metadata={parameters:Array.from({length:210},(_,i)=>({name:'key'+i}))};
+ const handler={exportCurrent:vi.fn(async()=>artifact())},v=await mount(handler);
+ try{
+  const form=Object.fromEntries(metadata.parameters.slice(0,129).map(({name})=>[name,true]));
+  await v.render({parameters:()=>snapshotWindowBuilderParameters(metadata,form)});
+  await v.submit();
+  expect(handler.exportCurrent).not.toHaveBeenCalled();
+  expect(v.host.textContent).toContain('128 supplied parameters');
+  expect(v.click).not.toHaveBeenCalled();
+  await v.render({parameters:()=>snapshotWindowBuilderParameters(metadata,{key209:false,other:42})});
+  await v.submit();
+  expect(handler.exportCurrent).toHaveBeenCalledOnce();
+  expect(handler.exportCurrent.mock.calls[0][0].parameters).toEqual({key209:false});
+  expect(v.click).toHaveBeenCalledOnce();
  }finally{await v.close()}
 });
 it('rejects malformed current results and clears pending status for retry',async()=>{

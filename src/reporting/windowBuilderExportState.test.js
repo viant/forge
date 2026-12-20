@@ -46,6 +46,27 @@ const parameters=snapshotWindowBuilderParameters({parameters:[{name:'AdvertiserI
 assert.deepEqual(parameters,{AdvertiserId:[42],Trial:false,Zero:0});
 assert.deepEqual(snapshotWindowBuilderParameters({}, {rows:['not sent']}),{});
 assert.throws(()=>snapshotWindowBuilderParameters({parameters:[{name:'source'}]}, {source:'not a context override'}), /declaration/);
+
+// Synthetic optional fields exercise the distinction between the available
+// inputs and the values supplied by one window instance.
+const optional = Array.from({length: 210}, (_, i) => ({name: 'field' + i, bindTo: 'filters.field' + i}));
+const wide = {parameters: [...optional, {name: 'enabled', default: false}]};
+const form = {filters: {field0: 0, field209: ['west'], ignored: true}};
+const sparse = snapshotWindowBuilderParameters(wide, form);
+assert.deepEqual(sparse, {field0: 0, field209: ['west'], enabled: false});
+form.filters.field209.push('east');
+assert.deepEqual(sparse.field209, ['west']);
+assert.deepEqual(snapshotWindowBuilderParameters(wide, {enabled: null}), {enabled: null});
+
+const boundary = Object.fromEntries(optional.slice(0, 128).map(({name}, index) => [name, index]));
+assert.deepEqual(snapshotWindowBuilderParameters({parameters: [...optional, optional[0]]}, {filters: boundary}), boundary);
+assert.throws(() => snapshotWindowBuilderParameters(wide, {filters: boundary}), /128/);
+assert.throws(() => snapshotWindowBuilderParameters({parameters: optional}, {filters: {...boundary, field209: ''}}), /128/);
+assert.throws(() => snapshotWindowBuilderParameters({parameters: [...optional, {name: 'late', bindTo: 'nested.rows'}]}), /binding/);
+assert.throws(() => snapshotWindowBuilderParameters({parameters: [...optional, {name: 'source'}]}), /declaration/);
+assert.throws(() => snapshotWindowBuilderParameters(wide, {filters: {field209: {rows: []}}}), /replace rows/);
+assert.throws(() => snapshotWindowBuilderParameters(wide, {filters: {field209: 'x'.repeat(256 * 1024)}}), /size limit/);
+
 console.log('Window builder export state contracts passed; server admission and renderer/browser acceptance remain separate.');
 
 // Real datasource fetches can return one tabular frame, rather than flat row
