@@ -44,3 +44,45 @@ for(const payload of [{rows:[],hasMore:true},{rows:[],diagnostics:[{severity:'wa
  assert.match(reportState.errorState.description,/requires complete empty dataset/,'report presentation must retain the materialization failure cause');
  assert.doesNotMatch(reportState.errorState.description,/authorized scope/);
 }
+
+// The two views deliberately share no rows. Neither an unopened tab nor an
+// empty result on an opened tab should be mistaken for the other.
+const {reportRuntimeSectionPlan} = await import('./reportRuntimeSectionDatasets.js');
+const blocks = [
+  {id:'tabs', title:'Views', kind:'tabGroupBlock', sectionIds:['first','second'], includeUnlistedSections:false},
+  {id:'first', title:'First', navigationLabel:'First', kind:'sectionBlock', blockIds:['details','populatedChart']},
+  {id:'second', title:'Second', navigationLabel:'Second', kind:'sectionBlock', blockIds:['emptyChart']},
+  ...structuredClone(model.reportSpec.blocks),
+];
+// The server fixture omits optional native colors required by the Web schema.
+for (const {chartModel} of blocks) {
+  if (!chartModel) continue;
+  chartModel.series.palette = ['#426b85'];
+  for (const series of chartModel.series.values) series.color = '#426b85';
+}
+const tabbed = {
+  document: model.document,
+  reportSpec: {...model.reportSpec, blocks, layoutIntent:{kind:'stack', resultPanePosition:'left', blockOrder:blocks.map(b=>b.id)}},
+};
+const plan = id => reportRuntimeSectionPlan({blocks}, tabbed.reportSpec, id);
+const first = {...input, model:tabbed, datasetPayloads:{}, sectionPlan:plan('first')};
+const visible = buildReportBuilderRuntimePreview(first);
+assert.equal(visible.sectionOnly, true);
+const runtime = visible.runtimeBlock.dashboard.reportRuntime;
+assert.deepEqual(runtime.reportFill.datasets.map(d => d.id), ['primary']);
+assert.deepEqual(runtime.reportFill.blocks.map(b => b.id), ['tabs','first','second','details','populatedChart']);
+assert.equal(runtime.reportFill.specHash, buildReportFillFromReportSpec(runtime.reportSpec,fixture.datasets).specHash);
+assert.equal(runtime.reportPrint, undefined);
+for (const key of ['reportFill','reportPrint','exportRequest']) assert.equal(visible[key], undefined);
+assert.equal(buildReportBuilderRuntimePreviewArtifacts(first), null);
+assert.equal(buildReportBuilderRuntimePreview({...first, loading:true}), null);
+assert.equal(buildReportBuilderRuntimePreview({...first, error:new Error('Unavailable')}), null);
+const second = {...first, sectionPlan:{...plan('second'),primaryPending:true}, rows:[]};
+assert.equal(buildReportBuilderRuntimePreview(second), null);
+const emptyResult = buildReportBuilderRuntimePreview({...second,datasetPayloads:{empty:fixture.datasets.empty}});
+assert.deepEqual(emptyResult.runtimeBlock.dashboard.reportRuntime.reportFill.datasets.map(d=>d.id), ['empty']);
+assert.equal(emptyResult.exportRequest, undefined);
+const incomplete = buildReportBuilderRuntimePreview({...second,datasetPayloads:{empty:{rows:[],hasMore:true}}});
+assert.match(incomplete.error.message, /requires complete empty dataset/);
+assert.equal(incomplete.runtimeBlock, undefined);
+assert.ok(buildReportBuilderRuntimePreview({...first,datasetPayloads:fixture.datasets}).exportRequest);

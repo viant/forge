@@ -90,3 +90,38 @@ it("Overview→Pacing→Overview retains exact completed datasets with zero Paci
     el.remove();
   }
 });
+
+it("opens the smaller section first without fetching or exporting the rest", async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const calls = [];
+  const owner = {
+    handlers: {reportBuilderPreview: {fetchByRef: async ({parameters}) => {
+      const id = parameters.filters.fixtureDataset;
+      calls.push(id);
+      return {data: sectionFixtureRows[id]};
+    }}},
+    Context: () => ({dataSource: {selectors: {data: "data"}}}),
+  };
+  const el = document.createElement("div");
+  document.body.append(el);
+  const root = createRoot(el);
+  const state = () => JSON.parse(el.querySelector("output").textContent);
+  try {
+    await act(async () => root.render(<SectionRetentionFixture owner={owner} initialSection="pacing" />));
+    expect(calls).toEqual(["daily"]);
+    expect(state()).toMatchObject({ready: true, exportReady: false});
+    expect(el.textContent).toContain("Pacing evidence");
+    expect(el.textContent).not.toContain("Breakdown");
+    const tabs = () => [...el.querySelectorAll("[role=tab]")];
+    expect(tabs().map(tab => tab.textContent)).toEqual(["Overview", "Pacing"]);
+    await act(async () => tabs()[0].click());
+    expect(state()).toMatchObject({ready: true, exportReady: true});
+    expect(el.textContent).toContain("Breakdown");
+    await act(async () => tabs()[1].click());
+    expect(state()).toMatchObject({ready: true, exportReady: true});
+    expect([...calls].sort()).toEqual(["buckets", "daily", "summary"]);
+  } finally {
+    await act(async () => root.unmount());
+    el.remove();
+  }
+});

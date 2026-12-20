@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import ReportRuntime from "./ReportRuntime.jsx";
 import SectionTabRail from "../SectionTabRail.jsx";
-import { reportRuntimeSectionNavigation } from "./reportRuntimeSectionDatasets.js";
+import { reportRuntimeSectionNavigation, reportRuntimeSectionPlan } from "./reportRuntimeSectionDatasets.js";
 import { useReportRuntimePreviewDatasetPayloads } from "./useReportRuntimePreviewDatasetPayloads.js";
 import { buildReportBuilderRuntimePreview } from "./reportBuilderRuntimePreview.js";
 import nativeFixture from "../../../backend/reporting/materializer/testdata/empty-chart-report.json";
@@ -98,11 +98,12 @@ export const sectionFixtureRows = {
 };
 export function SectionRetentionFixture({
   owner,
+  initialSection = "overview",
   scope = "one",
   filter = "all",
   run = 0,
 }) {
-  const [section, setSection] = useState("overview");
+  const [section, setSection] = useState(initialSection);
   const full = useMemo(
     () =>
       sectionFixtureSpec.datasets
@@ -136,17 +137,19 @@ export function SectionRetentionFixture({
         kind: "reportDocument",
         id: "example",
         title: "Example delivery",
-        blocks: [],
+        blocks: sectionFixtureSpec.blocks,
       },
     }),
     []
   );
   const artifact = buildReportBuilderRuntimePreview({
     model,
+    sectionPlan: reportRuntimeSectionPlan(model.document, model.reportSpec, section),
     datasetPayloads: state.payloads,
     loading: state.loading,
     error: state.error,
   });
+  const runtime = artifact?.runtimeBlock?.dashboard?.reportRuntime;
   return (
     <>
       <output data-retention-state>
@@ -155,11 +158,11 @@ export function SectionRetentionFixture({
           loading: state.loading,
           payloadIds: Object.keys(state.payloads),
           error: state.error?.message,
-          ready: !!artifact?.reportFill,
+          ready: !!runtime?.reportFill,
           exportReady: !!artifact?.exportRequest,
         })}
       </output>
-      {!artifact?.reportFill ? (
+      {!runtime?.reportFill ? (
         <>
           <SectionTabRail
             items={reportRuntimeSectionNavigation({
@@ -172,8 +175,8 @@ export function SectionRetentionFixture({
         </>
       ) : (
         <ReportRuntime
-          reportSpec={artifact.reportSpec}
-          reportFill={artifact.reportFill}
+          reportSpec={runtime.reportSpec}
+          reportFill={runtime.reportFill}
           selectedSectionId={section}
           onSectionChange={setSection}
           presentationMode="report"

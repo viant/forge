@@ -478,8 +478,10 @@ export function useReportRuntimePreviewDatasetPayloads({
       const retained = resolvedRequestsRef.current;
       compatible = [...retained.values()].at(-1);
       const exact = retained.get(normalizedRequestKey);
-      const matched = exact || (retentionScopeKey ? [...retained.values()].reverse().find(entry =>
-        [...datasetIdentities].every(([id, identity]) => entry.identities.get(id) === identity)) : null);
+      // Prefer the newest compatible result. An earlier exact tab entry
+      // can predate the completion of other sections in this same run.
+      const matched = (retentionScopeKey && [...retained.values()].reverse().find(entry =>
+        [...datasetIdentities].every(([id, identity]) => entry.identities.get(id) === identity))) || exact;
       if (matched?.state?.freshResultRequestKey) {
         const previous = {...matched.state, requestKey: normalizedRequestKey, freshResultRequestKey: normalizedRequestKey};
         if (stateRef.current.requestKey !== normalizedRequestKey || stateRef.current.loading) setState(previous);
@@ -494,6 +496,11 @@ export function useReportRuntimePreviewDatasetPayloads({
     })) {
       return undefined;
     }
+    // A newly opened section can share some, but not all, of the
+    // previously resolved datasets. The merge below retains the other reads.
+    const pendingDatasets = compatible && retentionScopeKey
+      ? datasetsRef.current.filter(dataset => compatible.identities.get(dataset.id) !== datasetIdentities.get(dataset.id))
+      : datasetsRef.current;
     const requestGeneration = lifecycleGenerationRef.current + 1;
     lifecycleGenerationRef.current = requestGeneration;
     activeRequestKeyRef.current = normalizedRequestKey;
@@ -511,7 +518,7 @@ export function useReportRuntimePreviewDatasetPayloads({
       && lifecycleGenerationRef.current === requestGeneration;
     void executeReportRuntimePreviewDatasetPayloadFetchLifecycle({
       builderContext: builderContextRef.current,
-      datasets: datasetsRef.current,
+      datasets: pendingDatasets,
       fetcherOptions: fetcherOptionsRef.current,
       requestKey: normalizedRequestKey,
       getCurrentState: () => stateRef.current,

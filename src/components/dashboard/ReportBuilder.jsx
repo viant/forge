@@ -35,7 +35,7 @@ import { useSignals } from "@preact/signals-react/runtime";
 
 import Chart from "../Chart.jsx";
 import { useDataSourceState } from "../../hooks/useDataSourceState.js";
-import { reportRuntimeSectionDatasets, reportRuntimeSectionNavigation } from "./reportRuntimeSectionDatasets.js";
+import { reportRuntimeSectionPlan, reportRuntimeSectionNavigation } from "./reportRuntimeSectionDatasets.js";
 import {
     resolveReportBuilderDefinitionDataSourceRef,
     resolveReportBuilderDefinitionInitialization,
@@ -10190,10 +10190,11 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             : null),
         [runtimePreviewFetchReportSpec],
     );
-    const runtimePreviewSectionSelection = useMemo(
-        () => reportRuntimeSectionDatasets(authoredRuntimePreviewModel?.document, authoredRuntimePreviewModel?.reportSpec, activeRuntimeSectionId),
+    const runtimePreviewSectionPlan = useMemo(
+        () => reportRuntimeSectionPlan(authoredRuntimePreviewModel?.document, authoredRuntimePreviewModel?.reportSpec, activeRuntimeSectionId),
         [activeRuntimeSectionId, authoredRuntimePreviewModel?.document, authoredRuntimePreviewModel?.reportSpec],
     );
+    const runtimePreviewSectionSelection = runtimePreviewSectionPlan?.selection;
     const awaitingAuthoredPresentation = authoredProfileHasTabs && !runtimePreviewSectionSelection;
     const runtimePreviewPrimaryRequired = !runtimePreviewSectionSelection
         || runtimePreviewSectionSelection.datasetIds.includes(String(runtimePreviewPrimaryDataset?.id || "primary"));
@@ -10407,7 +10408,21 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         }),
         [runtimePreviewDatasetPayloadState, runtimePreviewPrimaryDataset?.id, runtimePreviewPublishedDatasetsRequestKey],
     );
-    const runtimePreviewArtifact = useMemo(() => {
+    const currentPrimaryRuntimeResultFresh = !runtimePreviewPrimaryRequired || (
+        !!runtimePreviewRequestKey
+        && runtimePreviewRowsState.requestKey === runtimePreviewRequestKey
+        && runtimePreviewRowsState.freshResultRequestKey === runtimePreviewRequestKey
+    ) || !!runtimePreviewPrimaryDatasetPayload;
+    const currentPublishedDatasetResultsFresh = runtimePreviewPublishedDatasets.length === 0
+        || resolveReportRuntimePreviewDatasetResultFreshness({
+            state: runtimePreviewDatasetPayloadState,
+            expectedRequestKey: runtimePreviewPublishedDatasetsRequestKey,
+            datasetIds: runtimePreviewPublishedDatasets.map((dataset) => dataset.id),
+            fallbackFreshDatasetIds: runtimePreviewRowsState.freshResultRequestKey === runtimePreviewRequestKey
+                ? [runtimePreviewPrimaryDataset?.id]
+                : [],
+        });
+    const displayPreview = useMemo(() => {
         if (frozenRestore) return frozenRestore.artifact;
         // Not-ready or invalid authoring state belongs in the existing
         // diagnostics surface, not in an empty executable dataset.
@@ -10426,11 +10441,16 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             : [];
         return buildReportBuilderRuntimePreview({
             model: authoredRuntimePreviewModel,
+            sectionPlan: runtimePreviewSectionPlan && {
+                ...runtimePreviewSectionPlan,
+                primaryPending: !runtimePreviewPrimaryRequired,
+            },
             rows: primaryRows,
             hasMore: primaryHasMore,
             datasetPayloads: runtimePreviewDatasetPayloadState.payloads,
             error: runtimePreviewRowsSource.error || runtimePreviewDatasetPayloadState.error,
-            loading: runtimePreviewRowsSource.loading || runtimePreviewDatasetPayloadState.loading,
+            loading: runtimePreviewRowsSource.loading || runtimePreviewDatasetPayloadState.loading
+                || (!!runtimePreviewSectionPlan && (!currentPrimaryRuntimeResultFresh || !currentPublishedDatasetResultsFresh)),
             additionalDiagnostics: [
                 ...primaryDiagnostics,
                 ...runtimePreviewArtifactDiagnostics,
@@ -10445,7 +10465,9 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 || (reportWorkspaceMode ? "" : "Compiled from the current builder state using the generic Forge runtime contract."),
             hostIntent: runtimePreviewHostIntent,
         });
-    }, [frozenRestore, canRunReport, authoredDocumentCompileValidation.valid, authoredDocumentBlockDiagnostics, authoredRuntimePreviewModel, container, displayConfig, reportWorkspaceMode, runtimePreviewDatasetPayloadState.payloads, runtimePreviewDatasetPayloadState.loading, runtimePreviewDatasetPayloadState.error, runtimePreviewArtifactDiagnostics, runtimePreviewConfig?.subtitle, runtimePreviewConfig?.title, runtimePreviewDetailDiagnostic, runtimePreviewHostIntent, runtimePreviewPrimaryDatasetPayload?.diagnostics, runtimePreviewPrimaryDatasetPayload?.hasMore, runtimePreviewPrimaryDatasetPayload?.rows, runtimePreviewRowsSource.error, runtimePreviewRowsSource.loading, runtimePreviewRowsSource.hasMore, runtimePreviewRowsSource.rows, state]);
+    }, [runtimePreviewSectionPlan, runtimePreviewPrimaryRequired, currentPrimaryRuntimeResultFresh, currentPublishedDatasetResultsFresh, frozenRestore, canRunReport, authoredDocumentCompileValidation.valid, authoredDocumentBlockDiagnostics, authoredRuntimePreviewModel, container, displayConfig, reportWorkspaceMode, runtimePreviewDatasetPayloadState.payloads, runtimePreviewDatasetPayloadState.loading, runtimePreviewDatasetPayloadState.error, runtimePreviewArtifactDiagnostics, runtimePreviewConfig?.subtitle, runtimePreviewConfig?.title, runtimePreviewDetailDiagnostic, runtimePreviewHostIntent, runtimePreviewPrimaryDatasetPayload?.diagnostics, runtimePreviewPrimaryDatasetPayload?.hasMore, runtimePreviewPrimaryDatasetPayload?.rows, runtimePreviewRowsSource.error, runtimePreviewRowsSource.loading, runtimePreviewRowsSource.hasMore, runtimePreviewRowsSource.rows, state]);
+    // Only complete artifacts may enter the save, print and export lifecycle.
+    const runtimePreviewArtifact = displayPreview?.sectionOnly ? null : displayPreview;
     const runtimeExportMetadata = useMemo(() => ({
         ...(reportOptionDefinitions.length ? { reportOptions: reportOptionDefinitions } : {}),
         conversationId: String(container?.conversationId || builderContext?.conversationId || builderContext?.windowState?.conversationId || "").trim(),
@@ -10512,20 +10534,6 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         }),
         [currentReportMaterialization, currentRequest],
     );
-    const currentPrimaryRuntimeResultFresh = !runtimePreviewPrimaryRequired || (
-        !!runtimePreviewRequestKey
-        && runtimePreviewRowsState.requestKey === runtimePreviewRequestKey
-        && runtimePreviewRowsState.freshResultRequestKey === runtimePreviewRequestKey
-    ) || !!runtimePreviewPrimaryDatasetPayload;
-    const currentPublishedDatasetResultsFresh = runtimePreviewPublishedDatasets.length === 0
-        || resolveReportRuntimePreviewDatasetResultFreshness({
-            state: runtimePreviewDatasetPayloadState,
-            expectedRequestKey: runtimePreviewPublishedDatasetsRequestKey,
-            datasetIds: runtimePreviewPublishedDatasets.map((dataset) => dataset.id),
-            fallbackFreshDatasetIds: runtimePreviewRowsState.freshResultRequestKey === runtimePreviewRequestKey
-                ? [runtimePreviewPrimaryDataset?.id]
-                : [],
-        });
     const currentTerminalMaterializationFresh = isAuthoredRuntimeExecution
         ? currentPrimaryRuntimeResultFresh
             && currentPublishedDatasetResultsFresh
@@ -11133,7 +11141,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     }), [canRunReport, readiness.action, readiness.issueKind, readiness.message, readiness.reason, semanticDiagnosticsNotice]);
     const authoredRuntimePreviewState = useMemo(() => frozenRestore ? {canRenderRuntime:true, runtimeConfig:frozenRestore.artifact.runtimeBlock.dashboard.reportRuntime, loadingState:null, updatingNotice:null} : buildReportBuilderAuthoredRuntimePreviewState({
         runtimePreviewEnabled: runtimePreviewEnabled || authoredRuntimeSurfaceEnabled,
-        runtimePreviewArtifact,
+        runtimePreviewArtifact: displayPreview,
         runtimePreviewRowsSource,
         runtimePreviewDatasetState: runtimePreviewDatasetPayloadState,
         canRunReport,
@@ -11151,7 +11159,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         readiness.issueKind,
         readiness.reason,
         reportWorkspaceMode,
-        runtimePreviewArtifact,
+        displayPreview,
         runtimePreviewArtifactDiagnostics,
         runtimePreviewBlockedState,
         authoredRuntimeSurfaceEnabled,

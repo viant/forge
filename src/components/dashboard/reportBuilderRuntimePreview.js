@@ -660,6 +660,7 @@ export function buildReportBuilderRuntimePreview({
   error = null,
   loading = false,
   additionalDiagnostics = [],
+  sectionPlan = null,
   runtimeBlockId = "authoredRuntimePreview",
   runtimeTitle = "",
   runtimeSubtitle = "",
@@ -668,7 +669,7 @@ export function buildReportBuilderRuntimePreview({
 } = {}) {
   let artifacts;
   try {
-    artifacts = buildReportBuilderRuntimePreviewArtifacts({
+    artifacts = materializeRuntimePreview({
       model,
       rows,
       hasMore,
@@ -677,7 +678,7 @@ export function buildReportBuilderRuntimePreview({
       loading,
       additionalDiagnostics,
       pageGeometry,
-    });
+    }, sectionPlan);
   } catch (error) {
     // Completed inputs still use strict materialization. Surface a failed
     // preview through the existing result frame, never as executable content.
@@ -687,7 +688,7 @@ export function buildReportBuilderRuntimePreview({
     return null;
   }
   return {
-    ...artifacts,
+    ...(artifacts.sectionOnly ? {sectionOnly: true} : artifacts),
     runtimeBlock: buildDashboardReportRuntimeBlock({
       id: runtimeBlockId,
       title: normalizeString(runtimeTitle || model?.document?.title || model?.reportSpec?.title || "Report Preview"),
@@ -706,7 +707,12 @@ export function buildReportBuilderRuntimePreview({
   };
 }
 
-export function buildReportBuilderRuntimePreviewArtifacts({
+// Full report callers (including export) never opt into section materialization.
+export function buildReportBuilderRuntimePreviewArtifacts(options) {
+  return materializeRuntimePreview(options, null);
+}
+
+function materializeRuntimePreview({
   model = null,
   rows = [],
   hasMore = false,
@@ -715,7 +721,7 @@ export function buildReportBuilderRuntimePreviewArtifacts({
   loading = false,
   additionalDiagnostics = [],
   pageGeometry = null,
-} = {}) {
+} = {}, sectionPlan) {
   if (!model?.reportSpec || loading || error) {
     return null;
   }
@@ -733,30 +739,46 @@ export function buildReportBuilderRuntimePreviewArtifacts({
   const primaryRequest = Array.isArray(normalizedReportSpec?.datasets)
     ? (normalizedReportSpec.datasets.find((dataset) => normalizeString(dataset?.id) === "primary")?.request || normalizedReportSpec.datasets[0]?.request || {})
     : {};
-  const refinedRows = applyReportRuntimeRequestRefinements(Array.isArray(rows) ? rows : [], primaryRequest);
+  // The fill builder copies the rows it consumes. Copying every retained
+  // section here would repeat that work even for an unopened dataset.
   const payloads = {
     ...(datasetPayloads && typeof datasetPayloads === "object" && !Array.isArray(datasetPayloads)
-      ? cloneValue(datasetPayloads)
+      ? datasetPayloads
       : {}),
     ...(model?.staticDatasetPayloads && typeof model.staticDatasetPayloads === "object" && !Array.isArray(model.staticDatasetPayloads)
-      ? cloneValue(model.staticDatasetPayloads)
+      ? model.staticDatasetPayloads
       : {}),
-    primary: {
-      rows: refinedRows,
+    primary: sectionPlan?.primaryPending ? null : {
+      rows: applyReportRuntimeRequestRefinements(Array.isArray(rows) ? rows : [], primaryRequest),
       hasMore: hasMore === true,
       diagnostics: normalizeRuntimePreviewDiagnostics(error, additionalDiagnostics),
     },
   };
-  // Initial and refreshing builder state is not an executed empty report.
-  // Defer fill/print/export until its declared inputs are available; keep the
-  // strict materializer authoritative for completed data and export integrity.
-  const pending = (normalizedReportSpec.datasets || []).some(dataset => (
-    payloads[normalizeString(dataset?.id)] == null
-  ));
-  if (pending) return null;
-  const reportFill = buildReportFillFromReportSpec(normalizedReportSpec, payloads, {
+  const datasets = normalizedReportSpec.datasets || [];
+  const missing = dataset => payloads[normalizeString(dataset.id)] == null;
+  const sectionOnly = datasets.some(missing);
+  let spec = normalizedReportSpec;
+  if (sectionOnly) {
+    if (!sectionPlan) return null;
+    // Keep the navigation rail, but never materialize an unopened tab with
+    // fabricated empty rows. Use the exact dependency closure used for reads.
+    const selected = new Set(sectionPlan.selection.datasetIds);
+    const active = datasets.filter(dataset => selected.has(dataset.id));
+    if (active.length !== selected.size || active.some(missing)) return null;
+    const blocks = normalizedReportSpec.blocks.filter(block =>
+      sectionPlan.blockIds.has(block.id) || block.kind === "tabGroupBlock" ||
+      block.kind === "sectionBlock" || (block.kind === "filterBarBlock" && !block.datasetRef));
+    const order = normalizedReportSpec.layoutIntent?.blockOrder;
+    const ids = new Set(blocks.map(block => block.id));
+    spec = {...normalizedReportSpec, datasets: active, blocks};
+    if (Array.isArray(order)) {
+      spec.layoutIntent = {...spec.layoutIntent, blockOrder: order.filter(id => ids.has(id))};
+    }
+  }
+  const reportFill = buildReportFillFromReportSpec(spec, payloads, {
     unifiedFilterContent: cloneValue(model?.unifiedFilterContent || null),
   });
+  if (sectionOnly) return {sectionOnly: true, reportSpec: spec, reportFill};
   const previewReportFill = cloneValue(reportFill);
   const reportPrint = buildReportPrintFromReportFill({
     reportSpec: normalizedReportSpec,

@@ -7,6 +7,10 @@ const ids = value => Array.isArray(value) ? value.map(name).filter(Boolean) : []
 // that graph to fetch only datasets used by the visible section. An incomplete
 // graph returns null so existing full report execution remains authoritative.
 export function reportRuntimeSectionDatasets(document, reportSpec, requestedSectionId='') {
+  return reportRuntimeSectionPlan(document, reportSpec, requestedSectionId)?.selection ?? null;
+}
+
+export function reportRuntimeSectionPlan(document, reportSpec, requestedSectionId='') {
   const blocks=Array.isArray(document?.blocks)?document.blocks:[];
   const datasets=Array.isArray(reportSpec?.datasets)?reportSpec.datasets:[];
   const tab=blocks.find(block=>name(block?.kind)==='tabGroupBlock');
@@ -48,7 +52,11 @@ export function reportRuntimeSectionDatasets(document, reportSpec, requestedSect
     for(const child of ids(block?.childBlockIds||block?.content?.childBlockIds))visit(child);
   };
   for(const id of ownedIds)visit(id);
-  return complete?{sectionId:selectedId,datasetIds:[...selectedDatasets]}:null;
+  if (!complete) return null;
+  return {
+    selection: {sectionId: selectedId, datasetIds: [...selectedDatasets]},
+    blockIds: visited,
+  };
 }
 // Navigation is metadata, independent of whether a dataset completed. Keep the
 // declared rail available when the existing execution state displays an error.

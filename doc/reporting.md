@@ -26,6 +26,20 @@ This document covers:
 See [compound runtime visibility](report-runtime-visibility.md) for composing
 independent block conditions consistently across screen and print output.
 
+## Tabbed preview readiness
+
+A tab group with explicit section and block membership loads the selected
+section's datasets, including nested blocks and comparison measures. For
+example, a trend tab can display daily rows before the user opens a detail
+tab. Changing tabs reuses matching reads within the current report run.
+Changing identity, filters, revision or run invalidates those results.
+
+A section preview supplies the runtime with the active blocks and the tab
+rail. Missing active inputs keep the preview pending. Completed empty inputs
+show the normal no-data state. Full report print and export still require
+all declared inputs. An incomplete dependency graph retains full report
+loading and validation.
+
 ## Inline preview cancellation
 
 The builder passes an AbortSignal to primary-row connector requests as well as
