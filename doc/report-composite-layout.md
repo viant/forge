@@ -59,3 +59,22 @@ reject incomplete producer results. The latter requires explicit `hasMore:false`
 and rejects truncation in payload or provenance. Compute over the full admitted
 filtered partition before presentation paging; never use a visible page as its
 denominator. Existing calculations retain their default zero behavior.
+
+## Native preset initialization
+
+For a fresh preset, iOS and Android pass the selected template to the
+existing `initializeState` hook after resolving authorization-only
+`visibleWhen` and `hiddenWhen` conditions on the template and its
+`documentPatch`. For example, a summary block and its layout item can both
+use the same condition.
+
+```json
+{"visibleWhen":{"source":"authorization","field":"principal.roles","contains":"detail"}}
+```
+
+The evaluator uses the window metadata snapshot. A form field cannot supply
+grants. The hook can seed `reportDocumentBlocks` from the selected template.
+Form-dependent conditions, unrelated presets and the template's `statePatch`
+keep their authored values. An explicit document or saved definition keeps
+its existing initialization path. Admission and replay still bind to the
+original configuration. The producer continues to authorize each read.

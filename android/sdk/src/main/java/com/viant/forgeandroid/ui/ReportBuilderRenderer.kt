@@ -2608,7 +2608,7 @@ internal fun applyReportBuilderInitializeStateHook(
         props = JsonObject(
             mapOf(
                 "state" to JsonUtil.anyToElement(currentReportBuilderHookState(seeded)),
-                "config" to com.viant.forgeandroid.runtime.reportBuilderHookConfiguration(config),
+                "config" to reportPresetHookConfig(rawConfig, windowForm, metadata?.authorizationSnapshot.orEmpty()),
                 "windowForm" to JsonUtil.anyToElement(windowForm)
             )
         )

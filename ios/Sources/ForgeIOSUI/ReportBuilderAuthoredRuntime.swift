@@ -1,6 +1,54 @@
 import SwiftUI
 import ForgeIOSRuntime
 
+// Project only the preset passed to the initialization hook. Keep the original
+// authored configuration for admission, replay and request binding.
+func reportPresetHookConfig(_ raw: JSONValue?, form: [String: JSONValue],
+                            snapshot: [String: JSONValue]) throws -> JSONValue? {
+    guard form["sourceKind"] == .string("preset"), let id = form["sourceId"]?.stringValue,
+          form["reportDefinition"]?.objectValue == nil, form["documentPatch"]?.objectValue == nil,
+          form["reportDocument"]?.objectValue == nil, var config = raw?.objectValue,
+          var templates = config["reportDocumentTemplates"]?.arrayValue else { return raw }
+    let matches = templates.indices.filter { templates[$0].objectValue?["id"] == .string(id) }
+    guard matches.count == 1, let index = matches.first else { return raw }
+    let authorization = snapshot.mapValues(tabJSONValue)
+    var decisions: [Data: Bool] = [:]
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    let decoder = JSONDecoder()
+    func project(_ value: JSONValue, template: Bool = false) throws -> JSONValue? {
+        switch value {
+        case .array(let entries):
+            return .array(try entries.compactMap { try project($0) })
+        case .object(var node):
+            for key in ["visibleWhen", "hiddenWhen"] {
+                guard let guardValue = node[key] else { continue }
+                let data = try encoder.encode(guardValue)
+                if decisions[data] == nil {
+                    let condition = try decoder.decode(DashboardConditionDef.self, from: data)
+                    guard tabUsesAuthorizationOnly(condition) else { continue }
+                    decisions[data] = DashboardRuntime.evaluateDashboardCondition(condition, authorization: authorization)
+                }
+                if decisions[data] == (key == "hiddenWhen") { return nil }
+                node.removeValue(forKey: key)
+            }
+            for (key, child) in node where key != "visibleWhen" && key != "hiddenWhen" {
+                if template && key != "documentPatch" { continue }
+                switch child {
+                case .array, .object: node[key] = try project(child)
+                default: continue
+                }
+            }
+            return .object(node)
+        default: return value
+        }
+    }
+    if let selected = try project(templates[index], template: true) { templates[index] = selected }
+    else { templates.remove(at: index) }
+    config["reportDocumentTemplates"] = .array(templates)
+    return .object(config)
+}
+
 func reportBuilderAuthoredDocument(_ windowForm: [String: JSONValue], stateKey: String? = nil) -> [String: JSONValue]? {
     let definition = windowForm["reportDefinition"]?.objectValue
     let definitionDocument = definition?["documentPatch"]?.objectValue

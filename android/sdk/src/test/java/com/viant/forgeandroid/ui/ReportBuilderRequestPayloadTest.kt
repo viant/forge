@@ -213,7 +213,7 @@ class ReportBuilderRequestPayloadTest {
             mapOf(
                 "From" to "2026-07-27",
                 "To" to "2026-08-03",
-                "orderIds" to listOf(2672373)
+                "orderIds" to listOf(2672373L)
             ),
             request["filters"]
         )

@@ -23,6 +23,8 @@ import com.viant.forgeandroid.runtime.ChartSeriesDef
 import com.viant.forgeandroid.runtime.ChartValueOption
 import com.viant.forgeandroid.runtime.ContainerDef
 import com.viant.forgeandroid.runtime.ControlState
+import com.viant.forgeandroid.runtime.DashboardConditionDef
+import com.viant.forgeandroid.runtime.evaluateDashboardCondition
 import com.viant.forgeandroid.runtime.DashboardReportBuilderDef
 import com.viant.forgeandroid.runtime.ForgeRuntime
 import com.viant.forgeandroid.runtime.InlineReportRuntimeCompiler
@@ -38,6 +40,59 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.flow.first
+
+// Only the selected preset is projected for initialization. Admission, replay
+// and request binding continue to use the original authored configuration.
+internal fun reportPresetHookConfig(
+    config: JsonObject, form: Map<String, Any?>, snapshot: Map<String, JsonElement>
+): JsonObject {
+    if (form["sourceKind"] != "preset" || form["reportDefinition"] != null ||
+        form["documentPatch"] != null || form["reportDocument"] != null) return config
+    val id = form["sourceId"] as? String ?: return config
+    val templates = config["reportDocumentTemplates"] as? JsonArray ?: return config
+    val selected = templates.indices.singleOrNull {
+        (templates[it] as? JsonObject)?.get("id") == JsonPrimitive(id)
+    } ?: return config
+    val authorization by lazy { snapshot.mapValues { JsonUtil.elementToAny(it.value) } }
+    val decisions = mutableMapOf<JsonElement, Boolean?>()
+    fun authorizationOnly(node: DashboardConditionDef): Boolean =
+        (node.source.equals("authorization", true) ||
+            (node.field == null && node.selector == null && node.key == null)) &&
+            node.all.all(::authorizationOnly) && node.any.all(::authorizationOnly) &&
+            (node.not?.let(::authorizationOnly) ?: true)
+
+    fun project(value: JsonElement, template: Boolean = false): JsonElement? {
+        return when (value) {
+            is JsonArray -> JsonArray(value.mapNotNull { project(it) })
+            is JsonObject -> {
+                val remaining = value.toMutableMap()
+                for (key in listOf("visibleWhen", "hiddenWhen")) {
+                    val raw = value[key] ?: continue
+                    val allowed = decisions.getOrPut(raw) {
+                        val condition = JsonUtil.json.decodeFromJsonElement(DashboardConditionDef.serializer(), raw)
+                        if (authorizationOnly(condition)) evaluateDashboardCondition(condition, authorization = authorization)
+                        else null
+                    } ?: continue
+                    if (allowed == (key == "hiddenWhen")) return null
+                    remaining.remove(key)
+                }
+                for ((key, child) in value) {
+                    if (key == "visibleWhen" || key == "hiddenWhen") continue
+                    if (template && key != "documentPatch") continue
+                    if (child !is JsonObject && child !is JsonArray) continue
+                    val projected = project(child)
+                    if (projected == null) remaining.remove(key) else remaining[key] = projected
+                }
+                JsonObject(remaining)
+            }
+            else -> value
+        }
+    }
+    val projected = templates.mapIndexedNotNull { index, entry ->
+        if (index == selected) project(entry, template = true) else entry
+    }
+    return JsonObject(config + ("reportDocumentTemplates" to JsonArray(projected)))
+}
 
 internal fun reportBuilderAuthoredDocument(windowForm: Map<String, Any?>, stateKey: String? = null): JsonObject? =
     com.viant.forgeandroid.runtime.nativeReportSelectedDocument(JsonUtil.anyToElement(windowForm).jsonObject, stateKey)

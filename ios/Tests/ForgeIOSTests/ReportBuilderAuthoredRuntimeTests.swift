@@ -3,6 +3,41 @@ import XCTest
 @testable import ForgeIOSUI
 
 final class ReportBuilderAuthoredRuntimeTests: XCTestCase {
+    func testSelectedPresetUsesOnlyMetadataGrantsBeforeInitialization() throws {
+        let raw = try JSONDecoder().decode(JSONValue.self, from: Data("""
+            {"reportDocumentTemplates":[
+              {"id":"other","documentPatch":{"blocks":[{"id":"other"}]}},
+              {"id":"starter","statePatch":{"scopeParams":{"hiddenWhen":{"source":"authorization","field":"principal.roles","contains":"detail"}}},"documentPatch":{"blocks":[
+                {"id":"detail","visibleWhen":{"all":[{"source":"authorization","field":"principal.roles","contains":"detail"},
+                  {"not":{"source":"authorization","field":"principal.roles","contains":"limited"}}]}},
+                {"id":"basic","hiddenWhen":{"source":"authorization","field":"principal.roles","contains":"detail"}},
+                {"id":"dynamic","visibleWhen":{"source":"form","field":"open","equals":true}}
+              ]}}]}
+            """.utf8))
+        let form: [String: JSONValue] = [
+            "sourceKind": .string("preset"), "sourceId": .string("starter"),
+            "authorization": .object(["principal": .object(["roles": .array([.string("detail")])])])
+        ]
+        func ids(_ roles: [String]) throws -> [String] {
+            let snapshot: [String: JSONValue] = ["principal": .object(["roles": .array(roles.map(JSONValue.string))])]
+            let projected = try XCTUnwrap(reportPresetHookConfig(raw, form: form, snapshot: snapshot))
+            let templates = try XCTUnwrap(projected.objectValue?["reportDocumentTemplates"]?.arrayValue)
+            XCTAssertEqual(templates.first, raw.objectValue?["reportDocumentTemplates"]?.arrayValue?.first)
+            XCTAssertEqual(templates.last?.objectValue?["statePatch"], raw.objectValue?["reportDocumentTemplates"]?.arrayValue?.last?.objectValue?["statePatch"])
+            let blocks = try XCTUnwrap(templates.last?.objectValue?["documentPatch"]?.objectValue?["blocks"]?.arrayValue)
+            XCTAssertNotNil(blocks.last?.objectValue?["visibleWhen"])
+            return blocks.compactMap { $0.objectValue?["id"]?.stringValue }
+        }
+        XCTAssertEqual(try ids([]), ["basic", "dynamic"])
+        XCTAssertEqual(try ids(["detail"]), ["detail", "dynamic"])
+        XCTAssertEqual(try ids(["detail", "limited"]), ["dynamic"])
+        for key in ["reportDefinition", "documentPatch", "reportDocument"] {
+            var saved = form
+            saved[key] = .object([:])
+            XCTAssertEqual(try reportPresetHookConfig(raw, form: saved, snapshot: [:]), raw)
+        }
+    }
+
     func testAuthoredAdmissionCollectsEachSharedDatasetOnceIncludingNestedBlocks() throws {
         let document = try JSONDecoder().decode([String: JSONValue].self, from: Data(#"{"blocks":[{"id":"spend","kind":"kpiBlock","datasetRef":"summary"},{"id":"bids","kind":"kpiBlock","datasetRef":"summary"},{"id":"section","kind":"sectionBlock","blocks":[{"id":"trend","kind":"chartBlock","datasetRef":"daily"},{"id":"table","kind":"tableBlock","datasetRef":"daily"}]},{"id":"detail","kind":"tableBlock","datasetRef":"summary"}]}"#.utf8))
         XCTAssertEqual(reportBuilderAuthoredDatasetRefs(document), ["summary", "daily"])

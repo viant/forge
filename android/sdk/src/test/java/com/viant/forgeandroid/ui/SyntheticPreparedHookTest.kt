@@ -8,6 +8,52 @@ import org.junit.Test
 class SyntheticPreparedHookTest {
     private val json = Json { ignoreUnknownKeys = true }
     private val fixture = json.parseToJsonElement(javaClass.getResource("/synthetic-request-only.json")!!.readText()).jsonObject
+    private suspend fun evaluateScript(script: String): String {
+        val process = ProcessBuilder("node", "-e", "process.stdout.write(String(eval(process.argv[1])))", script).start()
+        val output = process.inputStream.bufferedReader().readText()
+        val error = process.errorStream.bufferedReader().readText()
+        check(process.waitFor() == 0) { error }
+        return output
+    }
+
+    @Test fun selectedPresetUsesOnlyMetadataGrantsBeforeInitialization() {
+        val raw = json.parseToJsonElement("""
+            {"reportBuilder":{"hooks":{"initializeState":"init"},"reportDocumentTemplates":[
+              {"id":"other","documentPatch":{"blocks":[{"id":"other"}]}},
+              {"id":"starter","statePatch":{"scopeParams":{"hiddenWhen":{"source":"authorization","field":"principal.roles","contains":"detail"}}},"documentPatch":{"blocks":[
+                {"id":"detail","visibleWhen":{"all":[{"source":"authorization","field":"principal.roles","contains":"detail"},
+                  {"not":{"source":"authorization","field":"principal.roles","contains":"limited"}}]}},
+                {"id":"basic","hiddenWhen":{"source":"authorization","field":"principal.roles","contains":"detail"}},
+                {"id":"dynamic","visibleWhen":{"source":"form","field":"open","equals":true}}
+              ]}}]}}
+        """)
+        val config = json.decodeFromJsonElement<DashboardReportBuilderVariantDef>(raw).reportBuilder!!
+        val form = mapOf("sourceKind" to "preset", "sourceId" to "starter",
+            "authorization" to mapOf("principal" to mapOf("roles" to listOf("detail"))))
+        val initial = ReportBuilderStateValues(emptyList(), emptyList(), null, "table", emptyMap(), emptyMap())
+        fun ids(roles: List<String>, inputs: Map<String, Any?> = form): List<String> {
+            val metadata = WindowMetadata(
+                authorizationSnapshot = mapOf("principal" to JsonUtil.anyToElement(mapOf("roles" to roles))),
+                actions = ActionsDef(code = "({init:({config})=>({reportDocumentBlocks:config.reportDocumentTemplates[1].documentPatch.blocks})})"))
+            val original = config.authoredConfiguration!!
+            val projected = reportPresetHookConfig(original, inputs, metadata.authorizationSnapshot)
+            fun statePatch(value: JsonObject) = value.getValue("reportDocumentTemplates").jsonArray[1].jsonObject["statePatch"]
+            assertEquals(statePatch(original), statePatch(projected))
+            val state = applyReportBuilderInitializeStateHook(metadata, config, initial, inputs)
+            return state.authoredState.getValue("reportDocumentBlocks").jsonArray.map {
+                it.jsonObject.getValue("id").jsonPrimitive.content
+            }
+        }
+        ActionHookRuntime.testScriptEvaluator = ::evaluateScript
+        try {
+            assertEquals(listOf("basic", "dynamic"), ids(emptyList()))
+            assertEquals(listOf("detail", "dynamic"), ids(listOf("detail")))
+            assertEquals(listOf("dynamic"), ids(listOf("detail", "limited")))
+            assertEquals(listOf("detail", "basic", "dynamic"), ids(emptyList(), form + ("reportDefinition" to emptyMap<String, Any>())))
+            assertEquals(raw.jsonObject["reportBuilder"], config.authoredConfiguration)
+        } finally { ActionHookRuntime.testScriptEvaluator = null }
+    }
+
     @Test fun rawAuthoredConfigurationRoundTripsWithoutRuntimeWireFields() {
         val raw = buildJsonObject { put("reportBuilder", fixture.getValue("config")) }
         val variant = json.decodeFromJsonElement<DashboardReportBuilderVariantDef>(raw)
@@ -35,13 +81,7 @@ class SyntheticPreparedHookTest {
         val metadata = WindowMetadata(namespace = (fixture["namespace"] as? JsonPrimitive)?.content,
             actions = json.decodeFromJsonElement<ActionsDef>(fixture.getValue("actions")))
         val form = JsonUtil.asStringMap(JsonUtil.elementToAny(fixture.getValue("windowForm")))
-        ActionHookRuntime.testScriptEvaluator = { script ->
-            val process = ProcessBuilder("node", "-e", "process.stdout.write(String(eval(process.argv[1])))", script).start()
-            val output = process.inputStream.bufferedReader().readText()
-            val error = process.errorStream.bufferedReader().readText()
-            check(process.waitFor() == 0) { error }
-            output
-        }
+        ActionHookRuntime.testScriptEvaluator = ::evaluateScript
         try {
             val initial = ReportBuilderStateValues(listOf("amount", "count"), listOf("day", "category"), null, "table", emptyMap(), emptyMap(), authoredState = reportBuilderDefaultAuthorState(config))
             val initialized = applyReportBuilderInitializeStateHook(metadata, config, initial, form)

@@ -132,7 +132,7 @@ public struct TabsRenderer: View {
     }
 }
 
-private func tabUsesAuthorizationOnly(_ condition: DashboardConditionDef) -> Bool {
+func tabUsesAuthorizationOnly(_ condition: DashboardConditionDef) -> Bool {
     let source = condition.source?.lowercased()
     let own = condition.field == nil && condition.selector == nil && condition.key == nil
         || source == "authorization"
@@ -141,7 +141,7 @@ private func tabUsesAuthorizationOnly(_ condition: DashboardConditionDef) -> Boo
         && (condition.not.map(tabUsesAuthorizationOnly) ?? true)
 }
 
-private func tabJSONValue(_ value: JSONValue) -> Any {
+func tabJSONValue(_ value: JSONValue) -> Any {
     switch value {
     case .string(let value): return value
     case .number(let value): return value

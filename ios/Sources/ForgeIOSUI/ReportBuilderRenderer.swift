@@ -1100,12 +1100,13 @@ public struct ReportBuilderRenderer: View {
     }
 
     @MainActor
-    private func refreshAvailableDialogs() async {
+    @discardableResult
+    private func refreshAvailableDialogs() async -> [String: JSONValue] {
         guard let runtime, let window else {
             availableDialogIDs = []
             windowActionsCode = nil
             windowNamespace = ""
-            return
+            return [:]
         }
         let metadata = await runtime.windowMetadata(id: window.windowID)
         availableDialogIDs = Set(metadata?.dialogs.compactMap { $0.id?.trimmingCharacters(in: .whitespacesAndNewlines) } ?? [])
@@ -1113,6 +1114,7 @@ public struct ReportBuilderRenderer: View {
         windowActionsCode = metadata?.actions?.code
         windowNamespace = metadata?.namespace?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         authoredHookConfig = await runtime.authoredReportConfig(windowID: window.windowID, containerID: container.id ?? "", builderRef: resolvedVariant.builderRef)
+        return metadata?.authorizationSnapshot ?? [:]
     }
 
     @MainActor
@@ -1121,15 +1123,22 @@ public struct ReportBuilderRenderer: View {
         let formValue: [String: JSONValue]
         if let windowForm { formValue = windowForm } else { formValue = await runtime.windowFormJSONValue(windowID: window.windowID) }
         let inputSignature = reportPreparationFingerprint(.object(reportPreparationInitializationInputs(formValue, stateKey: builderStateKey)))
-        await refreshAvailableDialogs()
+        let snapshot = await refreshAvailableDialogs()
         let moduleRevision = authoredHookMetadataRevision
         let fallbackState = currentStoredState()
         var output: JSONValue?
         var issue: String?
         if let hook = config.hooks?.initializeState, !hook.isEmpty {
             let stateValue = Self.reportBuilderHookStateValue(from: fallbackState)?.objectValue ?? [:]
-            let props = Self.objectValue(["state": .object(authoredHookState.merging(stateValue, uniquingKeysWith: { _, native in native })), "windowForm": .object(formValue), "config": authoredHookConfig ?? Self.jsonValue(from: config)])
-            do { output = try requiredHook(functionName: hook, props: props) } catch { issue = "unsupported-hook" }
+            do {
+                let hookConfig = try reportPresetHookConfig(authoredHookConfig ?? Self.jsonValue(from: config),
+                                                            form: formValue, snapshot: snapshot)
+                let props = Self.objectValue([
+                    "state": .object(authoredHookState.merging(stateValue, uniquingKeysWith: { _, native in native })),
+                    "windowForm": .object(formValue), "config": hookConfig
+                ])
+                output = try requiredHook(functionName: hook, props: props)
+            } catch { issue = "unsupported-hook" }
         } else {
             let initial = Self.initialStateApplyingDeclaredPrefill(config: config, state: fallbackState, windowForm: formValue)
             output = Self.reportBuilderHookStateValue(from: initial)
