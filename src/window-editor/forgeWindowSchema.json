@@ -7107,6 +7107,9 @@
         },
         "upload": {
           "$ref": "#/$defs/MutationCommand"
+        },
+        "uploadOnSelect": {
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -8305,7 +8308,7 @@
       "window_reference_manifest.go": "e8245d783f99d3a59143fd1e37e364c040389fa409b457207da567d9112ddb5b",
       "window_resource.go": "a991b091b9b4b45a999cca138fa8f6c0fa90b9ed0dc63bfce2ace576700ca872",
       "window_target_proof.go": "53605c132aae2b8c8d6e377daaae416f347e0ff8c48a39fb2a0f15f95ad5faeb",
-      "workflow_primitives.go": "cca019b59ff9cad0a4b767ca60e81fa50b07a8f84515283e4c4ddba538a46c29",
+      "workflow_primitives.go": "7201893bdffde83554a3c14851c3f858daa526b252c99800505c25a5f138b7f4",
       "workspace_summary.go": "d9cf3867d3d3bfa3f65c9fdeccad91d21bd9d2602e066823bb36cbff079c86c1"
     },
     "sourceNote": "Generated from committed canonical Forge authored model and Forge-owned public contracts; SHA-256 identifies every parsed source file."

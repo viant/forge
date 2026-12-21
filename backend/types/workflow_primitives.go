@@ -327,6 +327,7 @@ type UploadCollectionSpec struct {
 	EmptyMessage        string           `json:"emptyMessage,omitempty" yaml:"emptyMessage,omitempty"`
 	ReplaceConfirmation string           `json:"replaceConfirmation,omitempty" yaml:"replaceConfirmation,omitempty"`
 	RetainOnSuccess     bool             `json:"retainOnSuccess,omitempty" yaml:"retainOnSuccess,omitempty"`
+	UploadOnSelect      bool             `json:"uploadOnSelect,omitempty" yaml:"uploadOnSelect,omitempty"`
 	Upload              *MutationCommand `json:"upload" yaml:"upload"`
 }
 

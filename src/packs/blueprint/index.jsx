@@ -5,6 +5,7 @@ import {useRegisteredControlActions} from '../../runtime/useRegisteredControlAct
 import {isLiveControlVisible,validateWidgetControlValue} from '../../core/ui/controlActions.js';
 import Typography, {typographyProps} from '../../components/Typography.jsx';
 import ForgeButton from '../../components/Button.jsx';
+import FilePicker from '../../components/FilePicker.jsx';
 import Popover from '../../components/Popover.jsx';
 import {calendarComponents} from './CalendarDropdown.jsx';
 import {useForgeTheme, usesSharedDesignSystem} from '../../components/ThemeBoundary.jsx';
@@ -46,7 +47,6 @@ import {
     ProgressBar,
     Label,
     AnchorButton,
-    FileInput,
 } from '@blueprintjs/core';
 import TextLookup from './TextLookup.jsx';
 import Select, {MultiSelect} from '../../components/Select.jsx';
@@ -515,7 +515,6 @@ export function registerPack() {
     registerWidget('file', ({onChange, readOnly, disabled, value, item, style, context, adapter, options, ...rest}) => {
         const fileInputRef = React.useRef(null);
         const [readError, setReadError] = React.useState(false);
-        const themed = usesSharedDesignSystem(useForgeTheme());
         const multiple = item?.multiple === true || item?.properties?.multiple === true;
         const selectedName = Array.isArray(value) ? value.map(file => file?.filename || file?.name).filter(Boolean).join(', ') : value && typeof value === 'object' ? value.name : String(value || '');
         React.useLayoutEffect(() => {
@@ -547,58 +546,41 @@ export function registerPack() {
                 if (fileInputRef.current === input && input.forgeFileSelection === read) setReadError(true);
             }
         };
+        const clearFile = () => {
+            const input = fileInputRef.current;
+            if (input) {
+                input.value = '';
+                finishFileRead(input.forgeFileSelection);
+                input.forgeFileSelection = undefined;
+            }
+            setReadError(false);
+            beginFileSelection(context, item, false);
+            adapter?.set?.(multiple ? [] : null);
+            // Notify the same authored event so dependent validation refreshes.
+            if (input) {
+                input.forgeFileSelection = explicitFileClear;
+                try { onChange?.({target: input}); }
+                finally {
+                    if (input.forgeFileSelection === explicitFileClear) input.forgeFileSelection = undefined;
+                }
+            }
+        };
         return (
-            <div className="forge-file-control" style={style}>
-                <FileInput
-                    fill
-                    className="forge-file-control__input"
-                    text={themed ? <><SharedIcon className="forge-file-control__icon" name={selectedName ? 'lucide:file-text' : 'lucide:upload'}/><span className="forge-file-control__name" title={selectedName || undefined}>{selectedName || (multiple ? 'Choose files' : 'Choose a file')}</span></> : selectedName || 'No file selected'}
-                    buttonText="Browse"
-                    hasSelection={!!selectedName}
-                    disabled={disabled || readOnly}
-                    inputProps={{
-                        ...rest,
-                        accept: rest.accept || item?.accept || item?.properties?.accept || '.csv',
-                        multiple,
-                        ref: fileInputRef,
-                    }}
-                    onInputChange={selectFile}
-                />
-                {selectedName ? (
-                    <Button
-                        className={themed ? 'forge-button forge-button--icon-only forge-file-control__clear' : undefined}
-                        data-forge-variant={themed ? 'ghost' : undefined}
-                        data-forge-size={themed ? 'compact' : undefined}
-                        minimal
-                        small
-                        icon={themed ? <SharedIcon name="lucide:x"/> : 'cross'}
-                        aria-label="Clear selected file"
-                        title="Clear selected file"
-                        disabled={disabled || readOnly}
-                        onClick={() => {
-                            if (fileInputRef.current) {
-                                fileInputRef.current.value = '';
-                                finishFileRead(fileInputRef.current.forgeFileSelection);
-                                fileInputRef.current.forgeFileSelection = undefined;
-                            }
-                            setReadError(false);
-                            beginFileSelection(context, item, false);
-                            adapter?.set?.(multiple ? [] : null);
-                            // Use the same encoded-state/authored-event pipeline
-                            // as a file selection so dependent validation refreshes.
-                            const input = fileInputRef.current;
-                            if (input) {
-                                input.forgeFileSelection = explicitFileClear;
-                                try { onChange?.({target: input}); }
-                                finally {
-                                    if (input.forgeFileSelection === explicitFileClear) input.forgeFileSelection = undefined;
-                                }
-                            }
-                        }}
-                    />
-                ) : null}
+            <FilePicker
+                selectedName={selectedName}
+                multiple={multiple}
+                style={style}
+                disabled={disabled || readOnly}
+                inputProps={{
+                    ...rest,
+                    accept: rest.accept || item?.accept || item?.properties?.accept || '.csv',
+                    ref: fileInputRef,
+                }}
+                onInputChange={selectFile}
+                onClear={clearFile}
+            >
                 {readError && <span data-forge-part="validation-message" role="alert">Could not read the selected file. Choose it again.</span>}
-            </div>
+            </FilePicker>
         );
     }, {framework: 'blueprint'});
 
