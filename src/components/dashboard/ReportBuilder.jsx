@@ -10214,7 +10214,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 {datasetId: runtimePreviewPrimaryDataset?.id || "primary"},
             )
             : null)),
-        [frozenRestore, builderContext, displayConfig, runtimePreviewCanonicalRequest, state],
+        [frozenRestore, builderContext, displayConfig, runtimePreviewCanonicalRequest, runtimePreviewPrimaryDataset?.id, state],
     );
     const runtimePreviewBaseFetcher = useMemo(
         () => resolveReportBuilderDatasetPreviewFetcher(builderContext, runtimePreviewPrimaryDataset, {
@@ -10304,15 +10304,15 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 return datasetId && !staticDatasetIds.has(datasetId);
             })
             .map((dataset) => {
-                const canonicalRequest = dataset?.request && typeof dataset.request === "object" && !Array.isArray(dataset.request)
+                const canonicalRequest = dataset !== runtimePreviewPrimaryDataset && dataset?.request && typeof dataset.request === "object" && !Array.isArray(dataset.request)
                     ? cloneReportBuilderValue(dataset.request)
                     : null;
                 return {
                     id: normalizeString(dataset?.id),
                     dataSourceRef: normalizeString(dataset?.dataSourceRef),
-                    request: canonicalRequest
-                        ? applyReportBuilderRequestHook(builderContext, displayConfig, state, canonicalRequest, {datasetId: dataset.id})
-                        : null,
+                    request: dataset === runtimePreviewPrimaryDataset
+                        ? runtimePreviewRequest
+                        : canonicalRequest && applyReportBuilderRequestHook(builderContext, displayConfig, state, canonicalRequest, {datasetId: dataset.id}),
                     resultContract: dataset?.resultContract && typeof dataset.resultContract === "object" && !Array.isArray(dataset.resultContract)
                         ? cloneReportBuilderValue(dataset.resultContract)
                         : null,
@@ -10325,7 +10325,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 };
             })
             .filter((dataset) => dataset.id && dataset.dataSourceRef && dataset.request);
-    }, [frozenRestore, authoredDatasetOptionIndex, authoredRuntimePreviewModel?.reportSpec?.datasets, authoredRuntimePreviewModel?.staticDatasetPayloads, builderContext, displayConfig, state]);
+    }, [frozenRestore, runtimePreviewPrimaryDataset, runtimePreviewRequest, authoredDatasetOptionIndex, authoredRuntimePreviewModel?.reportSpec?.datasets, authoredRuntimePreviewModel?.staticDatasetPayloads, builderContext, displayConfig, state]);
     const runtimePreviewPublishedDatasets = useMemo(() => {
         if (frozenRestore || !runtimePreviewSectionSelection) return runtimePreviewAllPublishedDatasets;
         const ids = new Set(runtimePreviewSectionSelection.datasetIds);
@@ -10441,6 +10441,8 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             : [];
         return buildReportBuilderRuntimePreview({
             model: authoredRuntimePreviewModel,
+            resolvedDatasets: displayConfig.hooks?.buildRequest && !displayConfig.request?.envelope
+                ? runtimePreviewAllPublishedDatasets : null,
             sectionPlan: runtimePreviewSectionPlan && {
                 ...runtimePreviewSectionPlan,
                 primaryPending: !runtimePreviewPrimaryRequired,
@@ -10465,7 +10467,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 || (reportWorkspaceMode ? "" : "Compiled from the current builder state using the generic Forge runtime contract."),
             hostIntent: runtimePreviewHostIntent,
         });
-    }, [runtimePreviewSectionPlan, runtimePreviewPrimaryRequired, currentPrimaryRuntimeResultFresh, currentPublishedDatasetResultsFresh, frozenRestore, canRunReport, authoredDocumentCompileValidation.valid, authoredDocumentBlockDiagnostics, authoredRuntimePreviewModel, container, displayConfig, reportWorkspaceMode, runtimePreviewDatasetPayloadState.payloads, runtimePreviewDatasetPayloadState.loading, runtimePreviewDatasetPayloadState.error, runtimePreviewArtifactDiagnostics, runtimePreviewConfig?.subtitle, runtimePreviewConfig?.title, runtimePreviewDetailDiagnostic, runtimePreviewHostIntent, runtimePreviewPrimaryDatasetPayload?.diagnostics, runtimePreviewPrimaryDatasetPayload?.hasMore, runtimePreviewPrimaryDatasetPayload?.rows, runtimePreviewRowsSource.error, runtimePreviewRowsSource.loading, runtimePreviewRowsSource.hasMore, runtimePreviewRowsSource.rows, state]);
+    }, [runtimePreviewAllPublishedDatasets, runtimePreviewSectionPlan, runtimePreviewPrimaryRequired, currentPrimaryRuntimeResultFresh, currentPublishedDatasetResultsFresh, frozenRestore, canRunReport, authoredDocumentCompileValidation.valid, authoredDocumentBlockDiagnostics, authoredRuntimePreviewModel, container, displayConfig, reportWorkspaceMode, runtimePreviewDatasetPayloadState.payloads, runtimePreviewDatasetPayloadState.loading, runtimePreviewDatasetPayloadState.error, runtimePreviewArtifactDiagnostics, runtimePreviewConfig?.subtitle, runtimePreviewConfig?.title, runtimePreviewDetailDiagnostic, runtimePreviewHostIntent, runtimePreviewPrimaryDatasetPayload?.diagnostics, runtimePreviewPrimaryDatasetPayload?.hasMore, runtimePreviewPrimaryDatasetPayload?.rows, runtimePreviewRowsSource.error, runtimePreviewRowsSource.loading, runtimePreviewRowsSource.hasMore, runtimePreviewRowsSource.rows, state]);
     // Only complete artifacts may enter the save, print and export lifecycle.
     const runtimePreviewArtifact = displayPreview?.sectionOnly ? null : displayPreview;
     const runtimeExportMetadata = useMemo(() => ({

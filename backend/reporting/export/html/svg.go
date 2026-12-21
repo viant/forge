@@ -21,7 +21,7 @@ var (
 var svgElements = map[string]bool{
 	"svg": true, "g": true, "rect": true, "line": true, "circle": true,
 	"ellipse": true, "path": true, "polyline": true, "polygon": true,
-	"text": true, "tspan": true,
+	"text": true, "tspan": true, "title": true,
 }
 
 // An SVG image is rendered by the browser from a data URI. Restrict its XML to
@@ -56,6 +56,15 @@ func ValidateEmbeddedSVG(input string) error {
 			if !svgElements[value.Name.Local] || (value.Name.Space != "" && value.Name.Space != svgNamespace) {
 				return fmt.Errorf("unsupported embedded SVG element %q", value.Name.Local)
 			}
+			// The canonical world map labels outlines and small markers.
+			// Only their attribute-free, text-only titles are part of that format.
+			if depth > 0 {
+				parent := names[depth-1]
+				if parent == "title" || (value.Name.Local == "title" &&
+					(len(value.Attr) != 0 || (parent != "path" && parent != "circle"))) {
+					return fmt.Errorf("unsupported embedded SVG title")
+				}
+			}
 			if depth > 0 && (value.Name.Local == "svg" || (value.Name.Local == "tspan" && names[depth-1] != "text" && names[depth-1] != "tspan")) {
 				return fmt.Errorf("unsupported embedded SVG nesting")
 			}
@@ -70,7 +79,7 @@ func ValidateEmbeddedSVG(input string) error {
 			depth--
 			names = names[:depth]
 		case xml.CharData:
-			if strings.TrimSpace(string(value)) != "" && (depth == 0 || (names[depth-1] != "text" && names[depth-1] != "tspan")) {
+			if strings.TrimSpace(string(value)) != "" && (depth == 0 || (names[depth-1] != "text" && names[depth-1] != "tspan" && names[depth-1] != "title")) {
 				return fmt.Errorf("unsupported embedded SVG text content")
 			}
 		case xml.Comment:

@@ -654,6 +654,7 @@ export function buildReportBuilderRuntimePreviewModel({
 
 export function buildReportBuilderRuntimePreview({
   model = null,
+  resolvedDatasets = null,
   rows = [],
   hasMore = false,
   datasetPayloads = {},
@@ -671,6 +672,7 @@ export function buildReportBuilderRuntimePreview({
   try {
     artifacts = materializeRuntimePreview({
       model,
+      resolvedDatasets,
       rows,
       hasMore,
       datasetPayloads,
@@ -712,8 +714,39 @@ export function buildReportBuilderRuntimePreviewArtifacts(options) {
   return materializeRuntimePreview(options, null);
 }
 
+// Retain the executable filter values used for these rows before hashing the
+// fill and print artifacts. Provider headers, paging and transport options
+// never replace the authored request. Child declarations still inherit scope.
+function bindPreviewFilters(spec, document, resolved, staticPayloads) {
+  const byId = new Map(resolved.map(dataset => [dataset.id, dataset]));
+  if (byId.size !== resolved.length) throw new Error("Duplicate preview dataset.");
+  const datasets = spec.datasets.map(dataset => {
+    if (Object.hasOwn(staticPayloads || {}, dataset.id)) return dataset;
+    const dispatched = byId.get(dataset.id);
+    if (!dispatched?.request || dispatched.dataSourceRef !== dataset.dataSourceRef) {
+      throw new Error("Preview dataset does not match the current report.");
+    }
+    byId.delete(dataset.id);
+    const request = {...dataset.request};
+    const filters = dispatched.request.filters;
+    // A transport envelope with no filter projection cannot supply scope.
+    if (!filters || typeof filters !== "object" || Array.isArray(filters)) return dataset;
+    request.filters = filters;
+    if (Object.hasOwn(dispatched.request, "refinements")) request.refinements = dispatched.request.refinements;
+    else delete request.refinements;
+    return {...dataset, request};
+  });
+  if (byId.size) throw new Error("Unexpected preview dataset.");
+  const primary = datasets.find(d => d.id === "primary");
+  const updated = primary && Array.isArray(document?.datasets)
+    ? {...document, datasets: document.datasets.map(d => d.id === primary.id ? {...d, request: primary.request} : d)}
+    : document;
+  return {reportSpec: {...spec, datasets}, document: updated};
+}
+
 function materializeRuntimePreview({
   model = null,
+  resolvedDatasets = null,
   rows = [],
   hasMore = false,
   datasetPayloads = {},
@@ -730,8 +763,8 @@ function materializeRuntimePreview({
     document: model?.document || null,
     title: model?.document?.title || model?.reportSpec?.title || "",
   });
-  const normalizedReportSpec = metadataContext?.reportSpec || model.reportSpec;
-  const normalizedDocument = metadataContext?.document || model.document;
+  let normalizedReportSpec = metadataContext?.reportSpec || model.reportSpec;
+  let normalizedDocument = metadataContext?.document || model.document;
   const normalizedSemanticBindingViewState = resolvePreferredReportBuilderSemanticBindingViewState({
     metadataContexts: [metadataContext],
     candidates: [model?.semanticBindingViewState],
@@ -757,6 +790,10 @@ function materializeRuntimePreview({
   const datasets = normalizedReportSpec.datasets || [];
   const missing = dataset => payloads[normalizeString(dataset.id)] == null;
   const sectionOnly = datasets.some(missing);
+  if (!sectionOnly && resolvedDatasets) {
+    ({reportSpec: normalizedReportSpec, document: normalizedDocument} =
+      bindPreviewFilters(normalizedReportSpec, normalizedDocument, resolvedDatasets, model.staticDatasetPayloads));
+  }
   let spec = normalizedReportSpec;
   if (sectionOnly) {
     if (!sectionPlan) return null;

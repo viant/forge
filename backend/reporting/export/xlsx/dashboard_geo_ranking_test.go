@@ -59,3 +59,26 @@ func TestDashboardCanonicalGeoRankingSVG(t *testing.T) {
 	require.ErrorContains(t, err, `unsupported embedded SVG attribute "data-ranking-row"`)
 	require.Empty(t, data)
 }
+
+// Synthetic counts exercise both country outlines and small-island markers.
+func TestDashboardWorldMapWorkbook(t *testing.T) {
+	artifacts := printExample(t, func(spec map[string]any, inputs map[string]json.RawMessage) {
+		spec["blocks"] = []any{map[string]any{"id": "world", "kind": "geoMapBlock", "title": "Stations", "datasetRef": "primary",
+			"geo": map[string]any{"shape": "world", "key": "code", "metric": map[string]any{"key": "value", "label": "Count", "format": "number"}}}}
+		spec["layoutIntent"] = map[string]any{"kind": "single", "blockOrder": []string{"world"}}
+		inputs["primary"] = json.RawMessage(`{"rows":[{"code":"USA","value":12},{"code":"GU","value":3}]}`)
+	})
+	data, err := RenderDashboardWithPrint(artifacts.ReportFill, artifacts.ReportPrint)
+	require.NoError(t, err)
+	book, err := excelize.OpenReader(bytes.NewReader(data))
+	require.NoError(t, err)
+	defer book.Close()
+	require.Contains(t, book.GetSheetList(), "Dashboard")
+	for name, content := range workbookZIP(t, data) {
+		if strings.HasSuffix(name, ".svg") && strings.Contains(content, "<title>United States of America: 12</title>") {
+			require.Contains(t, content, "<title>Guam: 3</title>")
+			return
+		}
+	}
+	t.Fatal("missing embedded world map with country values")
+}

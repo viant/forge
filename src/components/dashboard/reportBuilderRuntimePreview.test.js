@@ -2261,4 +2261,41 @@ const unboundDrillBlock = unboundDrillPreview.reportFill.blocks.find((block) => 
 assert.equal(unboundDrillBlock?.content?.resolvedRows?.length, 1);
 assert.equal(unboundDrillBlock?.content?.resolvedRows?.[0]?.cells?.[0]?.value, "App");
 
+// Synthetic option mapping. Preserve editor choices, but replay the filters
+// that produced the rows. Never persist a provider's transport envelope.
+{
+  const {buildReportBuilderSaveReportRequest} = await import("./reportBuilderSavedReportPayload.js");
+  const original = structuredClone(model);
+  const primary = original.reportSpec.datasets[0];
+  primary.request.filters = {modeChoice:"manual"};
+  primary.request.refinements = [{op:"exclude",field:"mode",values:["automatic"]}];
+  const child = {...structuredClone(primary),id:"byUnit"};
+  original.reportSpec.datasets.push(child);
+  const before = structuredClone(original);
+  const resolvedDatasets = [child,primary].map(d=>({
+    id:d.id,dataSourceRef:d.dataSourceRef,
+    request:{filters:{manual:[true],unit:d.id},headers:{example:"transport-only"}},
+  }));
+  const run = (datasets) => buildReportBuilderRuntimePreview({
+    model:original,rows:[],datasetPayloads:{byUnit:{rows:[]}},resolvedDatasets:datasets,
+  });
+  const result = run(resolvedDatasets);
+  assert.ok(result?.reportFill, result?.error?.message);
+  const saved = buildReportBuilderSaveReportRequest({
+    reportSpec: result.reportSpec, reportDocument: result.document,
+  }, {runtimeArtifact: result});
+  assert.equal(saved.reportPrint.specHash, saved.reportFill.specHash);
+  assert.deepEqual(saved.reportSpec.datasets, result.exportRequest.reportSpec.datasets);
+  for (const dataset of [...saved.reportSpec.datasets, saved.reportDocument.datasets.find(d => d.id === "primary")]) {
+    assert.deepEqual(dataset.request.filters, {manual: [true], unit: dataset.id});
+    assert.equal(dataset.request.refinements, undefined);
+    assert.equal(dataset.request.headers, undefined);
+  }
+  assert.deepEqual(original, before);
+  assert.ok(run([resolvedDatasets[1]]).error);
+  assert.ok(run([resolvedDatasets[1], resolvedDatasets[1]]).error);
+  assert.ok(run([{...resolvedDatasets[0], dataSourceRef: "changed"}, resolvedDatasets[1]]).error);
+  assert.equal(buildReportBuilderRuntimePreviewArtifacts({model: original, rows: [], resolvedDatasets}), null);
+}
+
 console.log("reportBuilderRuntimePreview ✓ compiles builder state into authored runtime report contracts");
