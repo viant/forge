@@ -1521,6 +1521,12 @@ consumers, mixed selection, repeated drops, manual Upload, dark mode and narrow
 widths. Shared defaults stay neutral; workspaces retain their fonts and palette.
 
 
+Authored file fields and upload collections use the same file picker. A
+single-file collection shows its filename and clear action in the field.
+Multi-file collections retain individual removal controls. The shared
+secondary Upload button invokes the collection's existing command, which
+owns file validation and transfer.
+
 ### Direct picker and visible upload lifecycle
 
 Document Chat's Add photos or files action opens its native multiple-file picker

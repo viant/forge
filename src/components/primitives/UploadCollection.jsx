@@ -1,7 +1,9 @@
 import StudioIcon from '../Icon.jsx';
+import Button from '../Button.jsx';
+import FilePicker from '../FilePicker.jsx';
 import {Alert} from '../Dialog.jsx';
 import React from 'react';
-import {Callout, FileInput, Tag} from '@blueprintjs/core';
+import {Callout, Tag} from '@blueprintjs/core';
 import {validateUploadCollection} from './workflowModels.js';
 import MutationCommand, {useMutationCommandState} from './MutationCommand.jsx';
 import {encodeUploadFiles} from './uploadCollectionModel.js';
@@ -9,6 +11,19 @@ import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
 import {usePredicateSignals} from './usePredicateSignals.js';
 import {resetMutationCommandState} from './primitiveMutation.js';
 import {resolveParameters} from '../../hooks/parameters.js';
+import {stableContextOwner} from './commandExecutor.js';
+import {protectedWindowEpoch} from '../../core/store/signals.js';
+
+function UploadOnSelection({selection, scope, pendingSelection, invoke, disabled, explanation}) {
+  React.useEffect(() => {
+    if (!selection || pendingSelection.current !== selection) return;
+    // A chooser event authorizes one attempt for these exact files. Renders,
+    // failures and restores must never submit the same selection again.
+    pendingSelection.current = null;
+    if (!disabled && selection.scope === scope) void invoke();
+  }, [selection, scope, pendingSelection, invoke, disabled]);
+  return explanation ? <span role="status">{explanation}</span> : null;
+}
 
 export default function UploadCollection({container, context}) {
   const spec = container.uploadCollection || {};
@@ -20,6 +35,13 @@ export default function UploadCollection({container, context}) {
   const [encodingError, setEncodingError] = React.useState('');
   const [encoding, setEncoding] = React.useState(false);
   const [replacement, setReplacement] = React.useState(null);
+  const pendingSelection = React.useRef(null);
+  const owner = stableContextOwner(context);
+  const command = spec.upload;
+  const authority = context?.signals?.authorization?.value ?? context?.authorization;
+  const epoch = context?.identity?.protectedWindow ? protectedWindowEpoch(context.identity.windowId) : undefined;
+  const scope = React.useMemo(() => ({}), [owner, command,
+    authority, epoch, spec.uploadOnSelect, spec.transport, spec.blobField, spec.metadataField]);
   const busy = mutationState.pending || mutationState.guarded || ['validating', 'confirming', 'preparing', 'pending'].includes(mutationState.phase);
   const blocked = unavailable();
   const validation = validateUploadCollection(files, spec);
@@ -28,6 +50,8 @@ export default function UploadCollection({container, context}) {
   const change = (next, operation) => {
     if (busy || unavailable()) return;
     resetMutationCommandState(context, spec.upload);
+    pendingSelection.current = spec.uploadOnSelect === true && operation === 'select' && validateUploadCollection(next, spec).valid
+      ? {files: next, scope} : null;
     setFiles(next);
     // File references remain local. Authored handlers receive selection metadata
     // so forms can coordinate surrounding controls without reading file bytes.
@@ -47,7 +71,7 @@ export default function UploadCollection({container, context}) {
     event.currentTarget.value = '';
     if (!next.length || busy || unavailable() || replacement) return;
     if (files.length && spec.replaceConfirmation) {
-      setReplacement({next, previous: files, commandId: spec.upload?.commandId, dataSourceRef: spec.upload?.dataSourceRef});
+      setReplacement({next, previous: files, scope});
       return;
     }
     change(next, 'select');
@@ -56,10 +80,10 @@ export default function UploadCollection({container, context}) {
   const confirmReplacement = () => {
     const pending = replacement;
     setReplacement(null);
-    if (!pending || pending.previous !== files || pending.commandId !== spec.upload?.commandId || pending.dataSourceRef !== spec.upload?.dataSourceRef) return;
+    if (!pending || pending.previous !== files || pending.scope !== scope) return;
     change(pending.next, 'select');
   };
-  React.useEffect(() => {setReplacement(null);}, [blocked, busy, spec.upload?.commandId, spec.upload?.dataSourceRef]);
+  React.useEffect(() => {setReplacement(null);}, [blocked, busy, scope]);
   React.useEffect(() => {
     let active = true;
     setEncodingError('');
@@ -75,12 +99,31 @@ export default function UploadCollection({container, context}) {
     [spec.blobField || 'files']: spec.multiple === false ? blobs[0] : blobs,
     ...(spec.metadataField ? {[spec.metadataField]: context?.handlers?.dataSource?.getFormData?.() || context?.signals?.form?.value || {}} : {}),
   };
+  const multiple = spec.multiple !== false;
+  const selectedName = multiple && files.length ? `${files.length} file${files.length === 1 ? '' : 's'} selected` : files[0]?.name;
+  const uploadLabel = encoding ? 'Preparing…' : (command?.label || 'Upload');
   return (
     <div className="forge-upload-collection" data-forge-primitive="uploadCollection">
-      <FileInput fill disabled={busy || blocked || !!replacement} multiple={spec.multiple !== false} inputProps={{accept: (spec.accept || []).join(',')}} text={files.length ? `${files.length} file${files.length === 1 ? '' : 's'} selected` : spec.emptyMessage || 'Choose files…'} onInputChange={select}/>
-      {files.length ? <div className="forge-upload-collection__files">{files.map((file, index) => <Tag key={`${file.name}:${file.size}:${index}`} onRemove={busy || blocked || replacement ? undefined : () => remove(index)}>{file.name}</Tag>)}</div> : null}
+      <FilePicker selectedName={selectedName} emptyMessage={spec.emptyMessage}
+        disabled={busy || blocked || !!replacement} multiple={multiple}
+        inputProps={{accept: (spec.accept || []).join(',')}}
+        onInputChange={select} onClear={multiple ? undefined : () => remove(0)}/>
+      {multiple && files.length ? <div className="forge-upload-collection__files">{files.map((file, index) => <Tag key={`${file.name}:${file.size}:${index}`} onRemove={busy || blocked || replacement ? undefined : () => remove(index)}>{file.name}</Tag>)}</div> : null}
       {!validation.valid || encodingError ? <Callout intent="danger" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{[...validation.errors, encodingError].filter(Boolean).join(' ')}</Callout> : null}
-      <MutationCommand command={{...spec.upload, label: encoding ? 'Preparing…' : (spec.upload?.label ?? 'Upload'), intent: 'primary'}} context={context} extras={uploadExtras} disabled={blocked || !!replacement || !files.length || !validation.valid || encoding || !!encodingError || blobs.length !== files.length} onSettled={({status}) => { if (status === 'succeeded' && !spec.retainOnSuccess) setFiles([]); }}/>
+      <MutationCommand
+        command={{...spec.upload, label: uploadLabel, intent: 'primary'}}
+        context={context} extras={uploadExtras}
+        disabled={blocked || !!replacement || !files.length || !validation.valid || encoding || !!encodingError || blobs.length !== files.length}
+        triggerOwnsExplanation={spec.uploadOnSelect === true}
+        renderTrigger={({invoke, disabled, pending, blockedExplanation}) => spec.uploadOnSelect === true
+          ? <UploadOnSelection selection={preparedForSelection && !encoding && !replacement && pendingSelection.current?.files === files
+            ? pendingSelection.current : null}
+            scope={scope} pendingSelection={pendingSelection} invoke={invoke} disabled={disabled} explanation={blockedExplanation}/>
+          : <Button variant="secondary" className={command?.className} icon={command?.icon}
+            hideLabel={command?.hideLabel} aria-label={uploadLabel} title={blockedExplanation || uploadLabel}
+            disabled={disabled} loading={pending} onClick={invoke}>{uploadLabel}</Button>}
+        onSettled={({status}) => { if (status === 'succeeded' && !spec.retainOnSuccess) setFiles([]); }}
+      />
       <Alert isOpen={!!replacement} confirmButtonText="Replace" cancelButtonText="Cancel" onConfirm={confirmReplacement} onCancel={() => setReplacement(null)}>{spec.replaceConfirmation}</Alert>
     </div>
   );
