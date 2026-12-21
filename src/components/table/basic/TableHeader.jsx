@@ -1,6 +1,7 @@
 import {TableHead} from '../Table.jsx';
 import UnifiedIcon from '../../Icon.jsx';
 import {iconColumnAlignment} from './buttonIcon.js';
+import {isRowSelectionDisabled} from '../rowSelection.js';
 import React from "react";
 import {Tooltip, Position} from '@blueprintjs/core';
 import {useForgeTheme, usesSharedDesignSystem} from '../../ThemeBoundary.jsx';
@@ -33,16 +34,19 @@ const TableHeader = ({ context,
     const selectionMode = dataSourceConfig.selectionMode || "single";
 
     const selection = getSelection();
-    const collection = peekCollection();
-
-    const selectedAll = React.useMemo(() => {
-        if (selectionMode !== "multi") {
-            return false;
-        }
-        const selectedItems = selection.selection || [];
-        const totalItems = collection || [];
-        return selectedItems.length > 0 && selectedItems.length === totalItems.length;
-    }, [selection, collection, selectionMode]);
+    const collection = peekCollection() || [];
+    const guard = selectionMode === 'multi' && columns.find(col => col?.multiSelect === true)?.selectionDisabledWhen;
+    const selectable = items => items.filter(row => !isRowSelectionDisabled(guard, row, context));
+    const selectedItems = selection.selection || [];
+    let selectedAll = selectionMode === 'multi' && selectedItems.length > 0 && selectedItems.length === collection.length;
+    let selectAllDisabled = false;
+    if (guard) {
+        const eligible = selectable(collection);
+        selectAllDisabled = eligible.length === 0 || typeof dataSourceHandlers.setSelected !== 'function';
+        const key = dataSourceHandlers.getUniqueKeyValue || (row => row);
+        const selectedKeys = new Set(selectedItems.map(key));
+        selectedAll = eligible.length > 0 && eligible.every(row => selectedKeys.has(key(row)));
+    }
 
     const handleSort = (col) => {
         if (col.sortable && !disabled) {
@@ -52,7 +56,10 @@ const TableHeader = ({ context,
 
     const handleHeaderCheckboxClick = (event) => {
         const checked = event.target.checked;
-        if (checked) {
+        if (checked && guard) {
+            // Read the current page and live conditions again at the click boundary.
+            dataSourceHandlers.setSelected({selection: selectable(peekCollection() || [])});
+        } else if (checked) {
             setAllSelection();
         } else {
             resetSelection();
@@ -71,6 +78,7 @@ const TableHeader = ({ context,
                         type="checkbox"
                         aria-label="Select all rows"
                         checked={selectedAll}
+                        disabled={selectAllDisabled}
                         onChange={handleHeaderCheckboxClick}
                     />
                 ) : null}

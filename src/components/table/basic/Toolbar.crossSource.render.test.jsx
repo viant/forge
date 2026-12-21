@@ -5,6 +5,53 @@ import {expect,it,vi} from 'vitest';
 import Toolbar from './Toolbar.jsx';
 import TableHeader from './TableHeader.jsx';
 import {ForgeThemeProvider,ForgeThemeBoundary} from '../../ThemeBoundary.jsx';
+it('selects only eligible rows on the current page and respects changes before click', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const rows = [{id: 1}, {id: 2, locked: true}, {id: 3}];
+  let selected = [{id: 2}];
+  const source = {
+    peekCollection: () => rows,
+    getSelection: () => ({selection: selected}),
+    getUniqueKeyValue: row => row.id,
+    setSelected: next => {selected = next.selection;},
+    resetSelection: () => {selected = [];},
+    setAllSelection: vi.fn(),
+  };
+  const context = {dataSource: {selectionMode: 'multi'}, handlers: {dataSource: source}};
+  const columns = [{id: 'selection', multiSelect: true,
+    selectionDisabledWhen: {source: 'row', field: 'locked', equals: true}}];
+  const render = () => act(async () => root.render(
+    <table><TableHeader context={context} columns={columns} sortConfig={{}}/></table>
+  ));
+  const all = () => host.querySelector('[aria-label="Select all rows"]');
+  try {
+    await render();
+    expect(all().checked).toBe(false);
+    rows[2].locked = true;
+    await act(async () => all().click());
+    expect(selected).toEqual([rows[0]]);
+    expect(source.setAllSelection).not.toHaveBeenCalled();
+    selected = [{id: 1}];
+    await render();
+    expect(all().checked).toBe(true);
+    await act(async () => all().click());
+    expect(selected).toEqual([]);
+    rows[0].locked = true;
+    await render();
+    expect(all().disabled).toBe(true);
+    rows[0].locked = false;
+    delete source.setSelected;
+    await render();
+    expect(all().disabled).toBe(true);
+    expect(source.setAllSelection).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
 it('reacts when a declared guard changes on a different datasource',async()=>{
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  const status=signal({saving:true,show:true});
