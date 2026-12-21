@@ -3683,6 +3683,7 @@ export default function ReportRuntime({
       return (
         <RuntimePanel
           key={block.id}
+          className={bare ? "forge-report-runtime-panel--bare" : undefined}
           style={bare ? {border: 0, padding: 0, background: 'transparent', boxShadow: 'none'} : undefined}
           headerAction={headerActions?.get(normalizeString(block.id))}
           title={bare || documentPresentation && childBlocks.every(child => child.kind === "kpiBlock") ? "" : normalizeString(block?.title || block?.content?.title || "Grouped Panel")}

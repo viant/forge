@@ -14,6 +14,7 @@ import {getWidget, listWidgets} from '../../runtime/widgetRegistry.js';
 import './ReportFilterBar.css';
 import NativeControlTarget from '../../runtime/NativeControlTarget.jsx';
 import {validateWidgetControlValue} from '../../core/ui/controlActions.js';
+import {isSelectOptionDisabled} from '../../packs/blueprint/selectOptionModel.js';
 
 function FilterControl({context,controlId,type='text',value,options,disabled=false,required=false,change,click,children}) {
     const props={value,options,required};
@@ -73,19 +74,20 @@ function ReportLookup({control, values, onChange, loadLookupRows, context, busy}
     </fieldset>;
 }
 
-function Choice({control, values, onChange, loadChoices, scopeKey, onChoices, context, busy}) {
+export function ReportFilterChoice({control, values, onChange, loadChoices, scopeKey, onChoices, context, busy}) {
     const [open, setOpen] = useState(false), [query, setQuery] = useState('');
     const [state, setState] = useState({}), [retry, setRetry] = useState(0);
     const inputs = Object.fromEntries(Object.entries(control.inputs || {}).map(([name, alias]) => [name, values[alias]]));
     const key = JSON.stringify([scopeKey, control.id, control.dataSourceId, inputs]);
     const callbacks = useRef({loadChoices, onChoices}); callbacks.current = {loadChoices, onChoices};
-    const current = state.key === key ? state : {};
+    const fixedChoices = Array.isArray(control.choices);
+    const current = fixedChoices ? {choices: control.choices} : state.key === key ? state : {};
     const selected = Array.isArray(values[control.id]) ? values[control.id] : values[control.id] == null ? [] : [values[control.id]];
     const emptyPolicy = control.emptySelection === 'none';
     const explicitNone = emptyPolicy && Object.hasOwn(values, control.id)
         && Array.isArray(values[control.id]) && values[control.id].length === 0;
     useEffect(() => {
-        if ((!open && !control.refreshSelected) || current.choices) return;
+        if (fixedChoices || (!open && !control.refreshSelected) || current.choices) return;
         const controller = new AbortController();
         setState({key, loading: true});
         Promise.resolve().then(() => {
@@ -100,14 +102,15 @@ function Choice({control, values, onChange, loadChoices, scopeKey, onChoices, co
             callbacks.current.onChoices?.(control.id, valid, key);
         }).catch(error => { if (!controller.signal.aborted) setState({key, error: error.message || 'Choices could not be loaded.'}); });
         return () => controller.abort();
-    }, [key, open, retry, control.refreshSelected]);
+    }, [key, open, retry, control.refreshSelected, fixedChoices]);
     const choices = current.choices || [];
+    const matchingChoices = choices.filter(choice => choice.label.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
     const ChoiceControl = control.multiple === false ? Radio : Checkbox;
     const TextField = getWidget('text');
     return <FilterControl context={context} controlId={control.id} type="multiSelect" value={selected} options={choices} required={control.required} disabled={busy||current.loading} click={()=>setOpen(value=>!value)} change={current.choices?value=>onChange(control.id,value):undefined}><fieldset className="forge-report-filter-choice">
         <legend>{control.label}{control.required ? ' (required)' : ''}</legend>
         <Popover minimal isOpen={open} onInteraction={next => setOpen(next)} disabled={busy}
-            placement="bottom-start" popoverClassName="forge-report-filter-choice-popover" popupKind="dialog"
+            placement="bottom-start" popoverClassName="forge-report-filter-choice-popover" popupKind="dialog" matchTargetWidth={fixedChoices}
             targetProps={{onKeyDown:undefined}} content={<div className="forge-report-filter-choice-panel" role="dialog" aria-label={`${control.label} choices`}>
                 {current.loading && <div role="status" aria-label={`Loading ${control.label.toLowerCase()}`}><SoftSkeleton lines={4}/></div>}
                 {current.error && <><span role="alert">{current.error}</span><Button variant="secondary" onClick={() => setRetry(value => value + 1)}>Retry choices</Button></>}
@@ -116,12 +119,13 @@ function Choice({control, values, onChange, loadChoices, scopeKey, onChoices, co
                     <TextField type="search" aria-label={`Find ${control.label}`} placeholder={`Search ${control.label.toLowerCase()}`}
                         leftIcon={<Icon name="lucide:search" className="bp6-icon"/>} value={query} onChange={setQuery}/>
                     <div role="group" aria-label={control.label} className="forge-report-filter-choice-list">
-                        {choices.filter(choice => choice.label.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(choice =>
+                        {matchingChoices.map(choice =>
                             <ChoiceControl key={JSON.stringify(choice.value)} name={control.id} label={choice.label}
-                                checked={selected.includes(choice.value)} onChange={event => onChange(control.id, event.target.checked
+                                checked={selected.includes(choice.value)} disabled={isSelectOptionDisabled(choice)}
+                                onChange={event => onChange(control.id, event.target.checked
                                     ? control.multiple === false ? [choice.value] : [...selected.filter(value => value !== choice.value), choice.value]
                                     : selected.filter(value => value !== choice.value))}/>)}
-                        {!choices.filter(choice => choice.label.toLocaleLowerCase().includes(query.toLocaleLowerCase())).length && <span>No matching {control.label.toLowerCase()}</span>}
+                        {matchingChoices.length === 0 && <span>No matching {control.label.toLowerCase()}</span>}
                     </div>
                 </>}
                 <Button variant="ghost" size="compact" onClick={() => onChange(control.id, [])}>Clear {control.label}</Button>
@@ -183,7 +187,7 @@ export default function ReportFilterBar({controls = [], values = {}, onChange, o
     const apply=()=>{if(!busy&&!applyDisabled){onApply?.();if(drawer)setDrawerOpen(false);}};
     const controlFields = controls.map(control => {
             if (control.kind === 'lookup') return <ReportLookup key={JSON.stringify([scopeKey,control.id])} {...{control,values,onChange,loadLookupRows,context,busy}}/>;
-            if (control.kind === 'choice') return <Choice key={control.id} {...{control, values, onChange, loadChoices, scopeKey, onChoices, context, busy}}/>;
+            if (control.kind === 'choice') return <ReportFilterChoice key={control.id} {...{control, values, onChange, loadChoices, scopeKey, onChoices, context, busy}}/>;
             if (control.kind === 'dateRange') return <fieldset key={control.id} className="forge-report-filter-date-range"><legend>{control.label}</legend>
                 <DatePresets {...{control, values, context, busy, onDatePreset, onDateRange, onDateDraft, onDateTimeZone}}/>
                 <div className="forge-report-filter-date-fields">{[['from', control.start], ['to', control.end]].map(([edge, alias]) => <label key={alias}>{edge === 'from' ? 'From' : 'To'}

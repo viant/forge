@@ -16,6 +16,7 @@
 .forge-report-filter-choice-panel{box-sizing:border-box;display:flex;flex-direction:column;gap:var(--forge-spacing-3,12px);width:min(320px,calc(100vw - 24px));max-height:min(480px,calc(100dvh - 48px));overflow:auto;padding:var(--forge-spacing-3,12px);color:var(--forge-text);font-family:var(--forge-type-body-family,inherit);font-size:var(--forge-type-body-size,14px);line-height:var(--forge-type-body-line-height,20px)}
 .forge-report-filter-choice-popover .bp6-popover-content{box-shadow:none}
 .forge-report-filter-choice-panel .bp6-input-group{width:100%}
+.forge-report-filter-choice-panel{max-width:100%}
 .forge-report-filter-choice-list{display:grid;gap:2px;max-height:224px;overflow:auto;overscroll-behavior:contain}
 .forge-report-filter-choice-list .bp6-control{box-sizing:border-box;display:flex;align-items:center;min-height:var(--forge-control-height,40px);gap:var(--forge-spacing-2,8px);margin:0;padding-block:var(--forge-spacing-2,8px);padding-inline:var(--forge-spacing-3,12px);border-radius:var(--forge-control-radius,8px)}
 .forge-report-filter-choice-list .bp6-control:hover{background:var(--forge-control-hover-bg,var(--forge-surface-subtle))}

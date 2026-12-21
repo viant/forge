@@ -1,6 +1,9 @@
 import StudioIcon from '../Icon.jsx';
 import React, { useState } from "react";
-import { Icon } from "@blueprintjs/core";
+import { Icon, Tooltip } from "@blueprintjs/core";
+import SharedButton from '../Button.jsx';
+import FilterChips from '../content/FilterChips.jsx';
+import {getWidget} from '../../runtime/widgetRegistry.js';
 
 import { LookupSelectionInput } from "./reportBuilderComponents.jsx";
 
@@ -25,6 +28,7 @@ export function DynamicFilterGroup({
     onRemoveSelection,
     onToggleEnabled,
     onRemoveRow,
+    showHeading = true,
 }) {
     const filters = Array.isArray(group.filters) ? group.filters : [];
     const [manualDrafts, setManualDrafts] = useState({});
@@ -41,10 +45,10 @@ export function DynamicFilterGroup({
     return (
         <section className="forge-report-builder-dynamic-group">
             <div className="forge-report-builder-dynamic-group__header">
-                <div>
-                    <h4>{group.label || group.id}</h4>
+                {(showHeading || group.description) && <div>
+                    {showHeading && <h4>{group.label || group.id}</h4>}
                     {group.description ? <p>{group.description}</p> : null}
-                </div>
+                </div>}
                 {renderAddLineButton()}
             </div>
             <div className="forge-report-builder-dynamic-group__rows">
@@ -206,22 +210,20 @@ export function DynamicFamilyGroup({
     onRemoveSelection,
     onToggleEnabled,
     onRemoveRow,
+    showHeading = true,
 }) {
     const [manualDrafts, setManualDrafts] = useState({});
+    const FilterSelect = getWidget('select');
+    const fieldOptions = options.map(option => ({value: option.key, label: option.label}));
 
     return (
         <section className="forge-report-builder-dynamic-group forge-report-builder-dynamic-group--family">
             <div className="forge-report-builder-dynamic-group__header">
-                <div>
-                    <h4>{family.label}</h4>
+                {(showHeading || family.description) && <div>
+                    {showHeading && <h4>{family.label}</h4>}
                     {family.description ? <p>{family.description}</p> : null}
-                </div>
-                <button type="button" className="forge-report-builder-add-line-button" onClick={onAddRow}>
-                    <span className="forge-report-builder-add-line-button__icon">
-                        <Icon icon={<StudioIcon name={"add"} className="bp6-icon" size={13}/>} size={13} />
-                    </span>
-                    <span>Add line</span>
-                </button>
+                </div>}
+                <SharedButton variant="secondary" icon="lucide:plus" onClick={onAddRow}>Add line</SharedButton>
             </div>
             <div className="forge-report-builder-dynamic-group__rows">
                 {rows.map((row) => {
@@ -240,38 +242,27 @@ export function DynamicFamilyGroup({
                     const canInclude = !!option?.includeFilter;
                     const canExclude = !!option?.excludeFilter;
                     return (
-                        <div key={row.id} className={["forge-report-builder-dynamic-row", enabled ? "" : "is-disabled"].filter(Boolean).join(" ")} data-report-builder-row-id={row.id}>
+                        <div key={row.id} role="group" aria-label={option?.label || "Filter rule"}
+                            className={["forge-report-builder-dynamic-row", enabled ? "" : "is-disabled"].filter(Boolean).join(" ")} data-report-builder-row-id={row.id}>
                             <div className="forge-report-builder-dynamic-row__controls">
-                                <select
-                                    className="forge-report-builder-select forge-report-builder-select--targeting-key"
-                                    value={effectiveOptionKey}
-                                    onChange={(event) => onChangeFilter(row.id, row.direction, event.target.value)}
-                                >
-                                    {options.map((entry) => (
-                                        <option key={entry.key} value={entry.key}>{entry.label}</option>
-                                    ))}
-                                </select>
-                                <div className="forge-report-builder-direction-toggle" role="radiogroup" aria-label="Filter direction">
-                                    <button
-                                        type="button"
-                                        className={["forge-report-builder-direction-toggle__button", row.direction === "include" ? "is-active" : ""].filter(Boolean).join(" ")}
-                                        disabled={!canInclude}
-                                        aria-pressed={row.direction === "include"}
-                                        onClick={() => onChangeDirection(row.id, row.direction, effectiveOptionKey, "include")}
-                                    >
-                                        Include
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className={["forge-report-builder-direction-toggle__button", row.direction === "exclude" ? "is-active" : ""].filter(Boolean).join(" ")}
-                                        disabled={!canExclude}
-                                        aria-pressed={row.direction === "exclude"}
-                                        onClick={() => onChangeDirection(row.id, row.direction, effectiveOptionKey, "exclude")}
-                                    >
-                                        Exclude
-                                    </button>
+                                <div className="forge-report-builder-dynamic-row__field">
+                                    <FilterSelect fill aria-label="Filter field" options={fieldOptions}
+                                        filterable={fieldOptions.length >= 10} value={effectiveOptionKey}
+                                        onChange={value => onChangeFilter(row.id, row.direction, value)}/>
                                 </div>
+                                <FilterChips aria-label="Filter direction" value={[row.direction]}
+                                    options={[
+                                        {value: "include", label: "Include", disabled: !canInclude},
+                                        {value: "exclude", label: "Exclude", disabled: !canExclude},
+                                    ]}
+                                    onChange={values => {
+                                        const next = values.find(direction => direction !== row.direction);
+                                        if (next) onChangeDirection(row.id, row.direction, effectiveOptionKey, next);
+                                    }}/>
                                 <LookupSelectionInput
+                                    aria-label={placeholder}
+                                    data-forge-field-track-control="true"
+                                    data-forge-part="input"
                                     selections={row.selections || []}
                                     inputValue={manualDraft}
                                     placeholder={allowManualEntry ? (fallbackFilter?.manualPlaceholder || placeholder) : placeholder}
@@ -290,23 +281,15 @@ export function DynamicFamilyGroup({
                                 />
                             </div>
                             <div className="forge-report-builder-dynamic-row__actions">
-                                <button
-                                    type="button"
-                                    className={["forge-report-builder-row-toggle", enabled ? "is-enabled" : "is-disabled"].join(" ")}
-                                    onClick={() => onToggleEnabled(row.id, row.direction)}
-                                    aria-pressed={enabled}
-                                >
-                                    <Icon icon={<StudioIcon name={enabled ? "eye-open" : "eye-off"} className="bp6-icon" size={12}/>} size={12} />
-                                    <span>{enabled ? "On" : "Off"}</span>
-                                </button>
-                                <button
-                                    type="button"
-                                    className="forge-report-builder-remove-row"
-                                    onClick={() => onRemoveRow(row.id, row.direction)}
-                                    aria-label="Remove filter row"
-                                >
-                                    ×
-                                </button>
+                                <Tooltip content={enabled ? "Pause filter rule" : "Resume filter rule"} placement="top">
+                                    <SharedButton variant="ghost" size="compact" icon={enabled ? "lucide:eye" : "lucide:eye-off"}
+                                        hideLabel aria-label="Filter enabled" aria-pressed={enabled}
+                                        onClick={() => onToggleEnabled(row.id, row.direction)}/>
+                                </Tooltip>
+                                <Tooltip content="Remove filter rule" placement="top">
+                                    <SharedButton variant="ghost" size="compact" icon="lucide:trash-2" hideLabel aria-label="Remove filter rule"
+                                        onClick={() => onRemoveRow(row.id, row.direction)}/>
+                                </Tooltip>
                             </div>
                         </div>
                     );
