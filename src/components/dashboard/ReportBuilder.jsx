@@ -2,6 +2,9 @@ import StudioIcon from '../Icon.jsx';
 import Dialog, {Alert as SharedAlert} from '../Dialog.jsx';
 import {readVisibleReport} from "../../core/ui/reportVisible.js";
 import Popover from '../Popover.jsx';
+import AnchoredSubmenu from '../AnchoredSubmenu.jsx';
+import RegisteredPopover from '../RegisteredPopover.jsx';
+import {dropdownMenuPopoverProps, menuTriggerMinWidthModifier} from '../anchoredPopoverProps.js';
 import {updateReportChartTableSwitch} from '../../reporting/reportViewerSettings.js';
 import {reportDatasetReadContextIdentity} from './reportBuilderConcurrentRead.js';
 import {authoredReportCsvTables, renderReportTableCsv} from '../../reporting/reportTableCsv.js';
@@ -10,6 +13,11 @@ import ReportResourceRuntime from "./ReportResourceRuntime.jsx";
 import {hostedReportResource, buildReportBuilderResourceSaveRequest} from "./reportBuilderResourceLifecycle.js";
 import {reportRestoreSnapshot, reportRestoreSnapshotKey, reportRestoreEqual, loadFrozenReportRestore} from "./reportBuilderFrozenRestore.js";
 import {updateReportDateRangeValue} from '../../reporting/reportDateRangeValue.js';
+import {DateRangePresetInput} from '../../packs/blueprint/index.jsx';
+import SharedButton from '../Button.jsx';
+import ListPagePattern from '../patterns/ListPagePattern.jsx';
+import '../table/basic/Toolbar.css';
+import {ReportFilterChoice} from './ReportFilterBar.jsx';
 import { normalizeReportFilterRefreshMode, reportFilterValuesChanged } from "./reportBuilderFilterRefresh.js";
 import ReportBuilderBlockPreview from "./ReportBuilderBlockPreview.jsx";
 import { captureDesignDocument, designDocumentsEqual, restoreDesignDocument } from "./reportBuilderDesignHistory.js";
@@ -306,6 +314,8 @@ import {
     buildFilterCategoryChipViewModel,
     ReportBuilderInspectorNotice,
     InlineStaticFilterControl,
+    ReportBuilderFilterDrawer,
+    reportDateRangeOptions,
     ReportBuilderInlineNotice,
     ReportBuilderPreparedArtifactCard,
     ReportBuilderScopeSummary,
@@ -1927,6 +1937,13 @@ function ReportOptionHeader({ anchor, setMountedHeaders, children }) {
 }
 
 const DEFAULT_REPORT_BUILDER_HOST_ADAPTER = Object.freeze({ mode: "dashboard" });
+const exportSubmenuPopover = {
+    ...dropdownMenuPopoverProps({placement: "right-start", enforceFocus: false, autoFocus: false,
+        hoverCloseDelay: 300, modifiersCustom: [menuTriggerMinWidthModifier]}),
+    usePortal: false,
+};
+exportSubmenuPopover.modifiers.flip.options = {...exportSubmenuPopover.modifiers.flip.options,
+    altAxis: false, fallbackPlacements: ["left-start", "bottom-start", "top-start"]};
 
 export default function ReportBuilder({ container: sourceContainer, context, hostAdapter = DEFAULT_REPORT_BUILDER_HOST_ADAPTER }) {
     if (hostedReportResource(sourceContainer)) {
@@ -2871,6 +2888,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         [compactMode, workspaceMode],
     );
     const reportWorkspaceMode = !designWorkspaceMode && workspaceMode === "report";
+    const listPageReport = reportWorkspaceMode && hostedExecuteOnOpen && container.table?.presentation === "list-page";
     const showImportedArtifactSummaryPanels = designWorkspaceMode
         || importedLocalReopenablesExpanded
         || importedLocalSavedRecordsExpanded;
@@ -5109,6 +5127,9 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             return true;
         });
     }, [inlineToolbarRequiredFilters, panelRequiredStaticFilters]);
+    const listPagePeriod = listPageReport ? compactRequiredStaticFilters.find(filter =>
+        filter.type === "dateRange" && filter.presentation === "inlineToolbar"
+        && (!filter.datasetRef || filter.datasetRef === "primary")) : null;
     const showInlineToolbarFilters = !designWorkspaceMode && inlineToolbarRequiredFilters.length > 0;
     const [filterPanels, setFilterPanels] = useState(() => ({ common: !useFilterRail, advanced: false }));
     const filterEditorState = draftDynamicGroups ? { ...state, dynamicGroups: draftDynamicGroups } : state;
@@ -5342,7 +5363,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     const totalActiveControlCount = reportFilterToolbarModel.activeNonDefaultCount;
     const reportFilterSurfaceModel = buildReportBuilderFilterSurfaceModel({
         available: !designWorkspaceMode && authoredPrimaryFilterBarPlacement !== "hidden" && reportFilterToolbarModel.visible,
-        open: reportFilterRailOpen,
+        open: reportFilterRailOpen && !listPageReport,
         placement: authoredPrimaryFilterBarPlacement,
         compact: compactMode,
     });
@@ -5589,28 +5610,28 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         </>
     );
 
+    const renderFilterNotices = () => notices.length > 0 ? (
+        <div className="forge-report-builder__notices">
+            {notices.map((notice) => (
+                <section key={notice.id} className={`forge-report-builder__notice forge-report-builder__notice--${notice.level}`}>
+                    {notice.title ? <div className="forge-report-builder__notice-title">{notice.title}</div> : null}
+                    {notice.description ? <div className="forge-report-builder__notice-description">{notice.description}</div> : null}
+                    <div className="forge-report-builder__notice-items">
+                        {notice.items.map((item) => (
+                            <span key={`${notice.id}_${item}`} className="forge-report-builder__notice-chip">{item}</span>
+                        ))}
+                    </div>
+                </section>
+            ))}
+        </div>
+    ) : null;
+
     const renderFilterBody = ({ includeRequiredStaticFilters = true } = {}) => (
         <>
-            {notices.length > 0 ? (
-                <div className="forge-report-builder__notices">
-                    {notices.map((notice) => (
-                        <section key={notice.id} className={`forge-report-builder__notice forge-report-builder__notice--${notice.level}`}>
-                            {notice.title ? <div className="forge-report-builder__notice-title">{notice.title}</div> : null}
-                            {notice.description ? <div className="forge-report-builder__notice-description">{notice.description}</div> : null}
-                            <div className="forge-report-builder__notice-items">
-                                {notice.items.map((item) => (
-                                    <span key={`${notice.id}_${item}`} className="forge-report-builder__notice-chip">{item}</span>
-                                ))}
-                            </div>
-                        </section>
-                    ))}
-                </div>
-            ) : null}
+            {renderFilterNotices()}
             {includeRequiredStaticFilters ? (
                 <div className="forge-report-builder__bottom-grid forge-report-builder__bottom-grid--static">
-                    {panelRequiredStaticFilters.map((filter) => {
-                        return renderStaticFilterSection(filter);
-                    })}
+                    {panelRequiredStaticFilters.map(filter => renderStaticFilterSection(filter))}
                 </div>
             ) : null}
             {optionalStaticFilters
@@ -5736,11 +5757,28 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     );
 
     const requiredFilterSummary = buildReportBuilderScopeSummaryFromParams(
-        compactRequiredStaticFilters.map((filter) => {
+        compactRequiredStaticFilters.filter(filter => filter !== listPagePeriod).map((filter) => {
             const id = resolveScopeParamId(filter);
             return {id, label: filter?.label || id, kind: filter?.type, value: getScopeParamValue(state, id)};
         }),
     );
+    const renderFilterOptions = headingId => (
+        <ReportBuilderOptionControls
+            definitions={reportOptionGroups.rail}
+            values={effectiveReportOptions}
+            onChange={setReportOptionValue}
+            onReset={resetReportFiltersAndOptions}
+            activeCount={modifiedReportOptionCount}
+            headingId={headingId}
+        />
+    );
+
+    const applyReportFilters = () => {
+        setReportFiltersNeedApply(false);
+        if (authoredDocumentBlockCount > 0) setManualRunSequence(value => value + 1);
+        else runReport({ origin: "manual" });
+    };
+
     const renderFiltersPanel = ({ inlineReportMode = false } = {}) => (
         <aside className={[
             "forge-report-builder__bottom",
@@ -5751,14 +5789,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         data-report-filter-surface={!designWorkspaceMode ? "true" : undefined}
         data-report-filter-surface-placement={!designWorkspaceMode ? reportFilterSurfaceModel?.placement : undefined}
         >
-            <ReportBuilderOptionControls
-                definitions={reportOptionGroups.rail}
-                values={effectiveReportOptions}
-                onChange={setReportOptionValue}
-                onReset={resetReportFiltersAndOptions}
-                activeCount={modifiedReportOptionCount}
-                headingId={inlineReportMode ? "report-builder-options-inline-heading" : "report-builder-options-heading"}
-            />
+            {renderFilterOptions(inlineReportMode ? "report-builder-options-inline-heading" : "report-builder-options-heading")}
             <section
                 className={[
                     "forge-report-builder__bottom-group",
@@ -5785,11 +5816,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         {!designWorkspaceMode && reportFilterRefreshMode === "apply" ? (
                             <button type="button" className="forge-report-builder__bottom-toggle"
                                 aria-label={reportFiltersNeedApply ? "Apply filter changes and refresh report" : "Refresh report"}
-                                onClick={() => {
-                                    setReportFiltersNeedApply(false);
-                                    if (authoredDocumentBlockCount > 0) setManualRunSequence((value) => value + 1);
-                                    else runReport({ origin: "manual" });
-                                }}>
+                                onClick={applyReportFilters}>
                                 <Icon icon={<StudioIcon name={"refresh"} className="bp6-icon" size={14}/>} size={14} /> {reportFiltersNeedApply ? "Apply filters" : "Refresh"}
                             </button>
                         ) : null}
@@ -5893,7 +5920,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             return JSON.stringify(currentSorted) === JSON.stringify(nextSorted) ? current : nextGroupIds;
         });
     }, [authoredPrimaryFilterBarCollapsedGroups, inlineUnifiedFilterEntries]);
-    const renderStaticFilterSection = (filter) => {
+    const renderStaticFilterSection = (filter, showHeading = true) => {
         const filterKey = resolveScopeParamId(filter);
         const currentValue = getScopeParamValue(state, filterKey);
         const issue = semanticParameterIssuesById[filterKey] || null;
@@ -5907,6 +5934,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 value={currentValue}
                 issue={issue}
                 providerDiagnostics={providerDiagnostics}
+                showHeading={showHeading}
                 onToggle={(optionValue) => toggleStaticFilter(filter, optionValue)}
                 onDateRange={(edge, value) => setDateRangeValue(filter, edge, value)}
                 onLookupBrowse={canBrowse ? async () => (await openReportLookup(filter, resolveLookup({}, filter)))
@@ -7822,60 +7850,153 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         </div>
     );
 
-    const renderCompactHostedReportToolbar = () => (
-        <div className="forge-report-builder__compact-report-toolbar" aria-label="Report actions">
-            <div className="forge-report-builder__compact-report-toolbar-title">
-                {normalizeString(state.reportDocumentTitle || runtimePreviewArtifact?.document?.title || container.title || config.title || "Report")}
-            </div>
-            <div className="forge-report-builder__compact-report-toolbar-actions">
-                {hasFilterDrawerContent && authoredPrimaryFilterBarPlacement !== "hidden" ? (
-                    <Button
-                        small
-                        minimal
-                        className="forge-workspace-icon-action"
-                        title={`Filters${totalActiveControlCount > 0 ? ` (${totalActiveControlCount} active)` : ""}`}
-                        icon={<StudioIcon name={"filter"} className="bp6-icon"/>}
-                        aria-label={(!compactMode && reportFilterRailOpen) ? "Close report filters and options" : "Open report filters and options"}
-                        aria-expanded={compactMode ? compactSheetOpen : reportFilterRailOpen}
-                        onClick={() => {
-                            if (compactMode) {
-                                setCompactSheetTab("filters");
-                                setCompactSheetOpen(true);
-                                return;
-                            }
-                            setReportFilterRailOpen((open) => !open);
-                        }}
-                    />
-                ) : null}
-                <Button
-                    small
-                    minimal
-                    className="forge-workspace-icon-action"
-                    title="Refresh report"
-                    icon={<StudioIcon name={"refresh"} className="bp6-icon"/>}
-                    aria-label="Refresh report"
-                    disabled={!canRunReport || loading}
-                    loading={loading}
-                    onClick={runReport}
-                />
-                <Popover
-                    placement="bottom-start"
-                    usePortal={false}
-                    content={renderDraftExportMenuContent()}
-                >
-                    <Button
-                        small
-                        minimal
-                        className="forge-workspace-icon-action"
-                        title="Export report"
-                        icon={<StudioIcon name={"download"} className="bp6-icon"/>}
-                        aria-label="Export report"
-                        disabled={!canOpenDraftExportMenu}
-                    />
-                </Popover>
-            </div>
-        </div>
+    const hostedReportTitle = () => normalizeString(
+        state.reportDocumentTitle || runtimePreviewArtifact?.document?.title || container.title || config.title || "Report",
     );
+    const closeReportFilters = () => setReportFilterRailOpen(false);
+    const toggleHostedReportFilters = () => {
+        if (compactMode && !listPageReport) {
+            setCompactSheetTab("filters");
+            setCompactSheetOpen(true);
+        } else {
+            setReportFilterRailOpen(open => !open);
+        }
+    };
+
+    const renderCompactHostedReportToolbar = () => {
+        const filters = hasFilterDrawerContent && authoredPrimaryFilterBarPlacement !== "hidden";
+        if (listPageReport) {
+            return (
+                <div className="toolbar-container forge-list-page__actions" aria-label="Report actions">
+                    <div className="toolbar-left">
+                        <RegisteredPopover context={builderContext} placement="bottom-start"
+                            item={{id: 'report-list:actions', type: 'menu', label: 'Actions'}}
+                            renderContent={close => <Menu className="forge-toolbar-select-menu" aria-label="Actions menu">
+                                <AnchoredSubmenu text="Export" openOnClick className="forge-toolbar-export-submenu"
+                                    labelElement={<StudioIcon name="lucide:chevron-right"/>}
+                                    popoverProps={exportSubmenuPopover}
+                                    submenuProps={{className: 'forge-toolbar-select-menu', 'aria-label': 'Export formats'}}>
+                                    {renderDraftExportMenuItems({onClose: close})}
+                                </AnchoredSubmenu>
+                            </Menu>}>
+                            <Button type="button" className="forge-toolbar-action forge-button forge-dropdown-trigger"
+                                rightIcon={<StudioIcon name="lucide:chevron-down"/>}>Actions</Button>
+                        </RegisteredPopover>
+                    </div>
+                    {filters && <div className="toolbar-right">
+                        <Tooltip content="Filter view" placement="bottom">
+                            <span>
+                                <SharedButton variant="ghost" hideLabel icon="lucide:funnel" aria-label="Filters"
+                                    aria-haspopup="dialog" aria-expanded={reportFilterRailOpen} onClick={toggleHostedReportFilters}/>
+                            </span>
+                        </Tooltip>
+                    </div>}
+                </div>
+            );
+        }
+        return (
+            <div className="forge-report-builder__compact-report-toolbar" aria-label="Report actions">
+                <div className="forge-report-builder__compact-report-toolbar-title">{hostedReportTitle()}</div>
+                <div className="forge-report-builder__compact-report-toolbar-actions">
+                    {filters ? (
+                        <Button small minimal className="forge-workspace-icon-action"
+                            title={`Filters${totalActiveControlCount > 0 ? ` (${totalActiveControlCount} active)` : ""}`}
+                            icon={<StudioIcon name="filter" className="bp6-icon"/>}
+                            aria-label={(!compactMode && reportFilterRailOpen) ? "Close report filters and options" : "Open report filters and options"}
+                            aria-expanded={compactMode ? compactSheetOpen : reportFilterRailOpen} onClick={toggleHostedReportFilters} />
+                    ) : null}
+                    <Button small minimal className="forge-workspace-icon-action"
+                        title="Refresh report" icon={<StudioIcon name="refresh" className="bp6-icon"/>}
+                        aria-label="Refresh report" disabled={!canRunReport || loading} loading={loading} onClick={runReport} />
+                    <Popover placement="bottom-start" usePortal={false} content={renderDraftExportMenuContent()}>
+                        <Button small minimal className="forge-workspace-icon-action"
+                            title="Export report" icon={<StudioIcon name="download" className="bp6-icon"/>}
+                            aria-label="Export report" disabled={!canOpenDraftExportMenu} />
+                    </Popover>
+                </div>
+            </div>
+        );
+    };
+
+    const renderListPagePeriod = () => {
+        if (!listPagePeriod) return null;
+        const id = resolveScopeParamId(listPagePeriod);
+        const range = getScopeParamValue(state, id) || {};
+        return <DateRangePresetInput item={{id, label: listPagePeriod.label || "Date range"}}
+            context={builderContext} value={range.preset || ""} range={range} options={reportDateRangeOptions}
+            customApplyEnabled onPresetRequest={({value}) => setDateRangeValue(listPagePeriod, "preset", value)}
+            onRangeChange={({start, end}) => updateStaticFilterValue(listPagePeriod, previous =>
+                updateReportDateRangeValue(updateReportDateRangeValue(previous || {}, "start", start), "end", end))} />;
+    };
+
+    const renderListPageFilterDrawer = () => {
+        const scopeEntries = visibleStaticFilters
+            .filter(filter => filter !== listPagePeriod
+                && (showFilterCategoryBar || filter.required || activeOptionalFilterKeys.includes(resolveScopeParamId(filter))))
+            .map(filter => {
+                const id = resolveScopeParamId(filter);
+                const label = filter.label || id;
+                const value = getScopeParamValue(state, id);
+                const {items} = buildReportBuilderScopeSummaryFromParams([{...filter, id, kind: filter.type, value}]);
+                const summary = items[0]?.value || "";
+                const useChoices = filter.options?.length > 0 && (!filter.presentation || filter.presentation === "inlineToolbar")
+                    && !filter.optionsDataSourceRef && !filter.dialogId && !filter.lookup && !filter.manualEntry;
+                if (useChoices) {
+                    const editor = (
+                        <div className="forge-report-list-filter-choice">
+                            <ReportFilterChoice control={{id, label, choices: filter.options, multiple: filter.multiple === true, required: filter.required}}
+                                values={{[id]: value}} context={builderContext}
+                                onChange={(_, selected) => updateStaticFilterValue(filter, () => filter.multiple ? selected : selected[0] ?? "")}/>
+                        </div>
+                    );
+                    return {id: `scope:${id}`, label, summary, ...(filter.multiple ? {control: editor} : {render: () => editor})};
+                }
+                return {
+                    id: `scope:${id}`,
+                    label,
+                    summary,
+                    render: () => renderStaticFilterSection(filter, false),
+                };
+            });
+        const filtersByGroup = new Map(dynamicFilterGroups.map(group =>
+            [group.id, new Map((group.filters || []).map(filter => [filter.id, filter]))]));
+        const summarizeTargeting = (rows, groupId) => {
+            const params = rows.flatMap(row => {
+                const filter = filtersByGroup.get(row.direction || groupId)?.get(row.filterId);
+                if (!filter || countEffectiveDynamicSelections([row]) === 0) return [];
+                const label = filter.label || filter.id;
+                return [{
+                    id: filter.id,
+                    label: row.direction === "include" ? `Include ${label}`
+                        : row.direction === "exclude" ? `Exclude ${label}` : label,
+                    options: filter.options,
+                    value: row.selections.map(selection => selection?.label || (selection?.value ?? selection)),
+                }];
+            });
+            return buildReportBuilderScopeSummaryFromParams(params).text;
+        };
+        const targetingEntries = familyMode ? dynamicFilterFamilies.map(family => ({
+            id: `family:${family.id}`,
+            label: family.label || family.id,
+            summary: summarizeTargeting(buildDynamicFamilyRows(state, family, dynamicFilterGroups)),
+            render: () => renderDynamicFamily(family, false),
+        })) : dynamicFilterGroups
+            .filter(group => !hiddenDynamicGroupIds.has(group.id) && (showFilterCategoryBar || visibleActiveDynamicGroupIds.includes(group.id)))
+            .map(group => ({
+                id: `group:${group.id}`,
+                label: group.label || group.id,
+                summary: summarizeTargeting(state.dynamicGroups?.[group.id] || [], group.id),
+                render: () => renderDynamicGroup(group.id, false),
+            }));
+        return (
+            <ReportBuilderFilterDrawer isOpen={reportFilterRailOpen} onClose={closeReportFilters}
+                entries={[...scopeEntries, ...targetingEntries]} changesPending={reportFiltersNeedApply}
+                onApply={reportFilterRefreshMode === "apply" ? applyReportFilters : undefined}>
+                {renderFilterNotices()}
+                {renderFilterOptions("report-builder-options-drawer-heading")}
+            </ReportBuilderFilterDrawer>
+        );
+    };
 
     const renderCompactSetupSheet = () => {
         if (!compactMode || !compactSheetOpen) {
@@ -16222,7 +16343,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     const draftXlsxFailed = !!draftXlsxExportJobSummary?.hasFailure;
     const draftPdfFormatLabel = draftExportJobSummary?.format ? String(draftExportJobSummary.format || "").toUpperCase() : "PDF";
     const draftXlsxFormatLabel = draftXlsxExportJobSummary?.format ? String(draftXlsxExportJobSummary.format || "").toUpperCase() : "XLSX";
-    const renderDraftExportMenuContent = React.useCallback(({ onClose = null } = {}) => {
+    const renderDraftExportMenuItems = React.useCallback(({ onClose = null } = {}) => {
         const closeAndRun = (handler) => () => {
             if (typeof onClose === "function") {
                 onClose();
@@ -16231,56 +16352,65 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 handler();
             }
         };
+        const icon = name => listPageReport ? undefined : <StudioIcon name={name} className="bp6-icon"/>;
+        const format = ({label, iconName, disabled, run, tables = []}) => {
+            if (listPageReport && tables.length) {
+                return <AnchoredSubmenu text={label} openOnClick disabled={disabled} className="forge-toolbar-export-submenu"
+                    labelElement={<StudioIcon name="lucide:chevron-right"/>}
+                    popoverProps={exportSubmenuPopover}
+                    submenuProps={{className: 'forge-toolbar-select-menu', 'aria-label': `${label} tables`}}>
+                    {tables}
+                </AnchoredSubmenu>;
+            }
+            return <MenuItem icon={icon(iconName)} text={label} disabled={disabled}
+                onClick={tables.length ? undefined : closeAndRun(run)}>
+                {tables.length ? tables : null}
+            </MenuItem>;
+        };
+        const csv = format({
+            label: 'CSV',
+            iconName: 'th-list',
+            disabled: reportFiltersNeedApply || !canDownloadCsv,
+            run: downloadCsv,
+            tables: authoredCsvTables.length > 1 ? authoredCsvTables.map(table => <MenuItem
+                key={table.id} text={table.label} title={table.unavailable || undefined}
+                disabled={!!table.unavailable} onClick={closeAndRun(() => downloadCsv(table.id))}/>) : [],
+        });
+        const xlsx = format({
+            label: draftXlsxPending ? `Exporting ${draftXlsxFormatLabel}…` : draftXlsxReady ? `Export ${draftXlsxFormatLabel} again` : draftXlsxFormatLabel,
+            iconName: draftXlsxPending ? 'time' : 'th',
+            disabled: reportFiltersNeedApply || !draftXlsxExportRequest || draftXlsxPending,
+            run: triggerDraftXlsxExport,
+            tables: currentWindowExportTables.length > 1 ? currentWindowExportTables.map(table => <MenuItem
+                key={table.id} text={table.title} onClick={closeAndRun(() => triggerDraftXlsxExport({tableBlockId: table.id}))}/>) : [],
+        });
         return (
-            <Menu>
+            <>
                 {draftPdfReady ? (
                     <MenuItem
-                        icon={<StudioIcon name={"download"} className="bp6-icon"/>}
+                        icon={icon('download')}
                         text={`Download ${draftPdfFormatLabel}`}
+                        disabled={reportFiltersNeedApply}
                         onClick={closeAndRun(downloadDraftExportArtifact)}
                     />
                 ) : null}
                 {draftXlsxReady ? (
                     <MenuItem
-                        icon={<StudioIcon name={"download"} className="bp6-icon"/>}
+                        icon={icon('download')}
                         text={`Download ${draftXlsxFormatLabel}`}
+                        disabled={reportFiltersNeedApply}
                         onClick={closeAndRun(downloadDraftXlsxExportArtifact)}
                     />
                 ) : null}
                 {(draftPdfReady || draftXlsxReady) ? <MenuDivider title="New export" /> : null}
                 <MenuItem
-                    icon={typeof (draftPdfPending ? "time" : "document") === "string" && (draftPdfPending ? "time" : "document") ? <StudioIcon name={draftPdfPending ? "time" : "document"} className="bp6-icon"/> : (draftPdfPending ? "time" : "document")}
+                    icon={icon(draftPdfPending ? 'time' : 'document')}
                     text={draftPdfPending ? `Exporting ${draftPdfFormatLabel}…` : (draftPdfReady ? `Export ${draftPdfFormatLabel} again` : draftPdfFormatLabel)}
-                    disabled={draftExportActionState?.submitDisabled || !draftExportRequest || draftPdfPending}
+                    disabled={reportFiltersNeedApply || draftExportActionState?.submitDisabled || !draftExportRequest || draftPdfPending}
                     onClick={closeAndRun(triggerDraftExport)}
                 />
-                <MenuItem
-                    icon={typeof (draftXlsxPending ? "time" : "th") === "string" && (draftXlsxPending ? "time" : "th") ? <StudioIcon name={draftXlsxPending ? "time" : "th"} className="bp6-icon"/> : (draftXlsxPending ? "time" : "th")}
-                    text={draftXlsxPending ? `Exporting ${draftXlsxFormatLabel}…` : (draftXlsxReady ? `Export ${draftXlsxFormatLabel} again` : draftXlsxFormatLabel)}
-                    disabled={!draftXlsxExportRequest || draftXlsxPending}
-                    onClick={currentWindowExportTables.length > 1 ? undefined : closeAndRun(triggerDraftXlsxExport)}
-                >
-                    {currentWindowExportTables.length > 1 ? currentWindowExportTables.map(table => <MenuItem
-                        key={table.id}
-                        text={table.title}
-                        onClick={closeAndRun(() => triggerDraftXlsxExport({tableBlockId: table.id}))}
-                    />) : null}
-                </MenuItem>
-                <MenuItem
-                    icon={<StudioIcon name={"th-list"} className="bp6-icon"/>}
-                    text="CSV"
-                    disabled={!canDownloadCsv}
-                    onClick={authoredCsvTables.length > 1 ? undefined : closeAndRun(downloadCsv)}
-                >
-                    {authoredCsvTables.length > 1 ? authoredCsvTables.map(table => <MenuItem
-                        key={table.id}
-                        text={table.label}
-                        title={table.unavailable || undefined}
-                        disabled={!!table.unavailable}
-                        onClick={closeAndRun(() => downloadCsv(table.id))}
-                    />) : null}
-                </MenuItem>
-            </Menu>
+                {listPageReport ? <>{csv}{xlsx}</> : <>{xlsx}{csv}</>}
+            </>
         );
     }, [
         downloadDraftExportArtifact,
@@ -16300,7 +16430,10 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         triggerDraftExport,
         triggerDraftXlsxExport,
         currentWindowExportTables,
+        listPageReport,
+        reportFiltersNeedApply,
     ]);
+    const renderDraftExportMenuContent = options => <Menu>{renderDraftExportMenuItems(options)}</Menu>;
     const draftToolbarExportControlState = useMemo(() => {
         if (draftPdfReady && !draftXlsxReady) {
             return {
@@ -20275,7 +20408,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         persistDynamicScaffoldingMutation(removeDynamicFilterRow(filterEditorState, group, rowId), [group?.id]);
     };
 
-    const renderDynamicGroup = (groupId) => {
+    const renderDynamicGroup = (groupId, showHeading = true) => {
         const group = dynamicFilterGroups.find((entry) => entry?.id === groupId);
         if (!group) {
             return null;
@@ -20284,6 +20417,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             <DynamicFilterGroup
                 key={group.id}
                 group={group}
+                showHeading={showHeading}
                 rows={filterEditorState?.dynamicGroups?.[group.id] || []}
                 resolveLookup={resolveLookup}
                 onAddRow={() => addRow(group)}
@@ -20425,12 +20559,12 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         moveFamilyRow(family, rowId, currentDirection, nextDirection, optionKey);
     };
 
-    const renderDynamicFamily = (family) => (
+    const renderDynamicFamily = (family, showHeading = true) => (
         <section key={family.id} className="forge-report-builder__family-group">
-            {!config.unifiedFamilyRows ? (
+            {!config.unifiedFamilyRows && (showHeading || family.description) ? (
                 <div className="forge-report-builder__family-group-header">
                     <div>
-                        <h4>{family.label}</h4>
+                        {showHeading && <h4>{family.label}</h4>}
                         {family.description ? <p>{family.description}</p> : null}
                     </div>
                 </div>
@@ -20438,6 +20572,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             {config.unifiedFamilyRows ? (
                 <DynamicFamilyGroup
                     family={family}
+                    showHeading={showHeading}
                     rows={buildDynamicFamilyRows(filterEditorState, family, dynamicFilterGroups)}
                     options={buildDynamicFamilyOptions(family, dynamicFilterGroups)}
                     resolveLookup={resolveLookup}
@@ -20688,7 +20823,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         }
         return (
             <section
-                className="forge-report-builder__runtime-preview"
+                className={listPageReport ? "forge-report-list-content" : "forge-report-builder__runtime-preview"}
                 aria-label={reportWorkspaceMode ? "Authored report" : "Authored runtime preview"}
             >
                 {reportFilterSurfaceModel.surfaceCount === 0 && requiredFilterSummary.items.length > 0 ? (
@@ -21222,7 +21357,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         triggerDraftXlsxExport,
      frozenRestore, restoreBlocked]);
 
-    return (
+    const reportContent = (
         <div className={[
             "forge-report-builder",
             compactMode ? "forge-report-builder--compact" : "",
@@ -21283,7 +21418,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 style={{ display: "none" }}
                 onChange={importStaticDatasetFile}
             />
-            {!embeddedMode ? <div className="forge-report-builder__top">
+            {!embeddedMode && !listPageReport ? <div className="forge-report-builder__top">
                 {compactMode ? (
                     hostedExecuteOnOpen && reportWorkspaceMode ? renderCompactHostedReportToolbar() : renderCompactHeader()
                 ) : hostedExecuteOnOpen && reportWorkspaceMode ? (
@@ -21497,7 +21632,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                 <button
                                     type="button"
                                     className="forge-report-builder__filter-rail-close"
-                                    onClick={() => setReportFilterRailOpen(false)}
+                                    onClick={closeReportFilters}
                                     aria-label="Close report filters and options"
                                     title="Close filters and restore the full report width"
                                 >
@@ -21560,7 +21695,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     </aside>
                 ) : null}
 
-                <main className="forge-report-builder__center">
+                <main className={listPageReport ? undefined : "forge-report-builder__center"}>
                     {reportFilterSurfaceModel.renderTop ? (
                         <div className="forge-report-builder__filter-surface forge-report-builder__filter-surface--top" data-report-filter-placement="top">
                             {renderFiltersPanel({ inlineReportMode: true })}
@@ -24117,6 +24252,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             </div>
 
             {designWorkspaceMode && (!embeddedMode || embedded.capabilities?.filters !== false) && !compactMode && !useFilterDrawer && !useFilterRail ? renderFiltersPanel() : null}
+            {listPageReport && hasFilterDrawerContent && authoredPrimaryFilterBarPlacement !== "hidden" ? renderListPageFilterDrawer() : null}
             {renderCompactSetupSheet()}
             {renderCompactChartSheet()}
             {renderCompactSemanticSheet()}
@@ -24247,4 +24383,11 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             />
         </div>
     );
+
+    return listPageReport ? (
+        <ListPagePattern title={hostedReportTitle()} period={renderListPagePeriod()}
+            actions={renderCompactHostedReportToolbar()} className="forge-report-list-page">
+            {reportContent}
+        </ListPagePattern>
+    ) : reportContent;
 }

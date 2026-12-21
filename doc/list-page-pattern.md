@@ -34,6 +34,31 @@ To show supporting copy below a toolbar menu option, set
 `menuItems[].properties.description`. The shared dropdown renders it as the
 option's accessible description while keeping the label and action distinct.
 
+### Hosted report lists
+
+A hosted Report Builder with `executeOnOpen` can use the same
+`table.presentation: list-page` declaration. A required primary date-range
+predicate declared with `presentation: inlineToolbar` uses the shared period
+picker only in the header. Its presets and custom range update the same bound
+report parameter. The existing report tabs sit directly on the page, and
+report layout spans still govern how the results stack.
+
+Filters open in the same right-side List Page drawer at every width. The
+searchable list shows the names and values of applied filters separately from
+the available filters. Multiple-choice scope filters with fixed options and no
+explicit presentation use the shared report choice field with checkbox
+selection, search and Clear. Open a single-choice filter for its shared radio
+dropdown. Each unified targeting rule groups its field, direction and value in
+one outlined row. The eye button pauses or resumes that rule and announces its
+pressed state. The trash button removes that rule. Paused rules stay visible,
+retain their selections and stay out of the applied summary. Use Back to return
+to the list inside the same drawer. Automatic mode refreshes as
+filters change. Apply mode marks pending selections and keeps its explicit
+Apply action. Other Report Builder presentations retain their existing rails
+and compact sheets. Hosted report lists use the standard Actions trigger on
+the leading side and Filters on the trailing side. Export opens the existing
+PDF, CSV and XLSX formats and their named table choices.
+
 ### Values in the summary row
 
 An existing table column can use a read-only value from the current datasource's

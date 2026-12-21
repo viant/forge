@@ -13,5 +13,14 @@ export default function ReportCompositeGrid({block,blocks,columns,viewportWidth,
   },[]);
   if(layout==='documentMetrics')return <div ref={ref} className={className} data-report-runtime-composite-layout={layout}>{children}</div>;
   const template=compositeWeightedTemplate(block,blocks,width||viewportWidth)||`repeat(${columns}, minmax(0, 1fr))`;
-  return <div ref={ref} data-report-runtime-composite-layout={layout} data-report-runtime-composite-columns={template==='minmax(0, 1fr)'?1:columns} style={{display:'grid',gridTemplateColumns:template,gap:'var(--forge-spacing-4, 16px)'}}>{children}</div>;
+  return <div ref={ref} data-report-runtime-composite-layout={layout}
+    data-report-runtime-composite-columns={template === 'minmax(0, 1fr)' ? 1 : columns}
+    style={{
+      display: 'grid',
+      gridTemplateColumns: template,
+      '--forge-report-composite-tracks': template,
+      gap: 'var(--forge-spacing-4, 16px)',
+    }}>
+    {children}
+  </div>;
 }

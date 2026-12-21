@@ -85,6 +85,138 @@ it('applies and clears a pinned lookup through the live report filter rail', asy
     }
 });
 
+
+it.each([
+    ['design-system-2', 'light'],
+    ['design-system-2', 'dark'],
+    ['sample-brand', 'light'],
+])('uses the shared list header and drawer for hosted reports (%s/%s)', async (themeId, mode) => {
+    const { default: ReportBuilder } = await import('./ReportBuilder.jsx');
+    const { ForgeThemeBoundary, ForgeThemeProvider } = await import('../ThemeBoundary.jsx');
+    const { getScopeParamValue } = await import('../../reporting/scopeStateModel.js');
+    const { createSectionFilterBuilderFixture } = await import('../../demos/theme/reportSectionFiltersFixture.js');
+    const { container, context } = createSectionFilterBuilderFixture();
+    container.parameters = { executeOnOpen: true };
+    container.table = { presentation: 'list-page' };
+    container.reportBuilder.staticFilters = [
+        ...container.reportBuilder.staticFilters.map(filter => filter.id === 'period'
+            ? { ...filter, presentation: 'inlineToolbar', startParamPath: 'filters.from', endParamPath: 'filters.to' }
+            : filter),
+        {id: 'region', label: 'Region', type: 'select', options: [{label: 'West', value: 'west'}], paramPath: 'filters.region'},
+        {id: 'channels', label: 'Channels', type: 'select', multiple: true,
+            options: [{label: 'Display', value: 1}, {label: 'CTV', value: 6}, {label: 'Restricted', value: 10, disabled: true}],
+            paramPath: 'filters.channels'},
+    ];
+    container.reportBuilder.showFilterCategoryBar = true;
+    container.reportBuilder.dynamicFilterGroups = [{
+        id: 'targeting', label: 'Targeting',
+        filters: [{id: 'country', label: 'Country', paramPath: 'filters.countries'}],
+    }];
+    context.signals.windowForm.value.sectionFilters.staticFilters.channels = [1, 6];
+    context.signals.windowForm.value.sectionFilters.dynamicGroups = {
+        targeting: [
+            {id: 'included', filterId: 'country', selections: [{value: 'CA', label: 'Canada'}]},
+            {id: 'disabled', filterId: 'country', enabled: false, selections: [{value: 'GB', label: 'United Kingdom'}]},
+        ],
+    };
+
+    await act(async () => root.render(<>
+        {themeId === 'sample-brand' && <style>{`
+            [data-forge-theme="sample-brand"] {
+                --forge-text: #fdf4e7;
+                --forge-canvas: #182f2a;
+                --forge-surface: #223e36;
+                --forge-interaction-color: #ffc98d;
+            }
+        `}</style>}
+        <ForgeThemeProvider themeId={themeId} componentSystem="shared" mode={mode}>
+            <ForgeThemeBoundary><ReportBuilder container={container} context={context} /></ForgeThemeBoundary>
+        </ForgeThemeProvider>
+    </>));
+
+    const header = host.querySelector('.forge-list-page__header');
+    expect(header.querySelector('h1').textContent).toBe('Report');
+    const period = header.querySelector('.forge-list-page__period button');
+    expect(period.textContent).toContain('Observation period');
+    expect(host.querySelector('.forge-report-list-content [role="tablist"]')).toBeTruthy();
+
+    await act(async () => period.click());
+    const yesterday = [...document.querySelectorAll('[role="option"]')].find(option => option.textContent === 'Yesterday');
+    await act(async () => yesterday.querySelector('.bp6-menu-item').click());
+    const scopeValue = id => getScopeParamValue(context.signals.windowForm.value.sectionFilters, id);
+    expect(scopeValue('period').preset).toBe('yesterday');
+
+    const filterToggle = host.querySelector('button[aria-label="Filters"]');
+    await act(async () => filterToggle.click());
+    const drawer = document.querySelector('.forge-list-page-drawer[role="dialog"]');
+    expect(drawer.classList.contains('bp6-position-right')).toBe(true);
+    expect(filterToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(drawer.closest('[data-forge-theme]').getAttribute('data-forge-theme')).toBe(themeId);
+    const applied = () => drawer.querySelector('[aria-label="Applied filters"]');
+    const available = () => drawer.querySelector('[aria-label="Available filters"]');
+    expect(applied().textContent).toContain('Second mode');
+    expect(applied().textContent).toContain('TargetingCountry: Canada');
+    expect(applied().textContent).not.toContain('United Kingdom');
+    expect(available().textContent).toContain('Region');
+    expect(drawer.textContent).not.toContain('Quality level');
+    expect(drawer.textContent).not.toContain('Observation period');
+    const channels = drawer.querySelector('button[aria-label="Channels"]');
+    expect(channels.textContent).toContain('2 selected');
+    expect(channels.closest('.forge-report-list-filter-choice').textContent).not.toContain('Display');
+    await act(async () => channels.click());
+    const choice = label => [...document.querySelectorAll('[aria-label="Channels choices"] input[type="checkbox"]')]
+        .find(option => option.closest('label').textContent === label);
+    expect(choice('Restricted').disabled).toBe(true);
+    expect(choice('Display').checked).toBe(true);
+    await act(async () => choice('Display').click());
+    expect(scopeValue('channels')).toEqual([6]);
+    expect(scopeValue('period').preset).toBe('yesterday');
+    expect(choice('Display').checked).toBe(false);
+    const channelSearch = document.querySelector('input[aria-label="Find Channels"]');
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(channelSearch, 'CTV');
+        channelSearch.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    expect(choice('Display')).toBeUndefined();
+    expect(choice('CTV').checked).toBe(true);
+    const clear = [...document.querySelectorAll('[aria-label="Channels choices"] button')].find(button => button.textContent === 'Clear Channels');
+    await act(async () => clear.click());
+    expect(scopeValue('channels')).toEqual([]);
+    expect(choice('CTV').checked).toBe(false);
+    await act(async () => channels.click());
+    expect(host.querySelector('.forge-report-builder__filter-surface, .forge-report-builder__compact-sheet')).toBeNull();
+    const choose = (menu, startsWith) => [...menu.querySelectorAll('button')].find(button => button.textContent.startsWith(startsWith));
+    await act(async () => choose(applied(), 'Operation mode').click());
+    expect(document.querySelector('.forge-list-page-drawer[role="dialog"]')).toBe(drawer);
+    expect(drawer.getAttribute('aria-label')).toBe('Operation mode');
+    await act(async () => drawer.querySelector('button[aria-label="Operation mode"]').click());
+    const firstMode = [...document.querySelectorAll('[aria-label="Operation mode choices"] input[type="radio"]')]
+        .find(option => option.closest('label').textContent === 'First mode');
+    await act(async () => firstMode.click());
+    expect(scopeValue('mode')).toBe(1);
+    expect(scopeValue('period').preset).toBe('yesterday');
+    await act(async () => drawer.querySelector('button[aria-label="Operation mode"]').click());
+    await act(async () => drawer.querySelector('button[aria-label="Back to filters"]').click());
+    expect(applied().textContent).toContain('First mode');
+    const search = drawer.querySelector('input[aria-label="Search filters"]');
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'Region');
+        search.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    expect(applied()).toBeNull();
+    expect(available().textContent).toContain('Region');
+    await act(async () => drawer.querySelector('button[aria-label="Close"]').click());
+    expect(filterToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(host.querySelector('[aria-label="Refresh report"], [aria-label="Export report"]')).toBeNull();
+    const actions = host.querySelector('.forge-list-page__actions .toolbar-left button.forge-dropdown-trigger');
+    expect(actions.textContent).toBe('Actions');
+    await act(async () => actions.click());
+    const exportOption = document.querySelector('[role="menuitem"][aria-label="Export"]');
+    await act(async () => exportOption.querySelector('.bp6-menu-item').click());
+    const formats = document.querySelector('ul[aria-label="Export formats"]');
+    expect([...formats.querySelectorAll('.bp6-menu-item')].map(item => item.textContent)).toEqual(['PDF', 'CSV', 'XLSX']);
+});
+
 it('uses authored section ownership for the actual Builder sidebar without clearing values',async()=>{
  const {default:ReportBuilder}=await import('./ReportBuilder.jsx');
  const {createSectionFilterBuilderFixture}=await import('../../demos/theme/reportSectionFiltersFixture.js');

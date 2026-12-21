@@ -33,6 +33,7 @@ import { placeReportBuilderTableColumnKeyRelative } from "./reportBuilderTableCo
 import {DocumentPresentationContext} from '../documentPresentation.js';
 import Typography, {typographyProps} from '../Typography.jsx';
 import SharedButton from '../Button.jsx';
+import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter, ListPageDrawerSearch, ListPageDrawerTitle} from '../table/ListPageDrawer.jsx';
 
 const REPORT_BUILDER_TABLE_DND_MIME = "application/x-forge-report-builder-table";
 const REPORT_BUILDER_FILTER_GROUP_DND_MIME = "application/x-forge-report-builder-filter-group";
@@ -801,6 +802,13 @@ function reportDateInputProps(value, edge, onDateRange, commitOnBlur, onIssue = 
     } : {value: current, onChange: event => onDateRange(edge, event.target.value)};
 }
 
+export const reportDateRangeOptions = [
+    {value: 'today', label: 'Today'},
+    {value: 'yesterday', label: 'Yesterday'},
+    {value: 'last7Days', label: 'Last 7 days'},
+    {value: 'last30Days', label: 'Last 30 days'},
+];
+
 function ReportDateRangeControl({value = {}, onDateRange, commitOnBlur = false, required = false, onIssue = null, invalid = false, descriptionID}) {
     return <>
         <div className="forge-report-builder__date-range">
@@ -815,7 +823,7 @@ function ReportDateRangeControl({value = {}, onDateRange, commitOnBlur = false, 
                 {...reportDateInputProps(value, 'end', onDateRange, commitOnBlur, onIssue)} />
         </div>
         <div className="forge-report-builder-text-options" role="group" aria-label="Relative date presets">
-            {[['today', 'Today'], ['yesterday', 'Yesterday'], ['last7Days', 'Last 7 days'], ['last30Days', 'Last 30 days']].map(([preset, label]) => (
+            {reportDateRangeOptions.map(({value: preset, label}) => (
                 <Button key={preset} small minimal active={value?.preset === preset} onClick={() => onDateRange('preset', preset)}>{label}</Button>
             ))}
         </div>
@@ -5025,7 +5033,7 @@ export function InlineStaticFilterControl({
                 </label>)}
             </div>
             <div className="forge-report-document-actions" role="group" aria-label="Relative date presets">
-                {[['today','Today'],['yesterday','Yesterday'],['last7Days','Last 7 days'],['last30Days','Last 30 days']].map(([preset,label])=><SharedButton key={preset} variant="ghost" size="compact" aria-pressed={value?.preset===preset} onClick={()=>applyDate('preset',preset)}>{label}</SharedButton>)}
+                {reportDateRangeOptions.map(({value: preset, label})=><SharedButton key={preset} variant="ghost" size="compact" aria-pressed={value?.preset===preset} onClick={()=>applyDate('preset',preset)}>{label}</SharedButton>)}
             </div>
             {description ? <Typography as="p" typeRole="metadata">{description}</Typography> : null}
             {semanticNotice ? <Typography as="p" typeRole="metadata" role="alert">{semanticNotice}</Typography> : null}
@@ -5086,6 +5094,73 @@ export function InlineStaticFilterControl({
     );
 }
 
+export function ReportBuilderFilterDrawer({isOpen, onClose, entries, changesPending, onApply, children}) {
+    const [filterId, setFilterId] = useState(null);
+    const [query, setQuery] = useState("");
+    const searchRef = useRef(null);
+    const editorRef = useRef(null);
+    const focusedFilter = entries.find(entry => entry.id === filterId);
+    const focusedId = focusedFilter?.id;
+    const term = query.trim().toLowerCase();
+    const matches = entries.filter(({label, summary}) => `${label} ${summary}`.toLowerCase().includes(term));
+    const controls = matches.filter(({control}) => control);
+    const applied = matches.filter(({control, summary}) => !control && summary);
+    const available = matches.filter(({control, summary}) => !control && !summary);
+
+    const reset = () => {
+        setFilterId(null);
+        setQuery("");
+    };
+    const renderFilterList = (title, filters) => (
+        <section className="forge-drawer-section">
+            <Typography as="h3" typeRole="label" className="forge-drawer-section-label">{title}</Typography>
+            <Menu className="forge-drawer-options" aria-label={title}>
+                {filters.map(({id, label, summary}) => (
+                    <MenuItem key={id} tagName="button" multiline
+                        text={<span className="forge-report-list-filter-label">
+                            <Typography as="span" typeRole="body">{label}</Typography>
+                            {summary && <Typography as="span" typeRole="small" className="forge-report-list-filter-value">{summary}</Typography>}
+                        </span>}
+                        labelElement={<StudioIcon name="lucide:chevron-right"/>}
+                        onClick={() => setFilterId(id)} />
+                ))}
+            </Menu>
+        </section>
+    );
+
+    React.useLayoutEffect(() => {
+        if (!isOpen) return;
+        if (focusedId) editorRef.current?.focus();
+        else searchRef.current?.focus();
+    }, [isOpen, focusedId]);
+
+    return <ListPageDrawer isOpen={isOpen} onClose={onClose} onClosed={reset}
+        title={focusedFilter
+            ? <ListPageDrawerTitle title={focusedFilter.label} onBack={() => setFilterId(null)} backLabel="Back to filters"/>
+            : "Filters"}
+        accessibleTitle={focusedFilter?.label}>
+        <ListPageDrawerBody className="forge-report-list-filter-body" data-report-filter-surface="true" data-report-filter-surface-placement="right">
+            {!focusedFilter && <ListPageDrawerSearch inputRef={searchRef} label="Search filters" value={query} onChange={setQuery}/>}
+            <div className="forge-drawer-scroll">
+                {focusedFilter ? <div className="forge-report-list-filter-editor" ref={editorRef} tabIndex={-1}>
+                    {focusedFilter.render()}
+                </div> : <>
+                    {controls.map(({id, control}) => <React.Fragment key={id}>{control}</React.Fragment>)}
+                    {applied.length > 0 && renderFilterList(changesPending ? "Pending selections" : "Applied filters", applied)}
+                    {available.length > 0 && renderFilterList("Available filters", available)}
+                    {matches.length === 0 && <Typography as="p" typeRole="small" role="status">
+                        {term ? "No matching filters" : "No filters available"}
+                    </Typography>}
+                    {!term && children}
+                </>}
+            </div>
+        </ListPageDrawerBody>
+        {onApply && <ListPageDrawerFooter>
+            <SharedButton variant="primary" onClick={onApply}>Apply</SharedButton>
+        </ListPageDrawerFooter>}
+    </ListPageDrawer>;
+}
+
 export function StaticFilterSection({
     filter,
     context,
@@ -5096,6 +5171,7 @@ export function StaticFilterSection({
     onLookupBrowse,
     issue = null,
     providerDiagnostics = [],
+    showHeading = true,
 }) {
     useSignals();
     const [lookupDraft, setLookupDraft] = useState("");
@@ -5148,9 +5224,9 @@ export function StaticFilterSection({
                 issue ? "is-semantic-invalid" : "",
                 providerDiagnosticsSummary ? "is-semantic-provider-invalid" : "",
             ].filter(Boolean).join(" ")} title={panelTitle}>
-                <div className="forge-report-builder__panel-headerline">
+                {showHeading && <div className="forge-report-builder__panel-headerline">
                     <div className="forge-report-builder__panel-title">{filter.label || filter.id}</div>
-                </div>
+                </div>}
                 {description ? <div className="forge-report-builder__bottom-description">{description}</div> : null}
                 {semanticNotice ? (
                     <div className={`forge-report-builder__bottom-description ${issue ? "forge-report-builder__bottom-description--danger" : "forge-report-builder__bottom-description--warning"}`}>
@@ -5170,9 +5246,9 @@ export function StaticFilterSection({
             issue ? "is-semantic-invalid" : "",
             providerDiagnosticsSummary ? "is-semantic-provider-invalid" : "",
         ].filter(Boolean).join(" ")} title={panelTitle}>
-            <div className="forge-report-builder__panel-headerline">
+            {showHeading && <div className="forge-report-builder__panel-headerline">
                 <div className="forge-report-builder__panel-title">{filter.label || filter.id}</div>
-            </div>
+            </div>}
             {description ? <div className="forge-report-builder__bottom-description">{description}</div> : null}
             {semanticNotice ? (
                 <div className={`forge-report-builder__bottom-description ${issue ? "forge-report-builder__bottom-description--danger" : "forge-report-builder__bottom-description--warning"}`}>

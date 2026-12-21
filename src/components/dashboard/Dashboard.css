@@ -5786,39 +5786,6 @@ button.forge-report-builder__dialog-source-card:focus-visible {
     width: 100%;
 }
 
-.forge-report-builder-direction-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px;
-    border: 1px solid var(--forge-border-color, #d8e2eb);
-    border-radius: 999px;
-    background: var(--forge-surface, #f8fbfd);
-}
-
-.forge-report-builder-direction-toggle__button {
-    border: 0;
-    background: transparent;
-    color: var(--forge-text-secondary, #556476);
-    border-radius: 999px;
-    min-height: 24px;
-    padding: 0 8px;
-    font-size: 10px;
-    font-weight: 700;
-    cursor: pointer;
-}
-
-.forge-report-builder-direction-toggle__button.is-active {
-    background: var(--forge-selected-background, #2f6de1);
-    color: var(--forge-text, #ffffff);
-    box-shadow: 0 6px 12px color-mix(in srgb, var(--forge-text, rgb(47 109 225)) 16%, transparent);
-}
-
-.forge-report-builder-direction-toggle__button:disabled {
-    opacity: 0.45;
-    cursor: default;
-}
-
 .forge-report-builder__dynamic-group-column {
     min-width: 0;
 }
@@ -6613,6 +6580,11 @@ button.forge-report-builder__dialog-source-card:focus-visible {
 .forge-report-builder-dynamic-row__controls .forge-report-builder-select {
     flex: 0 1 240px;
     min-width: 160px;
+}
+
+.forge-report-builder-dynamic-row__field {
+    flex: 0 1 240px;
+    min-inline-size: 0;
 }
 
 .forge-report-builder-dynamic-row__actions {
@@ -7650,6 +7622,194 @@ button.forge-report-builder__dialog-source-card:focus-visible {
 .forge-report-builder__filter-refresh-mode { display: inline-flex; align-items: center; gap: 8px; color: var(--forge-report-text-secondary, #536477); font-size: var(--forge-report-type-small-size, 13px); }
 .forge-report-builder__filter-refresh-mode select { border: 1px solid var(--forge-report-control-border, #d8e1e8); border-radius: 6px; padding: 5px 8px; background: var(--forge-report-control-surface, #fff); color: var(--forge-report-text, #20394b); }
 .forge-report-builder__filter-pending { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--forge-report-status-warning-border, #e2ba69); border-radius: 8px; background: var(--forge-report-status-warning-background, #fff8e8); color: var(--forge-report-status-warning-foreground, #795300); }
+
+/* A report owns its result cards. The List Page supplies the outer header and
+   the shared insets without placing the report's section rail in a table card. */
+.forge-report-list-page > .forge-list-page__table {
+    min-block-size: 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+/* The List Page stacks the header on narrow screens. Keep the period at its
+   trailing edge when the shared picker is narrower than the available row. */
+.forge-report-list-page .forge-list-page__period {
+    margin-inline-start: auto;
+}
+
+.forge-report-list-page .forge-report-builder {
+    display: block;
+    height: auto;
+    padding: 0;
+    overflow: visible;
+    scrollbar-gutter: auto;
+}
+
+.forge-report-list-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--forge-spacing-4);
+    min-inline-size: 0;
+}
+
+.forge-report-list-page .forge-report-runtime-chart-panel > .forge-chart-document {
+    inline-size: 100% !important;
+}
+
+/* Retain authored bare groups when workspace styles paint report panels. */
+.forge-report-list-page .forge-report-list-content .forge-report-runtime-panel.forge-report-runtime-panel--bare {
+    background: transparent !important;
+}
+
+.forge-report-list-page .forge-dashboard-table {
+    width: 100%;
+}
+
+/* The authored grid already accounts for the available card width. Older
+   workspace styles force all inline KPI grids to stack at handset widths. */
+.forge-report-list-page .forge-report-list-content [data-report-runtime-composite-layout][data-report-runtime-composite-columns]:has(> div > .forge-report-runtime-kpi-panel) {
+    grid-template-columns: var(--forge-report-composite-tracks) !important;
+}
+
+.forge-report-list-filter-body .forge-drawer-options {
+    display: grid;
+    gap: var(--forge-spacing-1);
+}
+
+.forge-report-list-filter-label {
+    display: grid;
+    gap: var(--forge-spacing-1);
+    min-inline-size: 0;
+}
+
+.forge-report-list-filter-value {
+    color: var(--forge-text-secondary);
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+.forge-report-list-filter-choice {
+    margin-block-end: var(--forge-spacing-3);
+}
+
+.forge-report-list-filter-choice .forge-report-filter-choice {
+    min-inline-size: 0;
+    padding: 0;
+    border: 0;
+    margin: 0;
+}
+
+.forge-report-list-filter-choice legend {
+    margin-block-end: var(--forge-spacing-1);
+    font-weight: var(--forge-type-label-weight);
+}
+
+.forge-report-list-filter-editor .forge-report-builder-dynamic-group {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+/* The drawer owns this surface even when a workspace styles standalone family groups. */
+.forge-report-list-filter-body .forge-report-list-filter-editor .forge-report-builder__family-group .forge-report-builder-dynamic-group--family {
+    background: transparent !important;
+}
+
+.forge-report-list-filter-editor .forge-report-builder-dynamic-group__header {
+    margin-block-end: var(--forge-spacing-3);
+}
+
+.forge-report-list-filter-editor .forge-report-builder-dynamic-group__rows {
+    gap: var(--forge-spacing-4);
+}
+
+.forge-report-list-filter-editor .forge-report-builder-dynamic-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--forge-spacing-2);
+    padding: var(--forge-spacing-3);
+}
+
+.forge-report-list-filter-editor .forge-report-builder-dynamic-row__controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--forge-spacing-2);
+}
+
+.forge-report-list-filter-editor .forge-report-builder-dynamic-row__actions {
+    justify-self: end;
+}
+
+.forge-report-list-filter-editor .forge-report-builder-dynamic-row__controls :is(
+    .forge-dropdown-trigger, .forge-lookup-selection-input__trigger, .forge-lookup-selection-input__control
+) {
+    min-block-size: var(--forge-control-height, 36px);
+    inline-size: 100%;
+    border: var(--forge-border-width, 1px) solid var(--forge-control-border);
+    border-radius: var(--forge-control-radius, 8px);
+    background: var(--forge-control-bg);
+    color: var(--forge-control-text, var(--forge-text));
+    box-shadow: none;
+}
+
+.forge-report-list-filter-editor .forge-report-builder-dynamic-row__controls :is(
+    .forge-dropdown-trigger, .forge-lookup-selection-input__trigger
+) {
+    padding-inline: var(--forge-control-padding-inline, 12px);
+}
+
+.forge-report-list-filter-editor .forge-report-builder-dynamic-row__controls :is(
+    .forge-dropdown-trigger, .forge-lookup-selection-input__trigger
+):not(:disabled):hover {
+    border-color: var(--forge-dropdown-hover-border, var(--forge-control-border));
+}
+
+.forge-report-list-filter-editor .forge-lookup-selection-input__control {
+    gap: 0;
+    padding: 0;
+}
+
+.forge-report-list-filter-editor .forge-lookup-selection-input__control .forge-lookup-selection-input__field {
+    align-self: stretch;
+    flex: 1 1 0;
+    min-inline-size: 0;
+    min-block-size: 0;
+    padding-inline: var(--forge-control-padding-inline, 12px);
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    box-shadow: none;
+}
+
+.forge-report-list-filter-editor .forge-lookup-selection-input__control .forge-lookup-selection-input__end-button {
+    align-self: stretch;
+    flex: 0 0 var(--forge-control-height, 36px);
+    block-size: auto;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: var(--forge-text-muted);
+    box-shadow: none;
+}
+
+.forge-report-list-filter-editor .forge-lookup-selection-input__end-button:not(:disabled):hover {
+    background: var(--forge-surface-subtle);
+    color: var(--forge-interaction-hover-color);
+}
+
+.forge-report-list-filter-editor > .forge-report-builder__panel {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.forge-report-list-filter-body .forge-report-builder__family-group-grid {
+    grid-template-columns: minmax(0, 1fr);
+}
 
 /* Shared report panel roles. Workspace CSS owns visual customization. */
 .forge-report-runtime-panel {
