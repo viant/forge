@@ -1,0 +1,28 @@
+.forge-file-control {
+    display: flex;
+    align-items: center;
+    gap: var(--forge-file-control-gap, 6px);
+    width: 100%;
+    min-width: 0;
+}
+
+.forge-file-control__input {
+    min-width: 0;
+    flex: 1 1 auto;
+    position: relative;
+}
+
+/* Keep the transparent native target on top of the visible input, without
+   leaving its inline height ahead of the picker label. */
+.forge-file-control__input > input[type="file"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    z-index: 1;
+}
+
+.forge-file-control__clear {
+    z-index: 2;
+}

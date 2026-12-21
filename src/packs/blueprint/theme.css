@@ -884,15 +884,6 @@ textarea.bp6-input.forge-textarea[data-forge-part="input"][readonly]:not(:disabl
 .forge-button--warning { --forge-button-intent-bg: #d9822b; --forge-button-intent-border: #d9822b; --forge-button-intent-text: #fff; }
 .forge-button--danger { --forge-button-intent-bg: #db3737; --forge-button-intent-border: #db3737; --forge-button-intent-text: #fff; }
 
-.forge-file-control {
-    display: flex;
-    align-items: center;
-    gap: var(--forge-file-control-gap, 6px);
-    width: 100%;
-    min-width: 0;
-}
-.forge-file-control__input { min-width: 0; flex: 1 1 auto; }
-
 /* Role-selected controls use the portable foundation without changing legacy buttons. */
 .forge-button[data-forge-type] {
     gap: var(--forge-spacing-2, 6px);
