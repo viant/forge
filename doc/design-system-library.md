@@ -81,7 +81,24 @@ related-record columns. An Overview with `appearance: records` uses a grid
 for records without delivery reporting. Native tab containers continue to
 own selection, visibility and panel loading. For a standalone settings card
 in a tab, place it in a one-column grid and use `forge-details-advanced` on
-the card. The card follows the available width up to the shared 44rem limit.
+the card. It follows the available width up to the shared limit. Add
+`forge-details-advanced-panel--full-width` to the panel when its layout calls
+for full-width fields.
+
+Use `kind: details.glance` for an authored Overview chart with the shared
+metric picker. Inside the card, mark the existing chart container
+`role: details-glance-chart` and declare its available series in
+`chart.series.values`. The picker shows when the bound collection has three or
+more populated series. It starts with two and supports up to five. Keep the
+chart's data source and the card's loading and empty state in the authored
+definition. Use a native `radio` field with `appearance: segmented` in
+the card's controls. Its existing binding, options and change handler still
+own selection.
+
+For contextual help on a field that can be locked, add
+`properties.controlHelp: {text: "Explanation"}` to the field. An optional
+`when` uses the normal visibility condition syntax. Forge shows the help on
+the locked control and keeps the original read-only or disabled state.
 
 List and Details Pages share their top and side insets. Wide layouts
 use twice spacing-4, and phone layouts use spacing-4. The Details Page

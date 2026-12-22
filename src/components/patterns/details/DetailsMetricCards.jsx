@@ -9,11 +9,26 @@ import {getWidget} from '../../../runtime/widgetRegistry.jsx';
 import {DetailsCardTitle, DetailsSegmentedTabs} from './DetailsPagePattern.jsx';
 import {DetailsMetricList} from './DetailsSummaryCard.jsx';
 
+export function DetailsChartMetricPicker({metricOptions, selected, onChange, maxMetrics = 5}) {
+    const Checkbox = getWidget('checkbox');
+    return <DropdownMenu placement="bottom-end" popupKind="dialog" content={<div role="dialog" aria-label="Chart metrics"
+        className="forge-details-metric-options">
+        <Typography typeRole="small" role="status" className="forge-details-menu-label">{selected.length} of {maxMetrics} metrics selected</Typography>
+        {metricOptions.map(({value, label}) => {
+            const checked = selected.includes(value);
+            return <Checkbox key={value} label={label} value={checked}
+                disabled={checked ? selected.length === 1 : selected.length >= maxMetrics}
+                onChange={next => onChange(next ? [...selected, value] : selected.filter(item => item !== value))}/>;
+        })}
+    </div>}>
+        <Button variant="ghost" icon="lucide:sliders-horizontal" hideLabel aria-label="Customize chart metrics"/>
+    </DropdownMenu>;
+}
+
 export function DetailsGlanceCard({getRows, metricOptions = [], initialMetrics = metricOptions.slice(0, 2).map(option => option.value), maxMetrics = 5, emptyContent, chartId}) {
     const intervalTabsId = useId();
     const [granularity, setGranularity] = useState('Daily');
     const [selected, setSelected] = useState(initialMetrics);
-    const Checkbox = getWidget('checkbox');
     const selectedSeries = metricOptions.filter(option => selected.includes(option.value));
     const series = selectedSeries.length ? selectedSeries : metricOptions.slice(0, Math.min(2, maxMetrics));
     const visibleMetrics = series.map(option => option.value);
@@ -42,18 +57,7 @@ export function DetailsGlanceCard({getRows, metricOptions = [], initialMetrics =
             <div className="forge-details-controls">
                 <DetailsSegmentedTabs id={intervalTabsId} label="Chart interval" value={granularity}
                     options={['Daily', 'Hourly']} onChange={setGranularity}/>
-                <DropdownMenu placement="bottom-end" popupKind="dialog" content={<div role="dialog" aria-label="Chart metrics"
-                    className="forge-details-metric-options">
-                    <Typography typeRole="small" role="status" className="forge-details-menu-label">{visibleMetrics.length} of {maxMetrics} metrics selected</Typography>
-                    {metricOptions.map(({value, label}) => {
-                        const checked = visibleMetrics.includes(value);
-                        return <Checkbox key={value} label={label} value={checked}
-                            disabled={checked ? visibleMetrics.length === 1 : visibleMetrics.length >= maxMetrics}
-                            onChange={next => setSelected(next ? [...visibleMetrics, value] : visibleMetrics.filter(item => item !== value))}/>;
-                    })}
-                </div>}>
-                    <Button variant="ghost" icon="lucide:sliders-horizontal" hideLabel aria-label="Customize chart metrics"/>
-                </DropdownMenu>
+                <DetailsChartMetricPicker metricOptions={metricOptions} selected={visibleMetrics} onChange={setSelected} maxMetrics={maxMetrics}/>
             </div>
         </header>
         {/* Keep one chart mounted so its legend selection survives interval changes. */}

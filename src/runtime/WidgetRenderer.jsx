@@ -10,6 +10,7 @@ import MissingDataSourceBoundary from '../components/MissingDataSourceBoundary.j
  * ---------------------------------------------------------------------- */
 
 import React from 'react';
+import {Tooltip} from '@blueprintjs/core';
 import {useSignals} from '@preact/signals-react/runtime';
 
 import {classify} from './widgetClassifier.js';
@@ -353,9 +354,21 @@ function WidgetRendererContent(props) {
     if (widgetProps.readOnly === true && widgetProps.disabled !== true) {
         widgetProps.className = [widgetProps.className, 'forge-widget-readonly'].filter(Boolean).join(' ');
     }
+    const controlHelp = item.properties?.controlHelp;
+    const locked = widgetProps.disabled === true || widgetProps.readOnly === true;
+    if (controlHelp?.when) trackVisibleWhen(controlHelp.when, resolvedContext);
+    const showControlHelp = locked && typeof controlHelp?.text === 'string'
+        && (!controlHelp.when || evaluatePlainVisibleWhen(controlHelp.when, resolvedContext));
+    const {controlHelp: _controlHelp, ...controlProps} = widgetProps;
+    const control = <Widget {...controlProps}/>;
+    const hasDisabledTrigger = widgetProps.disabled === true || ['date', 'dateTime'].includes(widgetKey);
     return (
         <ControlWrapper item={itemWithError} container={container} context={resolvedContext} framework={framework} widgetKey={widgetKey} disabled={widgetProps.disabled === true} readOnly={widgetProps.readOnly === true}>
-            <Widget { ...widgetProps} />
+            {showControlHelp ? <Tooltip content={controlHelp.text} placement="top" minimal
+                targetTagName="div" targetProps={{style: {display: 'block', inlineSize: '100%'}}}>
+                <div role="group" aria-label={[item.label, controlHelp.text].filter(Boolean).join('. ')}
+                    tabIndex={hasDisabledTrigger ? 0 : undefined}>{control}</div>
+            </Tooltip> : control}
         </ControlWrapper>
     );
 }

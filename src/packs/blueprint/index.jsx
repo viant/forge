@@ -1306,11 +1306,13 @@ export function registerPack() {
     /* -------------------- Fractional percent input ----------------- */
     registerWidget(
         'percentFraction2Input',
-        ({ value = '', onValueChange, readOnly, ...rest }) => {
+        ({ value = '', onValueChange, readOnly, className, ...rest }) => {
             const numericValue = formatPercentFraction2Input(value);
             return (
                 <NumericInput
                     {...rest}
+                    className={mergeClassNames(className, 'forge-adorned-input')}
+                    data-forge-part="input"
                     value={numericValue}
                     onValueChange={(valueAsNumber, valueAsString) => {
                         onValueChange?.(parsePercentFraction2Input(valueAsNumber, valueAsString));
@@ -1320,7 +1322,7 @@ export function registerPack() {
                     max={100}
                     stepSize={0.01}
                     minorStepSize={0.01}
-                    rightElement={<span className="forge-percent-suffix" aria-hidden="true">%</span>}
+                    rightElement={<span className="forge-percent-suffix forge-inline-input-fixed-code" aria-hidden="true">%</span>}
                 />
             );
         },

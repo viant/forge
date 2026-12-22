@@ -27,6 +27,10 @@
     flex-wrap: nowrap;
     max-inline-size: 100%;
 }
+.forge-list-page__actions .toolbar-left:has(> span.forge-toolbar-report-select),
+.forge-list-page__actions .toolbar-left > .forge-editable-collection__operation-bar.forge-editable-collection__operation-menu:has(> span.forge-toolbar-report-select) {
+    column-gap: var(--forge-spacing-2);
+}
 .forge-list-page__actions :is(.forge-toolbar-source-select, span.forge-toolbar-report-select) .forge-dropdown-trigger > .bp6-button-text {
     min-inline-size: 0;
     flex: 1 1 auto;
