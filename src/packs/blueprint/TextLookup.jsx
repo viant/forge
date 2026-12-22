@@ -1,6 +1,8 @@
 import NativeControlTarget from '../../runtime/NativeControlTarget.jsx';
 import React from 'react';
 import SharedIcon from '../../components/Icon.jsx';
+import ForgeButton from '../../components/Button.jsx';
+import {useForgeTheme, usesSharedDesignSystem} from '../../components/ThemeBoundary.jsx';
 import SearchableLookup from './SearchableLookup.jsx';
 import { InputGroup, Button } from '@blueprintjs/core';
 import { applyLookupSelection, multipleLookupCallback, openLookup, resolveLookupValue } from '../../utils/lookup.js';
@@ -13,7 +15,8 @@ export default function TextLookup(props) {
 }
 
 function DialogTextLookup(props) {
-    const { value = '', readOnly, context, item, adapter, onChange, ...rest } = props;
+    const { value = '', readOnly, context, item, adapter, onChange, className, ...rest } = props;
+    const shared = usesSharedDesignSystem(useForgeTheme());
 
     const callback = multipleLookupCallback(item);
     const selectionOnly = Boolean(callback);
@@ -84,16 +87,26 @@ function DialogTextLookup(props) {
         if (requestTrigger === 'change' && version === requestVersion.current) return resolve(next, strict);
     };
     const intent = item?.lookup?.intent || item?.intent || rest?.intent;
-    const rightElement = React.useMemo(() => (
-        <Button icon={<SharedIcon name="lucide:search"/>} minimal onClick={handleOpen} aria-label="Open lookup" disabled={readOnly || rest.disabled} data-forge-part="button" />
-    ), [handleOpen, readOnly, rest.disabled]);
+    const lookupAction = React.useMemo(() => {
+        const buttonProps = {onClick: handleOpen, 'aria-label': 'Open lookup',
+            disabled: readOnly || rest.disabled, 'data-forge-part': 'button'};
+        return shared
+            ? <ForgeButton {...buttonProps} variant="ghost" size="compact" icon="lucide:search" hideLabel/>
+            : <Button {...buttonProps} icon={<SharedIcon name="lucide:search"/>} minimal/>;
+    }, [handleOpen, readOnly, rest.disabled, shared]);
+    // The shared input gets its validation styling from aria-invalid on the input.
+    const fieldClassName = shared
+        ? className?.split(/\s+/).filter(name => !/^forge-required-(missing|resolved|invalid)$/.test(name)).join(' ')
+        : className;
+
+    const lookupOnLeft = shared && !rest.leftIcon && !rest.leftElement;
 
     return (
         <NativeControlTarget context={context} item={item} readOnly={readOnly===true} disabled={rest.disabled===true} value={value}
             validate={next=>typeof next==='string'?null:'lookup input must be a string'} actions={{click:()=>handleOpen.operate(),setValue:({value})=>edit(value,true)}}><InputGroup
             {...rest}
             intent={intent}
-            className={[rest.className, 'forge-text-lookup'].filter(Boolean).join(' ')}
+            className={[fieldClassName, shared ? 'forge-text-lookup--shared' : 'forge-text-lookup'].filter(Boolean).join(' ')}
             value={value ?? ''}
             readOnly={readOnly || selectionOnly}
             onChange={edit}
@@ -101,7 +114,8 @@ function DialogTextLookup(props) {
                 rest?.onBlur?.(event);
                 if (requestTrigger === 'blur') void resolve(event.target.value);
             }}
-            rightElement={rightElement}
+            leftElement={lookupOnLeft ? lookupAction : rest.leftElement}
+            rightElement={lookupOnLeft ? undefined : lookupAction}
         /></NativeControlTarget>
     );
 }
