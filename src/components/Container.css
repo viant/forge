@@ -206,7 +206,9 @@
 
 /* Lookup/signal controls use a restrained green surface only after a value
    resolves against their datasource. */
-.forge-dictionary-input.is-resolved,
+/* Shared Settings dropdowns draw their own surface, including when their
+   saved value resolves against a dictionary. Keep the legacy frame elsewhere. */
+.forge-dictionary-input.is-resolved:where(:not(.forge-details-drawer :has(> .forge-dropdown-trigger[aria-invalid="false"]))),
 .forge-dictionary-input.is-resolved select {
     background-color: var(--forge-lookup-bg, #f1f8f2);
 }
@@ -270,9 +272,9 @@
 .forge-required-input
     :is(.forge-required-resolved,
         .forge-required-resolved.bp4-input, .forge-required-resolved.bp5-input, .forge-required-resolved.bp6-input,
-        .forge-required-resolved.bp4-button, .forge-required-resolved.bp5-button, .forge-required-resolved.bp6-button),
+        .forge-required-resolved.bp4-button, .forge-required-resolved.bp5-button, .forge-required-resolved.bp6-button):where(:not(.forge-details-drawer :has(> .forge-dropdown-trigger[aria-invalid="false"]))),
 .forge-required-input .forge-required-resolved
-    :is(.bp4-input, .bp5-input, .bp6-input, .bp4-button, .bp5-button, .bp6-button, select) {
+    :is(.bp4-input, .bp5-input, .bp6-input, .bp4-button, .bp5-button, .bp6-button, select):where(:not(.forge-details-drawer .forge-dropdown-trigger[aria-invalid="false"])) {
     border-color: var(--forge-required-border, #d58f98);
     background-color: var(--forge-lookup-bg, #f1f8f2);
 }
@@ -304,7 +306,9 @@
         .forge-dictionary-input.is-resolved select,
         .forge-dictionary-input.is-resolved .bp4-button,
         .forge-dictionary-input.is-resolved .bp5-button,
-        .forge-dictionary-input.is-resolved .bp6-button) {
+        .forge-dictionary-input.is-resolved .bp6-button):where(:not(
+            .forge-details-drawer :has(> .forge-dropdown-trigger[aria-invalid="false"]),
+            .forge-details-drawer .forge-dropdown-trigger[aria-invalid="false"])) {
     border-color: var(--forge-required-border, #d58f98);
     background-color: var(--forge-lookup-bg, #f1f8f2);
 }
@@ -312,7 +316,7 @@
 /* Keep resolved lookup semantics ahead of the required-field hint. The
    validation danger intent remains stronger because it is excluded here. */
 .forge-required-input .forge-dictionary-input.is-resolved
-    :is(select, .bp4-button, .bp5-button, .bp6-button):not(.bp4-intent-danger):not(.bp5-intent-danger):not(.bp6-intent-danger) {
+    :is(select, .bp4-button, .bp5-button, .bp6-button):not(.bp4-intent-danger):not(.bp5-intent-danger):not(.bp6-intent-danger):where(:not(.forge-details-drawer .forge-dropdown-trigger[aria-invalid="false"])) {
     border-color: var(--forge-required-border, #d58f98);
     background-color: var(--forge-lookup-bg, #f1f8f2);
 }

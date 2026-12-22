@@ -22,28 +22,28 @@
     --forge-dropdown-disabled-border: var(--steward-semantic-component-dropdown-disabled-border);
     --forge-dropdown-disabled-text: var(--steward-semantic-component-dropdown-disabled-text);
 }
-:is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger.forge-button {
+:is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger:is(.forge-button, .bp6-button:where(.forge-details-drawer .forge-dictionary-input.is-resolved > [aria-invalid="false"])) {
     background: var(--forge-dropdown-default-background, var(--forge-surface, #fff));
     border: var(--forge-border-width, 1px) solid var(--forge-dropdown-default-border, var(--forge-border-strong, currentColor));
     color: var(--forge-dropdown-default-text, var(--forge-text, inherit));
     box-shadow: none;
     transition: background-color var(--forge-motion-fast, 120ms) var(--forge-motion-easing, ease), border-color var(--forge-motion-fast, 120ms) var(--forge-motion-easing, ease), color var(--forge-motion-fast, 120ms) var(--forge-motion-easing, ease);
 }
-:is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger.forge-button:not(:disabled):not(.bp6-disabled):not([aria-expanded="true"]):hover {
+:is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger:is(.forge-button, .bp6-button:where(.forge-details-drawer .forge-dictionary-input.is-resolved > [aria-invalid="false"])):not(:disabled):not(.bp6-disabled):not([aria-expanded="true"]):hover {
     background: var(--forge-dropdown-hover-background, var(--forge-surface, #fff));
     border-color: var(--forge-dropdown-hover-border, var(--forge-border-strong, currentColor));
     color: var(--forge-dropdown-hover-text, var(--forge-text, inherit));
     box-shadow: none;
 }
-:is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger.forge-button:not(:disabled):not(.bp6-disabled):active,
-:is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger.forge-button[aria-expanded="true"],
-:is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) .bp6-popover-target[aria-expanded="true"] > button.forge-dropdown-trigger.forge-button:not(:disabled):not(.bp6-disabled) {
+:is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger:is(.forge-button, .bp6-button:where(.forge-details-drawer .forge-dictionary-input.is-resolved > [aria-invalid="false"])):not(:disabled):not(.bp6-disabled):active,
+:is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger:is(.forge-button, .bp6-button:where(.forge-details-drawer .forge-dictionary-input.is-resolved > [aria-invalid="false"]))[aria-expanded="true"],
+:is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) .bp6-popover-target[aria-expanded="true"] > button.forge-dropdown-trigger:is(.forge-button, .bp6-button:where(.forge-details-drawer .forge-dictionary-input.is-resolved > [aria-invalid="false"])):not(:disabled):not(.bp6-disabled) {
     background: var(--forge-dropdown-pressed-background, var(--forge-surface-subtle, #f8f9fb));
     border-color: var(--forge-dropdown-pressed-border, var(--forge-interaction-color, currentColor));
     color: var(--forge-dropdown-pressed-text, var(--forge-text, inherit));
     box-shadow: none;
 }
-:is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger.forge-button:is(:disabled, .bp6-disabled) {
+:is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger:is(.forge-button, .bp6-button:where(.forge-details-drawer .forge-dictionary-input.is-resolved > [aria-invalid="false"])):is(:disabled, .bp6-disabled) {
     /* Shared disabled rules read these variables, so the dropdown roles are
      * supplied through them rather than by competing declarations. */
     --forge-disabled-bg: var(--forge-dropdown-disabled-background, var(--forge-surface-subtle, #f3f4f6));
@@ -111,7 +111,7 @@ button.forge-dropdown-trigger.forge-button:not(.bp6-button):not([data-forge-vari
     border-color: var(--forge-dropdown-pressed-border, var(--forge-interaction-color));
 }
 @media (prefers-reduced-motion: reduce) {
-    :is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger.forge-button,
+    :is(.agently-workspace[data-forge-theme], .agently-application[data-agently-theme], [data-forge-theme][data-forge-color-mode], [data-agently-theme][data-agently-color-mode]) button.forge-dropdown-trigger:is(.forge-button, .bp6-button:where(.forge-details-drawer .forge-dictionary-input.is-resolved > [aria-invalid="false"])),
     :is(.forge-dropdown-trigger, .forge-multi-select-trigger, .forge-searchable-dropdown-trigger,
         .forge-calendar-dropdown, .forge-time-zone-trigger) .lucide-chevron-down { transition: none; }
 }
