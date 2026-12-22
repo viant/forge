@@ -649,6 +649,11 @@ wrappers and event handling remain intact. Role consumers must not also supply
 font size, family, weight, leading or tracking in metadata or inline style.
 Legacy widgets retain their current font behavior when the property is absent.
 
+A valid, resolved searchable select in the Details Settings drawer uses the
+shared dropdown surface and focus treatment. Its dictionary binding and
+required validation continue to belong to the field. Legacy lookup surfaces
+retain their resolved fill outside this drawer.
+
 `Chart` reads the active caption/small family, weight, size, leading and tracking
 for axis, legend and tooltip text. Category measurement uses that same family,
 weight, size and tracking. Theme/CSS/font changes refresh measurements without
