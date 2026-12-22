@@ -40,8 +40,12 @@ A hosted Report Builder with `executeOnOpen` can use the same
 `table.presentation: list-page` declaration. A required primary date-range
 predicate declared with `presentation: inlineToolbar` uses the shared period
 picker only in the header. Its presets and custom range update the same bound
-report parameter. The existing report tabs sit directly on the page, and
-report layout spans still govern how the results stack.
+report parameter. The page header supplies the workspace label to the report
+runtime so the tabs can sit directly under the toolbar when their group title
+matches the page title. A distinct group title stays visible. Set
+`view.content.scrollMode: self` for a hosted report that fills its window.
+The window viewport handles scrolling, and report layout spans govern how
+the results stack.
 
 Filters open in the same right-side List Page drawer at every width. The
 searchable list shows the names and values of applied filters separately from
