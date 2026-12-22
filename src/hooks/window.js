@@ -413,6 +413,10 @@ export function useWindowHandlers(windowId) {
         console.debug('[window.open][owner]', JSON.stringify({ownerFound:!!activeOwnerWindow,scopedAtCreation:!!windowScopeAtCreation,scopedContext:!!ownerWindow?.windowScopeId,picker:!!options.pickerDialogId,canonicalRef:!!options.resourceRef?.uri}));
         // A late callback from a disposed scoped owner cannot recreate leaked windows.
         if ((windowScopeAtCreation || ownerWindow?.windowScopeId) && !activeOwnerWindow) return undefined;
+        // An association picker can outlive a hosted tab switch. Close only
+        // the same presentation, after the destination has been registered.
+        const origin = props.closeDialogOnOpen ? getDialogSignal(getDialogId(props.closeDialogOnOpen)) : null;
+        const presentation = origin?.peek();
         const winObj = addWindow(
             windowTitle,
             options.parentKey !== undefined ? options.parentKey : windowId,
@@ -453,6 +457,10 @@ export function useWindowHandlers(windowId) {
         );
 
         console.debug('[window.open][created]', JSON.stringify({created:!!winObj,active:activeWindows.peek().some(entry=>entry.windowId===winObj?.windowId),modal:!!winObj?.isModal,picker:!!winObj?.pickerDialogId}));
+        if (presentation?.open && origin.peek() === presentation && winObj?.windowId &&
+            activeWindows.peek().some(entry => entry.windowId === winObj.windowId)) {
+            closeDialog({dialogId: props.closeDialogOnOpen});
+        }
         const entryBase = {
             resolve: null,
             options,
@@ -571,6 +579,7 @@ export function useWindowHandlers(windowId) {
             }
         }
         return openWindow({
+            closeDialogOnOpen: target.closeDialogOnOpen,
             execution: {
                 args: [
                     target.windowKey,

@@ -425,6 +425,34 @@ console.log('openWindow ✓ carries same-namespace current delivered owner witho
 }
 console.log('openDialog ✓ excludes runtime context while preserving inputs and stale-operation checks');
 
+{
+  const previous=activeWindows.peek(), id='linked-picker-owner';
+  const context={identity:{windowId:id,dataSourceRef:'records'}, Context(){return this;}};
+  const target={kind:'window',windowKey:'record',inTab:true,parameters:{id:17}};
+  const picker=getDialogSignal(id+'Dialogpicker');
+  const other=getDialogSignal(id+'Dialogother');
+  try {
+    activeWindows.value=[{windowId:id,windowKey:'directory',windowScopeId:'picker-scope',parameters:{}}];
+    setWindowContext(id,context);
+    const handlers=useWindowHandlers(id);
+    picker.value={open:true};
+    other.value={open:true};
+    handlers.openTarget({target,context});
+    assert.equal(picker.peek().open,true);
+    handlers.openTarget({target:{...target,closeDialogOnOpen:'picker'},context});
+    assert.equal(picker.peek().open,false);
+    assert.equal(other.peek().open,true);
+    picker.value={open:true};
+    activeWindows.value=[];
+    handlers.openTarget({target:{...target,closeDialogOnOpen:'picker'},context});
+    assert.equal(picker.peek().open,true);
+    assert.equal(activeWindows.peek().length,0);
+  } finally {
+    clearWindowContext(id);
+    activeWindows.value=previous;
+  }
+}
+
 // Independent inline fixture: one list supplies both the legacy scalar picker
 // and a selection-only control that stages rows until its parent is saved.
 {

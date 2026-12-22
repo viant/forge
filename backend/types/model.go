@@ -1478,6 +1478,7 @@ type TableLink struct {
 	Target              string                 `json:"target,omitempty" yaml:"target,omitempty"`
 	Rel                 string                 `json:"rel,omitempty" yaml:"rel,omitempty"`
 	DialogId            string                 `json:"dialogId,omitempty" yaml:"dialogId,omitempty"`
+	CloseDialogOnOpen   string                 `json:"closeDialogOnOpen,omitempty" yaml:"closeDialogOnOpen,omitempty"`
 	WindowKey           string                 `json:"windowKey,omitempty" yaml:"windowKey,omitempty"`
 	Revision            string                 `json:"revision,omitempty" yaml:"revision,omitempty"`
 	IdentityParameters  []string               `json:"identityParameters,omitempty" yaml:"identityParameters,omitempty"`

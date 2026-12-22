@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 
 import { resolveLinkTarget } from './linkTarget.js';
 
+assert.equal(resolveLinkTarget({linkConfig:{kind:'window',windowKey:'item',closeDialogOnOpen:'items'},value:'View'}).closeDialogOnOpen,'items');
+assert.equal(resolveLinkTarget({linkConfig:{kind:'window',windowKey:'item'},value:'View'}).closeDialogOnOpen,undefined);
+
 assert.equal(resolveLinkTarget({linkConfig:{kind:'window',windowKey:'campaign',revision:'7'},value:'Campaign'}).revision,'7');
 
 assert.deepEqual(resolveLinkTarget({

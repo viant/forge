@@ -8,6 +8,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func TestTableLinkSourceDialog(t *testing.T) {
+	var column Column
+	if err := yaml.Unmarshal([]byte("id: item\ntype: link\nlink:\n  kind: window\n  windowKey: item\n  closeDialogOnOpen: chooser\n"), &column); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(column.Link)
+	if err != nil || !strings.Contains(string(raw), `"closeDialogOnOpen":"chooser"`) {
+		t.Fatalf("originating dialog was lost: %s %v", raw, err)
+	}
+}
+
 func TestTableLinkRetainsDialogID(t *testing.T) {
 	var actual Column
 	if err := yaml.Unmarshal([]byte("id: name\ntype: link\nlink:\n  kind: dialog\n  dialogId: campaignDetail\n"), &actual); err != nil {
