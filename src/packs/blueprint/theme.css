@@ -903,8 +903,25 @@ textarea.bp6-input.forge-textarea[data-forge-part="input"][readonly]:not(:disabl
     display: none;
 }
 
-.forge-text-search > .bp6-input-action {
+.forge-text-search > .bp6-input-action,
+.forge-text-lookup--shared > .bp6-input-action {
     top: 50%;
     transform: translateY(-50%);
     padding-inline-end: var(--forge-spacing-1, 4px);
+}
+
+/* The shared field inset reserves room for the leading icon. Center the
+   interactive action in that slot without using the decorative icon's padding. */
+:is(.agently-application, .agently-workspace)
+    .forge-text-lookup--shared.bp6-input-group > .bp6-input-left-container:has(> .forge-button[data-forge-variant]) {
+    inset-block: 0;
+    inline-size: var(--forge-control-height, 40px);
+    padding-inline: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.forge-text-lookup--shared > .bp6-input-left-container > .forge-button:not(:disabled) {
+    pointer-events: auto;
 }

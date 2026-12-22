@@ -70,6 +70,18 @@ assert.match(lookupHTML, /forge-text-lookup/);
 assert.match(lookupHTML, /workspace-lookup/);
 assert.ok(!lookupHTML.includes('background-color:'), 'Lookup defaults must remain CSS overrideable');
 assert.match(lookupHTML, /aria-label="Open lookup"/);
+const {ForgeThemeProvider: LookupThemeProvider} = await import('../../components/ThemeBoundary.jsx');
+const sharedLookupHtml = renderToStaticMarkup(
+    <LookupThemeProvider themeId="example-brand" componentSystem="shared">
+        <Input value="" item={{lookup: {dataSource: 'sample'}, requiredState: 'missing'}}
+            adapter={{set() {}}} aria-required="true" aria-invalid="false" data-forge-part="input"
+            className="workspace-lookup forge-required-missing" />
+    </LookupThemeProvider>,
+);
+assert.match(sharedLookupHtml, /workspace-lookup forge-text-lookup--shared/);
+assert.doesNotMatch(sharedLookupHtml, /forge-required-missing/);
+assert.match(sharedLookupHtml, /class="bp6-input-left-container"[^>]*><button[^>]*aria-label="Open lookup"[^>]*data-forge-variant="ghost"/);
+assert.match(sharedLookupHtml, /<input[^>]*aria-required="true"[^>]*aria-invalid="false"/);
 console.log('lookup class and accessible action contract passed');
 
 const themeCSS = fs.readFileSync(new URL('./theme.css', import.meta.url), 'utf8');
