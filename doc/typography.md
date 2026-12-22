@@ -2119,6 +2119,9 @@ definition and retain its revision/hash receipt.
 
 ### Left-navigation flyout limits and foreground
 
+Category flyouts open directly on their options. The tile shows the category
+name, and the menu keeps its accessible name without a repeated visible heading.
+
 In DS2 only, direct destinations and menu categories share the navigation
 semantic default foreground for both Lucide icon and label. Hover, current
 destination, open, disabled and inset keyboard focus retain their independent
