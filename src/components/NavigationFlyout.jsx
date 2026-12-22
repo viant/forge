@@ -71,7 +71,7 @@ export default function NavigationFlyout({title, icon, iconSvg, current = false,
     onOpened={() => {if (focusOnOpen.current && document.activeElement === trigger.current) focusItem(focusOnOpen.current); focusOnOpen.current = null;}}
     content={<div ref={content} id={id} className="forge-navigation-flyout-body" style={{minWidth:'100%'}} role={popupKind === 'dialog' ? 'dialog' : undefined}
       aria-label={popupKind === 'dialog' ? title : undefined} onBlur={leave} onKeyDown={keydown}>
-      <Typography as="div" typeRole="label" className="forge-navigation-flyout-heading">{title}</Typography>
+      {popupKind !== 'menu' && <Typography as="div" typeRole="label" className="forge-navigation-flyout-heading">{title}</Typography>}
       {typeof children === 'function' ? children(close) : children}
     </div>}
     renderTarget={({isOpen, ref, ...targetProps}) => <Button {...targetProps} variant="ghost"
