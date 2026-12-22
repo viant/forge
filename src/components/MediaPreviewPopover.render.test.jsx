@@ -15,6 +15,36 @@ it('renders escaped card content, safe optional links, dismissal and identity re
   await act(async()=>root.render(<MediaPreview value={{kind:'imageCard',title:'Text only',href:'javascript:alert(1)'}}/>));expect(host.textContent).toContain('Text only');expect(host.querySelector('img')).toBeNull();expect(host.querySelector('a')).toBeNull();
  }finally{await act(async()=>root.unmount());host.remove();}
 });
+it('keeps preview tabs and dismissal out of the parent row selection', async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ let selections=0;
+ const source={kind:'vast',mediaType:'video',identity:'fixture',xml:'<VAST/>'};
+ try{
+  await act(async()=>root.render(<div onClick={()=>selections++}><MediaPreviewPopover value={source}/></div>));
+  await act(async()=>host.querySelector('button').click());
+  await act(settle);
+  const dialog=document.querySelector('[role=dialog]');
+  await act(async()=>dialog.querySelector('[data-section-id="source"]').click());
+  expect(dialog.querySelector('pre').textContent).toBe(source.xml);
+  await act(async()=>dialog.querySelector('header button').click());
+  expect(selections).toBe(0);
+ }finally{await act(async()=>root.unmount());host.remove();}
+});
+it('opens once on a native keyboard click and closes on Escape',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ try{
+  await act(async()=>root.render(<MediaPreviewPopover value={value}/>));
+  const button=host.querySelector('button');
+  for(const key of ['Enter',' ']){
+   // jsdom does not synthesize a native click for a keyboard event.
+   await act(async()=>button.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true})));
+   await act(async()=>button.click());
+   expect(button.getAttribute('aria-expanded')).toBe('true');
+   await act(async()=>button.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+   expect(button.getAttribute('aria-expanded')).toBe('false');
+  }
+ }finally{await act(async()=>root.unmount());host.remove();}
+});
 it('uses the same card popover in desktop and responsive rows, retaining non-card link navigation',async()=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const col={id:'content',type:'mediaPreview',name:'Content',preview:{ariaLabel:'Card preview'},link:{kind:'window',windowKey:'record',text:'Preview',parameters:{RecordId:{source:'row',selector:'id',wrap:'array'}}}};let opened;const context={handlers:{dataSource:{isSelected:()=>false},window:{openTarget:x=>{opened=x.target;}}}};
  try{
@@ -23,6 +53,11 @@ it('uses the same card popover in desktop and responsive rows, retaining non-car
   const frame={kind:'frame',url:'https://example.test/document',identity:'frame'};
   await act(async()=>root.render(<table><tbody><tr><TableCell context={context} cell={{value:frame,displayedText:'Preview'}} cellSelection={{row:{id:2},col}}/></tr></tbody></table>));expect(host.querySelector('.forge-media-preview-trigger')).not.toBeNull();
   await act(async()=>root.render(<ResponsiveCardRows rows={[{id:2,content:frame}]} columns={[col]} context={context}/>));expect(host.querySelector('.forge-media-preview-trigger')).not.toBeNull();
+  const manifest={kind:'vast',mediaType:'video',xml:'<VAST/>',identity:'media'};
+  await act(async()=>root.render(<table><tbody><tr><TableCell context={context} cell={{value:manifest,displayedText:'Preview'}} cellSelection={{row:{id:3},col}}/></tr></tbody></table>));
+  expect(host.querySelector('.forge-media-preview-trigger')).not.toBeNull();
+  await act(async()=>root.render(<ResponsiveCardRows rows={[{id:3,content:manifest}]} columns={[col]} context={context}/>));
+  expect(host.querySelector('.forge-media-preview-trigger')).not.toBeNull();
   await act(async()=>root.render(<table><tbody><tr><TableCell context={context} cell={{value:'http://example.test/banner.png',displayedText:'Preview'}} cellSelection={{row:{id:4},col}}/></tr></tbody></table>));await act(async()=>host.querySelector('button').click());expect(opened.windowKey).toBe('record');expect(opened.parameters.RecordId).toEqual([4]);
  }finally{await act(async()=>root.unmount());host.remove();}
 });

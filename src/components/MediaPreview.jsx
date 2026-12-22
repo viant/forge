@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {normalizeMediaPreview} from './mediaPreview.js';
 import FramePreview from './FramePreview.jsx';
+import VastPreview from './VastPreview.jsx';
 import './mediaPreview.css';
 
 export default function MediaPreview({value, style, className = '', onClose}) {
@@ -9,6 +10,8 @@ export default function MediaPreview({value, style, className = '', onClose}) {
     useEffect(() => setFailed(false), [preview.kind, preview.url, preview.identity]);
 
     if (preview.kind === 'frame') return <FramePreview key={JSON.stringify(preview)}
+        preview={preview} className={className} onClose={onClose}/>;
+    if (preview.kind === 'vast') return <VastPreview key={preview.identity}
         preview={preview} className={className} onClose={onClose}/>;
 
     if (preview.kind === 'imagecard') {

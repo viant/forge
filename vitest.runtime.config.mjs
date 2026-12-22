@@ -119,6 +119,7 @@ export default defineConfig({
       'src/components/WindowContent.adoption.render.test.jsx',
       'src/components/ThemeBoundary.portal.test.jsx',
       'src/components/MediaPreviewPopover.render.test.jsx',
+      'src/components/VastPreview.render.test.jsx',
       'src/runtime/optionsFetch.render.test.jsx',
       'src/components/table/Basic.timeZoneBinding.render.test.jsx',
       'src/components/table/FilterDialog.visibility.test.jsx',

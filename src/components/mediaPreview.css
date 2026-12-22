@@ -14,6 +14,27 @@
 .forge-media-preview__media { max-width: 100%; max-height: var(--forge-media-preview-max-height, 360px); }
 .forge-media-preview__image { object-fit: contain; }
 
+.forge-vast-preview {
+    box-sizing: border-box;
+    width: min(36rem, calc(100vw - var(--forge-preview-viewport-gap, 16px)));
+    max-height: 85dvh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    padding: var(--forge-media-preview-padding, 12px);
+    color: var(--forge-control-text, inherit);
+    background: var(--forge-control-bg, Canvas);
+}
+.forge-vast-preview header { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+.forge-vast-preview dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(9rem,1fr)); gap:.75rem; }
+.forge-vast-preview dt { font-weight:600; }
+.forge-vast-preview dd { margin:0; }
+.forge-vast-preview [role="tabpanel"] { padding-block:1rem; }
+.forge-vast-preview pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.forge-vast-preview :is(video,audio,iframe,img) { display:block; max-width:100%; margin-inline:auto; }
+.forge-vast-preview iframe { border:0; }
+.forge-vast-preview img { height:auto; }
+.forge-vast-preview [role="alert"] { color:var(--forge-error-color, inherit); }
+
 .forge-media-preview-card {
     box-sizing: border-box;
     padding: var(--forge-preview-card-padding, 20px);

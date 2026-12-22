@@ -2,7 +2,7 @@ import UnifiedIcon from '../../Icon.jsx';
 import NativeControlTarget from '../../../runtime/NativeControlTarget.jsx';
 import {renderTableBooleanCell, renderTableCellContent, renderTableStatusBadge} from '../tableCellContent.jsx';
 import MediaPreviewPopover from "../../MediaPreviewPopover.jsx";
-import {normalizeMediaPreview} from "../../mediaPreview.js";
+import {hasMediaPreviewPopover} from "../../mediaPreview.js";
 import {useSignals} from '@preact/signals-react/runtime';
 import {tableCellPolicy} from './tableCellPolicy.js';
 import EditableTextCell from "./EditableTextCell.jsx";
@@ -147,7 +147,7 @@ const TableCell = ({
     let statusLink;
     const statusColumn = isTableStatusColumn(col);
     const useStatusBadge = statusColumn && (type == null || type === '' || type === 'text' || type === 'status' || type === 'link');
-    if(type === "mediaPreview" && !["imagecard","frame"].includes(normalizeMediaPreview(value).kind)) type="link";
+    if(type === "mediaPreview" && !hasMediaPreviewPopover(value)) type="link";
     switch (type) {
         case "mediaPreview":
             cellContent=<MediaPreviewPopover value={value} {...col.preview}/>;

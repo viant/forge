@@ -19,6 +19,15 @@ const frameUrl = value => {
 };
 const frameDimension = value => Number.isFinite(Number(value)) && Number(value) > 0
     ? Math.min(10000, Math.round(Number(value))) : 400;
+
+export const playbackURL = value => {
+    const url = frameUrl(safeUrl(value));
+    return globalThis.location?.protocol === 'https:' ? url.replace(/^http:/i, 'https:') : url;
+};
+
+export const hasMediaPreviewPopover = value =>
+    ['frame', 'imagecard', 'vast'].includes(normalizeMediaPreview(value).kind);
+
 function embeddedImage(image) {
     if (!image || typeof image !== 'object') return '';
     const {mimeType, payload} = image;
@@ -40,6 +49,15 @@ function embeddedImage(image) {
 export const normalizeMediaPreview = (value = {}, {trustedBlob = false} = {}) => {
     const candidate = value && typeof value === 'object' ? value : {url: value};
     const kind = String(candidate.kind || '').trim().toLowerCase();
+    if (kind === 'vast' && (candidate.mediaType === 'video' || candidate.mediaType === 'audio')) {
+        const xml = typeof candidate.xml === 'string' ? candidate.xml.trim() : '';
+        const url = xml ? '' : playbackURL(candidate.url);
+        if (!xml && !url) return {kind:'unsupported',message:'No preview source is available.'};
+        const details = Array.isArray(candidate.details) ? candidate.details.filter(entry =>
+            typeof entry?.label === 'string' && ['string','number'].includes(typeof entry.value)) : [];
+        return {kind, xml, url, details, identity:String(candidate.identity || ''), title:String(candidate.title || 'Media preview'),
+            mediaType:candidate.mediaType};
+    }
     if (kind === 'frame') {
         const sources = (Array.isArray(candidate.sources) ? candidate.sources : [])
             .map(source => ({label:String(source?.label || ''),url:frameUrl(source?.url)}))

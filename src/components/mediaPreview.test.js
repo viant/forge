@@ -6,6 +6,9 @@ assert.deepEqual(normalizeMediaPreview({kind: 'image', url: 'https://example.com
 });
 assert.equal(normalizeMediaPreview({kind: 'video', url: 'http://insecure.example/a.mp4'}).kind, 'video');
 assert.equal(normalizeMediaPreview({kind: 'vast', url: 'https://example.com/vast.xml'}).kind, 'unsupported');
+assert.equal(normalizeMediaPreview({kind:'vast',mediaType:'video',url:'https://example.test/media.xml'}).kind,'vast');
+assert.equal(normalizeMediaPreview({kind:'vast',mediaType:'video',url:'https://user:password@example.test/media.xml'}).kind,'unsupported');
+assert.equal(normalizeMediaPreview({kind:'vast',mediaType:'audio',url:'javascript:ignored'}).kind,'unsupported');
 assert.equal(normalizeMediaPreview(null).message, 'No preview asset is available.');
 
 assert.equal(normalizeMediaPreview({kind:'image',url:'javascript:alert(1)'}).kind,'unsupported');
