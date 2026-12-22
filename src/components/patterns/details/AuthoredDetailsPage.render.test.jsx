@@ -6,6 +6,7 @@ import {signal} from '@preact/signals-react';
 import Container from '../../Container.jsx';
 import '../../WindowContent.jsx';
 import {DetailsGlanceCard} from './DetailsMetricCards.jsx';
+import {indexGlanceChartRows} from './AuthoredDetailsPage.jsx';
 import {registerContainerRenderer} from '../../../runtime/containerRendererRegistry.js';
 import {ForgeThemeProvider} from '../../ThemeBoundary.jsx';
 import '../../../packs/blueprint/index.jsx';
@@ -93,6 +94,50 @@ it('shows the native empty state when At a glance has no configured metrics', ()
     const html = renderToStaticMarkup(<DetailsGlanceCard metricOptions={[]} getRows={getRows}/>);
     expect(html).toContain('No metrics available');
     expect(getRows).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('only exposes a bound chart metric picker when its parent is visible (%s)', allowed => {
+    rendered.length = 0;
+    const metadata = {dataSource: {record: {}, trend: {}}};
+    const signals = {collection: signal([{first: 1, second: 2, third: 3}]),
+        windowForm: signal({allowed}), message: signal([]), control: signal({loaded: true})};
+    const context = {identity: {windowId: 'glance-record', dataSourceRef: 'record'}, metadata, signals, handlers: {}};
+    const trend = {...context, identity: {...context.identity, dataSourceRef: 'trend'}};
+    context.Context = trend.Context = ref => ref === 'trend' ? trend : context;
+    const chart = {id: 'chart', kind: 'fixture.detailsContent', role: 'details-glance-chart',
+        title: 'Trend', chart: {series: {values: [
+            {value: 'first', label: 'First', format: 'number'},
+            {value: 'second', label: 'Second', format: 'number'},
+            {value: 'third', label: 'Third', format: 'number'},
+        ]}}};
+    const root = {id: 'glance', kind: 'details.glance', title: 'At a glance', containers: [
+        {id: 'bound', dataSourceRef: 'trend', containers: [chart],
+            visibleWhen: {source: 'windowForm', field: 'allowed', equals: true}},
+    ]};
+    const html = renderToStaticMarkup(<ForgeThemeProvider themeId="contrast-brand" mode="dark" componentSystem="shared">
+        <Container container={root} context={context}/>
+    </ForgeThemeProvider>);
+    expect(html.includes('Customize chart metrics')).toBe(allowed);
+    const result = rendered.find(({container}) => container.id === 'chart');
+    if (allowed) {
+        expect(result?.context).toBe(trend);
+        expect(result?.container.chart.series.values.map(({value, axis}) => [value, axis]))
+            .toEqual([['first', 'left'], ['second', 'right']]);
+    } else {
+        expect(result).toBeUndefined();
+    }
+});
+
+it('indexes three authored series with nested or numeric-string points without changing source rows', () => {
+    const rows = [{period: 'Monday', total: '0', nested: {score: '4'}, ratio: 2},
+        {period: 'Tuesday', total: '10', nested: {score: '6'}, ratio: 0},
+        {period: 'Wednesday', total: '15', nested: {score: ''}, ratio: 3}];
+    const result = indexGlanceChartRows(rows, [{value: 'total'}, {value: 'nested.score'}, {value: 'ratio'}]);
+    expect(result.map(row => [row.total, row['nested.score'], row.ratio])).toEqual([
+        [0, 100, 100], [100, 150, 0], [150, null, 150],
+    ]);
+    expect(result[0]).toMatchObject({period: 'Monday', nested: {score: '4'}});
+    expect(rows[1].total).toBe('10');
 });
 
 it.each(['light', 'dark'])('shows the authored empty metric guidance without blank metric rows (%s)', mode => {
