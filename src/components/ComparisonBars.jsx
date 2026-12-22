@@ -1,11 +1,35 @@
-import React from 'react';
+import React, {useLayoutEffect, useRef, useState} from 'react';
+import ScrollArea from './ScrollArea.jsx';
 import {comparisonBarLayout, sharedChartDomain} from './chartAppearance.js';
 import {readChartDataValue} from './chartData.js';
 import {resolveCategoryColor} from './chartTheme.js';
 
-export default function ComparisonBars({rows, series, categoryKey, colors, categoryFormatter, formatter, colorForValue, onSelect,onInspect}) {
+export default function ComparisonBars({rows, series, categoryKey, colors, categoryFormatter, formatter, colorForValue, onSelect, onInspect, viewportRows, label}) {
+    const listRef = useRef(null);
+    const [viewportHeight, setViewportHeight] = useState(undefined);
+    const scrollable = Number.isSafeInteger(viewportRows) && viewportRows > 0 && rows.length > viewportRows;
     const domain = sharedChartDomain(rows, [series]);
-    return <ul className="forge-chart-comparisons">
+
+    useLayoutEffect(() => {
+        if (!scrollable) return;
+        const list = listRef.current;
+        const visibleRows = Array.from(list.children).slice(0, viewportRows);
+        const first = visibleRows[0];
+        const last = visibleRows.at(-1);
+        const measure = () => {
+            const height = Math.ceil(last.getBoundingClientRect().bottom - first.getBoundingClientRect().top);
+            if (height > 0) setViewportHeight(height);
+        };
+
+        measure();
+        if (typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(list);
+        visibleRows.forEach(row => observer.observe(row));
+        return () => observer.disconnect();
+    }, [rows, scrollable, viewportRows]);
+
+    const comparisons = <ul ref={listRef} className="forge-chart-comparisons">
         {rows.map((row, index) => {
             const category = readChartDataValue(row, categoryKey);
             const identity = String(category ?? '');
@@ -24,4 +48,14 @@ export default function ComparisonBars({rows, series, categoryKey, colors, categ
             </li>;
         })}
     </ul>;
+
+    if (!scrollable) return comparisons;
+    return (
+        <div className="forge-chart-comparison-window">
+            <ScrollArea className="forge-chart-comparison-viewport" role="region" tabIndex={0}
+                aria-label={`${label || 'Chart rows'}, ${rows.length} rows`} style={{blockSize: viewportHeight}}>
+                {comparisons}
+            </ScrollArea>
+        </div>
+    );
 }

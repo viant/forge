@@ -157,6 +157,19 @@
 .forge-chart-document [data-forge-chart-point] { cursor:pointer; }
 .forge-chart-document [data-forge-chart-point]:focus-visible { outline:var(--forge-focus-width,2px) solid var(--forge-focus-color,currentColor); outline-offset:var(--forge-focus-offset,2px); }
 .forge-chart-comparisons { display:grid; gap:var(--forge-chart-comparison-gap,18px); list-style:none; margin:var(--forge-chart-comparison-margin,20px 0 4px); padding:0; min-width:0; container:forge-comparisons / inline-size; }
+.forge-chart-comparison-window {
+    margin: var(--forge-chart-comparison-margin, 20px 0 4px);
+    min-inline-size: 0;
+}
+.forge-chart-comparison-viewport {
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+.forge-chart-comparison-viewport > .forge-chart-comparisons { margin: 0; }
+.forge-chart-comparison-viewport:focus-visible {
+    outline: var(--forge-focus-width, 2px) solid var(--forge-focus-color, currentColor);
+    outline-offset: calc(-1 * var(--forge-focus-width, 2px));
+}
 .forge-chart-comparisons li > :is(div,button) {
     display:grid;
     grid-template-columns:minmax(7rem,28%) minmax(0,1fr) clamp(3.5rem,16%,6.5rem);

@@ -674,6 +674,13 @@ and inline typography/stroke/bar appearance overrides fail explicitly.
 | layout | `small-multiples` gives each line or area series a common value extent. `summary-trend` shows the first and last observed category on a line or area chart and hides its value axes. |
 | stacked | Optional boolean for vertical or horizontal bar series; direct series may retain existing stackId selections |
 | rowLimit | Existing authored block limit. Positive values retain rank limits; document zero means all already-returned rows. Legacy horizontal/funnel defaults remain ten |
+| chartBlock.runtime.comparisonViewportRows | Optional positive integer for a document horizontal bar chart with one series. Sets the number of initially visible comparison rows. |
+
+A chart with more rows than `comparisonViewportRows` uses the shared `ScrollArea`
+inside the card. The title stays with the card. The named region supports native
+wheel, touch and keyboard scrolling and measures the visible rows again when
+labels wrap or the card resizes. Short lists retain their natural height. The
+setting preserves every returned row and has no effect on export or data limits.
 
 Use `chart.layout: summary-trend` for a compact time series alongside other
 record metrics. Keep the existing date format and value-mode bindings on

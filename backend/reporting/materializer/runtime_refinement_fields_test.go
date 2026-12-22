@@ -2,9 +2,11 @@ package materializer
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"github.com/viant/forge/backend/reporting/registry"
 	reportspec "github.com/viant/forge/backend/reporting/spec"
 	identity "github.com/viant/forge/backend/resource"
@@ -157,4 +159,61 @@ func TestRuntimeRefinementFieldsNativeAuthoredOptOutAndInjection(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNativeComparisonViewportRetainsAllReportRows(t *testing.T) {
+	encode := func(value any) json.RawMessage {
+		data, err := json.Marshal(value)
+		require.NoError(t, err)
+		return data
+	}
+	envelope := refinementFieldsEnvelope(t)
+	var document struct {
+		Version int              `json:"version"`
+		Kind    string           `json:"kind"`
+		Title   string           `json:"title"`
+		Blocks  []map[string]any `json:"blocks"`
+	}
+	require.NoError(t, json.Unmarshal(envelope.ReportDocument, &document))
+	regional := document.Blocks[0]
+	require.Equal(t, "regionalChart", regional["id"])
+	chartSpec := regional["chartSpec"].(map[string]any)
+	chartSpec["type"] = "horizontal_bar"
+	chartSpec["appearance"] = "document"
+	regional["runtime"] = map[string]any{"comparisonViewportRows": 10}
+	envelope.ReportDocument = encode(document)
+	for index := range envelope.Dependencies {
+		if envelope.Dependencies[index].Kind == "report" {
+			envelope.Dependencies[index].ContentFingerprint = identity.ContentFingerprint(envelope.ReportDocument)
+		}
+	}
+	lowered, err := Lower(t.Context(), encode(envelope))
+	require.NoError(t, err)
+	specification, err := reportspec.DecodeJSON(lowered)
+	require.NoError(t, err)
+	for _, block := range specification.Blocks {
+		if block.ID == "regionalChart" {
+			require.Equal(t, float64(10), block.Runtime["comparisonViewportRows"])
+		} else {
+			require.NotContains(t, block.Runtime, "comparisonViewportRows")
+		}
+	}
+
+	rows := make([]map[string]any, 12)
+	for index := range rows {
+		rows[index] = map[string]any{"region": fmt.Sprintf("Region %02d", index+1), "category": "Sample", "count": 20 - index}
+	}
+	payloads := make(map[string]json.RawMessage, len(specification.Datasets))
+	for _, dataset := range specification.Datasets {
+		resultRows := rows[:1]
+		if dataset.ID == "regional" {
+			resultRows = rows
+		}
+		payloads[dataset.ID] = encode(map[string]any{"rows": resultRows})
+	}
+	artifacts, err := Materialize(t.Context(), lowered, payloads)
+	require.NoError(t, err)
+	require.Contains(t, string(artifacts.ReportFill), `"comparisonViewportRows":10`)
+	require.Contains(t, string(artifacts.ReportFill), "Region 12")
+	require.Contains(t, string(artifacts.ReportPrint), "Region 12")
 }
