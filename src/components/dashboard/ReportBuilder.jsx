@@ -16,6 +16,7 @@ import {updateReportDateRangeValue} from '../../reporting/reportDateRangeValue.j
 import {DateRangePresetInput} from '../../packs/blueprint/index.jsx';
 import SharedButton from '../Button.jsx';
 import ListPagePattern from '../patterns/ListPagePattern.jsx';
+import {WorkspacePresentationProvider, useWorkspacePresentation} from '../../core/context/WorkspacePresentation.jsx';
 import '../table/basic/Toolbar.css';
 import {ReportFilterChoice} from './ReportFilterBar.jsx';
 import { normalizeReportFilterRefreshMode, reportFilterValuesChanged } from "./reportBuilderFilterRefresh.js";
@@ -2059,6 +2060,7 @@ function ReportBuilderFrozenAdapter({container: sourceContainer, context}) {
 }
 
 function ReportBuilderReady({ container: sourceContainer, context, embedded = null, frozenRestore = null, restoreChecked = false, restoreBlocked = false, onDiscardFrozen = null }) {
+    const workspacePresentation = useWorkspacePresentation();
     const embeddedMode = !!embedded;
     const supportedEmbeddedBlockKinds = new Set(["markdownBlock", "chartBlock", "tableBlock", "kpiBlock", "collectionBlock", "sectionBlock", "compositeBlock", "tabGroupBlock", "stepperBlock", "infoPanelBlock", "calloutBlock", "kanbanBlock", "timelineBlock", "badgesBlock", "geoMapBlock", "filterBarBlock", "refinementBarBlock"]);
     const canAuthorBlockKind = React.useCallback((kind) => {
@@ -20969,7 +20971,11 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             ) ? ["primary"] : []}
                         />
                     );
-                    return runtimeContent;
+                    return listPageReport ? (
+                        <WorkspacePresentationProvider value={{ ...workspacePresentation, label: hostedReportTitle() }}>
+                            {runtimeContent}
+                        </WorkspacePresentationProvider>
+                    ) : runtimeContent;
                 })()}
                 {previewStateForDisplay.canRenderRuntime && !reportWorkspaceMode && desktopResultHeaderState.quickActions.enabled ? (
                     <div className="forge-report-builder__result-header-actions" style={{ marginBottom: 12 }}>

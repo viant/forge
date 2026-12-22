@@ -87,15 +87,19 @@ it('applies and clears a pinned lookup through the live report filter rail', asy
 
 
 it.each([
-    ['design-system-2', 'light'],
-    ['design-system-2', 'dark'],
-    ['sample-brand', 'light'],
-])('uses the shared list header and drawer for hosted reports (%s/%s)', async (themeId, mode) => {
+    ['design-system-2', 'light', 'Report', ''],
+    ['design-system-2', 'dark', 'Report', ''],
+    ['sample-brand', 'light', 'Report', ''],
+    ['sample-brand', 'light', 'Delivery sections', 'Delivery sections'],
+])('uses the shared list header and drawer for hosted reports (%s/%s, tab group %s)', async (themeId, mode, groupTitle, visibleGroupTitle) => {
     const { default: ReportBuilder } = await import('./ReportBuilder.jsx');
     const { ForgeThemeBoundary, ForgeThemeProvider } = await import('../ThemeBoundary.jsx');
     const { getScopeParamValue } = await import('../../reporting/scopeStateModel.js');
     const { createSectionFilterBuilderFixture } = await import('../../demos/theme/reportSectionFiltersFixture.js');
     const { container, context } = createSectionFilterBuilderFixture();
+    const report = context.signals.windowForm.value.sectionFilters;
+    report.reportDocumentBlocks = report.reportDocumentBlocks.map(block =>
+        block.kind === 'tabGroupBlock' ? { ...block, title: groupTitle } : block);
     container.parameters = { executeOnOpen: true };
     container.table = { presentation: 'list-page' };
     container.reportBuilder.staticFilters = [
@@ -138,7 +142,9 @@ it.each([
     expect(header.querySelector('h1').textContent).toBe('Report');
     const period = header.querySelector('.forge-list-page__period button');
     expect(period.textContent).toContain('Observation period');
-    expect(host.querySelector('.forge-report-list-content [role="tablist"]')).toBeTruthy();
+    const reportContent = host.querySelector('.forge-report-list-content [data-forge-report-active-section]');
+    expect(reportContent.querySelector('[role="tablist"]')).toBeTruthy();
+    expect(reportContent.querySelector('.forge-report-runtime-section-label')?.textContent ?? '').toBe(visibleGroupTitle);
 
     await act(async () => period.click());
     const yesterday = [...document.querySelectorAll('[role="option"]')].find(option => option.textContent === 'Yesterday');
