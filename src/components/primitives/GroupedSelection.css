@@ -21,3 +21,75 @@
 .forge-grouped-selection select {font:inherit; color:inherit; background:var(--forge-surface,white); border:1px solid var(--forge-border-color,#d8dee6); border-radius:3px; min-height:28px; max-width:100%;}
 .forge-grouped-selection__empty {margin:0; padding:16px;}
 .forge-grouped-selection__sr-only {position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0;}
+
+.forge-grouped-selection--compact .forge-grouped-selection__section-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--forge-spacing-3, 12px);
+}
+.forge-grouped-selection--compact .forge-grouped-selection__section + .forge-grouped-selection__section {
+    padding-block-start: var(--forge-spacing-3, 12px);
+    border-block-start: 1px solid var(--forge-border-color);
+}
+.forge-grouped-selection--compact .forge-grouped-selection__group {
+    border-radius: var(--forge-control-radius, 8px);
+}
+.forge-grouped-selection--compact .forge-grouped-selection__group-header {
+    padding: var(--forge-spacing-1, 4px) var(--forge-spacing-2, 8px);
+    background: var(--forge-surface-subtle);
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+}
+.forge-grouped-selection--compact .is-active > .forge-grouped-selection__group-header {
+    background: var(--forge-selected-background);
+}
+.forge-grouped-selection--compact .forge-grouped-selection__group:has(> [hidden]) > .forge-grouped-selection__group-header {
+    border-block-end: 0;
+    border-end-start-radius: inherit;
+    border-end-end-radius: inherit;
+}
+.forge-grouped-selection--compact .forge-grouped-selection__group-header > .forge-button:not(:disabled) > .forge-icon {
+    color: var(--forge-text-secondary);
+    stroke: currentColor;
+}
+.forge-grouped-selection--compact .forge-grouped-selection__item {
+    flex-wrap: nowrap;
+}
+.forge-grouped-selection--compact .forge-grouped-selection__grip {
+    flex-shrink: 0;
+    cursor: grab;
+}
+.forge-grouped-selection--compact .forge-grouped-selection__item-content {
+    flex: 1 1 0;
+    gap: 0;
+}
+.forge-grouped-selection--compact .forge-grouped-selection__item-title {
+    display: inline-flex;
+    align-items: flex-start;
+    align-self: flex-start;
+    gap: var(--forge-spacing-1, 4px);
+    min-inline-size: 0;
+}
+.forge-grouped-selection--compact .forge-grouped-selection__item-label {
+    padding-block-start: max(0px, calc((24px - 1lh) / 2));
+    min-inline-size: 0;
+}
+.forge-grouped-selection--compact .forge-record-details-trigger {
+    display: grid;
+    place-items: center start;
+    inline-size: 24px;
+    block-size: 24px;
+    padding: 0;
+}
+.forge-grouped-selection--compact .forge-record-details-trigger > svg {
+    inline-size: 12px;
+    block-size: 12px;
+}
+.forge-grouped-selection--compact .forge-grouped-selection__grip[aria-pressed="true"] {
+    background: var(--forge-selected-background);
+}
+.forge-grouped-selection__move-status {
+    margin: 0;
+    color: var(--forge-text-secondary);
+}
