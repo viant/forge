@@ -69,3 +69,71 @@ it('keeps each document chart title beside its one native view switch and retain
   expect(host.querySelector('.forge-chart-document--section [role="tablist"]')).toBeNull();
  }finally{await act(async()=>root.unmount());host.remove();globalThis.ResizeObserver=old;vi.restoreAllMocks();}
 });
+
+it.each([
+    {themeId: 'design-system-2', mode: 'light', componentSystem: 'shared'},
+    {themeId: 'design-system-2', mode: 'dark', componentSystem: 'shared'},
+    {themeId: 'comparison-partner', mode: 'dark', componentSystem: 'shared'},
+])('keeps all comparison rows in a bounded authored viewport for $themeId $mode', async theme => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({measureText: text => ({width: text.length * 6})});
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+        if (this.matches('.forge-chart-comparisons > li')) {
+            const top = Array.from(this.parentElement.children).indexOf(this) * 32;
+            return new DOMRect(0, top, 400, 24);
+        }
+        return originalRect.call(this);
+    });
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const rows = Array.from({length: 12}, (_, index) => ({item: `Sample ${index + 1}`, quantity: 60 - index}));
+
+    try {
+        for (const {count, limit} of [{count: 12, limit: 10}, {count: 10, limit: 10}, {count: 12}]) {
+            const report = compileInlineReport({
+                reportId: 'comparison-viewport-regression',
+                grammar: 'report-document-v1',
+                source: {
+                    title: 'Sample inventory',
+                    viewer: {appearance: 'document'},
+                    blocks: [{
+                        id: 'comparison', kind: 'chartBlock', title: 'Quantities by item', datasetRef: 'items',
+                        chartSpec: {appearance: 'document', type: 'horizontal_bar', xField: 'item', yFields: ['quantity']},
+                        ...(limit ? {runtime: {comparisonViewportRows: limit}} : {}),
+                    }],
+                },
+                dataSources: {items: {rows: rows.slice(0, count)}},
+            });
+            expect(report.reportSpec.blocks[0].runtime?.comparisonViewportRows).toBe(limit);
+            expect(report.reportFill.blocks[0].runtime?.comparisonViewportRows).toBe(limit);
+            expect(report.reportFill.datasets[0].rows).toEqual(rows.slice(0, count));
+            await act(async () => root.render(
+                <ForgeThemeProvider {...theme}>
+                    <ReportRuntime {...report} presentationMode="report"/>
+                </ForgeThemeProvider>,
+            ));
+
+            const list = host.querySelector('.forge-chart-comparisons');
+            expect(list.children).toHaveLength(count);
+            expect(list.lastElementChild.textContent).toContain(`Sample ${count}`);
+            const viewport = host.querySelector('.forge-chart-comparison-viewport');
+            if (count === 12 && limit === 10) {
+                expect(viewport.contains(list)).toBe(true);
+                expect(viewport.getAttribute('role')).toBe('region');
+                expect(viewport.getAttribute('aria-label')).toBe('Quantities by item, 12 rows');
+                expect(viewport.tabIndex).toBe(0);
+                expect(viewport.style.blockSize).toBe('312px');
+            } else {
+                expect(viewport).toBeNull();
+            }
+        }
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+    }
+});

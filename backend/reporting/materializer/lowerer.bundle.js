@@ -59536,7 +59536,9 @@ ${indent}${end}`;
     const filterBindings = isPlainObject8(source == null ? void 0 : source.filterBindings) ? cloneValue20(source.filterBindings) : isPlainObject8(block == null ? void 0 : block.filterBindings) ? cloneValue20(block.filterBindings) : null;
     const selectionBindings = isPlainObject8(source == null ? void 0 : source.selectionBindings) ? cloneValue20(source.selectionBindings) : isPlainObject8(block == null ? void 0 : block.selectionBindings) ? cloneValue20(block.selectionBindings) : null;
     const actions = Array.isArray(source == null ? void 0 : source.actions) ? cloneValue20(source.actions) : Array.isArray(block == null ? void 0 : block.actions) ? cloneValue20(block.actions) : [];
+    const comparisonViewportRows = source.comparisonViewportRows;
     const normalized = {
+      ...block.kind === "chartBlock" && Number.isSafeInteger(comparisonViewportRows) && comparisonViewportRows > 0 ? { comparisonViewportRows } : {},
       ...Object.hasOwn(source, "refinementFields") ? { refinementFields: normalizeReportRuntimeRefinementFields(source.refinementFields) } : {},
       ...rowVisibility ? { rowVisibility } : {},
       ...typeof (source == null ? void 0 : source.requireCompleteDataset) === "boolean" ? { requireCompleteDataset: source.requireCompleteDataset } : {},

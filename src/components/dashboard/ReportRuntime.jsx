@@ -3629,6 +3629,7 @@ export default function ReportRuntime({
               embedded={false}
               showControls={!reportPresentation}
               allowTableSwitch={resolveReportChartTableSwitch({reportSpec,reportDocument,chartSpec:block?.chartSpec || block?.content?.chartSpec,presentationMode})}
+              comparisonViewportRows={(block?.content?.runtime || block?.runtime)?.comparisonViewportRows}
               onScenarioStateChange={isScenarioType(chartModel.type) ? scenarioScopeHandler(chartModel[scenarioKey(chartModel.type)],reportSpec?.scope?.params,scopeParamIndex,runtimeHandlers) : null}
               onMetricSelectionChange={onChartMetricSelectionChange ? selection => onChartMetricSelectionChange({blockId:block.id,selection}) : null}
               onDatumSelect={chartInteractionEnabled ? ((selection) => {

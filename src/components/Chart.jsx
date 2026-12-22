@@ -593,7 +593,7 @@ function numericGridCoordinates(axis) {
     return points.filter((point, index) => Math.abs(point - points[0] - step * index) < 0.01);
 }
 
-const Chart = ({container, context, isActive = true, embedded = false, onDatumSelect = null, onLegendItemSelect = null, showControls = true, allowTableSwitch = undefined, onMetricSelectionChange = null, onScenarioStateChange = null, tooltipEntriesOverride = null, showTooltipInspector = true, onTooltipInspect = null}) => {
+const Chart = ({container, context, isActive = true, embedded = false, onDatumSelect = null, onLegendItemSelect = null, showControls = true, allowTableSwitch = undefined, onMetricSelectionChange = null, onScenarioStateChange = null, tooltipEntriesOverride = null, showTooltipInspector = true, onTooltipInspect = null, comparisonViewportRows}) => {
     const viewSwitchEnabled = typeof allowTableSwitch === "boolean" ? allowTableSwitch : (typeof container?.chart?.allowTableSwitch === "boolean" ? container.chart.allowTableSwitch : showControls !== false);
     const controlsVisible = container?.chart?.showControls !== false && showControls !== false;
     useSignals();
@@ -2031,7 +2031,19 @@ const Chart = ({container, context, isActive = true, embedded = false, onDatumSe
                             })}
                         </div>
                     ) : documentAppearance && isHorizontalBar && renderableSeriesDefinitions.length === 1 ? (
-                        <ComparisonBars onInspect={chart.tooltip?row=>inspectTooltip(readChartDataValue(row,xAxis.dataKey),renderableSeriesDefinitions[0].value):undefined} rows={normalizedChartData} series={renderableSeriesDefinitions[0]} categoryKey={xAxis.dataKey} categoryFormatter={value=>formatChartXAxisValue(value,resolvedTickFormat,resolvedTickValueMode)} colors={chart.series?.categoryColors} colorForValue={value=>resolveConditionalSeriesColor(renderableSeriesDefinitions[0],value,renderableSeriesDefinitions[0].color)} formatter={buildDataLabelFormatter((renderableSeriesDefinitions[0].format || leftAxis.format) === 'currency' ? 'currency2' : renderableSeriesDefinitions[0].format || leftAxis.format)} onSelect={interactiveDatumSelection ? row => emitSeriesDatumSelection(renderableSeriesDefinitions[0].value,row) : undefined}/>
+                        <ComparisonBars
+                            label={container.title}
+                            viewportRows={comparisonViewportRows}
+                            rows={normalizedChartData}
+                            series={renderableSeriesDefinitions[0]}
+                            categoryKey={xAxis.dataKey}
+                            categoryFormatter={value => formatChartXAxisValue(value, resolvedTickFormat, resolvedTickValueMode)}
+                            colors={chart.series?.categoryColors}
+                            colorForValue={value => resolveConditionalSeriesColor(renderableSeriesDefinitions[0], value, renderableSeriesDefinitions[0].color)}
+                            formatter={buildDataLabelFormatter((renderableSeriesDefinitions[0].format || leftAxis.format) === 'currency' ? 'currency2' : renderableSeriesDefinitions[0].format || leftAxis.format)}
+                            onInspect={chart.tooltip ? row => inspectTooltip(readChartDataValue(row, xAxis.dataKey), renderableSeriesDefinitions[0].value) : undefined}
+                            onSelect={interactiveDatumSelection ? row => emitSeriesDatumSelection(renderableSeriesDefinitions[0].value, row) : undefined}
+                        />
                     ) : chartCanRenderViewport ? (
                         <ResponsiveContainer width={chartSize.width} height={chartSize.height}>
                             {isPieChart

@@ -2196,7 +2196,9 @@ export function normalizeReportBlockRuntime(runtime = null, block = {}) {
   const actions = Array.isArray(source?.actions)
     ? cloneValue(source.actions)
     : (Array.isArray(block?.actions) ? cloneValue(block.actions) : []);
+  const comparisonViewportRows = source.comparisonViewportRows;
   const normalized = {
+    ...(block.kind === "chartBlock" && Number.isSafeInteger(comparisonViewportRows) && comparisonViewportRows > 0 ? { comparisonViewportRows } : {}),
     ...(Object.hasOwn(source,'refinementFields') ? {refinementFields:normalizeReportRuntimeRefinementFields(source.refinementFields)} : {}),
     ...(rowVisibility ? {rowVisibility} : {}),
     ...(typeof source?.requireCompleteDataset === "boolean" ? { requireCompleteDataset: source.requireCompleteDataset } : {}),
