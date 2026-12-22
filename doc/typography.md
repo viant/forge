@@ -2619,3 +2619,22 @@ cache, timer, brand condition or producer rule is added. An explicit custom
 itemListRenderer retains its rendering contract. Native browser selects and the
 SearchableDropdown type-to-search/SDK lookup compositions retain their existing
 status slots; they do not infer a loading phase from message text.
+
+## Compact choice and grouped selection
+
+Authored selection workspaces can use `className: forge-compact-selection` on choice-browser
+and grouped-selection containers. The choice viewport reserves ten standard
+rows independent of query results and scrolls its full list. Details retain
+hover, keyboard focus and Escape dismissal. The grouped editor uses an inline
+details target and one drag grip per editable item. To move without dragging, activate a grip and choose another grip or a group.
+The grip accepts Up and Down to reorder, and Alt with Up or Down to move to an adjacent expanded group.
+The named action still decides whether the proposed move is allowed.
+
+When a section has multiple groups, its text action emits `toggleSection`
+with the section identity. The authored handler owns the resulting collapse
+state. Existing group and item operations and read-only inspection retain
+their action contracts. The default appearance retains its existing controls.
+
+Use the selection-workspace layout classes around the paired browser and
+groups to keep their scroll areas independent and aligned. A narrow workspace
+stacks the panes without changing their inputs or actions.
