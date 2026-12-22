@@ -11,3 +11,17 @@
 .forge-choice-browser__path button:disabled {color:inherit; cursor:default;}
 .forge-choice-browser__secondary,.forge-choice-browser__chevron {color:var(--forge-text-muted,#59677b); flex-shrink:0;}
 .forge-choice-browser__empty {padding:20px 12px; color:var(--forge-text-muted,#59677b);}
+
+.forge-choice-browser--compact {
+    --forge-choice-row-size: var(--forge-table-row-height, 40px);
+    block-size: calc(10 * var(--forge-choice-row-size));
+}
+.forge-choice-browser--compact .forge-choice-browser__item {
+    box-sizing: border-box;
+    min-block-size: var(--forge-choice-row-size);
+    padding: var(--forge-spacing-2, 8px) var(--forge-spacing-4, 16px);
+    border-block-end: 0;
+}
+.forge-choice-browser--compact .forge-choice-browser__item + .forge-choice-browser__item {
+    border-block-start: 1px solid var(--forge-border-color);
+}
