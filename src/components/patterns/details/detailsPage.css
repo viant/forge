@@ -45,7 +45,7 @@
     grid-template-columns: max-content !important;
 }
 
-.forge-details-card-controls .forge-segmented-control {
+:is(.forge-details-card-controls, .forge-list-page__actions) .forge-segmented-control {
     --forge-segmented-gap: calc(var(--forge-spacing-1, 4px) / 2);
     --forge-segmented-padding: var(--forge-spacing-1, 4px);
     --forge-segmented-option-height: calc(var(--forge-control-height, 40px) - 2 * var(--forge-spacing-1, 4px));
@@ -55,25 +55,25 @@
     background: var(--forge-surface-subtle);
 }
 
-.forge-details-card-controls .forge-segmented-control__option {
+:is(.forge-details-card-controls, .forge-list-page__actions) .forge-segmented-control__option {
     border: var(--forge-border-width, 1px) solid transparent;
     font: var(--forge-type-label-weight, 600) var(--forge-type-body-size, 14px) / var(--forge-type-body-line-height, 20px) var(--forge-type-body-family, system-ui);
     color: var(--forge-text-secondary);
 }
 
-.forge-details-card-controls .forge-segmented-control__option[aria-pressed="true"] {
+:is(.forge-details-card-controls, .forge-list-page__actions) .forge-segmented-control__option[aria-pressed="true"] {
     background: var(--forge-surface);
     color: var(--forge-text);
     box-shadow: none;
 }
 
-.forge-details-card-controls .forge-segmented-control__option:focus-visible {
+:is(.forge-details-card-controls, .forge-list-page__actions) .forge-segmented-control__option:focus-visible {
     outline: var(--forge-focus-width, 2px) solid var(--forge-focus-color, currentColor);
     outline-offset: calc(-1 * var(--forge-focus-width, 2px));
 }
 
 @media (pointer: coarse) {
-    .forge-details-card-controls .forge-segmented-control__option {
+    :is(.forge-details-card-controls, .forge-list-page__actions) .forge-segmented-control__option {
         min-block-size: var(--forge-touch-target-min, 44px);
     }
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {reportRuntimeSectionDatasets} from './reportRuntimeSectionDatasets.js';
+import {reportRuntimeSectionDatasets, reportRuntimeSectionPlan} from './reportRuntimeSectionDatasets.js';
 
 const document={blocks:[
   {id:'tabs',kind:'tabGroupBlock',sectionIds:['overview','campaigns','evidence'],defaultSectionId:'overview'},
@@ -17,6 +17,9 @@ assert.deepEqual(reportRuntimeSectionDatasets(document,reportSpec),{sectionId:'o
 assert.deepEqual(reportRuntimeSectionDatasets(document,reportSpec,'campaigns'),{sectionId:'campaigns',datasetIds:['campaign']});
 assert.deepEqual(reportRuntimeSectionDatasets(document,reportSpec,'evidence'),{sectionId:'evidence',datasetIds:['primary']});
 assert.deepEqual(reportRuntimeSectionDatasets(document,reportSpec,'missing'),{sectionId:'overview',datasetIds:['summary','daily']});
+const shared = reportRuntimeSectionPlan(document, reportSpec, 'campaigns', ['summaryGroup']);
+assert.deepEqual(shared.selection, {sectionId:'campaigns', datasetIds:['campaign','summary']});
+assert.deepEqual([...shared.blockIds], ['campaignChart','summaryGroup','summaryKpi']);
 assert.equal(reportRuntimeSectionDatasets({blocks:[{id:'table',kind:'tableBlock',datasetRef:'primary'}]},reportSpec),null);
 assert.equal(reportRuntimeSectionDatasets({...document,blocks:document.blocks.filter(block=>block.id!=='summaryKpi')},reportSpec),null);
 assert.equal(reportRuntimeSectionDatasets(document,{datasets:[{id:'primary'}]}),null);

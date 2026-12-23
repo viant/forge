@@ -190,8 +190,9 @@ Reset all resets the filters while retaining the date range. Reports that
 require explicit refresh keep the Apply filters action.
 
 `summaryBlockIds` places admitted top-level report blocks once above the tabs
-while preserving their authored section and data bindings. Place a composite
-totals panel here by referencing the composite ID.
+while preserving their authored section and data bindings. These blocks are
+part of every section's data plan and stay visible during section reads for the
+same report scope. Place a composite totals panel here by referencing its ID.
 
 The [report section filters example](../src/demos/theme/ReportSectionFiltersPreview.jsx)
 shows the persistent layout with synthetic choices and targeting.
