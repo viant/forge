@@ -3180,6 +3180,7 @@ export default function ReportRuntime({
   hostIntent = null,
   presentationMode = "preview",
   sectionPresentation = "tabs",
+  sharedSectionBlockIds = [],
   selectedSectionId = "",
   onSectionChange = null,
   onActiveSectionChange = null,
@@ -3764,6 +3765,13 @@ export default function ReportRuntime({
     .find(id => runtimeSections.some(section => normalizeString(section?.id) === id)) || "";
   const sectionsAreTabbed = sectionPresentation !== 'stack' && (runtimeSections.length > 1
     || (runtimeTabGroup?.includeUnlistedSections === false && runtimeSections.length > 0));
+  const requestedSharedIds = new Set(Array.isArray(sharedSectionBlockIds) ? sharedSectionBlockIds : []);
+  const sharedBlocks = sectionsAreTabbed && requestedSharedIds.size > 0
+    ? [...new Map(runtimeSections.flatMap(section => section.items)
+      .filter(block => requestedSharedIds.has(block.id) && isRuntimeBlockVisible(block))
+      .map(block => [block.id, block])).values()]
+    : [];
+  const sharedBlockIds = new Set(sharedBlocks.map(block => block.id));
   const topFilterBarBlocks = reportPresentation && !suppressFilterBarBlocks
     ? resolveRuntimeSectionFilterBars(allRuntimeBlocks, resolvedActiveSectionId, {
         tabbed: sectionsAreTabbed,
@@ -3921,7 +3929,10 @@ export default function ReportRuntime({
       <HostIntentPanel hostIntent={hostIntent} runtimeHandlers={runtimeHandlers} />
       <DiagnosticsPanel diagnostics={visibleRuntimeDiagnostics} developerMode={!reportPresentation || showDeveloperDiagnostics} onRetryProviderActions={retryProviderActions} providerActionsLoading={providerActionsLoading} />
       {sectionsAreTabbed ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div className="forge-report-runtime-tabbed" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {sharedBlocks.length > 0 && <section className="forge-report-runtime-shared-metrics" aria-label="Report totals">
+            {renderLayoutBlockGrid(sharedBlocks, "runtime-shared")}
+          </section>}
           {!documentPresentation && distinctWorkspaceTitle(runtimeTabGroup?.title, workspacePresentation?.label) ? (
             <div className="forge-report-runtime-section-label" style={{ fontSize: "var(--forge-report-type-caption-size, 11px)", lineHeight: "var(--forge-report-type-caption-line-height, normal)", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--forge-report-text-muted, #486579)" }}>
               {runtimeTabGroup.title}
@@ -3958,7 +3969,7 @@ export default function ReportRuntime({
                     {section.block && (!documentPresentation || sectionHeaderAction) && hasSectionHeaderDetail(section.block, sectionHeaderAction, section.navigationLabel)
                       ? renderBlock(section.block)
                       : null}
-                    {renderLayoutBlockGrid(section.items, `runtime:${section.id}`)}
+                    {renderLayoutBlockGrid(sharedBlockIds.size ? section.items.filter(block => !sharedBlockIds.has(block.id)) : section.items, `runtime:${section.id}`)}
                   </div> : null}
                 </div>
               </WorkspacePresentationProvider>

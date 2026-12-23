@@ -155,6 +155,44 @@ Builder selections persist under `windowForm`. Requests are shaped from
 explicit metadata paths; transcript text and field-name heuristics are not
 request inputs.
 
+#### Persistent filters in a hosted report
+
+A hosted list-page report can set `filterPresentation: pinned-left` to keep its
+filters beside the report. The shared Filter card is 360 pixels wide and
+stacks above the results when the report container narrows. The date range
+stays in the page header, Actions stays in the toolbar, and section tabs stick
+while results scroll.
+
+```yaml
+reportBuilder:
+  filterPresentation: pinned-left
+  filterSidebar:
+    controls:
+      - id: audienceType
+        appearance: options
+      - id: channels
+        appearance: options
+        allLabel: All channels
+        emptyHint: Leave all channels unchecked to include every channel.
+      - id: segmentMatching
+        appearance: select
+        placeholder: Choose match mode
+    summaryBlockIds: [reportTotals]
+```
+
+Use existing filter IDs for `controls`. Plain single-value and multivalue
+options use the shared radio and checkbox controls. `select` uses the shared
+dropdown. Lookup-backed filters retain their existing picker. Include and
+exclude rules use separate chip tones and labels for assistive technology.
+Users can pause, resume, or remove saved rules. The targeting drawer commits
+on Apply, and Cancel returns focus to its trigger.
+Reset all resets the filters while retaining the date range. Reports that
+require explicit refresh keep the Apply filters action.
+
+`summaryBlockIds` places admitted top-level report blocks once above the tabs
+while preserving their authored section and data bindings. Place a composite
+totals panel here by referencing the composite ID.
+
 ### Unified predicates
 
 Use `predicates` with optional `predicateGroups` to declare filters once.

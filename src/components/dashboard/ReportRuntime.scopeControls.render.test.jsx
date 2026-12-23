@@ -318,6 +318,47 @@ it.each(['removed','hidden'])('resolves a %s controlled section against visible 
  }finally{await act(async()=>root.unmount());host.remove();}
 });
 
+it('keeps a shared total above tabs and respects existing section and block visibility', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const blocks = [
+        {id: 'tabs', kind: 'tabGroupBlock', sectionIds: ['overview', 'records', 'private'], includeUnlistedSections: false},
+        {id: 'overview', kind: 'sectionBlock', title: 'Overview', blockIds: ['total', 'overviewBody']},
+        {id: 'records', kind: 'sectionBlock', title: 'Records', blockIds: ['total', 'recordsBody']},
+        {id: 'private', kind: 'sectionBlock', title: 'Conditional', blockIds: ['conditionalTotal'],
+            runtime: {visibleWhen: {source: 'filters', field: 'showConditional', equals: true}}},
+        {id: 'total', kind: 'kpiBlock', title: 'Shared total', datasetRef: 'primary', valueField: 'count'},
+        {id: 'conditionalTotal', kind: 'kpiBlock', title: 'Conditional total', datasetRef: 'primary', valueField: 'count'},
+        {id: 'overviewBody', kind: 'markdownBlock', markdown: 'Overview data'},
+        {id: 'recordsBody', kind: 'markdownBlock', markdown: 'Records data'},
+    ];
+    const reportSpec = {title: 'Totals example', blocks};
+    const reportFill = buildReportFillFromReportSpec(reportSpec, {primary: {rows: [{count: 2}]}});
+    const render = totals => root.render(<ReportRuntime reportSpec={reportSpec} reportFill={reportFill}
+        sharedSectionBlockIds={totals} conditionValues={{showConditional: false}}/>);
+    try {
+        await act(async () => render(['total', 'conditionalTotal']));
+        const totals = () => host.querySelector('[aria-label="Report totals"]');
+        expect(totals().querySelector('[data-report-runtime-block-id="total"]')).not.toBeNull();
+        const tabRail = host.querySelector('.forge-section-tab-rail-frame');
+        expect(totals().compareDocumentPosition(tabRail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(host.querySelectorAll('[data-report-runtime-block-id="total"]')).toHaveLength(1);
+        expect(host.textContent).not.toContain('Conditional total');
+        await act(async () => host.querySelector('[data-section-id="records"]').click());
+        expect(host.textContent).toContain('Records data');
+        expect(host.querySelectorAll('[data-report-runtime-block-id="total"]')).toHaveLength(1);
+        expect(totals().textContent).toContain('Shared total');
+        await act(async () => render(undefined));
+        expect(totals()).toBeNull();
+        expect(host.textContent).toContain('Shared total');
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
 it('does not resurrect an uncontrolled clicked section after hide and restore',async()=>{
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const changed=vi.fn();
