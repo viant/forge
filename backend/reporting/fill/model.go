@@ -546,7 +546,20 @@ type TimelineContent struct {
 	Events      []reportspec.TimelineEvent `json:"events"`
 }
 
+type FilterBarCriterion struct {
+	ID            string   `json:"id"`
+	GroupID       string   `json:"groupId,omitempty"`
+	Label         string   `json:"label"`
+	GroupLabel    string   `json:"groupLabel,omitempty"`
+	FilterLabel   string   `json:"filterLabel,omitempty"`
+	Direction     string   `json:"direction,omitempty"`
+	Enabled       *bool    `json:"enabled"`
+	RawValues     []any    `json:"rawValues"`
+	DisplayValues []string `json:"displayValues"`
+}
+
 type FilterBarContent struct {
+	Criteria        []FilterBarCriterion     `json:"criteria,omitempty"`
 	Title           string                   `json:"title"`
 	Mode            string                   `json:"mode,omitempty"`
 	Placement       string                   `json:"placement,omitempty"`
@@ -565,6 +578,7 @@ type FilterBarContentParamOption struct {
 }
 
 type FilterBarContentParams struct {
+	DatasetRef   string                        `json:"datasetRef,omitempty"`
 	ID           string                        `json:"id"`
 	GroupID      string                        `json:"groupId,omitempty"`
 	Label        string                        `json:"label,omitempty"`
@@ -1956,6 +1970,17 @@ func (r *ReportFill) Validate() error {
 			}
 			if block.FilterBarContent.Params == nil {
 				return fmt.Errorf("reportFill.blocks[%d].content.params is required for filterBarBlock", index)
+			}
+			for j, criterion := range block.FilterBarContent.Criteria {
+				if strings.TrimSpace(criterion.ID) == "" || strings.TrimSpace(criterion.Label) == "" ||
+					criterion.Enabled == nil || criterion.RawValues == nil || criterion.DisplayValues == nil {
+					return fmt.Errorf("reportFill.blocks[%d].content.criteria[%d] requires id, label, enabled, rawValues and displayValues", index, j)
+				}
+				switch criterion.Direction {
+				case "", "include", "exclude":
+				default:
+					return fmt.Errorf("reportFill.blocks[%d].content.criteria[%d].direction must be include or exclude", index, j)
+				}
 			}
 		}
 		if strings.TrimSpace(block.Kind) == "refinementBarBlock" {

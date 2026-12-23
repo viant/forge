@@ -225,6 +225,26 @@ func dashboardPresentationReport(report *reportfill.ReportFill, print *reportpri
 	return &presentation, nil
 }
 
+// Match the print model: prefer the displayed selection over its raw keys.
+func filterCriterionText(criterion reportfill.FilterBarCriterion) string {
+	label := firstText(criterion.Label, criterion.FilterLabel, criterion.ID)
+	if criterion.Enabled != nil && !*criterion.Enabled {
+		label += " (Off)"
+	}
+	values := make([]string, 0, len(criterion.DisplayValues))
+	for _, value := range criterion.DisplayValues {
+		if text := strings.TrimSpace(value); text != "" {
+			values = append(values, text)
+		}
+	}
+	if len(values) == 0 {
+		for _, value := range criterion.RawValues {
+			values = append(values, contextValue(value))
+		}
+	}
+	return label + ": " + firstText(strings.Join(values, ", "), "—")
+}
+
 func contextValue(value any) string {
 	data, err := json.Marshal(value)
 	if err != nil {
@@ -394,6 +414,12 @@ func (w *visualDashboardWriter) visualGroup(sheet string, group dashboardGroup) 
 			row++
 			for _, parameter := range block.FilterBarContent.Params {
 				if err := w.note(sheet, row, firstText(parameter.Label, parameter.ID)+": "+contextValue(parameter.Value)); err != nil {
+					return err
+				}
+				row += 3
+			}
+			for _, criterion := range block.FilterBarContent.Criteria {
+				if err := w.note(sheet, row, filterCriterionText(criterion)); err != nil {
 					return err
 				}
 				row += 3

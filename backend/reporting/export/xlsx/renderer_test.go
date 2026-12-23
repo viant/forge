@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -164,7 +165,7 @@ func TestRender_RejectsMissingCells(t *testing.T) {
 }
 
 func TestRender_AcceptsFilterBarWithRichParams(t *testing.T) {
-	report, err := reportfill.DecodeJSON([]byte(`{
+	const payload = `{
 		"version": 1,
 		"kind": "reportFill",
 		"specVersion": 1,
@@ -188,8 +189,13 @@ func TestRender_AcceptsFilterBarWithRichParams(t *testing.T) {
 			"paramIds":["dateRange","channelIds"],
 			"content":{
 				"title":"Filters",
+				"criteria":[
+					{"id":"region","groupId":"place","groupLabel":"Place","filterLabel":"Region","label":"Exclude region","direction":"exclude","enabled":true,"rawValues":[1,2],"displayValues":[" North ","South"]},
+					{"id":"priority","label":"Priority","direction":"include","enabled":false,"rawValues":[3],"displayValues":[]},
+					{"id":"empty","label":"Empty","enabled":true,"rawValues":[],"displayValues":[]}
+				],
 				"params":[
-					{"id":"dateRange","label":"Date Range","type":"dateRange","required":true,"presentation":"inlineToolbar","value":{"start":"2026-07-06","end":"2026-07-08"}},
+					{"id":"dateRange","datasetRef":"primary","label":"Date Range","type":"dateRange","required":true,"presentation":"inlineToolbar","value":{"start":"2026-07-06","end":"2026-07-08"}},
 					{"id":"channelIds","label":"Channels","type":"multiSelect","required":false,"multiple":true,"presentation":"compactIconRow","options":[{"label":"Display","value":1,"icon":"media"}],"value":[]}
 				]
 			}
@@ -220,12 +226,34 @@ func TestRender_AcceptsFilterBarWithRichParams(t *testing.T) {
 			}
 		}],
 		"diagnostics": []
-	}`))
+	}`
+	report, err := reportfill.DecodeJSON([]byte(payload))
 	require.NoError(t, err)
 
 	data, err := Render(report)
 	require.NoError(t, err)
 	require.NotEmpty(t, data)
+
+	data, err = RenderDashboard(report)
+	require.NoError(t, err)
+	book, err := excelize.OpenReader(bytes.NewReader(data))
+	require.NoError(t, err)
+	defer book.Close()
+	sheet := book.GetSheetList()[1]
+	require.Equal(t, "Exclude region: North, South", mustCellValue(t, book, sheet, "A10"))
+	require.Equal(t, "Priority (Off): 3", mustCellValue(t, book, sheet, "A13"))
+	require.Equal(t, "Empty: —", mustCellValue(t, book, sheet, "A16"))
+
+	for _, tc := range []struct{ field, replacement, message string }{
+		{`"direction":"exclude"`, `"direction":"both"`, "direction must be include or exclude"},
+		{`"enabled":false`, `"enabled":null`, "criteria[1]"},
+		{`"enabled":false`, `"unexpected":false`, "unknown field"},
+		{`"rawValues":[3]`, `"rawValues":null`, "criteria[1]"},
+		{`"displayValues":[]`, `"displayValues":null`, "criteria[1]"},
+	} {
+		_, err := reportfill.DecodeJSON([]byte(strings.Replace(payload, tc.field, tc.replacement, 1)))
+		require.ErrorContains(t, err, tc.message)
+	}
 }
 
 func TestRender_FormatsDefaultNumbersAndCompactValues(t *testing.T) {
