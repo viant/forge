@@ -167,6 +167,7 @@ import {
     resolveReportBuilderSemanticValidationStateTransition,
 } from "./reportBuilderSemanticValidationState.js";
 import ReportRuntime from "./ReportRuntime.jsx";
+import ReportBuilderSidebar, {ReportSidebarScopeField} from "./ReportBuilderSidebar.jsx";
 import {
     REPORT_LAYOUT_GRID_COLUMNS,
     resolveReportLayoutSnappedSpan,
@@ -5339,6 +5340,9 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         || optionalStaticFilters.length > 0
         || dynamicFilterGroups.length > 0
         || dynamicFilterFamilies.length > 0;
+    const sidebarConfig = config?.filterSidebar || {};
+    const listPageSidebar = listPageReport && hasFilterDrawerContent
+        && config?.filterPresentation === "pinned-left" && authoredPrimaryFilterBarPlacement === "left";
     const showUnifiedRuntimeFilterSurface = false;
     const showRuntimeFilterRail = false;
     const totalActiveFilterCount = activeStaticFilterCount + activeDynamicFilterCount;
@@ -5769,7 +5773,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             definitions={reportOptionGroups.rail}
             values={effectiveReportOptions}
             onChange={setReportOptionValue}
-            onReset={resetReportFiltersAndOptions}
+            onReset={() => resetReportFiltersAndOptions({keepPeriod: listPageSidebar})}
             activeCount={modifiedReportOptionCount}
             headingId={headingId}
         />
@@ -7885,7 +7889,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                                 rightIcon={<StudioIcon name="lucide:chevron-down"/>}>Actions</Button>
                         </RegisteredPopover>
                     </div>
-                    {filters && <div className="toolbar-right">
+                    {filters && !listPageSidebar && <div className="toolbar-right">
                         <Tooltip content="Filter view" placement="bottom">
                             <span>
                                 <SharedButton variant="ghost" hideLabel icon="lucide:funnel" aria-label="Filters"
@@ -7931,7 +7935,8 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 updateReportDateRangeValue(updateReportDateRangeValue(previous || {}, "start", start), "end", end))} />;
     };
 
-    const renderListPageFilterDrawer = () => {
+    const renderListPageFilters = () => {
+        const sidebarFields = listPageSidebar && Array.isArray(sidebarConfig.controls) ? sidebarConfig.controls : [];
         const scopeEntries = visibleStaticFilters
             .filter(filter => filter !== listPagePeriod
                 && (showFilterCategoryBar || filter.required || activeOptionalFilterKeys.includes(resolveScopeParamId(filter))))
@@ -7941,6 +7946,14 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 const value = getScopeParamValue(state, id);
                 const {items} = buildReportBuilderScopeSummaryFromParams([{...filter, id, kind: filter.type, value}]);
                 const summary = items[0]?.value || "";
+                const sidebarField = sidebarFields.find(field => field.id === id);
+                const nativeOptions = filter.options?.length > 0
+                    && !filter.optionsDataSourceRef && !filter.dialogId && !filter.lookup && !filter.manualEntry;
+                if (sidebarField && nativeOptions) {
+                    return {id, label, control: <ReportSidebarScopeField id={id} label={label} choices={filter.options}
+                        value={value ?? filter.default} multiple={filter.multiple === true} context={builderContext}
+                        presentation={sidebarField} onChange={selected => updateStaticFilterValue(filter, () => selected)}/>};
+                }
                 const useChoices = filter.options?.length > 0 && (!filter.presentation || filter.presentation === "inlineToolbar")
                     && !filter.optionsDataSourceRef && !filter.dialogId && !filter.lookup && !filter.manualEntry;
                 if (useChoices) {
@@ -7953,6 +7966,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     );
                     return {id: `scope:${id}`, label, summary, ...(filter.multiple ? {control: editor} : {render: () => editor})};
                 }
+                if (listPageSidebar) return {id, label, render: () => renderStaticFilterSection(filter)};
                 return {
                     id: `scope:${id}`,
                     label,
@@ -7960,6 +7974,32 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     render: () => renderStaticFilterSection(filter, false),
                 };
             });
+        if (listPageSidebar) {
+            const byId = new Map(scopeEntries.map(entry => [entry.id, entry]));
+            const ordered = sidebarFields.map(field => byId.get(field.id)).filter(Boolean);
+            const entries = [...ordered, ...scopeEntries.filter(entry => !ordered.includes(entry))];
+            const categories = dynamicFilterFamilies.map(family => ({
+                id: family.id,
+                label: family.label,
+                options: buildDynamicFamilyOptions(family, dynamicFilterGroups).map(option => ({
+                    ...option,
+                    identity: family.id + ":" + option.key,
+                    rows: readSidebarTargetRows(filterEditorState, option),
+                    selections: readSidebarSelections(filterEditorState, option),
+                })),
+            })).filter(category => category.options.length > 0);
+            return <ReportBuilderSidebar entries={entries} targeting={familyMode ? {
+                categories, canBrowse: canBrowseSidebarTarget, onBrowse: browseSidebarTarget, onApply: applySidebarTarget,
+                onChangeRows: changeSidebarTargetRows,
+            } : undefined} onReset={() => resetReportFiltersAndOptions({keepPeriod: true})}
+                changesPending={reportFiltersNeedApply}
+                onApply={reportFilterRefreshMode === "apply" ? applyReportFilters : undefined}>
+                {!familyMode && dynamicFilterGroups.filter(group => !hiddenDynamicGroupIds.has(group.id))
+                    .map(group => renderDynamicGroup(group.id))}
+                {renderFilterNotices()}
+                {renderFilterOptions("report-builder-sidebar-options-heading")}
+            </ReportBuilderSidebar>;
+        }
         const filtersByGroup = new Map(dynamicFilterGroups.map(group =>
             [group.id, new Map((group.filters || []).map(filter => [filter.id, filter]))]));
         const summarizeTargeting = (rows, groupId) => {
@@ -12567,14 +12607,17 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             page: 1,
         });
     };
-    const resetReportFiltersAndOptions = () => {
+    const resetReportFiltersAndOptions = ({keepPeriod = false} = {}) => {
         const currentState = currentBuilderStateRef.current || state;
         const defaults = buildReportBuilderDefaultState(config);
         let nextState = currentState;
         staticFilters.forEach((filter) => {
             const key = resolveScopeParamId(filter);
-            if (key) nextState = setScopeParamValue(nextState, key, getScopeParamValue(defaults, key));
+            if (key && (!keepPeriod || filter !== listPagePeriod)) {
+                nextState = setScopeParamValue(nextState, key, getScopeParamValue(defaults, key));
+            }
         });
+        if (keepPeriod) setDraftDynamicGroups(null);
         persistExplorationMutation({
             ...nextState,
             dynamicGroups: defaults.dynamicGroups,
@@ -20659,6 +20702,116 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         return projectLookupSelections(filterDef, payload);
     };
 
+    const readSidebarTargetRows = (sourceState, option) => ["include", "exclude"].flatMap(direction => {
+        const filterId = option[direction + "Filter"]?.id;
+        return filterId ? normalizeArray(sourceState?.dynamicGroups?.[direction])
+            .filter(row => row.filterId === filterId && row.selections?.length > 0)
+            .map(row => ({...row, direction})) : [];
+    });
+
+    const readSidebarSelections = (sourceState, option) => {
+        const active = readSidebarTargetRows(sourceState, option).filter(row => row.enabled !== false);
+        return Object.fromEntries(["include", "exclude"].map(direction => {
+            const selections = active.filter(row => row.direction === direction).flatMap(row => row.selections);
+            return [direction, [...new Map(selections.map(selection => [selection.value, selection])).values()]];
+        }));
+    };
+
+    const getSidebarTarget = (option, direction, sourceState) => {
+        const group = dynamicFilterGroups.find(entry => entry.id === direction);
+        const filter = group?.filters?.find(entry => entry.id === option[direction + "Filter"]?.id);
+        const rowId = normalizeArray(sourceState?.dynamicGroups?.[direction])
+            .find(row => row.filterId === filter?.id && row.enabled !== false)?.id;
+        return {group, filter, rowId};
+    };
+
+    const canBrowseSidebarTarget = (option, direction) => {
+        const {group, filter, rowId} = getSidebarTarget(option, direction, state);
+        return !!filter && !!(resolveLookup(group, filter, rowId)?.dialogId || filter.dialogId || filter.lookup?.dialogId);
+    };
+
+    const editSidebarRowSelections = (rowSelections, desiredValues, picked) => {
+        const retainedPicks = picked.filter(selection => desiredValues.has(selection.value));
+        const pickedValues = new Set(retainedPicks.map(selection => selection.value));
+        return [...rowSelections.filter(selection => desiredValues.has(selection.value) && !pickedValues.has(selection.value)), ...retainedPicks];
+    };
+
+    const browseSidebarTarget = (option, direction, selections, picked) => {
+        const current = currentBuilderStateRef.current || state;
+        const {group, filter, rowId} = getSidebarTarget(option, direction, current);
+        if (!filter) return [];
+        const groupRows = normalizeArray(current?.dynamicGroups?.[direction]);
+        const effectiveRowId = rowId || nextDynamicRowId(groupRows);
+        const desiredValues = new Set(selections.map(selection => selection.value));
+        const original = groupRows.find(row => row.id === rowId)?.selections || [];
+        const draft = editSidebarRowSelections(original, desiredValues, picked);
+        const pickerRows = rowId
+            ? groupRows.map(row => row.id === rowId ? {...row, selections: draft} : row)
+            : [...groupRows, {id: effectiveRowId, filterId: filter.id, enabled: true, selections: draft}];
+        const pickerState = {...current, dynamicGroups: {...current.dynamicGroups, [direction]: pickerRows}};
+        const descriptor = resolveReportBuilderLookupDescriptor(builderContext, config, pickerState, group, filter, effectiveRowId);
+        return openReportLookup(filter, descriptor);
+    };
+
+    const applySidebarTarget = (option, initial, updated, picked) => {
+        const current = currentBuilderStateRef.current || state;
+        const originalRows = option.rows.filter(row => row.enabled !== false);
+        const currentRows = readSidebarTargetRows(current, option).filter(row => row.enabled !== false);
+        if (JSON.stringify(originalRows) !== JSON.stringify(currentRows)) return false;
+        let next = current;
+        for (const direction of ["include", "exclude"]) {
+            const desiredValues = new Set(updated[direction].map(selection => selection.value));
+            const existingValues = new Set(initial[direction].map(selection => selection.value));
+            const applied = picked[direction].filter(selection => desiredValues.has(selection.value));
+            if (!applied.length && [...existingValues].every(value => desiredValues.has(value))) continue;
+            const {group, filter, rowId} = getSidebarTarget(option, direction, current);
+            if (!filter) return false;
+            const groupRows = normalizeArray(current?.dynamicGroups?.[direction]);
+            const keep = groupRows.flatMap(row => {
+                if (row.filterId !== filter.id || row.enabled === false) return [row];
+                const updatedRow = row.id === rowId
+                    ? editSidebarRowSelections(row.selections || [], desiredValues, applied)
+                    : (row.selections || []).filter(selection => desiredValues.has(selection.value));
+                return updatedRow.length > 0 ? [{...row, selections: updatedRow}] : [];
+            });
+            if (!rowId && applied.length > 0) {
+                keep.push({id: nextDynamicRowId(groupRows), filterId: filter.id, enabled: true, selections: applied});
+            }
+            next = persistDirectionalRows(next, group, keep);
+        }
+        if (next !== current) {
+            setDraftDynamicGroups(null);
+            persistExplorationMutation({...next, page: 1});
+        }
+        return true;
+    };
+
+    const changeSidebarTargetRows = (selectedRows, operation) => {
+        const current = currentBuilderStateRef.current || state;
+        let next = current;
+        for (const direction of ["include", "exclude"]) {
+            const targets = new Map(selectedRows.filter(row => row.direction === direction).map(row => [row.id, row]));
+            if (!targets.size) continue;
+            const group = dynamicFilterGroups.find(entry => entry.id === direction);
+            if (!group) return false;
+            const rows = normalizeArray(current?.dynamicGroups?.[direction]);
+            const unchanged = rows.filter(row => {
+                const target = targets.get(row.id);
+                return target && row.filterId === target.filterId && row.enabled === target.enabled
+                    && JSON.stringify(row.selections) === JSON.stringify(target.selections);
+            });
+            if (unchanged.length !== targets.size) return false;
+            next = persistDirectionalRows(next, group, rows.flatMap(row => {
+                if (!targets.has(row.id)) return [row];
+                return operation === "remove" ? [] : [{...row, enabled: operation === "resume"}];
+            }));
+        }
+        if (next === current) return false;
+        setDraftDynamicGroups(null);
+        persistExplorationMutation({...next, page: 1});
+        return true;
+    };
+
     const pickDynamicSelection = async (group, rowId, filterDef, lookup = null) => {
         try {
             const selections = await openReportLookup(filterDef, lookup || resolveLookup(group, filterDef, rowId));
@@ -20953,6 +21106,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                             reportDocument={previewArtifactForDisplay?.document || null}
                             reportFill={previewStateForDisplay.runtimeConfig.reportFill}
                             selectedSectionId={activeRuntimeSectionId ?? runtimePreviewSectionSelection?.sectionId ?? ""}
+                            sharedSectionBlockIds={listPageSidebar ? sidebarConfig.summaryBlockIds : undefined}
                             onSectionChange={setActiveRuntimeSectionId}
                             onActiveSectionChange={setActiveRuntimeSectionId}
                             title={previewArtifactForDisplay?.runtimeBlock?.title || ""}
@@ -24258,7 +24412,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             </div>
 
             {designWorkspaceMode && (!embeddedMode || embedded.capabilities?.filters !== false) && !compactMode && !useFilterDrawer && !useFilterRail ? renderFiltersPanel() : null}
-            {listPageReport && hasFilterDrawerContent && authoredPrimaryFilterBarPlacement !== "hidden" ? renderListPageFilterDrawer() : null}
+            {listPageReport && !listPageSidebar && hasFilterDrawerContent && authoredPrimaryFilterBarPlacement !== "hidden" ? renderListPageFilters() : null}
             {renderCompactSetupSheet()}
             {renderCompactChartSheet()}
             {renderCompactSemanticSheet()}
@@ -24392,8 +24546,12 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
 
     return listPageReport ? (
         <ListPagePattern title={hostedReportTitle()} period={renderListPagePeriod()}
-            actions={renderCompactHostedReportToolbar()} className="forge-report-list-page">
-            {reportContent}
+            actions={renderCompactHostedReportToolbar()} className={listPageSidebar
+                ? "forge-report-list-page forge-report-list-page--sidebar" : "forge-report-list-page"}>
+            {listPageSidebar ? <div className="forge-report-sidebar-layout">
+                {renderListPageFilters()}
+                <div>{reportContent}</div>
+            </div> : reportContent}
         </ListPagePattern>
     ) : reportContent;
 }

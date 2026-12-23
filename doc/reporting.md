@@ -155,6 +155,47 @@ Builder selections persist under `windowForm`. Requests are shaped from
 explicit metadata paths; transcript text and field-name heuristics are not
 request inputs.
 
+#### Persistent filters in a hosted report
+
+A hosted list-page report can set `filterPresentation: pinned-left` to keep its
+filters beside the report. The shared Filter card is 360 pixels wide and
+stacks above the results when the report container narrows. The date range
+stays in the page header, Actions stays in the toolbar, and section tabs stick
+while results scroll.
+
+```yaml
+reportBuilder:
+  filterPresentation: pinned-left
+  filterSidebar:
+    controls:
+      - id: audienceType
+        appearance: options
+      - id: channels
+        appearance: options
+        allLabel: All channels
+        emptyHint: Leave all channels unchecked to include every channel.
+      - id: segmentMatching
+        appearance: select
+        placeholder: Choose match mode
+    summaryBlockIds: [reportTotals]
+```
+
+Use existing filter IDs for `controls`. Plain single-value and multivalue
+options use the shared radio and checkbox controls. `select` uses the shared
+dropdown. Lookup-backed filters retain their existing picker. Include and
+exclude rules use separate chip tones and labels for assistive technology.
+Users can pause, resume, or remove saved rules. The targeting drawer commits
+on Apply, and Cancel returns focus to its trigger.
+Reset all resets the filters while retaining the date range. Reports that
+require explicit refresh keep the Apply filters action.
+
+`summaryBlockIds` places admitted top-level report blocks once above the tabs
+while preserving their authored section and data bindings. Place a composite
+totals panel here by referencing the composite ID.
+
+The [report section filters example](../src/demos/theme/ReportSectionFiltersPreview.jsx)
+shows the persistent layout with synthetic choices and targeting.
+
 ### Unified predicates
 
 Use `predicates` with optional `predicateGroups` to declare filters once.
@@ -1097,6 +1138,18 @@ Authoring fields:
 Runtime behavior:
 
 - `content.resolvedGeo` drives runtime and export rendering
+- Set `geo.shape: world` and `geo.presentation: ranking` for a map with the
+  full country ranking at its right. The ranking keeps eight rows in view
+  before scrolling and moves below the map in narrow columns. The legend and
+  zoom controls share the map footer.
+- Hover a country or focus its native SVG row to inspect the reported value.
+  Press Escape to dismiss the tooltip. The shared tooltip draws a single border.
+  At higher zoom levels, use the arrow
+  keys on the map to pan. Use Reset map to restore the starting view.
+- The ranking uses the report's resolved rows and metric format. When the
+  author supplies no palette, the interactive view uses the shared chart
+  series color across the map, legend and bars. See the country distribution
+  in the Analytical document example for the runnable pattern.
 
 ## `stepperBlock`
 

@@ -142,7 +142,7 @@ button.forge-report-document-map-tile[aria-pressed="true"] { box-shadow: inset 0
 .forge-report-document-map-bar { height: 8px; overflow: hidden; border-radius: var(--forge-radius-pill, 999px); background: var(--forge-surface-subtle); }
 .forge-report-document-map-bar i { display: block; height: 100%; }
 .forge-report-world-map-controls { display: flex; flex-wrap: wrap; gap: var(--forge-spacing-2, 8px); margin-bottom: var(--forge-spacing-2, 8px); }
-.forge-report-world-map svg { width: 100%; display: block; touch-action: none; background: var(--forge-surface-subtle); border-radius: var(--forge-radius-surface, 12px); }
+.forge-report-world-map:not(.forge-report-world-map--ranking) svg, .forge-report-world-map-surface > svg { width: 100%; display: block; touch-action: none; background: var(--forge-surface-subtle); border-radius: var(--forge-radius-surface, 12px); }
 .forge-report-world-map-credit { color: var(--forge-text-muted); }
 @container (max-width: 760px) { .forge-report-document-geo { grid-template-columns: minmax(0, 1fr); } }
 @container (max-width: 600px) { .forge-report-document-timeline > li { grid-template-columns: minmax(0, 1fr); gap: var(--forge-spacing-2, 8px); } }
@@ -172,3 +172,111 @@ button.forge-report-document-map-tile[aria-pressed="true"] { box-shadow: inset 0
 /* KPI cards reuse the active semantic surface in both color modes. */
 .forge-report-document-metric {height:100%;box-sizing:border-box;padding:var(--forge-spacing-4,16px);border-radius:var(--forge-radius-surface,12px);background:var(--forge-surface);border:0;box-shadow:none}
 .forge-report-document-metric:has(> dl) {background:var(--forge-surface)}
+
+.forge-report-runtime-geo-panel--ranking,
+.forge-report-world-map--ranking {
+    container-type: inline-size;
+}
+
+.forge-report-world-map--ranking {
+    display: grid;
+    gap: var(--forge-spacing-2, 8px);
+}
+
+.forge-report-world-map-surface {
+    position: relative;
+    min-inline-size: 0;
+}
+
+.forge-report-world-map-surface > svg {
+    aspect-ratio: 5 / 3;
+    background: var(--forge-canvas);
+    touch-action: pan-y;
+}
+
+.forge-report-world-map-surface > svg path {
+    stroke: color-mix(in srgb, var(--forge-text-secondary) 20%, var(--forge-border-color));
+    stroke-width: .5px;
+    vector-effect: non-scaling-stroke;
+}
+
+.forge-report-world-map-surface > svg path:not([tabindex]) {
+    fill: var(--forge-surface);
+}
+
+.forge-report-world-map-surface > svg path[tabindex]:hover {
+    stroke: var(--forge-chart-series-1);
+    stroke-width: var(--forge-border-width, 1px);
+}
+
+.forge-report-world-map-surface > svg path:focus-visible {
+    stroke: var(--forge-focus-color);
+    stroke-width: var(--forge-focus-width);
+}
+
+.forge-report-world-map-footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "legend controls" "credit controls";
+    align-items: center;
+    gap: var(--forge-spacing-2, 8px) var(--forge-spacing-4, 16px);
+}
+
+.forge-report-world-map-footer .forge-report-document-map-legend {
+    grid-area: legend;
+}
+
+.forge-report-world-map-footer .forge-report-world-map-controls {
+    grid-area: controls;
+    justify-content: flex-end;
+    margin: 0;
+}
+
+.forge-report-world-map-footer .forge-report-world-map-credit {
+    grid-area: credit;
+}
+
+@container (max-width: 370px) {
+    .forge-report-world-map-footer {
+        grid-template-areas: "legend controls" "credit credit";
+        column-gap: var(--forge-spacing-2, 8px);
+    }
+
+    .forge-report-world-map-footer :is(.forge-report-document-map-legend, .forge-report-world-map-controls) {
+        column-gap: var(--forge-spacing-1, 4px);
+    }
+}
+
+@container (max-width: 295px) {
+    .forge-report-world-map-footer {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "legend" "controls" "credit";
+    }
+
+    .forge-report-world-map-footer .forge-report-world-map-controls {
+        justify-content: flex-start;
+    }
+}
+
+.forge-report-country-ranking {
+    display: grid;
+    min-inline-size: 0;
+    --forge-chart-bar-size: var(--forge-spacing-1, 4px);
+    --forge-chart-comparison-gap: var(--forge-spacing-2, 8px);
+    --forge-chart-comparison-margin: 0;
+}
+
+.forge-report-country-ranking .forge-chart-comparison-viewport {
+    padding-inline-end: var(--forge-spacing-3, 12px);
+}
+
+.forge-report-country-tooltip-anchor {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    pointer-events: none;
+}
+
+.forge-report-country-tooltip-portal .bp6-popover-transition-container {
+    pointer-events: none;
+}

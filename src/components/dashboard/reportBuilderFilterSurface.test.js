@@ -8,6 +8,7 @@ import {
 
 assert.equal(normalizeReportBuilderFilterSurfacePlacement(), "left", "left is the default placement");
 assert.equal(normalizeReportBuilderFilterSurfacePlacement("rail-left"), "left", "legacy rail-left remains compatible");
+assert.equal(normalizeReportBuilderFilterSurfacePlacement("pinned-left", {defaultPlacement: "right"}), "left");
 assert.equal(normalizeReportBuilderFilterSurfacePlacement("inline"), "top", "legacy inline becomes the toolbar-opened top surface");
 assert.equal(normalizeReportBuilderFilterSurfacePlacement("right"), "right");
 assert.equal(normalizeReportBuilderFilterSurfacePlacement("top"), "top");

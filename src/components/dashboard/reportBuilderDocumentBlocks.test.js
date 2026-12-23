@@ -672,12 +672,13 @@ assert.deepEqual(fieldOptionsWithPrimaryDocumentDatasetFallback.secondaryFieldOp
 assert.equal(fieldOptionsWithPrimaryDocumentDatasetFallback.datasetOptions.some((option) => option.value === "primary"), true);
 assert.equal(fieldOptionsWithPrimaryDocumentDatasetFallback.datasetOptions.some((option) => option.value === "reach_summary"), true);
 
-const geoMapDraft = buildReportBuilderDocumentBlockDraft("geoMapBlock", null, {
+const geoOptions = {
     tableColumnOptions: [
         { key: "country", label: "Country", kind: "dimension" },
         { key: "avails", label: "Avails", kind: "measure", format: "compactNumber" },
     ],
-});
+};
+const geoMapDraft = buildReportBuilderDocumentBlockDraft("geoMapBlock", null, geoOptions);
 assert.deepEqual(geoMapDraft, {
     kind: "geoMapBlock",
     id: "geoMapBlock",
@@ -694,6 +695,21 @@ assert.deepEqual(geoMapDraft, {
         aggregate: "sum",
     },
 });
+
+const rankedMapDraft = buildReportBuilderDocumentBlockDraft("geoMapBlock", {
+    ...geoMapDraft,
+    geo: {...geoMapDraft.geo, shape: "world", presentation: "ranking", summary: false},
+});
+const editedRankedMap = upsertReportBuilderDocumentBlockState({}, {...rankedMapDraft, title: "Country map"}, geoOptions).block;
+assert.equal(editedRankedMap.geo.presentation, "ranking");
+assert.equal(editedRankedMap.geo.summary, false);
+assert.equal(editedRankedMap.title, "Country map");
+const editedStateMap = upsertReportBuilderDocumentBlockState({}, {
+    ...rankedMapDraft,
+    geo: {...rankedMapDraft.geo, shape: "us-states"},
+}, geoOptions).block;
+assert.equal(editedStateMap.geo.presentation, undefined);
+assert.equal(editedStateMap.geo.summary, false);
 
 const kpiDatasetDefaultDraft = buildReportBuilderDocumentBlockDraft("kpiBlock", null, {
     datasetOptions: [

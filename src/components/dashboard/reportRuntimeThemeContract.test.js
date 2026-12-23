@@ -62,7 +62,8 @@ assert.doesNotMatch(documentStyles,/!important|#[0-9a-f]{3,8}\b|font-size:\s*\d|
 
 for(const functionName of ['TimelineBlock','GeoMapBlock','BlockDiagnosticsCallout','BlockErrorCallout']) {
     const functionBody=runtime.split(`function ${functionName}(`)[1]?.split('\nfunction ')[0] || '';
-    const documentBranch=functionBody.split('if (documentPresentation)')[1]?.split('\n  return (')[0] || '';
+    const branchCondition=functionName==='GeoMapBlock' ? /if \(documentPresentation(?: \|\| rankedWorldMap)?\)/ : /if \(documentPresentation\)/;
+    const documentBranch=functionBody.split(branchCondition)[1]?.split('\n  return (')[0] || '';
     assert.ok(documentBranch,`${functionName} needs its real document branch`);
     assert.doesNotMatch(documentBranch,/fontSize:|fontFamily:|fontWeight:|lineHeight:|letterSpacing:/,`${functionName}: use complete typography roles`);
 }

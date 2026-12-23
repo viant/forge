@@ -4991,6 +4991,24 @@
             },
             "color": {
               "$ref": "#/$defs/geoColorConfig"
+            },
+            "presentation": {
+              "const": "ranking"
+            }
+          },
+          "if": {
+            "required": [
+              "presentation"
+            ]
+          },
+          "then": {
+            "required": [
+              "shape"
+            ],
+            "properties": {
+              "shape": {
+                "const": "world"
+              }
             }
           }
         },
@@ -10164,6 +10182,21 @@
             },
             "color": {
               "$ref": "#/$defs/patch_geoColorConfig"
+            },
+            "presentation": {
+              "const": "ranking"
+            }
+          },
+          "if": {
+            "required": [
+              "presentation"
+            ]
+          },
+          "then": {
+            "properties": {
+              "shape": {
+                "const": "world"
+              }
             }
           }
         },

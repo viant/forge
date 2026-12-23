@@ -4,6 +4,8 @@ import {createRoot} from 'react-dom/client';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {invokeReportWindowAction} from '../../core/ui/reportActions.js';
 import {createSectionFilterBuilderFixture} from '../../demos/theme/reportSectionFiltersFixture.js';
+import {getScopeParamValue} from '../../reporting/scopeStateModel.js';
+import '../../packs/blueprint/index.jsx';
 import ReportBuilder from './ReportBuilder.jsx';
 
 let host, root, display;
@@ -184,4 +186,80 @@ it('removes only the confirmed data source and preserves the other sources', asy
     } finally {
         dispose();
     }
+});
+
+it('uses the native targeting picker and retains saved duplicate and paused rules in the sidebar', async () => {
+    const {container, context} = createSectionFilterBuilderFixture();
+    const initial = context.signals.windowForm.peek().sectionFilters;
+    const filter = {id: 'includeBrowser', label: 'Browser', dialogId: 'existingBrowserPicker',
+        multiple: true, manualEntry: false, valueSelector: 'id', labelSelector: 'name', recordSelectors: ['class']};
+    const selection = (value, label, group) => ({value, label, group: '', record: {id: value, name: label, class: group}});
+    const saved = [
+        {id: 'row_1', filterId: filter.id, enabled: true, selections: [selection(1, 'First Chrome', 'one')]},
+        {id: 'row_2', filterId: filter.id, enabled: true, selections: [selection(1, 'Second Chrome', 'two')]},
+        {id: 'row_3', filterId: filter.id, enabled: false, selections: [selection(3, 'Paused Edge', 'three')]},
+    ];
+    context.signals.windowForm.value = {sectionFilters: {...initial, dynamicGroups: {include: saved}}};
+    context.handlers.window = {openDialog: vi.fn()
+        .mockResolvedValueOnce([{id: 2, name: 'Firefox', class: 'four'}])
+        .mockResolvedValueOnce([{id: 1, name: 'Refreshed Chrome family', class: 'five'}])
+        .mockResolvedValueOnce(null)};
+    context.lookupHandler = () => ({state, group, rowId}) => ({
+        parameters: {classes: state.dynamicGroups[group.id].find(row => row.id === rowId)?.selections.map(entry => entry.record.class)},
+    });
+    container.parameters = {executeOnOpen: true};
+    container.table = {presentation: 'list-page'};
+    Object.assign(container.reportBuilder, {
+        filterPresentation: 'pinned-left',
+        hooks: {resolveLookup: 'existingLookup'},
+        staticFilters: container.reportBuilder.staticFilters.map(entry => entry.id === 'period'
+            ? {...entry, presentation: 'inlineToolbar'} : entry),
+        dynamicFilterGroups: [{id: 'include', filters: [filter]}],
+        dynamicFilterFamilies: [{id: 'device', label: 'Device', includeFilterIds: [filter.id]}],
+        request: {autoFetch: false},
+    });
+    const rows = () => context.signals.windowForm.peek().sectionFilters.dynamicGroups.include;
+    const findButton = label => [...document.querySelectorAll('button')].find(button =>
+        (button.getAttribute('aria-label') || button.textContent.trim()) === label);
+    const click = async label => {
+        await vi.waitFor(() => expect(findButton(label), label).toBeTruthy());
+        await act(async () => findButton(label).click());
+    };
+    await act(async () => root.render(<ReportBuilder container={container} context={context}/>));
+    expect(host.querySelector('.forge-report-sidebar')).not.toBeNull();
+    expect(host.textContent).toContain('Paused Edge');
+    await click('Edit Browser');
+    await click('Choose include values');
+    expect(context.handlers.window.openDialog).toHaveBeenCalledWith(expect.objectContaining({
+        execution: {args: ['existingBrowserPicker', {awaitResult: true, multiple: true}]},
+        parameters: {classes: ['one']},
+    }));
+    expect(rows()).toEqual(saved);
+    await click('Apply targeting');
+    expect(rows()).toEqual([
+        {...saved[0], selections: [...saved[0].selections, selection(2, 'Firefox', 'four')]},
+        saved[1],
+        saved[2],
+    ]);
+    await click('Edit Browser');
+    await click('Choose include values');
+    await click('Apply targeting');
+    expect(rows()).toEqual([
+        {...saved[0], selections: [selection(2, 'Firefox', 'four'), selection(1, 'Refreshed Chrome family', 'five')]},
+        saved[1],
+        saved[2],
+    ]);
+    await click('Edit Browser');
+    await click('Choose include values');
+    expect(context.handlers.window.openDialog).toHaveBeenLastCalledWith(expect.objectContaining({
+        parameters: {classes: ['four', 'five']},
+    }));
+    await click('Cancel');
+    await click('Resume Browser include rule');
+    expect(rows()[2]).toEqual({...saved[2], enabled: true});
+    await click('Pause Browser targeting');
+    expect(rows().every(row => !row.enabled)).toBe(true);
+    await click('Reset all');
+    expect(rows()).toEqual([]);
+    expect(getScopeParamValue(context.signals.windowForm.peek().sectionFilters, 'period')).toEqual(initial.staticFilters.period);
 });

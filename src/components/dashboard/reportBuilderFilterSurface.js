@@ -8,7 +8,7 @@ export function normalizeReportBuilderFilterSurfacePlacement(value = "", {
         ? String(defaultPlacement).trim().toLowerCase()
         : "left";
     const normalized = String(value || "").trim().toLowerCase();
-    if (normalized === "rail-left" || normalized === "drawer-left") {
+    if (["rail-left", "drawer-left", "pinned-left"].includes(normalized)) {
         return "left";
     }
     if (normalized === "inline") {
