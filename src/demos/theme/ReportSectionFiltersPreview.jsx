@@ -12,10 +12,23 @@ import '../../components/dashboard/Dashboard.css';
 const {container,context}=createSectionFilterBuilderFixture();
 const fixture = context.signals.windowForm.peek().sectionFilters;
 const total = {id: 'total', kind: 'kpiBlock', title: 'Sample count', datasetRef: 'primary', valueField: 'amount'};
-const reportDocumentBlocks = sectionFilterBlocks.map(block => block.id === 'operations'
-    ? {...block, blockIds: ['total', ...block.blockIds]} : block);
-context.signals.windowForm.value = {sectionFilters: {...fixture, reportDocumentBlocks: [...reportDocumentBlocks, total]}};
+const inventory = {id: 'inventoryTotal', kind: 'kpiBlock', title: 'Inventory count', datasetRef: 'inventoryReadings', valueField: 'amount'};
+const reportDocumentBlocks = sectionFilterBlocks.map(block => {
+    if (block.id === 'operations') return {...block, blockIds: ['total', ...block.blockIds]};
+    if (block.id === 'inventory') return {...block, blockIds: [...block.blockIds, inventory.id]};
+    return block;
+});
+context.signals.windowForm.value = {sectionFilters: {...fixture, reportDocumentBlocks: [...reportDocumentBlocks, total, inventory]}};
 context.handlers.dataSource.fetchRecords = async () => ({rows: [{amount: 5}], hasMore: false});
+context.dataSource = {selectors: {data: 'rows'}};
+const inventoryContext = {
+    dataSource: context.dataSource,
+    handlers: {dataSource: {fetchRecords: async () => {
+        await new Promise(resolve => setTimeout(resolve, 900));
+        return {rows: [{amount: 3}]};
+    }}},
+};
+context.Context = ref => ref === 'inventoryReadings' ? inventoryContext : context;
 container.title = 'Observations';
 container.parameters = {executeOnOpen: true};
 container.table = {presentation: 'list-page'};
@@ -23,6 +36,10 @@ const filter = {id: 'includeGroup', label: 'Sample groups', multiple: true, manu
 Object.assign(container.reportBuilder, {
     filterPresentation: 'pinned-left',
     filterSidebar: {controls: [{id: 'mode', appearance: 'options'}, {id: 'quality', appearance: 'select'}], summaryBlockIds: ['total']},
+    dataSources: [{
+        id: 'inventoryReadings', dataSourceRef: 'inventoryReadings', request: {filters: {}},
+        resultContract: {rowPath: 'rows'}, columnOptions: [{key: 'amount', kind: 'measure'}],
+    }],
     staticFilters: sectionFilterParams.map(param => param.id === 'period' ? {...param, presentation: 'inlineToolbar'} : param),
     dynamicFilterGroups: [{id: 'include', filters: [filter]}],
     dynamicFilterFamilies: [{id: 'observations', label: 'Observations', includeFilterIds: [filter.id]}],
