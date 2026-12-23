@@ -304,6 +304,11 @@
 .forge-details-record-metrics {
     max-inline-size: 24rem;
 }
+
+.forge-details-summary:has(> .forge-details-authored-region:not([hidden]) > .forge-details-summary-breakdown)
+    > .forge-details-record-metrics {
+    max-inline-size: none;
+}
 .forge-details-summary header {
     display: grid;
     gap: var(--forge-spacing-1, 4px);
@@ -403,6 +408,12 @@
 .forge-details-arc--time {
     --arc-fill: var(--details-gauge-time);
     inset: 10px;
+}
+.forge-details-pacing--unavailable .forge-details-arc {
+    --arc-fill: var(--arc-track);
+}
+.forge-details-pacing--unavailable .forge-details-pacing-status {
+    color: var(--forge-text-secondary, var(--forge-text));
 }
 .forge-details-arc::before {
     content: "";
@@ -820,7 +831,7 @@
         grid-column: 1;
         grid-row: 2 / 4;
     }
-    .forge-details-summary:has(> .forge-details-authored-region:not([hidden]) > .forge-details-summary-breakdown)
+    .forge-details-summary:has(> .forge-details-authored-region:not([hidden]) > .forge-details-summary-breakdown):has(> .forge-details-summary-body)
         :is(.forge-details-summary-metrics, .forge-details-summary-breakdown) {
         grid-column: 2;
     }

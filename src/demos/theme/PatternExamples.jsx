@@ -12,6 +12,7 @@ import ReportPrintPreview from '../../components/dashboard/ReportPrintPreview.js
 import {useReportOutput} from '../../components/dashboard/useReportOutput.js';
 import ReportFilterBar from '../../components/dashboard/ReportFilterBar.jsx';
 import {compileInlineReport} from '../../reporting/inlineReportCompiler.js';
+import {DetailsPagePattern, DetailsSummaryCard} from '../../components/patterns/index.js';
 import './patternExamples.css';
 
 // Independently authored, synthetic examples. These compositions use the native
@@ -174,4 +175,24 @@ export function ComparisonLayoutExample({variant = 'Wide', thumbnail = false}) {
             </footer>}
         </section>
     </div>;
+}
+
+const summaryMetrics = [
+    ['Spend', '$1,200', '$3,600'],
+    ['Impressions', '132K', '418K'],
+    ['Avg. CPM', '$9.09', '$8.61'],
+    ['Reach', '38K', '107K'],
+    ['Frequency', '3.5', '3.9'],
+];
+const summaryPacing = {
+    'Budget pacing': {percent: 92, timePercent: 65, status: 'Budget pacing',
+        budget: '$3,600 of $6,000 budget', day: '65% of schedule elapsed'},
+    Unavailable: {status: 'Budget pacing', unavailableReason: 'Pacing data unavailable'},
+};
+
+export function DetailsSummaryExample({variant = 'Budget pacing'}) {
+    return <DetailsPagePattern>
+        <DetailsSummaryCard label="Record summary" name="Sample delivery plan" identifier="1042"
+            status="Active" statusTone="success" metrics={summaryMetrics} pacing={summaryPacing[variant]}/>
+    </DetailsPagePattern>;
 }

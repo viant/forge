@@ -17,9 +17,12 @@ export function DetailsMetricList({metrics = [], comparison = false, lifetimeRol
 }
 
 function PacingGraphic({pacing}) {
-    const time = Math.max(0, Math.min(100, pacing.timePercent));
-    const used = Math.max(0, Math.min(100, pacing.percent * time / 100));
-    return <figure className="forge-details-pacing" aria-label="Budget and pacing">
+    const unavailable = Boolean(pacing.unavailableReason);
+    const time = unavailable ? 0 : Math.max(0, Math.min(100, pacing.timePercent));
+    const used = unavailable ? 0 : Math.max(0, Math.min(100, pacing.percent * time / 100));
+    const className = unavailable ? 'forge-details-pacing forge-details-pacing--unavailable' : 'forge-details-pacing';
+    const percent = unavailable ? '—' : Math.round(pacing.percent) + '%';
+    return <figure className={className} aria-label="Budget and pacing">
         <div className="forge-details-gauge" aria-hidden="true">
             <span className="forge-details-arc forge-details-arc--budget" style={{'--arc-fill-angle': `${used * 2.7}deg`}}>
                 <i className="forge-details-arc-cap"/><i className="forge-details-arc-cap forge-details-arc-cap--tip"/>
@@ -27,12 +30,16 @@ function PacingGraphic({pacing}) {
             <span className="forge-details-arc forge-details-arc--time" style={{'--arc-fill-angle': `${time * 2.7}deg`}}>
                 <i className="forge-details-arc-cap"/><i className="forge-details-arc-cap forge-details-arc-cap--tip"/>
             </span>
-            <Typography as="strong" typeRole="title">{Math.round(pacing.percent)}%</Typography>
+            <Typography as="strong" typeRole="title">{percent}</Typography>
         </div>
         <figcaption>
-            <div className="forge-details-pacing-status"><span className="forge-details-sr-only">{Math.round(pacing.percent)}% pacing. </span>{pacing.status}</div>
-            <div className="forge-details-pacing-budget">{pacing.budget}</div>
-            <div className="forge-details-pacing-time">{pacing.day}</div>
+            <div className="forge-details-pacing-status">
+                {!unavailable && <span className="forge-details-sr-only">{percent} pacing. </span>}{pacing.status}
+            </div>
+            {unavailable ? <Typography as="div" typeRole="small">{pacing.unavailableReason}</Typography> : <>
+                <div className="forge-details-pacing-budget">{pacing.budget}</div>
+                <div className="forge-details-pacing-time">{pacing.day}</div>
+            </>}
         </figcaption>
     </figure>;
 }
