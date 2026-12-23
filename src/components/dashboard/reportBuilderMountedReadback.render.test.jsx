@@ -200,7 +200,9 @@ it('uses the native targeting picker and retains saved duplicate and paused rule
         {id: 'row_3', filterId: filter.id, enabled: false, selections: [selection(3, 'Paused Edge', 'three')]},
     ];
     context.signals.windowForm.value = {sectionFilters: {...initial, dynamicGroups: {include: saved}}};
-    context.handlers.window = {openDialog: vi.fn(async () => [{id: 2, name: 'Firefox', class: 'four'}])};
+    context.handlers.window = {openDialog: vi.fn()
+        .mockResolvedValueOnce([{id: 2, name: 'Firefox', class: 'four'}])
+        .mockResolvedValueOnce([{id: 1, name: 'Refreshed Chrome family', class: 'five'}])};
     container.parameters = {executeOnOpen: true};
     container.table = {presentation: 'list-page'};
     Object.assign(container.reportBuilder, {
@@ -230,6 +232,14 @@ it('uses the native targeting picker and retains saved duplicate and paused rule
     await click('Apply targeting');
     expect(rows()).toEqual([
         {...saved[0], selections: [...saved[0].selections, selection(2, 'Firefox', 'four')]},
+        saved[1],
+        saved[2],
+    ]);
+    await click('Edit Browser');
+    await click('Choose include values');
+    await click('Apply targeting');
+    expect(rows()).toEqual([
+        {...saved[0], selections: [selection(2, 'Firefox', 'four'), selection(1, 'Refreshed Chrome family', 'five')]},
         saved[1],
         saved[2],
     ]);

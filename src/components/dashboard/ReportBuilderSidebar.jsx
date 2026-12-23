@@ -122,18 +122,23 @@ function mergeSelections(filter, previous, incoming) {
 function TargetingEditor({isOpen, editor, canBrowse, onBrowse, onApply, onClose, onClosed}) {
     const {option, initial} = editor;
     const [selections, setSelections] = useState(initial);
+    const [picked, setPicked] = useState({include: [], exclude: []});
     const [input, setInput] = useState({include: '', exclude: ''});
     const [pending, setPending] = useState(false);
     const [error, setError] = useState('');
-    const changed = JSON.stringify(selections) !== JSON.stringify(initial);
+    const changed = JSON.stringify(selections) !== JSON.stringify(initial) || directions.some(side => picked[side].length > 0);
     const replace = (side, values) => setSelections(current => ({...current, [side]: values}));
+    const add = (side, filter, values) => {
+        setSelections(current => ({...current, [side]: mergeSelections(filter, current[side], values)}));
+        setPicked(current => ({...current, [side]: mergeSelections(filter, current[side], values)}));
+    };
 
     async function browse(direction, filter) {
         setPending(true);
         setError('');
         try {
             const values = await onBrowse(option, direction, selections[direction]);
-            if (values.length) replace(direction, mergeSelections(filter, selections[direction], values));
+            if (values.length) add(direction, filter, values);
         } catch {
             setError('The targeting picker could not be opened. Try again.');
         } finally {
@@ -142,7 +147,7 @@ function TargetingEditor({isOpen, editor, canBrowse, onBrowse, onApply, onClose,
     }
 
     function apply() {
-        if (!onApply(option, initial, selections)) {
+        if (!onApply(option, initial, selections, picked)) {
             setError('The active filters changed. Close this drawer and reopen it to edit the current values.');
             return;
         }
@@ -173,7 +178,7 @@ function TargetingEditor({isOpen, editor, canBrowse, onBrowse, onApply, onClose,
                                     return;
                                 }
                                 setError('');
-                                replace(direction, mergeSelections(filter, selections[direction], [value]));
+                                add(direction, filter, [value]);
                                 setInput(current => ({...current, [direction]: ''}));
                             }}
                             onBrowse={hasPicker ? () => browse(direction, filter) : null}

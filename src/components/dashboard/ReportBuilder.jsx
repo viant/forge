@@ -20744,7 +20744,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         return openReportLookup(filter, descriptor);
     };
 
-    const applySidebarTarget = (option, initial, updated) => {
+    const applySidebarTarget = (option, initial, updated, picked) => {
         const current = currentBuilderStateRef.current || state;
         const originalRows = option.rows.filter(row => row.enabled !== false);
         const currentRows = readSidebarTargetRows(current, option).filter(row => row.enabled !== false);
@@ -20753,19 +20753,22 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         for (const direction of ["include", "exclude"]) {
             const desiredValues = new Set(updated[direction].map(selection => selection.value));
             const existingValues = new Set(initial[direction].map(selection => selection.value));
-            const additions = updated[direction].filter(selection => !existingValues.has(selection.value));
-            if (!additions.length && [...existingValues].every(value => desiredValues.has(value))) continue;
+            const applied = picked[direction].filter(selection => desiredValues.has(selection.value));
+            if (!applied.length && [...existingValues].every(value => desiredValues.has(value))) continue;
             const {group, filter, rowId} = getSidebarTarget(option, direction, current);
             if (!filter) return false;
+            const appliedValues = new Set(applied.map(selection => selection.value));
             const groupRows = normalizeArray(current?.dynamicGroups?.[direction]);
             const keep = groupRows.flatMap(row => {
                 if (row.filterId !== filter.id || row.enabled === false) return [row];
                 const selections = (row.selections || []).filter(selection => desiredValues.has(selection.value));
-                if (row.id === rowId) selections.push(...additions);
-                return selections.length > 0 ? [{...row, selections}] : [];
+                const updatedRow = row.id === rowId
+                    ? [...selections.filter(selection => !appliedValues.has(selection.value)), ...applied]
+                    : selections;
+                return updatedRow.length > 0 ? [{...row, selections: updatedRow}] : [];
             });
-            if (!rowId && additions.length > 0) {
-                keep.push({id: nextDynamicRowId(groupRows), filterId: filter.id, enabled: true, selections: additions});
+            if (!rowId && applied.length > 0) {
+                keep.push({id: nextDynamicRowId(groupRows), filterId: filter.id, enabled: true, selections: applied});
             }
             next = persistDirectionalRows(next, group, keep);
         }
