@@ -151,6 +151,7 @@ const rows = {
  ['Form Layout','Single column,Two columns','Semantic form composition','layout','Arrange related fields into a readable task.','Keep related fields together in logical source order.','Reordering fields visually against their keyboard order.'],
  ['Document Form','Default,With sections','Shared fields + DateRangePresetInput composition','layout','Compose a working document from shared fields.','Use a clear document heading, related field groups and one primary save action. Add section headings when the form needs more structure.','Adding unique appearance rules for each business field.',false],
  ['Analytical Report','Overview,Records,Inline content','ReportRuntime + compileInlineReport','layout','Combine findings with supporting data.','Lead with the finding, then metrics and visual evidence. Inline content shows the same compact metric, Chart and Table switch, sortable Report Table and warning used in structured chat output.','Presenting synthetic examples as product evidence.',false],
+ ['Details Summary','Budget pacing,Unavailable,Metrics only','DetailsSummaryCard','layout','Show a record and its main metrics.','Keep the record heading above the metrics and the budget pacing graphic beside them when supplied.','Presenting unavailable pacing as zero.',false],
  ['Comparison Layout','Wide,Narrow','ComparisonBars composition','layout','Compare related values in matching regions.','Keep labels, signed values, units and comparison context together on one shared scale.','Comparing unexplained scales.',false],
  ],
  action:[

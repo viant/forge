@@ -6,6 +6,7 @@ import {signal} from '@preact/signals-react';
 import Container from '../../Container.jsx';
 import '../../WindowContent.jsx';
 import {DetailsGlanceCard} from './DetailsMetricCards.jsx';
+import {DetailsSummaryCard} from './DetailsSummaryCard.jsx';
 import {indexGlanceChartRows} from './AuthoredDetailsPage.jsx';
 import {registerContainerRenderer} from '../../../runtime/containerRendererRegistry.js';
 import {ForgeThemeProvider} from '../../ThemeBoundary.jsx';
@@ -355,4 +356,16 @@ it('keeps an admitted parent link when no current entry is admitted', () => {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     expect(doc.querySelector('a[href="/parent"]')).toBeTruthy();
     expect(doc.querySelector('[aria-current]')).toBeNull();
+});
+
+it('preserves the pacing illustration when an authored summary has no pacing value', () => {
+    const html = renderToStaticMarkup(<DetailsSummaryCard label="Record summary" name="Sample record"
+        metrics={[['Spend', '$0']]} pacing={{status: 'Budget pacing', unavailableReason: 'Pacing data unavailable'}}/>);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const gauge = doc.querySelector('figure[aria-label="Budget and pacing"]');
+    expect(gauge?.classList.contains('forge-details-pacing--unavailable')).toBe(true);
+    expect(gauge?.querySelector('.forge-details-gauge strong')?.textContent).toBe('—');
+    expect(gauge?.textContent).toContain('Pacing data unavailable');
+    expect(gauge?.textContent).not.toContain('0%');
+    expect(doc.querySelector('.forge-details-summary-metrics')?.textContent).toContain('$0');
 });

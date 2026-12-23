@@ -137,7 +137,10 @@ The same summary and breadcrumb anatomy can bind ordinary native controls:
   wins; otherwise the shared status tone map applies to its displayed value.
   An optional `details-summary-pacing` child binds one producer-supplied object
   to the existing summary pacing graphic (`percent`, `timePercent`, `status`,
-  `budget`, `day`). The pattern supplies no budget or schedule calculation.
+  `budget`, `day`). Supply `status` and `unavailableReason` for the neutral
+  gauge when no valid pacing percentage is available. The pattern supplies
+  no budget or schedule calculation. With no gauge, summary metrics and any
+  breakdown use the available width. See Details Summary in the catalog.
 - A `details-summary-metric` child has a title plus
   `details-metric-current` and optional `details-metric-lifetime` children.
   `details.metrics` renders those same metric roles without another summary.
