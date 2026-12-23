@@ -71,9 +71,11 @@ export default function ChipList({value = [], onChange, readOnly = true, maxVisi
                 const category = chip.excluded ? 'Exclude' : undefined;
                 const title = `${category || 'Include'}: ${chip.label}`;
                 if (!readOnly) {
-                    return <RemovableChip key={chip.key} label={chip.label} category={category}
-                        {...(reorderable ? dragProps(index) : {})}
+                    const tag = <RemovableChip key={chip.key} label={chip.label} category={category}
                         title={title} removeLabel={`Remove ${chip.label}`} onRemove={() => remove(chip)}/>;
+                    // Blueprint strips tabIndex from a non-interactive Tag. Give
+                    // the group its own focus target alongside its remove button.
+                    return reorderable ? <span key={chip.key} {...dragProps(index)}>{tag}</span> : tag;
                 }
                 return <StatusChip key={chip.key} tone={chip.excluded ? 'danger' : 'neutral'} title={title}>
                     <span className="forge-chip-list__label">{category ? `${category}: ${chip.label}` : chip.label}</span>

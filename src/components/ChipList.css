@@ -20,7 +20,7 @@
     overflow: auto;
     padding: var(--forge-spacing-1, 4px);
 }
-.forge-chip-list > [draggable="true"] { cursor: grab; }
+.forge-chip-list > [draggable="true"] { display: inline-flex; max-inline-size: 100%; cursor: grab; }
 .forge-chip-list > [draggable="true"]:focus-visible {
     outline: 2px solid var(--forge-focus-ring-color, currentColor);
     outline-offset: 1px;

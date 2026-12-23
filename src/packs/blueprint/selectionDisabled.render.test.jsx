@@ -144,9 +144,12 @@ it('ordered tags follow controlled values, support keyboard, drop and removal, a
         await render(['C','B','D','A']);
         expect(chips().map(el=>el.textContent)).toEqual(['Option C','Option B','Option D','Option A']);
         const key = new KeyboardEvent('keydown',{key:'ArrowRight',altKey:true,bubbles:true});
-        await act(async()=>chips()[0].dispatchEvent(key));
+        chips()[0].focus();
+        expect(document.activeElement).toBe(chips()[0]);
+        await act(async()=>document.activeElement.dispatchEvent(key));
         expect(change).toHaveBeenCalledWith(['B','C','D','A']);
         await render(['B','C','D','A']);
+        expect(document.activeElement).toBe(chips()[1]);
         await act(async()=>{
             chips()[3].dispatchEvent(new Event('dragstart',{bubbles:true}));
             chips()[1].dispatchEvent(new Event('drop',{bubbles:true,cancelable:true}));
