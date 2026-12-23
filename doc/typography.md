@@ -836,6 +836,14 @@ views, showing validation and returning after Apply keep the same drawer
 and backdrop nodes. Check keyboard Back and Escape and the layout at phone
 width. The shared Bulk Edit test exercises drawer and backdrop identity.
 
+In an authored action drawer, add `forge-drawer-footer-form` to the
+existing draft form container's `className` to place Reset at the start of the
+shared footer and the primary save action at the end. The header close button
+remains available, and any additional authored footer actions sit between
+Reset and Save. The form announces unsaved changes once the draft is edited.
+The DraftForm still owns validation, reset confirmation, submission and
+mutation results.
+
 
 ## AI contributor entry points
 

@@ -27,7 +27,7 @@
     flex-wrap: nowrap;
     max-inline-size: 100%;
 }
-.forge-list-page__actions .toolbar-left:has(> span.forge-toolbar-report-select),
+.forge-list-page__actions.toolbar-container .toolbar-left:has(> span.forge-toolbar-report-select),
 .forge-list-page__actions .toolbar-left > .forge-editable-collection__operation-bar.forge-editable-collection__operation-menu:has(> span.forge-toolbar-report-select) {
     column-gap: var(--forge-spacing-2);
 }

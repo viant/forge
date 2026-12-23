@@ -42,10 +42,13 @@ const metadata = {
                 menuItems: fields.map(([id, label]) => ({
                     id, label, on: [{event: 'onClick', handler: 'example.openField', args: [`edit-${id}`]}],
                 })),
+            }, {
+                id: 'edit-record-name', label: 'Edit record name', requiresSelection: true,
+                on: [{event: 'onClick', handler: 'example.openField', args: ['edit-record-name']}],
             }]}]},
         },
     }]}},
-    dialogs: fields.map(([id, label]) => ({
+    dialogs: [...fields.map(([id, label]) => ({
         id: `edit-${id}`, title: label, dataSourceRef: 'draft', fetchOnOpen: false,
         properties: {searchable: false},
         content: {id: 'field-editor', dataSourceRef: 'draft', fetchData: false,
@@ -53,7 +56,15 @@ const metadata = {
             items: [{id: 'new-value', dataField: id, scope: 'form', type: 'text', label: 'Value'}],
         },
         actions: [{id: 'cancel', label: 'Cancel', close: true}],
-    })),
+    })), {
+        id: 'edit-record-name', title: 'Edit record name', dataSourceRef: 'draft', fetchOnOpen: false,
+        properties: {presentation: 'action-drawer', drawerSize: 'compact', searchable: false},
+        content: {id: 'record-form', dataSourceRef: 'draft', fetchData: false, containers: [{
+            id: 'record-name-draft', className: 'forge-drawer-footer-form', dataSourceRef: 'draft', fetchData: false,
+            draftForm: {wrapContent: true, submit: {commandId: 'update-record-name', dataSourceRef: 'writer'}},
+            items: [{id: 'name-value', dataField: 'name', scope: 'form', type: 'text', label: 'Record name'}],
+        }]},
+    }],
 };
 const connectorConfig = {window: {service: {uri: '/catalog-example/window'}}};
 
@@ -74,7 +85,7 @@ export default function BulkEditDrawerExample() {
         },
     }), [window]);
     return <div className="catalog-stack">
-        <Typography as="p" typeRole="small" className="catalog-muted">Select a sample row, then open Actions and choose Bulk Edit.</Typography>
+        <Typography as="p" typeRole="small" className="catalog-muted">Select a sample row and open Actions. Choose Bulk Edit or Edit record name to see the Reset and Save footer.</Typography>
         <SettingProvider connectorConfig={connectorConfig} services={services}>
             <WindowContent window={window} selectedMetadata={metadata}/>
         </SettingProvider>

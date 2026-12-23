@@ -183,6 +183,11 @@ td .pagination-bar {
     min-inline-size: 0;
 }
 
+.forge-toolbar-source-select:has(.forge-segmented-control) {
+    flex-basis: auto;
+    inline-size: fit-content;
+}
+
 .forge-toolbar-source-select .forge-dictionary-input.is-resolved {
     background-color: transparent;
 }

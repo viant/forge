@@ -8,3 +8,25 @@
 .forge-list-page-drawer .forge-drawer-draft-actions {
     display: contents;
 }
+
+.forge-list-page-drawer .forge-drawer-actions:has(> .bp6-dialog-footer-actions > .forge-drawer-draft-leading) {
+    border-block-start-width: 0;
+}
+
+.forge-list-page-drawer .forge-drawer-actions:has(> .bp6-dialog-footer-actions > .forge-drawer-draft-leading) > .bp6-dialog-footer-main-section:empty {
+    display: none;
+}
+
+.forge-list-page-drawer .forge-drawer-actions > .bp6-dialog-footer-actions:has(> .forge-drawer-draft-leading) {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    flex-wrap: wrap;
+}
+
+.forge-list-page-drawer .forge-drawer-draft-leading {
+    margin-inline-end: auto;
+}
+
+.forge-list-page-drawer .forge-drawer-draft-leading:empty {
+    display: none;
+}
