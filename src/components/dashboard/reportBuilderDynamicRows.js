@@ -174,11 +174,6 @@ function lookupUsesInteger(filterDef) {
     return ["int", "integer"].includes(String(filterDef?.manualValueType || "").trim().toLowerCase());
 }
 
-export function hasMatchingLookupSelectionIdentity(first, second) {
-    return lookupValueSelector(first) === lookupValueSelector(second)
-        && lookupUsesInteger(first) === lookupUsesInteger(second);
-}
-
 function coerceManualSelectionValue(filterDef = {}, rawValue = "") {
     if (rawValue === undefined || rawValue === null || rawValue === "") {
         return { ok: false };

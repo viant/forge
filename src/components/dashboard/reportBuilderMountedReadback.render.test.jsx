@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import React, {act} from 'react';
+import {signal} from '@preact/signals-react';
 import {createRoot} from 'react-dom/client';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {invokeReportWindowAction} from '../../core/ui/reportActions.js';
 import {createSectionFilterBuilderFixture} from '../../demos/theme/reportSectionFiltersFixture.js';
 import {getScopeParamValue} from '../../reporting/scopeStateModel.js';
 import '../../packs/blueprint/index.jsx';
+import TargetingChoiceList from '../TargetingChoiceList.jsx';
 import {ForgeThemeProvider} from '../ThemeBoundary.jsx';
 import ReportBuilder from './ReportBuilder.jsx';
 import {ReportSidebarScopeField} from './ReportBuilderSidebar.jsx';
@@ -276,6 +278,27 @@ it('keeps the same report totals mounted during a section read and clears them w
     expect(totals()?.textContent).toContain('82');
 });
 
+function nativeTargetingFixture() {
+    let current;
+    const openDialog = vi.fn(({inlineHost}) => new Promise(resolve => {
+        let open = true;
+        let unregisterApply;
+        let unregisterClose;
+        const complete = value => {
+            open = false;
+            unregisterApply?.();
+            unregisterClose?.();
+            resolve(value);
+        };
+        unregisterClose = inlineHost.registerClose(() => complete(null), false, () => open);
+        current = values => {
+            unregisterApply?.();
+            unregisterApply = inlineHost.registerApply({enabled: true, invoke: () => complete(values)});
+        };
+    }));
+    return {openDialog, select: values => current(values)};
+}
+
 it('uses the native targeting picker and retains saved duplicate and paused rules in the sidebar', async () => {
     const {container, context} = createSectionFilterBuilderFixture();
     const initial = context.signals.windowForm.peek().sectionFilters;
@@ -288,10 +311,8 @@ it('uses the native targeting picker and retains saved duplicate and paused rule
         {id: 'row_3', filterId: filter.id, enabled: false, selections: [selection(3, 'Paused Edge', 'three')]},
     ];
     context.signals.windowForm.value = {sectionFilters: {...initial, dynamicGroups: {include: saved}}};
-    context.handlers.window = {openDialog: vi.fn()
-        .mockResolvedValueOnce([{id: 2, name: 'Firefox', class: 'four'}])
-        .mockResolvedValueOnce([{id: 1, name: 'Refreshed Chrome family', class: 'five'}])
-        .mockResolvedValueOnce(null)};
+    const picker = nativeTargetingFixture();
+    context.handlers.window = {openDialog: picker.openDialog};
     context.lookupHandler = () => ({state, group, rowId}) => ({
         parameters: {classes: state.dynamicGroups[group.id].find(row => row.id === rowId)?.selections.map(entry => entry.record.class)},
     });
@@ -317,12 +338,13 @@ it('uses the native targeting picker and retains saved duplicate and paused rule
     expect(host.querySelector('.forge-report-sidebar')).not.toBeNull();
     expect(host.textContent).toContain('Paused Edge');
     await click('Edit Browser');
-    await click('Choose include values');
+    await vi.waitFor(() => expect(picker.openDialog).toHaveBeenCalledTimes(1));
     expect(context.handlers.window.openDialog).toHaveBeenCalledWith(expect.objectContaining({
         execution: {args: ['existingBrowserPicker', {awaitResult: true, multiple: true}]},
         parameters: {classes: ['one']},
     }));
     expect(rows()).toEqual(saved);
+    await act(async () => picker.select([{id: 2, name: 'Firefox', class: 'four'}]));
     await click('Apply targeting');
     expect(rows()).toEqual([
         {...saved[0], selections: [...saved[0].selections, selection(2, 'Firefox', 'four')]},
@@ -330,7 +352,8 @@ it('uses the native targeting picker and retains saved duplicate and paused rule
         saved[2],
     ]);
     await click('Edit Browser');
-    await click('Choose include values');
+    await vi.waitFor(() => expect(picker.openDialog).toHaveBeenCalledTimes(2));
+    await act(async () => picker.select([{id: 1, name: 'Refreshed Chrome family', class: 'five'}]));
     await click('Apply targeting');
     expect(rows()).toEqual([
         {...saved[0], selections: [selection(2, 'Firefox', 'four'), selection(1, 'Refreshed Chrome family', 'five')]},
@@ -338,7 +361,7 @@ it('uses the native targeting picker and retains saved duplicate and paused rule
         saved[2],
     ]);
     await click('Edit Browser');
-    await click('Choose include values');
+    await vi.waitFor(() => expect(picker.openDialog).toHaveBeenCalledTimes(3));
     expect(context.handlers.window.openDialog).toHaveBeenLastCalledWith(expect.objectContaining({
         parameters: {classes: ['four', 'five']},
     }));
@@ -366,14 +389,8 @@ it.each(['shared', 'parameters', 'selector', 'value type'])('stages both directi
     context.lookupHandler = () => ({group}) => ({
         parameters: {catalog, ...(mode === 'parameters' && {direction: group.id})},
     });
-    let finishLookup;
-    context.handlers.window = {openDialog: vi.fn(({inlineHost}) => new Promise(resolve => {
-        const unregister = inlineHost.registerClose(() => finishLookup(null), false);
-        finishLookup = value => {
-            unregister();
-            resolve(value);
-        };
-    }))};
+    const picker = nativeTargetingFixture();
+    context.handlers.window = {openDialog: picker.openDialog};
     container.parameters = {executeOnOpen: true};
     container.table = {presentation: 'list-page'};
     Object.assign(container.reportBuilder, {
@@ -402,44 +419,18 @@ it.each(['shared', 'parameters', 'selector', 'value type'])('stages both directi
     await click('Edit Place');
     const originalDrawer = document.querySelector('[role="dialog"]');
     const originalBackdrop = document.querySelector('.bp6-overlay-backdrop');
-    const openLookup = async label => {
-        findControl(label).focus();
-        await click(label);
-        expect(findControl('Back to targeting draft')).toBeTruthy();
-    };
-    const completeLookup = async (label, values) => {
-        await act(async () => finishLookup(values));
-        expect(document.activeElement).toBe(findControl(label));
-    };
-
-    if (mode !== 'shared') {
-        expect(findControl('Choose values')).toBeUndefined();
-        await openLookup('Choose include values');
-        await completeLookup('Choose include values', [alpha]);
-        await openLookup('Choose exclude values');
-        await completeLookup('Choose exclude values', [beta]);
-        expect(context.handlers.window.openDialog.mock.calls.map(([input]) => input.parameters)).toEqual(
-            mode === 'parameters' ? [{catalog: 'current', direction: 'include'}, {catalog: 'current', direction: 'exclude'}]
-                : [{catalog: 'current'}, {catalog: 'current'}],
-        );
-    } else {
-        await openLookup('Choose values');
-        await click('Back to targeting draft');
-        expect(document.activeElement).toBe(findControl('Choose values'));
-        await openLookup('Choose values');
-        await completeLookup('Choose values', [alpha, beta]);
-        await click('Include Alpha');
-        await click('Include Beta');
-        await click('Exclude Beta');
-        expect(findControl('Clear Beta').getAttribute('aria-description')).toBe('Excluded');
-        expect(context.handlers.window.openDialog.mock.calls.map(([input]) => input.parameters))
-            .toEqual([{catalog: 'current'}, {catalog: 'current'}]);
-        catalog = 'changed';
-        await click('Apply targeting');
-        expect(originalDrawer.textContent).toContain('The active filters changed.');
-        expect(draft()).toEqual({include: [saved], exclude: []});
-        catalog = 'current';
-    }
+    await vi.waitFor(() => expect(picker.openDialog).toHaveBeenCalledTimes(1));
+    expect(findControl('Choose values')).toBeUndefined();
+    expect(findControl('Select')).toBeUndefined();
+    expect(findControl('Apply targeting').disabled).toBe(true);
+    await act(async () => picker.select([alpha]));
+    await click('Exclude');
+    await vi.waitFor(() => expect(picker.openDialog).toHaveBeenCalledTimes(2));
+    await act(async () => picker.select([beta]));
+    expect(picker.openDialog.mock.calls.map(([input]) => input.parameters)).toEqual(
+        mode === 'parameters' ? [{catalog: 'current', direction: 'include'}, {catalog: 'current', direction: 'exclude'}]
+            : [{catalog: 'current'}, {catalog: 'current'}],
+    );
     for (const [input] of context.handlers.window.openDialog.mock.calls) {
         expect(originalDrawer.contains(input.inlineHost.target)).toBe(true);
     }
@@ -450,4 +441,57 @@ it.each(['shared', 'parameters', 'selector', 'value type'])('stages both directi
     expect(draft().include.map(row => row.selections.map(item => item.value))).toEqual([[9, 1]]);
     const excludedValue = mode === 'value type' ? '2' : mode === 'selector' ? 22 : 2;
     expect(draft().exclude.map(row => row.selections.map(item => item.value))).toEqual([[excludedValue]]);
+    await click('Edit Place');
+    await vi.waitFor(() => expect(picker.openDialog).toHaveBeenCalledTimes(3));
+    const applied = draft();
+    await act(async () => picker.select([{id: 5, name: 'Gamma'}]));
+    catalog = 'changed';
+    await click('Apply targeting');
+    expect(document.querySelector('[role="dialog"]').textContent).toContain('The active filters changed.');
+    expect(draft()).toEqual(applied);
+    await click('Cancel');
+    expect(draft()).toEqual(applied);
+});
+
+
+it('cycles the shared row through check, cross and clear and skips ineligible directions', async () => {
+    const draft = signal(new Map());
+    const rows = [
+        {id: 'flat', label: 'Exchange', allowed: {include: true, exclude: true}},
+        {id: 'limited', label: 'Include-only category', allowed: {include: true, exclude: false}},
+    ];
+    const targeting = {
+        allowed: ['include', 'exclude'],
+        single: {},
+        draft,
+        mode: (row, values) => values.get(row.id),
+        retained: () => [],
+        change(choices, side) {
+            draft.value = new Map([...draft.value, ...choices.map(row => [row.id, side])]);
+        },
+    };
+    const find = label => [...host.querySelectorAll('[role="checkbox"]')].find(button => button.getAttribute('aria-label') === label);
+    const click = async label => {
+        expect(find(label)).toBeTruthy();
+        await act(async () => find(label).click());
+    };
+    const bulk = () => [...host.querySelectorAll('[aria-label="Targeting choices"] button')];
+    await act(async () => root.render(<TargetingChoiceList choices={targeting} rows={[]}/>));
+    expect(bulk().map(button => [button.textContent, button.disabled])).toEqual([
+        ['Clear all', true], ['Target all', true], ['Exclude all', true],
+    ]);
+    await act(async () => root.render(<TargetingChoiceList choices={{...targeting, allowed: ['include']}} rows={[rows[1]]}/>));
+    expect(bulk().map(button => button.disabled)).toEqual([true, false, true]);
+    await act(async () => root.render(<TargetingChoiceList choices={targeting} rows={rows}/>));
+    await click('Target Exchange');
+    expect(bulk()[0].disabled).toBe(false);
+    expect(find('Exclude Exchange').getAttribute('aria-checked')).toBe('true');
+    await click('Exclude Exchange');
+    expect(find('Clear Exchange').getAttribute('aria-checked')).toBe('mixed');
+    await click('Clear Exchange');
+    expect(find('Target Exchange').getAttribute('aria-checked')).toBe('false');
+    await click('Target Include-only category');
+    expect(find('Exclude Include-only category')).toBeUndefined();
+    await click('Clear Include-only category');
+    expect(find('Target Include-only category').getAttribute('aria-checked')).toBe('false');
 });

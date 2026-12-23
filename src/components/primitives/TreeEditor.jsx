@@ -2,6 +2,8 @@ import StudioIcon from '../Icon.jsx';
 import React from 'react';
 import {Button, Checkbox, InputGroup} from '@blueprintjs/core';
 import EmptyState from '../EmptyState.jsx';
+import TargetingChoiceList, {TargetingChoicesContext} from '../TargetingChoiceList.jsx';
+import {DrawerTreeChoicesContext} from '../TreeBrowser.jsx';
 import {formFieldValue} from '../../runtime/formFieldValue.js';
 import {useSignals} from '@preact/signals-react/runtime';
 import {resolveSelector, setSelector} from '../../utils/selector.js';
@@ -10,7 +12,7 @@ import {completeTreeSelection, cycleLeafTreeSelection, inheritedTreeSelection, l
 import MutationCommand from './MutationCommand.jsx';
 import {useTreeEditorChildren} from './useTreeEditorChildren.js';
 
-function TreeNodes({nodes, spec, selected, excluded, onToggle, descendants, expanded, onExpand, selectionView, inherited, lazy, pending, disabledIds, level = 0}) {
+function TreeNodes({nodes, spec, selected, excluded, onToggle, descendants, expanded, onExpand, selectionView, inherited, lazy, pending, disabledIds, drawerDirection, level = 0}) {
   return (nodes || []).map((node) => {
     const id = String(resolveSelector(node, spec.identityField || 'id') ?? '');
     const children = resolveSelector(node, spec.childrenField || 'children') || [];
@@ -29,12 +31,15 @@ function TreeNodes({nodes, spec, selected, excluded, onToggle, descendants, expa
       <div key={id} className="forge-tree-editor__node" style={{'--forge-tree-depth': level}}>
         <div className="forge-tree-editor__choice">
           {canLoad || (children.length && spec.collapsible !== false) ? <Button minimal small icon={typeof (open ? 'chevron-down' : 'chevron-right') === "string" && (open ? 'chevron-down' : 'chevron-right') ? <StudioIcon name={open ? 'chevron-down' : 'chevron-right'} className="bp6-icon"/> : (open ? 'chevron-down' : 'chevron-right')} aria-label={`${open ? 'Collapse' : 'Expand'} ${String(resolveSelector(node, spec.labelField || 'name') ?? id)}`} aria-expanded={open} onClick={() => onExpand(id, node)}/> : null}
-          <Checkbox disabled={pending || disabledIds?.has(id) || !canInclude} checked={included} indeterminate={(cycle && ignored) || (!included && (state?.mixedInclude ?? (!spec.lazyChildren && descendantIDs.some(key => selected.includes(key)))))} title={cycle && ignored ? 'Excluded' : undefined} data-selection={cycle ? state?.effective || (state?.mixedInclude ? 'partial' : 'none') : undefined} label={String(resolveSelector(node, spec.labelField || 'name') ?? id)} onChange={(event) => onToggle(id, event.currentTarget.checked, 'include')}/>
+          <Checkbox className={drawerDirection && included ? 'forge-targeting-selected forge-targeting-selected--' + drawerDirection : undefined} disabled={pending || disabledIds?.has(id) || !canInclude} checked={included} indeterminate={(cycle && ignored) || (!included && (state?.mixedInclude ?? (!spec.lazyChildren && descendantIDs.some(key => selected.includes(key)))))} title={cycle && ignored ? 'Excluded' : undefined} data-selection={cycle ? state?.effective || (state?.mixedInclude ? 'partial' : 'none') : undefined} label={String(resolveSelector(node, spec.labelField || 'name') ?? id)} onChange={(event) => onToggle(id, event.currentTarget.checked, 'include')}>
+            {drawerDirection && included && <StudioIcon name={drawerDirection === 'exclude' ? 'lucide:x' : 'lucide:check'}
+              size={16} aria-hidden="true" className="forge-targeting-selected__mark"/>}
+          </Checkbox>
           {!spec.selectionPolicy?.leafSelection && spec.selectionMode === 'includeExclude' ? <Checkbox disabled={pending || disabledIds?.has(id) || !canExclude} checked={ignored} indeterminate={!ignored && (state?.mixedExclude ?? (!spec.lazyChildren && descendantIDs.some(key => excluded.includes(key))))} label={`Exclude ${String(resolveSelector(node, spec.labelField || 'name') ?? id)}`} onChange={(event) => onToggle(id, event.currentTarget.checked, 'exclude')}/> : null}
         </div>
         {open && branch?.loading ? <div role="status">Loading children…</div> : null}
         {open && branch?.error ? <div role="alert">{branch.error} <Button small disabled={pending} onClick={() => lazy.load(node)}>Retry</Button></div> : null}
-        {children.length && (open || (spec.collapsible === false && !canLoad)) ? <div className="forge-tree-editor__children"><TreeNodes nodes={children} spec={spec} selected={selected} excluded={excluded} onToggle={onToggle} descendants={descendants} expanded={expanded} onExpand={onExpand} selectionView={selectionView} inherited={inherited} lazy={lazy} pending={pending} disabledIds={disabledIds} level={level + 1}/></div> : null}
+        {children.length && (open || (spec.collapsible === false && !canLoad)) ? <div className="forge-tree-editor__children"><TreeNodes nodes={children} spec={spec} selected={selected} excluded={excluded} onToggle={onToggle} descendants={descendants} expanded={expanded} onExpand={onExpand} selectionView={selectionView} inherited={inherited} lazy={lazy} pending={pending} disabledIds={disabledIds} drawerDirection={drawerDirection} level={level + 1}/></div> : null}
       </div>
     );
   });
@@ -42,6 +47,8 @@ function TreeNodes({nodes, spec, selected, excluded, onToggle, descendants, expa
 
 export default function TreeEditor({container, context}) {
   useSignals();
+  const drawerDirection = React.useContext(DrawerTreeChoicesContext);
+  const targeting = React.useContext(TargetingChoicesContext);
   const spec = container.treeEditor || {};
   const dataContext = context.Context?.(spec.dataSourceRef || container.dataSourceRef) || context;
   const roots = dataContext?.signals?.collection?.value || EMPTY_TREE;
@@ -236,6 +243,46 @@ export default function TreeEditor({container, context}) {
     }
     setExpanded(next);
   };
+  const stageRows = React.useRef(null);
+  stageRows.current = (rows, side, seed) => {
+    if (!draftRows || !canActOnTree || rows.some(row => !row.allowed[side])) throw new Error('The targeting values are not ready.');
+    const ids = rows.map(row => row.id);
+    const view = {byId: new Map(rows.map(row => [row.id, {row: row.record}]))};
+    const next = setSelector(seed ? {...form, ...seed} : form, spec.selectedField || 'selectedIds',
+      [...new Set([...(seed?.appliedFamilies || []), ...ids])]);
+    dataContext.handlers.dataSource.setEditedFormData?.({
+      values: setSelector(next, draftRows.field, projectTreeDraftRows(view,
+        {selected: ids, excluded: []}, [], draftRows.projection)),
+    });
+  };
+  React.useLayoutEffect(() => {
+    if (targeting) return targeting.registerStage((rows, side, seed) => stageRows.current(rows, side, seed));
+  }, [targeting]);
+  if (targeting) {
+    const views = Object.fromEntries(targeting.allowed.map(side => [side, targeting.treeSpecs
+      ? treeSelectionView(filteredNodes, targeting.treeSpecs[side], dataContext, query.trim()) : selectionView]));
+    const choiceRows = items => (items || []).map(node => {
+      const id = String(resolveSelector(node, spec.identityField || 'id') ?? '');
+      const name = String(resolveSelector(node, spec.labelField || 'name') ?? id);
+      const children = choiceRows(resolveSelector(node, spec.childrenField || 'children'));
+      const branch = lazy.branches.get(id);
+      const aliases = Array.isArray(node.siteIds) && node.siteIds.length ? node.siteIds : [id];
+      return {
+        id, label: name, record: node, children,
+        selection: aliases.map(value => ({...node, id: value, value, label: name})),
+        branch: Boolean(children.length || (spec.lazyChildren && resolveSelector(node, spec.lazyChildren.hasChildrenField) === true)),
+        loading: branch?.loading, error: branch?.error,
+        allowed: Object.fromEntries(targeting.allowed.map(side => [side,
+          canActOnTree && !(targeting.seeds?.[side]?.appliedFamilies?.includes(id) ?? disabledIds?.has(id))
+          && views[side]?.byId.get(id)?.include === true])),
+      };
+    });
+    return <TargetingChoiceList choices={targeting} rows={choiceRows(filteredNodes)}
+      pending={!canActOnTree && !searchControl?.error}
+      error={searchControl?.error && 'Could not load targeting values.'}
+      retry={() => dataContext.handlers.dataSource.fetchCollection?.({})}
+      expand={row => lazy.load(row.record)}/>;
+  }
   const isEmpty = !nodes.length;
   const allActions = (!leafPolicy || cycle) && spec.selectionPolicy?.allActions === true;
   if (isEmpty && !allActions) return <EmptyState icon="lucide:git-compare" title={spec.emptyMessage || 'No options available'}/>;
@@ -254,7 +301,7 @@ export default function TreeEditor({container, context}) {
         <Button disabled={!canActOnTree || !searchActive || !hasSelectableShown} onClick={() => actOnShown({kind: 'selectShown'})}>Select All Shown</Button>
       </div> : null}
       {isEmpty ? <EmptyState icon="lucide:git-compare" title={spec.emptyMessage || 'No options available'}/> :
-        <div className="forge-tree-editor__nodes"><TreeNodes nodes={filteredNodes} spec={spec} selected={selected} excluded={excluded} onToggle={toggle} descendants={descendants} expanded={expanded} onExpand={toggleExpanded} selectionView={selectionView} inherited={inherited} lazy={lazy} pending={pendingAll} disabledIds={disabledIds}/></div>}
+        <div className="forge-tree-editor__nodes"><TreeNodes nodes={filteredNodes} spec={spec} selected={selected} excluded={excluded} onToggle={toggle} descendants={descendants} expanded={expanded} onExpand={toggleExpanded} selectionView={selectionView} inherited={inherited} lazy={lazy} pending={pendingAll} disabledIds={disabledIds} drawerDirection={drawerDirection}/></div>}
       <div className="forge-tree-editor__actions">
         <Button disabled={pendingAll || !dirty} onClick={reset}>Reset</Button>
         {spec.mutation ? <MutationCommand command={{...spec.mutation, label: 'Save selection', intent: 'primary'}} context={dataContext} disabled={pendingAll || !dirty} extras={{selectedIds: selected, excludedIds: excluded}} onSettled={({status}) => { if (status === 'succeeded') setDirty(false); }}/> : null}

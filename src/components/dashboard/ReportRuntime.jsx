@@ -2980,7 +2980,7 @@ function GeoMapBlock({ block = {}, diagnostics = [], onRetryProviderActions = nu
               <ComparisonBars rows={ranking} series={{value: "rawValue"}} categoryKey="key" colors={rankingColors}
                 categoryFormatter={key => rankingLabels.get(key)}
                 formatter={value => rankingValues.get(value) ?? formatDashboardValue(value, resolvedGeo.format)}
-                label={rankingLabel} viewportRows={8}/>
+                label={rankingLabel} viewportRows={8} fillAvailableHeight/>
             </div> : <>
             <div className="forge-report-document-map-selection" role="status" aria-live="polite">
               <Typography as="span" typeRole="metadata">Selected area</Typography>

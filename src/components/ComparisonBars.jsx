@@ -4,7 +4,7 @@ import {comparisonBarLayout, sharedChartDomain} from './chartAppearance.js';
 import {readChartDataValue} from './chartData.js';
 import {resolveCategoryColor} from './chartTheme.js';
 
-export default function ComparisonBars({rows, series, categoryKey, colors, categoryFormatter, formatter, colorForValue, onSelect, onInspect, viewportRows, label}) {
+export default function ComparisonBars({rows, series, categoryKey, colors, categoryFormatter, formatter, colorForValue, onSelect, onInspect, viewportRows, fillAvailableHeight, label}) {
     const listRef = useRef(null);
     const [viewportHeight, setViewportHeight] = useState(undefined);
     const scrollable = Number.isSafeInteger(viewportRows) && viewportRows > 0 && rows.length > viewportRows;
@@ -50,10 +50,14 @@ export default function ComparisonBars({rows, series, categoryKey, colors, categ
     </ul>;
 
     if (!scrollable) return comparisons;
+    const measuredSize = viewportHeight == null ? "auto" : `${viewportHeight}px`;
+    const blockSize = fillAvailableHeight
+        ? `var(--forge-comparison-viewport-size, ${measuredSize})`
+        : viewportHeight;
     return (
         <div className="forge-chart-comparison-window">
             <ScrollArea className="forge-chart-comparison-viewport" role="region" tabIndex={0}
-                aria-label={`${label || 'Chart rows'}, ${rows.length} rows`} style={{blockSize: viewportHeight}}>
+                aria-label={`${label || 'Chart rows'}, ${rows.length} rows`} style={{blockSize}}>
                 {comparisons}
             </ScrollArea>
         </div>
