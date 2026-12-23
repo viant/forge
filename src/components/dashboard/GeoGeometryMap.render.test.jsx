@@ -147,3 +147,56 @@ it('renders observed device categories through ReportRuntime without a global di
  expect(host.textContent).toContain('series A: 4');
  expect(host.textContent).toContain('series B: 4');
 });
+
+it('uses the ranked world map with the full native dataset, a single footer and a focus tooltip', async () => {
+ const rows = Object.entries({US: 34, CA: 28, GB: 22, AU: 19, DE: 14, JP: 12, BR: 10, FR: 8, MX: 5, NL: 3})
+  .map(([country, observations]) => ({country, observations}));
+ const block = {id:'countries',kind:'geoMapBlock',title:'Countries',datasetRef:'primary',geo:{
+  shape:'world',presentation:'ranking',key:'country',metric:{key:'observations',label:'Observations',format:'number'},summary:false,
+ }};
+ const resolvedGeo = buildReportFillGeoPayload(block, rows);
+ const reportSpec = {title:'Regions',blocks:[block],datasets:[{id:'primary',request:{}}]};
+ const reportFill = {diagnostics:[],datasets:[{id:'primary',rows,provenance:{rowCount:rows.length,diagnostics:[]}}],
+  blocks:[{...block,content:{geo:block.geo,rowCount:rows.length,resolvedGeo}}]};
+ const host = document.createElement('div');
+ document.body.append(host);
+ const root = createRoot(host);
+ try {
+  await act(async () => root.render(<ReportRuntime reportSpec={reportSpec} reportFill={reportFill}/>));
+  const map = host.querySelector('svg[aria-label="Countries"]');
+  const footer = host.querySelector('.forge-report-world-map-footer');
+  const controls = footer.querySelector('[aria-label="Map controls"]');
+  const country = map.querySelector('[aria-label="United States: 34"]');
+  const ranking = host.querySelector('.forge-chart-comparison-viewport');
+  expect(ranking.getAttribute('aria-label')).toBe('Countries by Observations, 10 rows');
+  expect(ranking.querySelectorAll('li')).toHaveLength(10);
+  expect(ranking.textContent).toContain('Netherlands');
+  expect(footer.querySelector('[aria-label="Map legend"]')).toBeTruthy();
+  expect(map.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(host.textContent).not.toContain('Selected area');
+  expect(host.getElementsByTagName('h3').length).toBeLessThan(4);
+  const zoomOut = controls.querySelector('[aria-label="Zoom out map"]');
+  const zoomIn = controls.querySelector('[aria-label="Zoom in map"]');
+  const [reset] = [...controls.querySelectorAll('button')].filter(button => button.textContent === 'Reset map');
+  expect(zoomOut.disabled).toBe(true);
+  const initialViewBox = map.getAttribute('viewBox');
+  await act(async () => zoomIn.click());
+  expect(map.getAttribute('viewBox')).not.toBe(initialViewBox);
+  await act(async () => map.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true})));
+  await act(async () => reset.click());
+  expect(map.getAttribute('viewBox')).toBe(initialViewBox);
+  await act(async () => country.focus());
+  expect(document.querySelector('[role="tooltip"]').textContent).toMatch(/United States.*Observations.*34/);
+  await act(async () => country.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true})));
+  expect(document.querySelector('[role="tooltip"]')).toBeNull();
+  expect(document.activeElement).toBe(country);
+  const legacy = {...block,geo:{...block.geo}};
+  delete legacy.geo.presentation;
+  const legacyGeo = buildReportFillGeoPayload(legacy, rows);
+  expect(resolvedGeo).toEqual(legacyGeo);
+  expect(buildReportPrintGeoSvg({resolvedGeo}).svg).toBe(buildReportPrintGeoSvg({resolvedGeo:legacyGeo}).svg);
+ } finally {
+  await act(async () => root.unmount());
+  host.remove();
+ }
+});

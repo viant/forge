@@ -1339,6 +1339,8 @@ export function buildReportBuilderDocumentBlockDraft(kind = "markdownBlock", see
             datasetRef: resolveDefaultDocumentBlockDatasetRef(seed?.datasetRef, normalizedDatasetOptions),
             geo: {
                 shape: normalizeString(geo?.shape || "us-states") || "us-states",
+                ...(geo?.shape === "world" && geo.presentation === "ranking" ? {presentation: geo.presentation} : {}),
+                ...(typeof geo?.summary === "boolean" ? {summary: geo.summary} : {}),
                 key,
                 ...(labelKey ? { labelKey } : {}),
                 metric: {
@@ -3224,7 +3226,9 @@ export function upsertReportBuilderDocumentBlockState(state = {}, draft = null, 
     } else if (normalizedKind === "chartBlock") {
         normalizedBlock = buildReportDocumentChartBlock(draft);
     } else if (normalizedKind === "geoMapBlock") {
-        normalizedBlock = buildReportDocumentGeoMapBlock(draft);
+        const geo = {...draft.geo};
+        if (geo.shape !== "world" && geo.presentation === "ranking") delete geo.presentation;
+        normalizedBlock = buildReportDocumentGeoMapBlock({...draft, geo});
     } else if (normalizedKind === "kpiBlock") {
         normalizedBlock = buildReportDocumentKpiBlock(draft);
     } else if (normalizedKind === "collectionBlock") {

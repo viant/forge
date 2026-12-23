@@ -6,6 +6,9 @@ import Button from '../../components/Button.jsx';
 import SelectControl from '../../components/SelectControl.jsx';
 import {updateReportChartTableSwitch} from '../../reporting/reportViewerSettings.js';
 
+const countryObservations = Object.entries({US: 34, CA: 28, GB: 22, AU: 19, DE: 14, JP: 12, BR: 10, FR: 8, MX: 5, NL: 3})
+    .map(([code, count]) => ({code, count}));
+
 export const reportDocumentExample = {
     title:'Example analytical report', subtitle:'Shared report presentation with local sample data.',
     viewer:{appearance:'document',allowChartTableSwitch:false},
@@ -32,13 +35,15 @@ export const reportDocumentExample = {
         {id:'review',kind:'tableBlock',title:'Candidate records',datasetRef:'examples',recordTitleField:'group',columns:[{key:'group',label:'Group'},{key:'count',label:'Records',format:'number'},{key:'selected',label:'Selected'}]},
         {id:'choices',kind:'tableBlock',title:'Review choices',datasetRef:'examples',selection:{mode:'checkbox',field:'selected'},columns:[{key:'group',label:'Group',minWidth:240,flex:true},{key:'count',label:'Records',format:'number',width:96,align:'right'}]},
         {id:'map',kind:'geoMapBlock',title:'Example state distribution',datasetRef:'states',geo:{shape:'us-states',key:'code',labelKey:'name',metric:{key:'count',label:'Records',format:'number'},aggregate:'sum'}},
+        {id:'country-ranking',kind:'geoMapBlock',title:'Example country distribution',datasetRef:'countries',
+            geo:{shape:'world',presentation:'ranking',key:'code',metric:{key:'count',label:'Observations',format:'number'},summary:false}},
         {id:'timeline',kind:'timelineBlock',title:'Evidence timeline',events:[{id:'first',date:'2026-01-01',title:'First observation',body:'The recorded evidence remains available.'},{id:'second',date:'2026-01-07',title:'Latest observation',body:'Review dates and scope before comparing.'}]},
         {id:'steps',kind:'stepperBlock',title:'Example review sequence',steps:[{id:'inspect',title:'Inspect evidence',body:'Read the recorded observations.'},{id:'compare',title:'Compare scope',body:'Check that the same window is used.'}]},
         {id:'board',kind:'kanbanBlock',title:'Example review stages',columns:[{id:'queued',title:'Queued',cards:[{id:'one',title:'Read the source',body:'Keep the evidence visible.',badge:'Review'}]},{id:'active',title:'Active',cards:[{id:'two',title:'Check the scope',body:'Record the limits.',badge:'Inspect'}]},{id:'ready',title:'Ready',cards:[{id:'three',title:'Record the conclusion',body:'Use the approved process.',badge:'Handoff'}]}]},
     ],
 };
 export default function ReportDocumentSpecimen() {
-    const compiled = useMemo(()=>compileInlineReport({reportId:'analytical_example',grammar:'report-document-v1',source:reportDocumentExample,dataSources:{examples:{rows:[{group:'First example',count:12345,change:-.12,groups:24,active:7,amount:123456789.12,pending:0,forecast:null,selected:false},{group:'Second example',count:86,change:.05,selected:false}]},states:{rows:[{code:'CA',name:'California',count:80},{code:'NY',name:'New York',count:20}]}}}),[]);
+    const compiled = useMemo(()=>compileInlineReport({reportId:'analytical_example',grammar:'report-document-v1',source:reportDocumentExample,dataSources:{examples:{rows:[{group:'First example',count:12345,change:-.12,groups:24,active:7,amount:123456789.12,pending:0,forecast:null,selected:false},{group:'Second example',count:86,change:.05,selected:false}]},states:{rows:[{code:'CA',name:'California',count:80},{code:'NY',name:'New York',count:20}]},countries:{rows:countryObservations}}}),[]);
     const [viewer,setViewer] = useState(reportDocumentExample.viewer);
     const [filters,setFilters] = useState({});
     const [selections,setSelections] = useState({});

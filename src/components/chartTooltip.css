@@ -16,6 +16,14 @@
     border: var(--forge-border-width, 1px) solid var(--forge-chart-border, var(--forge-border-color));
     border-radius: var(--forge-control-radius, 8px);
 }
+/* Anchored chart tooltips draw their surface inside the popover. Workspace
+   popover styles may still paint the wrapper, so neutralize it for this content. */
+.forge-anchored-popover.bp6-popover > .bp6-popover-content:has(> .forge-chart-series-tooltip) {
+    padding: 0;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none;
+}
 .forge-chart-series-tooltip dl {
     grid-template-columns: minmax(0, 1fr) max-content;
     margin: var(--forge-spacing-2, 8px) 0 0;

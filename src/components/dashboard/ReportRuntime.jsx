@@ -28,6 +28,8 @@ import { Icon } from "@blueprintjs/core";
 import Chart from "../Chart.jsx";
 import ChartEmptyState from "../ChartEmptyState.jsx";
 import WorldCountryMap from "./WorldCountryMap.jsx";
+import {countryDisplayName} from "./worldCountryModel.js";
+import ComparisonBars from "../ComparisonBars.jsx";
 import SectionTabRail from "../SectionTabRail.jsx";
 import {
   REPORT_LAYOUT_GRID_COLUMNS,
@@ -2925,18 +2927,41 @@ function GeoMapBlock({ block = {}, diagnostics = [], onRetryProviderActions = nu
       {invalidDiagnostic ? <BlockErrorCallout diagnostic={invalidDiagnostic}/> : <GeoGeometryMap resolvedGeo={resolvedGeo} title={block.title} onSelect={setSelectedRegion}/>}
     </RuntimePanel>;
   }
-  if (documentPresentation) {
+  const rankedWorldMap = shape === "world" && geo.presentation === "ranking";
+  if (documentPresentation || rankedWorldMap) {
     const currentRegion = regionsByKey.get(normalizeGeoKey(selectedRegion?.key)) || resolvedGeo?.activeRegion || ranking[0] || null;
     const metricLabel = normalizeString(resolvedGeo?.metricLabel || geo?.metric?.label || "Value");
     const maxValue = Math.max(...ranking.map(region => Number(region?.rawValue) || 0), 0);
-    return <RuntimePanel className="forge-report-runtime-geo-panel" title={normalizeString(block?.title || "Geographic distribution")} subtitle={metricLabel}>
+    const useSharedPalette = rankedWorldMap && !geo.palette && !geo.color?.palette && !legend?.rules?.length;
+    const colors = useSharedPalette ? palette.map((color, index) =>
+      'color-mix(in srgb, var(--forge-chart-series-1) ' + ((index + 1) * 100 / palette.length) + '%, var(--forge-surface))') : palette;
+    const mapColors = new Map(palette.map((color, index) => [color, colors[index]]));
+    const mapRegions = useSharedPalette ? regions.map(region => ({...region, color: mapColors.get(region.color) || region.color})) : regions;
+    const rankingColors = rankedWorldMap ? Object.fromEntries(ranking.map(region => [
+      region.key, mapColors.get(region.color) || region.color,
+    ])) : {};
+    const rankingLabels = rankedWorldMap ? new Map(ranking.map(region => [region.key, countryDisplayName(region)])) : null;
+    const rankingValues = rankedWorldMap ? new Map(ranking.map(region => [region.rawValue, region.displayValue])) : null;
+    const rankingLabel = rankedWorldMap ? normalizeString(block?.title || "Countries") + " by " + metricLabel : undefined;
+    const mapLegend = legend ? <div className="forge-report-document-map-legend" aria-label="Map legend">
+      {Array.isArray(legend.rules) && legend.rules.length ? legend.rules.map(rule =>
+        <Typography as="span" typeRole="caption" key={rule.label || rule.color}><i aria-hidden="true" style={{background: rule.color}}/>{normalizeString(rule.label || rule.color)}</Typography>) : <>
+        <Typography as="span" typeRole="caption">{normalizeString(legend.min ?? "-")}</Typography>
+        {colors.map((color, index) => <i key={index} aria-hidden="true" style={{background: color}}/>)}
+        <Typography as="span" typeRole="caption">{normalizeString(legend.max ?? "-")}</Typography>
+      </>}
+    </div> : null;
+    const panelClass = rankedWorldMap ? "forge-report-runtime-geo-panel forge-report-runtime-geo-panel--ranking" : "forge-report-runtime-geo-panel";
+    return <RuntimePanel className={panelClass} title={normalizeString(block?.title || "Geographic distribution")} subtitle={metricLabel}>
       <BlockDiagnosticsCallout diagnostics={diagnostics} onRetryProviderActions={onRetryProviderActions} providerActionsLoading={providerActionsLoading} />
       {invalidDiagnostic ? <BlockErrorCallout diagnostic={invalidDiagnostic} /> : !supportedShape || !hasData ?
         <Typography as="p" typeRole="body" className="forge-report-document-copy">{supportedShape ? "No geo data." : `Unsupported geo shape: ${shape || "unknown"}.`}</Typography> :
         <div className="forge-report-document-geo">
           <div className="forge-report-document-geo-main">
-            {resolvedGeo.summary !== null ? <Typography as="p" typeRole="metadata" className="forge-report-document-geo-summary">{Number(resolvedGeo?.summary?.regionCount || 0)} regions · {normalizeString(resolvedGeo?.summary?.totalValue ?? "-")} total</Typography> : null}
-            {shape === "world" ? <WorldCountryMap regions={regions} title={normalizeString(block?.title || "Country map")} onSelect={setSelectedRegion}/> :
+            {geo.summary !== false && resolvedGeo.summary !== null ? <Typography as="p" typeRole="metadata" className="forge-report-document-geo-summary">{Number(resolvedGeo?.summary?.regionCount || 0)} regions · {normalizeString(resolvedGeo?.summary?.totalValue ?? "-")} total</Typography> : null}
+            {shape === "world" ? <WorldCountryMap regions={mapRegions} title={normalizeString(block?.title || "Country map")}
+              onSelect={rankedWorldMap ? undefined : setSelectedRegion} ranking={rankedWorldMap} metricLabel={metricLabel}
+              legend={rankedWorldMap ? mapLegend : null}/> :
               <div className="forge-report-document-map-scroll" role="region" aria-label="Scrollable state map" tabIndex={0}>
                 <div className="forge-report-document-state-map" role="group" aria-label={normalizeString(block?.title || "State map")}>
                   {tileRegions.map(entry => {
@@ -2948,15 +2973,15 @@ function GeoMapBlock({ block = {}, diagnostics = [], onRetryProviderActions = nu
                   })}
                 </div>
               </div>}
-            {legend ? <div className="forge-report-document-map-legend" aria-label="Map legend">
-              {Array.isArray(legend.rules) && legend.rules.length ? legend.rules.map(rule => <Typography as="span" typeRole="caption" key={`${rule.label || rule.color}`}><i aria-hidden="true" style={{background: rule.color}}/>{normalizeString(rule.label || rule.color)}</Typography>) : <>
-                <Typography as="span" typeRole="caption">{normalizeString(legend.min ?? "-")}</Typography>
-                {palette.map(color => <i key={color} aria-hidden="true" style={{background: color}}/>)}
-                <Typography as="span" typeRole="caption">{normalizeString(legend.max ?? "-")}</Typography>
-              </>}
-            </div> : null}
+            {!rankedWorldMap && mapLegend}
           </div>
-          <aside className="forge-report-document-geo-detail">
+          <aside className="forge-report-document-geo-detail" aria-label={ranking.length <= 8 ? rankingLabel : undefined}>
+            {rankedWorldMap ? <div className="forge-report-country-ranking">
+              <ComparisonBars rows={ranking} series={{value: "rawValue"}} categoryKey="key" colors={rankingColors}
+                categoryFormatter={key => rankingLabels.get(key)}
+                formatter={value => rankingValues.get(value) ?? formatDashboardValue(value, resolvedGeo.format)}
+                label={rankingLabel} viewportRows={8}/>
+            </div> : <>
             <div className="forge-report-document-map-selection" role="status" aria-live="polite">
               <Typography as="span" typeRole="metadata">Selected area</Typography>
               <Typography as="h3" typeRole="section">{currentRegion ? `${normalizeString(currentRegion.label || currentRegion.key)} (${normalizeString(currentRegion.key)})` : "-"}</Typography>
@@ -2969,6 +2994,7 @@ function GeoMapBlock({ block = {}, diagnostics = [], onRetryProviderActions = nu
               <span className="forge-report-document-map-bar" aria-hidden="true"><i style={{width: `${maxValue > 0 ? Math.max(0, Math.min(100, Number(region.rawValue || 0) / maxValue * 100)) : 0}%`, background: region.color}}/></span>
               <Typography as="span" typeRole="small">{normalizeString(region.displayValue ?? "-")}</Typography>
             </li>)}</ol>
+            </>}
           </aside>
         </div>}
     </RuntimePanel>;

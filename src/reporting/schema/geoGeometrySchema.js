@@ -44,7 +44,12 @@ export const geoPointSizeRequirement = {
 export function geoConfigWithGeometry(base) {
   const {geometry, projection, ...legacyProperties} = base.properties;
   return {anyOf: [
-    {...base, properties: {...legacyProperties, shape: {enum: ['us-states', 'us-state-tiles', 'world']}}},
+    {
+      ...base,
+      properties: {...legacyProperties, shape: {enum: ['us-states', 'us-state-tiles', 'world']}, presentation: {const: 'ranking'}},
+      if: {required: ['presentation']},
+      then: {required: ['shape'], properties: {shape: {const: 'world'}}},
+    },
     {...base, allOf: [geoPointSizeRequirement], required: [...base.required, 'shape', 'geometry', 'projection'], properties: {...base.properties, shape: {const: 'geojson'},
       symbolSize: geoSymbolSizeSchema,
       seriesField: {type: 'string', minLength: 1, pattern: '\\S'},

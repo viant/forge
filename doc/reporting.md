@@ -1097,6 +1097,18 @@ Authoring fields:
 Runtime behavior:
 
 - `content.resolvedGeo` drives runtime and export rendering
+- Set `geo.shape: world` and `geo.presentation: ranking` for a map with the
+  full country ranking at its right. The ranking keeps eight rows in view
+  before scrolling and moves below the map in narrow columns. The legend and
+  zoom controls share the map footer.
+- Hover a country or focus its native SVG row to inspect the reported value.
+  Press Escape to dismiss the tooltip. The shared tooltip draws a single border.
+  At higher zoom levels, use the arrow
+  keys on the map to pan. Use Reset map to restore the starting view.
+- The ranking uses the report's resolved rows and metric format. When the
+  author supplies no palette, the interactive view uses the shared chart
+  series color across the map, legend and bars. See the country distribution
+  in the Analytical document example for the runnable pattern.
 
 ## `stepperBlock`
 
