@@ -283,16 +283,31 @@ export function resolveDialogSelectionMode(dialog = {}, callerProps = {}) {
     return "";
 }
 
+function findDrawerFooterOwner(container) {
+    if (container?.id && container.draftForm && hasContainerClass(container, 'forge-drawer-footer-form')) {
+        return container.id;
+    }
+    for (const child of container?.containers || []) {
+        const owner = findDrawerFooterOwner(child);
+        if (owner) return owner;
+    }
+    return null;
+}
+
 const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, inlineDrawer = false}) => {
     useSignals();
     const titleId = useId();
     const tableActionDrawer = useTableActionDrawer();
     const useDrawer = inlineDrawer || dialog.properties?.presentation === 'action-drawer';
-    // Explicit footers retain their caller-owned behavior. A direct DraftForm
-    // is the single submit owner for an otherwise ordinary action drawer.
-    const formDrawer = !inlineDrawer && useDrawer && !!dialog.content?.id && !!dialog.content?.draftForm && !dialog.actions?.length;
+    const footerOwner = !inlineDrawer && useDrawer ? findDrawerFooterOwner(dialog.content) : null;
+    const hasDraftFooter = !!footerOwner;
+    // A direct DraftForm owns Apply for an otherwise ordinary action drawer.
+    const formDrawer = !inlineDrawer && useDrawer && !hasDraftFooter
+        && !!dialog.content?.id && !!dialog.content?.draftForm && !dialog.actions?.length;
+    const draftDrawer = formDrawer || hasDraftFooter;
     const formOwner = useRef(null);
     const [formFooterTarget, setFormFooterTarget] = useState(null);
+    const [formResetTarget, setFormResetTarget] = useState(null);
     const [formEditorState, setFormEditorState] = useState({busy: false, confirmDiscard: ''});
     const [discardPresentation, setDiscardPresentation] = useState(null);
     const formDismissal = useRef(null);
@@ -333,7 +348,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const resolvedDataSourceRef = dialog?.dataSourceRef || context?.identity?.dataSourceRef || '';
     const fetchOnOpen = shouldFetchDialogOnOpen(dialog);
     const dialogCallerProps = handlers.dialog.callerProps?.();
-    const currentFormPresentation = formDrawer ? dialogCallerProps ?? dialog : null;
+    const currentFormPresentation = draftDrawer ? dialogCallerProps ?? dialog : null;
     const formDismissalPending = pendingDismissalPresentation !== null && pendingDismissalPresentation === currentFormPresentation;
     const discardRequested = discardPresentation !== null && discardPresentation === currentFormPresentation;
     const callerProps = dialogCallerProps || {};
@@ -620,7 +635,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const canSelect = !!(selectionValue && (selectionValue.selected || (Array.isArray(selectionValue.selection) && selectionValue.selection.length > 0)));
     const closeDisabledWhen = dialogCloseDisabledWhen(dialog);
     trackVisibleWhen(closeDisabledWhen, dsCtx);
-    const closeDisabled = isDialogCloseDisabled(dialog, dsCtx) || (formDrawer && (formEditorState.busy || formDismissalPending));
+    const closeDisabled = isDialogCloseDisabled(dialog, dsCtx) || (draftDrawer && (formEditorState.busy || formDismissalPending));
 
     if (!dialogOpen || missingDataSourceDefinition) {
         return null;
@@ -682,21 +697,20 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         }
         return discardAndClose();
     };
-    const formFooter = <>
-        {discardRequested ? <>
-            <span role="alert">{formEditorState.confirmDiscard}</span>
-            <ForgeButton variant="ghost" onClick={() => setDiscardPresentation(null)}>Keep editing</ForgeButton>
-            <ForgeButton variant="primary" disabled={closeDisabled} onClick={() => {
-                setDiscardPresentation(null);
-                return discardAndClose();
-            }}>Discard changes</ForgeButton>
-        </> : <>
-            <NativeControlTarget context={dsCtx} controlId={`${dialog.id}:cancel`} item={{type: 'button'}}
-                disabled={closeDisabled} actions={{click: requestFormClose}}>
-                <ForgeButton variant="ghost" disabled={closeDisabled} onClick={requestFormClose}>Cancel</ForgeButton>
-            </NativeControlTarget>
-            <div className="forge-drawer-draft-actions" ref={setFormFooterTarget}/>
-        </>}
+    const discardFooter = <>
+        <span role="alert">{formEditorState.confirmDiscard}</span>
+        <ForgeButton variant="ghost" onClick={() => setDiscardPresentation(null)}>Keep editing</ForgeButton>
+        <ForgeButton variant="primary" disabled={closeDisabled} onClick={() => {
+            setDiscardPresentation(null);
+            return discardAndClose();
+        }}>Discard changes</ForgeButton>
+    </>;
+    const formFooter = discardRequested ? discardFooter : <>
+        <NativeControlTarget context={dsCtx} controlId={`${dialog.id}:cancel`} item={{type: 'button'}}
+            disabled={closeDisabled} actions={{click: requestFormClose}}>
+            <ForgeButton variant="ghost" disabled={closeDisabled} onClick={requestFormClose}>Cancel</ForgeButton>
+        </NativeControlTarget>
+        <div className="forge-drawer-draft-actions" ref={setFormFooterTarget}/>
     </>;
     // Build footer actions: prefer metadata actions; otherwise provide defaults
     const renderFooterActions = () => {
@@ -744,13 +758,14 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
             commandFeedbackTarget={fullScreen ? commandFeedbackTarget : undefined}
             onValidate={fullScreen && action.intent === 'primary' && (!action.close || action.mutationCommand) ? validateFullScreen : undefined}
             onOperateInvoke={event => events.actions?.[action.id]?.onClick?.executeStrict?.({event, action: action.id, context: dsCtx})}
-            disabled={dialogActionDisabled(action)}
-            onClose={canClose => handleClose(canClose, action.id)}
+            disabled={dialogActionDisabled(action) || (hasDraftFooter && action.close && closeDisabled)}
+            onClose={canClose => hasDraftFooter && action.close && !action.mutationCommand
+                ? requestFormClose() : handleClose(canClose, action.id)}
             onConfirmedClose={inlineDrawer ? tableActionDrawer?.showSuccess : undefined}
             onConfirmedFailure={inlineDrawer && action.intent === 'primary' ? tableActionDrawer?.showFailure : undefined}
             invokeBeforeClose={events.actions?.[action.id]?.onClick?.isDefined?.() === true}
             onInvoke={event => events.actions[action.id]?.onClick?.execute({event, action: action.id, context: dsCtx})}/>
-    )) : renderFooterActions();
+    )) : hasDraftFooter ? null : renderFooterActions();
     const content = {
         dataSourceRef: resolvedDataSourceRef,
         ...dialog.content,
@@ -793,18 +808,26 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
                 <ListPageDrawerBody>
                     <div className={`forge-drawer-scroll ${inlineDrawer ? focusClassName : ''}`.trimEnd()}>{fields}</div>
                 </ListPageDrawerBody>}
-            <ListPageDrawerFooter actions={inlineDrawer ? <>{footer}<InlineDrawerFooterTarget/></> : footer}/>
+            <ListPageDrawerFooter actions={inlineDrawer ? <>{footer}<InlineDrawerFooterTarget/></> :
+                hasDraftFooter ? (discardRequested ? discardFooter : <>
+                    <div className="forge-drawer-draft-leading" ref={setFormResetTarget}/>
+                    {footer}
+                    <div className="forge-drawer-draft-actions" ref={setFormFooterTarget}/>
+                </>) : footer}/>
         </>;
         if (inlineDrawer) return <TableActionDrawerEditor close={handleClose} closeDisabled={closeDisabled} dialogId={dialog.id}>
             {drawerContent}
         </TableActionDrawerEditor>;
-        const standalone = <ListPageDrawer isOpen onClose={formDrawer ? requestFormClose : () => handleClose()} title={title} accessibleTitle={title}
+        const standalone = <ListPageDrawer isOpen onClose={draftDrawer ? requestFormClose : () => handleClose()} title={title} accessibleTitle={title}
             isCloseButtonShown={!closeDisabled} canEscapeKeyClose={!closeDisabled} canOutsideClickClose={!closeDisabled}
             size={Object.hasOwn(listPageDrawerSizes, dialog.properties?.drawerSize)
                 ? listPageDrawerSizes[dialog.properties.drawerSize] : listPageDrawerSizes.compact}
             className={settingsDrawer ? `${focusClassName} forge-details-drawer` : focusClassName} portalClassName={dialog.properties?.portalClassName}>
             {drawerContent}
         </ListPageDrawer>;
+        if (hasDraftFooter) return <DraftFormEditorContext.Provider value={{kind: 'footer', ownerId: footerOwner,
+            resetTarget: formResetTarget, footerTarget: formFooterTarget, registerForm, formStateChanged,
+            disabled: formDismissalPending}}>{standalone}</DraftFormEditorContext.Provider>;
         return formDrawer ? <DraftFormEditorContext.Provider value={{kind: 'form', ownerId: content.id,
             footerTarget: formFooterTarget, dialogId: dialog.id, registerForm, formStateChanged,
             disabled: formDismissalPending,
