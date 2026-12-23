@@ -166,6 +166,19 @@ function lookupLabelFallbackSelectors(selector = "", valueSelector = "") {
     return Array.from(new Set(selectors.filter(Boolean)));
 }
 
+function lookupValueSelector(filterDef) {
+    return String(filterDef.valueSelector || filterDef.valueField || filterDef.field || "id").trim();
+}
+
+function lookupUsesInteger(filterDef) {
+    return ["int", "integer"].includes(String(filterDef?.manualValueType || "").trim().toLowerCase());
+}
+
+export function hasMatchingLookupSelectionIdentity(first, second) {
+    return lookupValueSelector(first) === lookupValueSelector(second)
+        && lookupUsesInteger(first) === lookupUsesInteger(second);
+}
+
 function coerceManualSelectionValue(filterDef = {}, rawValue = "") {
     if (rawValue === undefined || rawValue === null || rawValue === "") {
         return { ok: false };
@@ -174,25 +187,16 @@ function coerceManualSelectionValue(filterDef = {}, rawValue = "") {
     if (!normalized) {
         return { ok: false };
     }
-    const valueType = String(filterDef?.manualValueType || "string").trim().toLowerCase();
-    switch (valueType) {
-        case "int":
-        case "integer":
-            if (!/^-?\d+$/.test(normalized)) {
-                return { ok: false };
-            }
-            return { ok: true, value: Number(normalized), label: normalized };
-        case "string":
-        default:
-            if (typeof rawValue === "number" && Number.isFinite(rawValue)) {
-                return { ok: true, value: rawValue, label: normalized };
-            }
-            return { ok: true, value: normalized, label: normalized };
+    if (lookupUsesInteger(filterDef)) {
+        if (!/^-?\d+$/.test(normalized)) return {ok: false};
+        return {ok: true, value: Number(normalized), label: normalized};
     }
+    return {ok: true, value: typeof rawValue === "number" && Number.isFinite(rawValue) ? rawValue : normalized,
+        label: normalized};
 }
 
 export function projectLookupSelection(filterDef = {}, record = {}) {
-    const valueSelector = String(filterDef.valueSelector || filterDef.valueField || filterDef.field || "id").trim();
+    const valueSelector = lookupValueSelector(filterDef);
     const labelSelector = String(filterDef.labelSelector || filterDef.previewSelector || filterDef.labelField || valueSelector).trim();
     const groupSelector = String(filterDef.groupSelector || "").trim();
     const rawValue = selectFirstDefined(record, lookupValueFallbackSelectors(valueSelector));

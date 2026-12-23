@@ -786,7 +786,8 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         </MutationCommandDialogContext.Provider>
     </div>;
     if (inlineHost) return <>
-        <ListPageDrawerBody className={[dialogClassName, bodyClassName].filter(Boolean).join(' ')} style={bodyStyle}>
+        <ListPageDrawerBody className={[focusClassName, dialogClassName, bodyClassName].filter(Boolean).join(' ')}
+            style={bodyStyle} tabIndex={-1}>
             {sourceMounts}{quickSearch}{renderContent(content)}
         </ListPageDrawerBody>
         <ListPageDrawerFooter actions={footer}/>

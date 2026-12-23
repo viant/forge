@@ -1,4 +1,4 @@
-import React, {useCallback, useId, useRef, useState} from 'react';
+import React, {useCallback, useId, useLayoutEffect, useRef, useState} from 'react';
 import {Menu, MenuItem} from '@blueprintjs/core';
 import AnchoredSubmenu from '../AnchoredSubmenu.jsx';
 import Button from '../Button.jsx';
@@ -163,6 +163,8 @@ function TargetingEditor({isOpen, editor, canBrowse, canBrowseTogether, onBrowse
     const [inlineEditor, setInlineEditor] = useState(null);
     const [choices, setChoices] = useState(() => new Map());
     const lookupTarget = useRef(null);
+    const returnPickerFocus = useRef(null);
+    const chooserId = useId();
     const [error, setError] = useState('');
     const changed = JSON.stringify(selections) !== JSON.stringify(initial) || directions.some(side => picked[side].length > 0);
     const replace = (side, values) => {
@@ -179,8 +181,17 @@ function TargetingEditor({isOpen, editor, canBrowse, canBrowseTogether, onBrowse
         setInlineEditor(editor);
         return () => setInlineEditor(current => current === editor ? null : current);
     }, []);
+    useLayoutEffect(() => {
+        const side = returnPickerFocus.current;
+        if (direction || !side) return;
+        returnPickerFocus.current = null;
+        const chooser = document.getElementById(`${chooserId}-${side}`);
+        const target = side === 'both' ? chooser : chooser?.querySelector('.forge-lookup-selection-input__end-button');
+        (target || document.getElementById(`${chooserId}-both`))?.focus();
+    }, [direction, chooserId]);
 
     async function browse(side, filter) {
+        returnPickerFocus.current = side;
         setDirection(side);
         setError('');
         try {
@@ -244,7 +255,8 @@ function TargetingEditor({isOpen, editor, canBrowse, canBrowseTogether, onBrowse
             </ListPageDrawerBody>}
             {!direction && <>
             <ListPageDrawerBody className="forge-report-sidebar-targeting-editor">
-                {sharedLookup && <Button variant="secondary" onClick={() => browse('both')}>Choose values</Button>}
+                {sharedLookup && <Button variant="secondary" id={`${chooserId}-both`}
+                    onClick={() => browse('both')}>Choose values</Button>}
                 {choices.size > 0 && <TargetingChoiceList choices={choices} selections={selections} onChange={changeChoices}/>}
                 {directions.map(direction => {
                     const filter = option[direction + 'Filter'];
@@ -254,7 +266,7 @@ function TargetingEditor({isOpen, editor, canBrowse, canBrowseTogether, onBrowse
                     const manual = filter.manualEntry === true || (filter.manualEntry == null && !hasPicker);
                     if (sharedLookup && !ordinarySelections.length && !manual) return null;
                     const label = directionLabels[direction];
-                    return <div className="forge-report-sidebar-field" key={direction}>
+                    return <div className="forge-report-sidebar-field" key={direction} id={`${chooserId}-${direction}`}>
                         <Typography as="h3" typeRole="label">{label}</Typography>
                         <LookupSelectionInput selections={ordinarySelections} inputValue={input[direction]}
                             placeholder={filter.manualPlaceholder || filter.placeholder || 'Choose values'}

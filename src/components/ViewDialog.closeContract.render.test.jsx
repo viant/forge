@@ -28,6 +28,7 @@ it('runs an awaited native lookup and its close guard inside the existing drawer
         dialogs: [{
             id: 'picker', title: 'Choose value', dataSourceRef: 'choices', fetchOnOpen: true,
             closeDisabledWhen: {source: 'form', field: 'busy', equals: true},
+            properties: {quickFilters: [{field: 'Name', placeholder: 'Find a native option'}]},
             content: {id: 'options', fetchData: false, items: [{id: 'notice', type: 'label', value: 'Native options'}]},
         }],
     };
@@ -67,6 +68,8 @@ it('runs an awaited native lookup and its close guard inside the existing drawer
         expect([...document.querySelectorAll('[role="dialog"]')]).toEqual([drawer]);
         expect(document.querySelector('.bp6-overlay-backdrop')).toBe(backdrop);
         expect(target.textContent).toContain('Native options');
+        await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
+        expect(document.activeElement).toBe(target.querySelector('input[placeholder="Find a native option"]'));
 
         const source = context.Context('choices').handlers.dataSource;
         await flush(() => source.setFormData({values: {busy: true}}));

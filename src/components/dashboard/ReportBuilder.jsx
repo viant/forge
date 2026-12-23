@@ -168,6 +168,7 @@ import {
 } from "./reportBuilderSemanticValidationState.js";
 import ReportRuntime from "./ReportRuntime.jsx";
 import ReportBuilderSidebar, {ReportSidebarScopeField} from "./ReportBuilderSidebar.jsx";
+import {hasMatchingLookupSelectionIdentity} from "./reportBuilderDynamicRows.js";
 import {
     REPORT_LAYOUT_GRID_COLUMNS,
     resolveReportLayoutSnappedSpan,
@@ -20783,12 +20784,12 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     const sharedSidebarLookup = (option, selections, picked) => {
         const include = prepareSidebarLookup(option, "include", selections.include, picked.include);
         const exclude = prepareSidebarLookup(option, "exclude", selections.exclude, picked.exclude);
-        // Direction-specific arguments, dialogs and cardinality must keep their
-        // own native lookup sessions. Only share an identical multi-select call.
+        // Share only identical multi-select reads with the same value identity.
         if (!include?.id || include.id !== exclude?.id ||
             (include.descriptor?.multiple ?? include.filter.multiple) === false ||
             (exclude.descriptor?.multiple ?? exclude.filter.multiple) === false ||
             include.filter.multiple === false || exclude.filter.multiple === false ||
+            !hasMatchingLookupSelectionIdentity(include.filter, exclude.filter) ||
             JSON.stringify(include.descriptor?.parameters || {}) !== JSON.stringify(exclude.descriptor?.parameters || {})) {
             return null;
         }

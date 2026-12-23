@@ -352,7 +352,7 @@ it('uses the native targeting picker and retains saved duplicate and paused rule
     expect(getScopeParamValue(context.signals.windowForm.peek().sectionFilters, 'period')).toEqual(initial.staticFilters.period);
 });
 
-it.each([false, true])('stages both directions in one drawer (direction-specific sources: %s)', async directionSpecific => {
+it.each(['shared', 'parameters', 'selector', 'value type'])('stages both directions in one drawer with %s', async mode => {
     const {container, context} = createSectionFilterBuilderFixture();
     const initial = context.signals.windowForm.peek().sectionFilters;
     const filter = {label: 'Place', dialogId: 'placePicker', multiple: true, manualEntry: false,
@@ -360,15 +360,20 @@ it.each([false, true])('stages both directions in one drawer (direction-specific
     const saved = {id: 'row_1', filterId: 'includePlace', enabled: true,
         selections: [{value: 9, label: 'Saved', group: '', record: {id: 9, name: 'Saved', category: 'historic'}}]};
     const alpha = {id: 1, name: 'Alpha', category: 'current'};
-    const beta = {id: 2, name: 'Beta', category: 'current'};
+    const beta = {id: mode === 'value type' ? '2' : 2, externalId: 22, name: 'Beta', category: 'current'};
     let catalog = 'current';
     context.signals.windowForm.value = {sectionFilters: {...initial, dynamicGroups: {include: [saved], exclude: []}}};
     context.lookupHandler = () => ({group}) => ({
-        parameters: {catalog, ...(directionSpecific && {direction: group.id})},
+        parameters: {catalog, ...(mode === 'parameters' && {direction: group.id})},
     });
-    context.handlers.window = {openDialog: vi.fn(async ({parameters}) => directionSpecific
-        ? parameters.direction === 'include' ? [alpha] : [beta]
-        : [alpha, beta])};
+    let finishLookup;
+    context.handlers.window = {openDialog: vi.fn(({inlineHost}) => new Promise(resolve => {
+        const unregister = inlineHost.registerClose(() => finishLookup(null), false);
+        finishLookup = value => {
+            unregister();
+            resolve(value);
+        };
+    }))};
     container.parameters = {executeOnOpen: true};
     container.table = {presentation: 'list-page'};
     Object.assign(container.reportBuilder, {
@@ -377,8 +382,10 @@ it.each([false, true])('stages both directions in one drawer (direction-specific
         staticFilters: container.reportBuilder.staticFilters.map(entry => entry.id === 'period'
             ? {...entry, presentation: 'inlineToolbar'} : entry),
         dynamicFilterGroups: [
-            {id: 'include', filters: [{...filter, id: 'includePlace'}]},
-            {id: 'exclude', filters: [{...filter, id: 'excludePlace'}]},
+            {id: 'include', filters: [{...filter, id: 'includePlace',
+                ...(mode === 'value type' && {manualValueType: 'integer'})}]},
+            {id: 'exclude', filters: [{...filter, id: 'excludePlace',
+                ...(mode === 'selector' && {valueSelector: 'externalId'})}]},
         ],
         dynamicFilterFamilies: [{id: 'places', label: 'Places',
             includeFilterIds: ['includePlace'], excludeFilterIds: ['excludePlace']}],
@@ -395,21 +402,38 @@ it.each([false, true])('stages both directions in one drawer (direction-specific
     await click('Edit Place');
     const originalDrawer = document.querySelector('[role="dialog"]');
     const originalBackdrop = document.querySelector('.bp6-overlay-backdrop');
+    const openLookup = async label => {
+        findControl(label).focus();
+        await click(label);
+        expect(findControl('Back to targeting draft')).toBeTruthy();
+    };
+    const completeLookup = async (label, values) => {
+        await act(async () => finishLookup(values));
+        expect(document.activeElement).toBe(findControl(label));
+    };
 
-    if (directionSpecific) {
+    if (mode !== 'shared') {
         expect(findControl('Choose values')).toBeUndefined();
-        await click('Choose include values');
-        await click('Choose exclude values');
-        expect(context.handlers.window.openDialog.mock.calls.map(([input]) => input.parameters.direction))
-            .toEqual(['include', 'exclude']);
+        await openLookup('Choose include values');
+        await completeLookup('Choose include values', [alpha]);
+        await openLookup('Choose exclude values');
+        await completeLookup('Choose exclude values', [beta]);
+        expect(context.handlers.window.openDialog.mock.calls.map(([input]) => input.parameters)).toEqual(
+            mode === 'parameters' ? [{catalog: 'current', direction: 'include'}, {catalog: 'current', direction: 'exclude'}]
+                : [{catalog: 'current'}, {catalog: 'current'}],
+        );
     } else {
-        await click('Choose values');
+        await openLookup('Choose values');
+        await click('Back to targeting draft');
+        expect(document.activeElement).toBe(findControl('Choose values'));
+        await openLookup('Choose values');
+        await completeLookup('Choose values', [alpha, beta]);
         await click('Include Alpha');
         await click('Include Beta');
         await click('Exclude Beta');
         expect(findControl('Clear Beta').getAttribute('aria-description')).toBe('Excluded');
         expect(context.handlers.window.openDialog.mock.calls.map(([input]) => input.parameters))
-            .toEqual([{catalog: 'current'}]);
+            .toEqual([{catalog: 'current'}, {catalog: 'current'}]);
         catalog = 'changed';
         await click('Apply targeting');
         expect(originalDrawer.textContent).toContain('The active filters changed.');
@@ -424,5 +448,6 @@ it.each([false, true])('stages both directions in one drawer (direction-specific
     expect(draft()).toEqual({include: [saved], exclude: []});
     await click('Apply targeting');
     expect(draft().include.map(row => row.selections.map(item => item.value))).toEqual([[9, 1]]);
-    expect(draft().exclude.map(row => row.selections.map(item => item.value))).toEqual([[2]]);
+    const excludedValue = mode === 'value type' ? '2' : mode === 'selector' ? 22 : 2;
+    expect(draft().exclude.map(row => row.selections.map(item => item.value))).toEqual([[excludedValue]]);
 });
