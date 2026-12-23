@@ -168,7 +168,6 @@ import {
 } from "./reportBuilderSemanticValidationState.js";
 import ReportRuntime from "./ReportRuntime.jsx";
 import ReportBuilderSidebar, {ReportSidebarScopeField} from "./ReportBuilderSidebar.jsx";
-import {hasMatchingLookupSelectionIdentity} from "./reportBuilderDynamicRows.js";
 import {
     REPORT_LAYOUT_GRID_COLUMNS,
     resolveReportLayoutSnappedSpan,
@@ -7992,7 +7991,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 })),
             })).filter(category => category.options.length > 0);
             return <ReportBuilderSidebar entries={entries} targeting={familyMode ? {
-                categories, canBrowse: canBrowseSidebarTarget, canBrowseTogether: canBrowseSidebarTargetTogether,
+                categories, canBrowse: canBrowseSidebarTarget, getSharedLookup: getSidebarSharedLookup,
                 onBrowse: browseSidebarTarget, onApply: applySidebarTarget,
                 onChangeRows: changeSidebarTargetRows,
             } : undefined} onReset={() => resetReportFiltersAndOptions({keepPeriod: true})}
@@ -20781,42 +20780,72 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         return {filter, descriptor, id: reportLookupDialogId(filter, descriptor)};
     };
 
-    const sharedSidebarLookup = (option, selections, picked) => {
-        const include = prepareSidebarLookup(option, "include", selections.include, picked.include);
-        const exclude = prepareSidebarLookup(option, "exclude", selections.exclude, picked.exclude);
-        // Share only identical multi-select reads with the same value identity.
-        if (!include?.id || include.id !== exclude?.id ||
-            (include.descriptor?.multiple ?? include.filter.multiple) === false ||
-            (exclude.descriptor?.multiple ?? exclude.filter.multiple) === false ||
-            include.filter.multiple === false || exclude.filter.multiple === false ||
-            !hasMatchingLookupSelectionIdentity(include.filter, exclude.filter) ||
-            JSON.stringify(include.descriptor?.parameters || {}) !== JSON.stringify(exclude.descriptor?.parameters || {})) {
-            return null;
-        }
-        return {include, exclude};
+    const getSidebarSharedLookup = (option, selections) => {
+        const available = ["include", "exclude"].filter(side => option[side + "Filter"]);
+        if (!available.length) return null;
+        const lookups = available.map(side => prepareSidebarLookup(option, side, selections[side], []));
+        const first = lookups[0];
+        if (lookups.every(entry => !entry?.id && entry?.filter?.manualEntry !== false)) return {
+            manual: true,
+            available,
+            single: Object.fromEntries(available.map(side => [side, option[side + "Filter"].multiple === false])),
+            isCurrent: () => available.every(side => !prepareSidebarLookup(option, side, selections[side], [])?.id),
+        };
+        if (!first?.id || lookups.some(entry => !entry?.id)) return null;
+        const parametersFor = lookup => lookup.descriptor?.parameters || {};
+        const selectionModeFor = lookup => lookup.descriptor?.multiple ?? lookup.filter.multiple ?? true;
+        const definitions = lookups.map(lookup =>
+            builderContext?.metadata?.dialogs?.find(dialog => dialog.id === lookup.id));
+        const definition = definitions[0];
+        if (!definition?.dataSourceRef || definitions.some(entry => !entry)) return null;
+        const contentFor = dialog => [dialog.content, ...(dialog.content?.containers || [])].filter(Boolean);
+        const treeFor = dialog => contentFor(dialog).find(item => item.treeEditor?.selectionPolicy?.bindDraft &&
+            item.treeEditor.selectionPolicy.draftRows && !item.treeEditor.mutation)?.treeEditor;
+        const readParameters = ({Draft, ...read}) => read;
+        const identical = lookups.every(lookup => lookup.id === first.id &&
+            JSON.stringify(parametersFor(lookup)) === JSON.stringify(parametersFor(first)) &&
+            selectionModeFor(lookup) === selectionModeFor(first));
+        // Forecast Inventory's Field, Model and Namespace bind the reader. Draft seeds
+        // the authorized picker locally and its direction-specific validator.
+        const sameInventory = !identical && definition.dataSourceRef === "forecast_inventory"
+            && definitions.every(entry => entry.dataSourceRef === definition.dataSourceRef &&
+                treeFor(entry) && JSON.stringify(entry.actions) === JSON.stringify(definition.actions))
+            && lookups.every(lookup => parametersFor(lookup).Draft &&
+                JSON.stringify(readParameters(parametersFor(lookup))) === JSON.stringify(readParameters(parametersFor(first))));
+        const postal = lookups.every(entry => entry.id === "forecastPostalCodePicker")
+            && definitions.every(entry => entry.dataSourceRef === "forecast_inventory");
+        if (!identical && !sameInventory && !postal) return null;
+        const tree = treeFor(definition);
+        const browser = contentFor(definition).some(item => item.treeBrowser && !item.treeBrowser.lazyExpand);
+        const table = contentFor(definition).some(item => item.table && !item.editableCollection && !item.responsiveDataGrid);
+        if (!tree && !browser && !table && !postal) return null;
+        const isCurrent = () => available.every((side, index) => {
+            const next = prepareSidebarLookup(option, side, selections[side], []);
+            return next?.id === lookups[index].id &&
+                JSON.stringify(next.descriptor?.parameters || {}) === JSON.stringify(lookups[index].descriptor?.parameters || {});
+        });
+        return {
+            available,
+            postal,
+            ...(sameInventory && {treeSpecs: Object.fromEntries(available.map((side, i) => [side, treeFor(definitions[i])]))}),
+            ...((sameInventory || postal) && {seeds: Object.fromEntries(available.map((side, i) => [side, parametersFor(lookups[i]).Draft]))}),
+            single: Object.fromEntries(available.map((side, i) =>
+                [side, (lookups[i].descriptor?.multiple ?? lookups[i].filter.multiple) === false])),
+            open: host => readReportLookup(first.filter, first.descriptor, host),
+            isCurrent,
+        };
     };
-    const canBrowseSidebarTargetTogether = (option, selections, picked) => !!sharedSidebarLookup(option, selections, picked);
 
     const browseSidebarTarget = async (option, direction, selections, picked, inlineHost) => {
-        if (direction !== "both") {
-            const lookup = prepareSidebarLookup(option, direction, selections[direction], picked[direction]);
-            return lookup ? openReportLookup(lookup.filter, lookup.descriptor, inlineHost) : [];
-        }
-        const shared = sharedSidebarLookup(option, selections, picked);
-        if (!shared) throw new Error("The targeting choices changed. Try again.");
-        const payload = await readReportLookup(shared.include.filter, shared.include.descriptor, inlineHost);
+        const lookup = prepareSidebarLookup(option, direction, selections, picked);
+        if (!lookup?.id) return {values: []};
         const isCurrent = () => {
-            const current = sharedSidebarLookup(option, selections, picked);
-            return current?.include.id === shared.include.id &&
-                JSON.stringify(current.include.descriptor?.parameters || {}) === JSON.stringify(shared.include.descriptor?.parameters || {});
+            const current = prepareSidebarLookup(option, direction, selections, picked);
+            return current?.id === lookup.id
+                && JSON.stringify(current.descriptor?.parameters || {}) === JSON.stringify(lookup.descriptor?.parameters || {});
         };
-        if (!isCurrent()) throw new Error("The targeting choices changed. Try again.");
-        const records = Array.isArray(payload) ? payload : payload ? [payload] : [];
-        return records.flatMap(record => {
-            const [include] = projectLookupSelections(shared.include.filter, record);
-            const [exclude] = projectLookupSelections(shared.exclude.filter, record);
-            return include && exclude && include.value === exclude.value ? [{include, exclude, isCurrent}] : [];
-        });
+        const values = await openReportLookup(lookup.filter, lookup.descriptor, inlineHost);
+        return {values, isCurrent};
     };
 
     const applySidebarTarget = (option, initial, updated, picked) => {

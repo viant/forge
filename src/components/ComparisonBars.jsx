@@ -53,7 +53,7 @@ export default function ComparisonBars({rows, series, categoryKey, colors, categ
     return (
         <div className="forge-chart-comparison-window">
             <ScrollArea className="forge-chart-comparison-viewport" role="region" tabIndex={0}
-                aria-label={`${label || 'Chart rows'}, ${rows.length} rows`} style={{blockSize: viewportHeight}}>
+                aria-label={`${label || 'Chart rows'}, ${rows.length} rows`} style={{blockSize: `var(--forge-comparison-viewport-size, ${viewportHeight ? viewportHeight + "px" : "auto"})`}}>
                 {comparisons}
             </ScrollArea>
         </div>

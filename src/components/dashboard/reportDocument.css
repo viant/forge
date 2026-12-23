@@ -270,6 +270,30 @@ button.forge-report-document-map-tile[aria-pressed="true"] { box-shadow: inset 0
     padding-inline-end: var(--forge-spacing-3, 12px);
 }
 
+@container (width > 760px) {
+    .forge-report-runtime-geo-panel--ranking .forge-report-document-geo-detail {
+        position: relative;
+    }
+
+    .forge-report-country-ranking {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        grid-template-rows: minmax(0, 1fr);
+    }
+
+    .forge-report-country-ranking .forge-chart-comparison-window {
+        display: grid;
+        grid-template-rows: minmax(0, 1fr);
+        min-block-size: 0;
+        --forge-comparison-viewport-size: 100%;
+    }
+
+    .forge-report-country-ranking > .forge-chart-comparisons {
+        align-self: start;
+    }
+}
+
 .forge-report-country-tooltip-anchor {
     position: absolute;
     inline-size: 1px;
