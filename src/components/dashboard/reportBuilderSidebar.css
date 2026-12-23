@@ -227,7 +227,7 @@
     position: absolute;
     inset-block-start: 2px;
     inset-inline-start: 2px;
-    color: white;
+    color: var(--forge-text-inverse, white);
     pointer-events: none;
 }
 
@@ -333,10 +333,11 @@
     inline-size: 20px;
     block-size: 20px;
     flex: none;
-    color: white;
+    color: var(--forge-text-inverse, white);
     border: 1px solid var(--forge-control-border);
     border-radius: var(--forge-radius-1, 4px);
     --forge-targeting-color: var(--forge-interaction-color);
+    --forge-targeting-fill: oklch(from var(--forge-targeting-color) min(l, 0.52) c h);
 }
 
 .forge-report-targeting-cycle[data-selection="exclude"] .forge-report-targeting-indicator {
@@ -344,8 +345,14 @@
 }
 
 .forge-report-targeting-cycle[data-selection] .forge-report-targeting-indicator {
-    background: oklch(from var(--forge-targeting-color) min(l, 0.52) c h);
+    background: var(--forge-targeting-fill);
     border-color: transparent;
+}
+
+@supports (color: contrast-color(currentcolor)) {
+    .forge-report-targeting-cycle[data-selection] .forge-report-targeting-indicator {
+        color: contrast-color(var(--forge-targeting-fill));
+    }
 }
 
 .forge-report-targeting-entry {
