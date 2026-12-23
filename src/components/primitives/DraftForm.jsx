@@ -17,9 +17,11 @@ import {draftChangeCount, draftSnapshot, resetDraft, validateDraft, retainedDraf
 export default function DraftForm({container, context, children}) {
   const spec = container.draftForm || {};
   const operationRoot = React.useRef(null);
-  const inlineDrawer = useDraftFormEditor(container.id);
-  const presentationBlocked = inlineDrawer?.disabled === true;
-  const editReview = !inlineDrawer && container.appearance === 'edit-review';
+  const editor = useDraftFormEditor(container.id);
+  const drawerFooter = editor?.kind === 'footer' ? editor : null;
+  const inlineDrawer = drawerFooter ? null : editor;
+  const presentationBlocked = editor?.disabled === true;
+  const editReview = !inlineDrawer && !drawerFooter && container.appearance === 'edit-review';
   const actionLabel = inlineDrawer ? 'Apply' : editReview ? 'Apply changes' : spec.saveLabel || spec.submit?.label || 'Save';
   const resetLabel = editReview ? 'Revert all' : spec.resetLabel || 'Reset';
   const ref = spec.dataSourceRef || container.dataSourceRef;
@@ -70,9 +72,9 @@ export default function DraftForm({container, context, children}) {
   };
   const editorState = React.useRef(null);
   editorState.current = {dirty, busy, confirmDiscard: spec.confirmDiscard, reset};
-  React.useLayoutEffect(() => inlineDrawer?.registerForm?.(editorState), [inlineDrawer?.registerForm]);
-  React.useLayoutEffect(() => {inlineDrawer?.formStateChanged?.();},
-    [inlineDrawer?.formStateChanged, dirty, busy, spec.confirmDiscard]);
+  React.useLayoutEffect(() => editor?.registerForm?.(editorState), [editor?.registerForm]);
+  React.useLayoutEffect(() => {editor?.formStateChanged?.();},
+    [editor?.formStateChanged, dirty, busy, spec.confirmDiscard]);
   const resetControlId=`${container.id || 'draft'}:reset`;
   const operationMeta={windowId:context?.identity?.windowId,dataSourceRef:dataContext?.identity?.dataSourceRef,controlId:resetControlId};
   const requestReset=()=>spec.confirmDiscard?setConfirmReset(true):reset();
@@ -85,8 +87,8 @@ export default function DraftForm({container, context, children}) {
     onApply={invoke} applyDisabled={disabled} hideApply={!canSubmit}/>;
   const submit = canSubmit ? <MutationCommand command={command} context={dataContext} extras={{data: form}} disabled={!dirty || !valid || !lifecycle.ready || presentationBlocked}
       dialogId={inlineDrawer?.dialogId} closeOnSuccess={inlineDrawer?.closeOnSuccess}
-      renderTrigger={inlineDrawer ? ({invoke, disabled, pending}) => <ForgeButton variant="primary"
-        disabled={disabled} loading={pending} onClick={invoke}>Apply</ForgeButton> : editReview ? renderReview : undefined}
+      renderTrigger={inlineDrawer || drawerFooter ? ({invoke, disabled, pending}) => <ForgeButton variant="primary"
+        disabled={disabled} loading={pending} onClick={invoke}>{actionLabel}</ForgeButton> : editReview ? renderReview : undefined}
       onSettled={({status, warnings = []}) => {
         if (status !== 'succeeded' || warnings.length) return;
         // A child editor is locked for the full command, including synchronization.
@@ -98,11 +100,18 @@ export default function DraftForm({container, context, children}) {
         }
       }}/>: null;
   const body = children ? <fieldset className="forge-draft-form__fields" data-forge-part="draft-fields" disabled={busy || presentationBlocked}>{children}</fieldset> : null;
-  return <div ref={operationRoot} className={`forge-draft-form${inlineDrawer || editReview || children ? ' forge-draft-form--editor' : ''}`} data-forge-primitive="draftForm" aria-busy={busy || undefined}>
-    {inlineDrawer && inlineDrawer.footerTarget && createPortal(submit,inlineDrawer.footerTarget)}
-    {!inlineDrawer && !editReview && <div className="forge-draft-form__actions" data-forge-part="draft-actions">
-      {submit}
-      <Button data-forge-part="button" disabled={!dirty || busy} onClick={requestReset}>{resetLabel}</Button>
+  return <div ref={operationRoot} className={`forge-draft-form${inlineDrawer || drawerFooter || editReview || children ? ' forge-draft-form--editor' : ''}`} data-forge-primitive="draftForm" aria-busy={busy || undefined}>
+    {inlineDrawer?.footerTarget && createPortal(submit, inlineDrawer.footerTarget)}
+    {drawerFooter?.footerTarget && createPortal(submit, drawerFooter.footerTarget)}
+    {drawerFooter?.resetTarget && createPortal(
+      <ForgeButton variant="secondary" disabled={!dirty || busy || presentationBlocked} onClick={requestReset}>{resetLabel}</ForgeButton>,
+      drawerFooter.resetTarget,
+    )}
+    {!inlineDrawer && !editReview && (!drawerFooter || dirty) && <div className="forge-draft-form__actions" data-forge-part="draft-actions">
+      {!drawerFooter && <>
+        {submit}
+        <Button data-forge-part="button" disabled={!dirty || busy} onClick={requestReset}>{resetLabel}</Button>
+      </>}
       <span className="forge-draft-form__status" aria-live="polite">{dirty ? 'Unsaved changes' : 'No unsaved changes'}</span>
       {dirty && validationMessage ? <span data-forge-part="validation-message" role="status">{validationMessage}</span> : null}
     </div>}

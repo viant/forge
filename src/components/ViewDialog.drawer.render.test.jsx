@@ -22,7 +22,7 @@ vi.mock('./table/ListPageDrawer.jsx', async importOriginal => {
 // Independently authored generic record. Every request stays in memory.
 let formSerial = 0;
 async function formDrawerFixture({theme = 'design-system-2', mode = 'light', confirmDiscard,
-    explicitFooter = false, writable = true, canClose = () => true, ownRefresh = false,
+    explicitFooter = false, footerDraft = false, writable = true, canClose = () => true, ownRefresh = false,
     keyed = true, prepare} = {}) {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     HTMLElement.prototype.scrollIntoView ||= function () {};
@@ -54,7 +54,10 @@ async function formDrawerFixture({theme = 'design-system-2', mode = 'light', con
                 bodyClassName: 'forge-details-drawer-body', contentClassName: 'forge-details-editor-sections'},
             on: [{event: 'onClose', handler: 'Example.closing'}],
             content: {id: 'record-properties', dataSourceRef: 'record', fetchData: false,
-                draftForm: spec, layout: {kind: 'grid', columns: 1, labels: {mode: 'top'}},
+                ...(footerDraft ? {containers: [{id: 'record-mutation', className: 'forge-drawer-footer-form',
+                    dataSourceRef: 'record', draftForm: spec}]}
+                    : {draftForm: spec}),
+                layout: {kind: 'grid', columns: 1, labels: {mode: 'top'}},
                 items: [{id: 'name', label: 'Name', type: 'text', scope: 'form', dataField: 'name', properties: {required: true}}]},
             ...(explicitFooter ? {actions: [{id: 'custom-close', label: 'Custom close', close: true}]} : {}),
         }],
@@ -191,6 +194,71 @@ it('preserves explicit footer ownership and omits Apply when the original form d
         expect(readOnly.drawer()).toBeNull();
         expect(readOnly.writes).toHaveLength(0);
     } finally {await readOnly.cleanup();}
+});
+
+it.each([['design-system-2', 'light', false], ['design-system-2', 'dark', false], ['sample-brand', 'dark', true]])(
+    'places a nominated draft form’s Reset and Save in the shared footer (%s, %s)', async (theme, mode, explicitFooter) => {
+        const f = await formDrawerFixture({theme, mode, explicitFooter, footerDraft: true,
+            confirmDiscard: 'Discard unsaved record changes?'});
+        try {
+            await f.open();
+            const footer = f.drawer().querySelector('.forge-drawer-actions');
+            expect([...footer.querySelectorAll('button')].map(button => button.textContent.trim()))
+                .toEqual(explicitFooter ? ['Reset', 'Custom close', 'Save'] : ['Reset', 'Save']);
+            expect(f.drawer().querySelector('button[aria-label="Close"]')).toBeTruthy();
+            expect(f.drawer().textContent).not.toContain('No unsaved changes');
+            expect(f.drawer().querySelector('.forge-drawer-body .forge-draft-form--editor')).toBeTruthy();
+            expect(footer.querySelector('.forge-drawer-draft-leading button')).toBe(f.button('Reset'));
+            expect(f.drawer().querySelector('.forge-drawer-body button')).toBeNull();
+            expect(f.button('Reset').disabled).toBe(true);
+            expect(f.button('Save').disabled).toBe(true);
+            await f.edit('');
+            expect(f.button('Save').disabled).toBe(true);
+            expect(f.button('Reset').disabled).toBe(false);
+            await f.settle(() => f.button('Reset').click());
+            expect(f.record.handlers.dataSource.getFormData().name).toBe('');
+            const confirm = [...document.querySelectorAll('[role="alertdialog"] button')]
+                .find(button => button.textContent.trim() === 'Reset');
+            expect(confirm).toBeTruthy();
+            await f.settle(() => confirm.click());
+            expect(f.record.handlers.dataSource.getFormData().name).toBe('Saved');
+            expect(f.reset).toHaveBeenCalledTimes(1);
+            expect(f.writes).toHaveLength(0);
+            await f.edit('Changed');
+            await f.settle(() => f.button('Save').click());
+            expect(f.writes).toHaveLength(1);
+            expect(f.button('Reset').disabled).toBe(true);
+            expect(f.drawer().querySelector('button[aria-label="Close"]')).toBeNull();
+            await f.settle(() => f.drawer().querySelector('input').dispatchEvent(
+                new KeyboardEvent('keydown', {key: 'Escape', keyCode: 27, bubbles: true})));
+            expect(f.drawer()).toBeTruthy();
+            await f.complete({data: [{id: 7}]});
+            expect(f.drawer()).toBeTruthy();
+            expect(f.reset).toHaveBeenCalledTimes(1);
+        } finally {await f.cleanup();}
+    },
+);
+
+it.each(['close', 'escape'])('keeps the draft review prompt when dismissing a shared-footer drawer with %s', async path => {
+    const f = await formDrawerFixture({footerDraft: true, confirmDiscard: 'Discard unsaved record changes?'});
+    try {
+        await f.open();
+        const drawer = f.drawer();
+        await f.edit('Changed');
+        const dismiss = () => path === 'close' ? drawer.querySelector('button[aria-label="Close"]').click()
+            : drawer.querySelector('input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', keyCode: 27, bubbles: true}));
+        await f.settle(dismiss);
+        expect(f.drawer()).toBe(drawer);
+        expect(f.button('Save')).toBeUndefined();
+        expect(f.drawer().querySelector('[role="alert"]').textContent).toBe('Discard unsaved record changes?');
+        await f.settle(() => f.button('Keep editing').click());
+        expect(f.record.handlers.dataSource.getFormData().name).toBe('Changed');
+        await f.settle(dismiss);
+        await f.settle(() => f.button('Discard changes').click());
+        expect(f.drawer()).toBeNull();
+        expect(f.reset).toHaveBeenCalledTimes(1);
+        expect(f.writes).toHaveLength(0);
+    } finally {await f.cleanup();}
 });
 
 it.each(['failed', 'indeterminate'])('retains the native draft and outcome controls when Apply is %s', async outcome => {

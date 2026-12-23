@@ -6,7 +6,5 @@ export const DraftFormEditorContext = React.createContext(null);
 
 export function useDraftFormEditor(containerId) {
     const editor = React.useContext(DraftFormEditorContext);
-    return editor?.kind === 'form'
-        ? editor.ownerId && editor.ownerId === containerId ? editor : null
-        : editor;
+    return editor?.ownerId && editor.ownerId !== containerId ? null : editor;
 }
