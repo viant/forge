@@ -1,20 +1,23 @@
-import React, {useCallback, useId, useLayoutEffect, useRef, useState} from 'react';
+import {signal} from '@preact/signals-react';
+import {useSignals} from '@preact/signals-react/runtime';
+import React, {useEffect, useId, useRef, useState} from 'react';
 import {Menu, MenuItem} from '@blueprintjs/core';
 import AnchoredSubmenu from '../AnchoredSubmenu.jsx';
 import Button from '../Button.jsx';
+import EmptyState from '../EmptyState.jsx';
 import DropdownMenu from '../DropdownMenu.jsx';
 import Icon from '../Icon.jsx';
 import StatusChip from '../StatusChip.jsx';
+import {TargetingChoiceEntry} from '../TargetingChoiceList.jsx';
 import Typography, {typographyProps} from '../Typography.jsx';
 import {dropdownMenuPopoverProps, menuTriggerMinWidthModifier} from '../anchoredPopoverProps.js';
 import SectionPattern from '../patterns/SectionPattern.jsx';
-import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter, ListPageDrawerTitle, listPageDrawerSizes} from '../table/ListPageDrawer.jsx';
+import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter, listPageDrawerSizes} from '../table/ListPageDrawer.jsx';
 import {permittedOptions} from '../../packs/blueprint/permittedOptions.js';
 import {isSelectOptionDisabled} from '../../packs/blueprint/selectOptionModel.js';
 import {getWidget} from '../../runtime/widgetRegistry.js';
 import {LookupSelectionInput} from './reportBuilderComponents.jsx';
-import {projectManualSelection} from './reportBuilderDynamicRows.js';
-import {leafCycleStates} from '../primitives/treeEditorSelection.js';
+import {projectLookupSelections, projectManualSelection} from './reportBuilderDynamicRows.js';
 import './reportBuilderSidebar.css';
 
 const directions = ['include', 'exclude'];
@@ -122,182 +125,393 @@ function mergeSelections(filter, previous, incoming) {
     return [...previous.filter(entry => !incoming.some(next => next.value === entry.value)), ...incoming];
 }
 
-function TargetingChoiceList({choices, selections, onChange}) {
-    const Checkbox = getWidget('checkbox');
-    const ids = Array.from(choices.keys());
-    const stateIndex = new Map(ids.map(id => [id, {include: true, exclude: true, leaves: [{id, include: true, exclude: true}]}]));
-    const states = leafCycleStates(stateIndex, selections.include.map(item => item.value), selections.exclude.map(item => item.value));
-    return <>
-        <div className="forge-report-targeting-choice-actions" aria-label="Targeting choices">
-            <Button variant="ghost" size="compact" onClick={() => onChange(ids, null)}>Clear all</Button>
-            <Button variant="ghost" size="compact" onClick={() => onChange(ids, 'include')}>Target all</Button>
-            <Button variant="ghost" size="compact" onClick={() => onChange(ids, 'exclude')}>Exclude all</Button>
-        </div>
-        <ul className="forge-report-targeting-choices" aria-label="Targeting values">
-            {ids.map(id => {
-                const choice = choices.get(id);
-                const {effective, next, mixedInclude} = states.get(id);
-                const label = choice.include.label;
-                return <li key={JSON.stringify(id)}>
-                    <Checkbox className="forge-report-targeting-choice" value={effective === 'include'}
-                        indeterminate={effective === 'exclude' || mixedInclude} label={label}
-                        data-selection={effective || undefined}
-                        aria-label={(targetingActionLabels[next] || 'Clear') + ' ' + label}
-                        aria-description={mixedInclude ? 'Included and excluded' : directionLabels[effective]}
-                        onChange={() => onChange([id], next)}>
-                        {effective && <Icon name={effective === 'include' ? 'lucide:check' : 'lucide:x'}
-                            size={16} aria-hidden="true" className="forge-report-targeting-choice-mark"/>}
-                    </Checkbox>
-                </li>;
-            })}
-        </ul>
-    </>;
-}
-
-function TargetingEditor({isOpen, editor, canBrowse, canBrowseTogether, onBrowse, onApply, onClose, onClosed}) {
+function TargetingEditor({isOpen, editor, canBrowse, onBrowse, onApply, onClose, onClosed}) {
     const {option, initial} = editor;
+    const available = directions.filter(side => option[side + 'Filter']);
+    const [direction, setDirection] = useState(available[0]);
     const [selections, setSelections] = useState(initial);
     const [picked, setPicked] = useState({include: [], exclude: []});
     const [input, setInput] = useState({include: '', exclude: ''});
-    const [direction, setDirection] = useState(null);
-    const [inlineEditor, setInlineEditor] = useState(null);
-    const [choices, setChoices] = useState(() => new Map());
-    const lookupTarget = useRef(null);
-    const returnPickerFocus = useRef(null);
-    const chooserId = useId();
     const [error, setError] = useState('');
+    const [launch, setLaunch] = useState(0);
+    const [ready, setReady] = useState(false);
+    const [canSelect, setCanSelect] = useState(false);
+    const [pending, setPending] = useState(false);
+    const [lookupTarget, setLookupTarget] = useState(null);
+    const active = useRef(null);
+    const sourceChecks = useRef({});
+    const current = useRef(null);
+    const hasPicker = canBrowse(option, direction);
+    const filter = option[direction + 'Filter'];
     const changed = JSON.stringify(selections) !== JSON.stringify(initial) || directions.some(side => picked[side].length > 0);
-    const replace = (side, values) => {
-        setSelections(current => ({...current, [side]: values}));
-        setPicked(current => ({...current, [side]: current[side].filter(entry => values.some(item => item.value === entry.value))}));
-    };
-    const add = (side, filter, values) => {
-        setSelections(current => ({...current, [side]: mergeSelections(filter, current[side], values)}));
-        setPicked(current => ({...current, [side]: mergeSelections(filter, current[side], values)}));
-    };
+    const manual = filter.manualEntry === true || (filter.manualEntry == null && !hasPicker);
+    const values = selections[direction];
 
-    const registerClose = useCallback((close, disabled) => {
-        const editor = {close, disabled};
-        setInlineEditor(editor);
-        return () => setInlineEditor(current => current === editor ? null : current);
-    }, []);
-    useLayoutEffect(() => {
-        const side = returnPickerFocus.current;
-        if (direction || !side) return;
-        returnPickerFocus.current = null;
-        const chooser = document.getElementById(`${chooserId}-${side}`);
-        const target = side === 'both' ? chooser : chooser?.querySelector('.forge-lookup-selection-input__end-button');
-        (target || document.getElementById(`${chooserId}-both`))?.focus();
-    }, [direction, chooserId]);
-
-    async function browse(side, filter) {
-        returnPickerFocus.current = side;
-        setDirection(side);
-        setError('');
-        try {
-            const values = await onBrowse(option, side, selections, picked, {
-                target: lookupTarget.current,
-                registerClose,
-            });
-            if (side === 'both') {
-                setChoices(current => new Map([...current, ...values.map(choice => [choice.include.value, choice])]));
-            } else if (values.length) add(side, filter, values);
-        } catch {
-            setError('The targeting picker could not be opened. Try again.');
-        } finally {
-            setDirection(null);
-        }
-    }
-
-    function changeChoices(ids, side) {
-        const changedValues = new Set(ids);
-        const update = current => Object.fromEntries(directions.map(direction => [
-            direction,
-            [...current[direction].filter(item => !changedValues.has(item.value)),
-                ...(direction === side ? ids.map(id => choices.get(id)[direction]) : [])],
-        ]));
-        // Only values that completed the native selector can move between
-        // directions. Saved values outside this set remain in their own rule.
-        setSelections(update);
-        setPicked(update);
-    }
-
-    function apply() {
-        if (directions.some(side => picked[side].some(item => {
-            const choice = choices.get(item.value);
-            return choice && !choice.isCurrent();
-        }))) {
+    const apply = (nextSelections, nextPicked) => {
+        if (directions.some(side => nextPicked[side].length && sourceChecks.current[side] && !sourceChecks.current[side]()) ||
+            !onApply(option, initial, nextSelections, nextPicked)) {
             setError('The active filters changed. Close this drawer and reopen it to edit the current values.');
-            return;
-        }
-        if (!onApply(option, initial, selections, picked)) {
-            setError('The active filters changed. Close this drawer and reopen it to edit the current values.');
-            return;
+            return false;
         }
         onClose();
-    }
+        return true;
+    };
 
-    const sharedLookup = canBrowseTogether?.(option, selections, picked);
-    const editTitle = 'Edit ' + option.label;
-    const pickerTitle = direction === 'both' ? option.label : targetingActionLabels[direction] + ' ' + option.label;
-    const closeDisabled = direction && (!inlineEditor || inlineEditor.disabled);
-    const close = direction ? inlineEditor?.close : onClose;
+    const withValues = (side, incoming) => ({
+        selections: {...selections, [side]: mergeSelections(option[side + 'Filter'], selections[side], incoming)},
+        picked: {...picked, [side]: mergeSelections(option[side + 'Filter'], picked[side], incoming)},
+    });
+
+    const finish = (intent, result) => {
+        if (intent.kind === 'cancel') {
+            onClose();
+            return;
+        }
+        const next = result?.values.length ? withValues(direction, result.values) : {selections, picked};
+        if (result?.values.length && result.isCurrent) sourceChecks.current[direction] = result.isCurrent;
+        setSelections(next.selections);
+        setPicked(next.picked);
+        if (intent.kind === 'switch') {
+            setDirection(intent.side);
+            setError('');
+        } else if (!apply(next.selections, next.picked) && hasPicker) {
+            setLaunch(attempt => attempt + 1);
+        }
+    };
+    current.current = {onBrowse, option, direction, selections, picked, finish};
+
+    useEffect(() => {
+        if (!isOpen || !hasPicker || !lookupTarget) return;
+        const session = {close: null, apply: null, intent: null, live: true, closed: false};
+        active.current = session;
+        setReady(false);
+        setCanSelect(false);
+        const start = current.current;
+        const open = start.onBrowse(start.option, start.direction, start.selections[start.direction], start.picked[start.direction], {
+            target: lookupTarget,
+            direction: start.direction,
+            registerClose(close, disabled, isOpen) {
+                session.isOpen = isOpen;
+                session.close = disabled ? null : close;
+                if (session.live) setReady(!disabled);
+                return () => {
+                    if (session.close === close) session.close = null;
+                    if (session.live) setReady(false);
+                };
+            },
+            registerApply(action) {
+                session.apply = action;
+                if (session.live) setCanSelect(action.enabled);
+                return () => {
+                    if (session.apply === action) session.apply = null;
+                    if (session.live) setCanSelect(false);
+                };
+            },
+        });
+        Promise.resolve(open).then(result => {
+            if (!session.live) return;
+            session.closed = true;
+            active.current = null;
+            setPending(false);
+            setCanSelect(false);
+            if (session.intent) current.current.finish(session.intent, result);
+            else {
+                setReady(false);
+                setError('Targeting values could not be opened.');
+            }
+        }).catch(() => {
+            if (!session.live) return;
+            active.current = null;
+            setReady(false);
+            setPending(false);
+            setCanSelect(false);
+            setError('Targeting values could not be opened.');
+        });
+        return () => {
+            session.live = false;
+            if (!session.closed) session.close?.();
+        };
+    }, [isOpen, hasPicker, direction, launch, lookupTarget]);
+
+    const run = async (kind, event, side) => {
+        const intent = {kind, side};
+        const session = active.current;
+        if (!session) {
+            finish(intent);
+            return;
+        }
+        if (session.intent || !session.close) return;
+        session.intent = intent;
+        setPending(true);
+        try {
+            if (kind !== 'cancel' && session.apply?.enabled) await session.apply.invoke(event);
+            else await session.close();
+        } catch {
+            setError('Could not apply these targeting values. Try again.');
+        } finally {
+            // Validation can leave the native editor open with its own error.
+            if (session.live && !session.closed && session.isOpen?.() !== false) {
+                session.intent = null;
+                setPending(false);
+            }
+        }
+    };
+
+    const remove = index => {
+        const value = values[index].value;
+        setSelections({...selections, [direction]: values.filter(entry => entry.value !== value)});
+        setPicked({...picked, [direction]: picked[direction].filter(entry => entry.value !== value)});
+    };
+    const addManual = raw => {
+        const value = projectManualSelection(filter, raw);
+        if (!value) {
+            if (String(raw ?? '').trim()) setError('Enter a valid value.');
+            return;
+        }
+        setError('');
+        const next = withValues(direction, [value]);
+        setSelections(next.selections);
+        setPicked(next.picked);
+        setInput({...input, [direction]: ''});
+    };
+    const opening = hasPicker && !ready && !error;
+    const canCancel = !pending && (!hasPicker || ready || Boolean(error));
 
     return (
-        <ListPageDrawer isOpen={isOpen} title={direction ? <ListPageDrawerTitle title={pickerTitle}
-            onBack={close} backLabel="Back to targeting draft" backDisabled={closeDisabled}/> : editTitle}
-            accessibleTitle={direction ? pickerTitle : editTitle} size={listPageDrawerSizes.wide}
-            className="forge-report-sidebar-targeting-drawer" onClose={close} onClosed={onClosed}
-            canEscapeKeyClose={!closeDisabled} canOutsideClickClose={!closeDisabled} isCloseButtonShown={!closeDisabled}>
-            <div className="forge-report-inline-lookup" ref={lookupTarget}/>
-            {direction && !inlineEditor && <ListPageDrawerBody>
+        <ListPageDrawer isOpen={isOpen} title={'Edit ' + option.label} size={listPageDrawerSizes.wide}
+            className="forge-report-sidebar-targeting-drawer" onClose={event => run('cancel', event)} onClosed={onClosed}
+            canEscapeKeyClose={canCancel} canOutsideClickClose={canCancel} isCloseButtonShown={canCancel}>
+            {(available.length > 1 || values.length > 0 || manual) && <div className="forge-report-targeting-controls">
+                {available.length > 1 && <div className="forge-report-targeting-directions" role="group" aria-label="Targeting direction">
+                    {available.map(side => <Button key={side} variant={direction === side ? 'secondary' : 'ghost'}
+                        aria-pressed={direction === side} disabled={pending || opening}
+                        onClick={event => direction !== side && run('switch', event, side)}>
+                        {targetingActionLabels[side]}{selections[side].length > 0 && ' (' + selections[side].length + ')'}
+                    </Button>)}
+                </div>}
+                {(values.length > 0 || manual) && <LookupSelectionInput selections={values}
+                    inputValue={input[direction]} placeholder={filter.manualPlaceholder || filter.placeholder || 'Enter a value'}
+                    aria-label={directionLabels[direction] + ' values'} allowManualEntry={manual}
+                    onInputChange={value => setInput({...input, [direction]: value})}
+                    onInputCommit={addManual} onRemoveSelection={remove}/>}
+            </div>}
+            <div className="forge-report-inline-lookup" ref={setLookupTarget}/>
+            {!hasPicker && !manual && values.length === 0 && <ListPageDrawerBody>
+                <EmptyState icon="lucide:list-filter" title="No targeting values available"/>
+            </ListPageDrawerBody>}
+            {opening && <ListPageDrawerBody>
                 <Typography as="p" typeRole="body" role="status">Loading targeting values…</Typography>
             </ListPageDrawerBody>}
-            {!direction && <>
-            <ListPageDrawerBody className="forge-report-sidebar-targeting-editor">
-                {sharedLookup && <Button variant="secondary" id={`${chooserId}-both`}
-                    onClick={() => browse('both')}>Choose values</Button>}
-                {choices.size > 0 && <TargetingChoiceList choices={choices} selections={selections} onChange={changeChoices}/>}
-                {directions.map(direction => {
-                    const filter = option[direction + 'Filter'];
-                    if (!filter) return null;
-                    const hasPicker = canBrowse(option, direction);
-                    const ordinarySelections = selections[direction].filter(selection => !choices.has(selection.value));
-                    const manual = filter.manualEntry === true || (filter.manualEntry == null && !hasPicker);
-                    if (sharedLookup && !ordinarySelections.length && !manual) return null;
-                    const label = directionLabels[direction];
-                    return <div className="forge-report-sidebar-field" key={direction} id={`${chooserId}-${direction}`}>
-                        <Typography as="h3" typeRole="label">{label}</Typography>
-                        <LookupSelectionInput selections={ordinarySelections} inputValue={input[direction]}
-                            placeholder={filter.manualPlaceholder || filter.placeholder || 'Choose values'}
-                            browseLabel={'Choose ' + direction + ' values'} aria-label={label + ' values'}
-                            allowManualEntry={manual} onInputChange={value => setInput(current => ({...current, [direction]: value}))}
-                            onInputCommit={raw => {
-                                const value = projectManualSelection(filter, raw);
-                                if (!value) {
-                                    if (String(raw ?? '').trim()) setError('Enter a valid value.');
-                                    return;
-                                }
-                                setError('');
-                                add(direction, filter, [value]);
-                                setInput(current => ({...current, [direction]: ''}));
-                            }}
-                            onBrowse={!sharedLookup && hasPicker ? () => browse(direction, filter) : null}
-                            onRemoveSelection={index => replace(direction, selections[direction].filter(item => item !== ordinarySelections[index]))}/>
-                    </div>;
-                })}
-                {error && <Typography as="p" typeRole="small" role="alert">{error}</Typography>}
-            </ListPageDrawerBody>
+            {error && <div className="forge-report-targeting-feedback">
+                <Typography as="p" typeRole="small" role="alert">{error}</Typography>
+                {hasPicker && !ready && <Button variant="link" onClick={() => {
+                    setError('');
+                    setLaunch(attempt => attempt + 1);
+                }}>Retry</Button>}
+            </div>}
             <ListPageDrawerFooter actions={<>
-                <Button variant="secondary" onClick={onClose}>Cancel</Button>
-                <Button variant="primary" disabled={!changed} onClick={apply}>Apply targeting</Button>
+                <Button variant="secondary" disabled={!canCancel} onClick={event => run('cancel', event)}>Cancel</Button>
+                <Button variant="primary" disabled={pending || opening || (!changed && !canSelect)}
+                    onClick={event => run('apply', event)}>Apply targeting</Button>
             </>}/>
-            </>}
         </ListPageDrawer>
     );
 }
 
-function SidebarTargeting({categories, canBrowse, canBrowseTogether, onBrowse, onApply, onChangeRows}) {
+function SharedTargetingEditor({isOpen, editor, lookup, onApply, onClose, onClosed}) {
+    useSignals();
+    const {option, initial} = editor;
+    const [draft] = useState(() => signal(new Map()));
+    const [busy] = useState(() => signal(false));
+    const [target, setTarget] = useState(null);
+    const [ready, setReady] = useState(Boolean(lookup.manual));
+    const [pending, setPending] = useState(false);
+    const [error, setError] = useState('');
+    const [attempt, setAttempt] = useState(0);
+    const session = useRef(null);
+    const latest = useRef({onClose, onApply});
+    latest.current = {onClose, onApply};
+
+    const match = (row, side) => {
+        const record = row.selection || {value: row.id, label: row.label};
+        const values = projectLookupSelections(option[side + 'Filter'], record).map(entry => String(entry.value));
+        return initial[side].filter(entry => values.includes(String(entry.value)));
+    };
+    const initialMode = row => lookup.available.find(side => match(row, side).length) || null;
+    const mode = (row, changes) => changes.has(row.id) ? changes.get(row.id).side : initialMode(row);
+    const retained = rows => {
+        const scan = rows => rows.flatMap(row => [
+            ...lookup.available.flatMap(side => match(row, side).map(entry => JSON.stringify([side, entry.value]))),
+            ...scan(row.children || []),
+        ]);
+        const visible = new Set(scan(rows));
+        return lookup.available.flatMap(side => initial[side].flatMap(entry =>
+            visible.has(JSON.stringify([side, entry.value])) ? [] : [{
+                id: 'saved:' + JSON.stringify([side, entry.value]), label: entry.label,
+                selection: entry.record || {value: entry.value, label: entry.label},
+                clearable: true, allowed: {},
+            }]));
+    };
+    const change = (rows, side) => {
+        if (busy.value) return;
+        const next = new Map(draft.value);
+        if (side && lookup.single[side]) {
+            for (const [id, entry] of next) if (entry.side === side) next.delete(id);
+        }
+        for (const row of rows) {
+            if (side === initialMode(row)) next.delete(row.id);
+            else next.set(row.id, {row, side});
+        }
+        draft.value = next;
+    };
+
+    const choiceProps = {
+        title: option.label,
+        allowed: lookup.available,
+        single: lookup.single,
+        treeSpecs: lookup.treeSpecs,
+        seeds: lookup.seeds,
+        postal: lookup.postal,
+        entry: lookup.manual || lookup.postal,
+        initialValues: lookup.available.flatMap(side => initial[side].map(entry => entry.value)),
+        busy, draft, mode, change, retained,
+        describe: record => projectLookupSelections(option[lookup.available[0] + 'Filter'], record)[0],
+    };
+    const readManual = raw => {
+        const projected = Object.fromEntries(lookup.available.map(side =>
+            [side, projectManualSelection(option[side + 'Filter'], raw)]));
+        const first = Object.values(projected).find(Boolean);
+        return first ? [{
+            id: String(first.value), label: first.label, selection: first.record, projected,
+            allowed: Object.fromEntries(lookup.available.map(side => [side, Boolean(projected[side])])),
+        }] : [];
+    };
+
+    useEffect(() => {
+        if (!target || !isOpen || lookup.manual) return;
+        const request = {live: true};
+        session.current = request;
+        setReady(false);
+        const targeting = {
+            ...choiceProps,
+            registerStage(stage) {
+                request.stage = stage;
+                return () => {
+                    if (request.stage === stage) request.stage = null;
+                };
+            },
+        };
+        lookup.open({
+            target,
+            targeting,
+            registerApply: () => undefined,
+            registerClose(close, disabled, isOpen) {
+                request.close = disabled ? null : close;
+                request.isOpen = isOpen;
+                if (request.live) setReady(!disabled);
+            },
+            registerValidation(validate) {
+                request.validate = validate;
+                return () => {
+                    if (request.validate === validate) request.validate = null;
+                };
+            },
+            captureSelection(payload) {
+                if (!request.capture) return false;
+                request.capture(payload);
+                return true;
+            },
+        }).then(() => {
+            if (!request.live || request.dismissed) return;
+            setReady(false);
+            setError('Could not open targeting values.');
+        }).catch(() => {
+            if (request.live) {
+                setReady(false);
+                setError('Could not open targeting values.');
+            }
+        });
+        return () => {
+            request.live = false;
+            if (request.isOpen?.()) request.close?.();
+        };
+    }, [target, isOpen, attempt]);
+
+    const dismiss = async () => {
+        const request = session.current;
+        if (request?.isOpen?.() && !request.close) return;
+        if (request) request.dismissed = true;
+        const closed = await request?.close?.();
+        if (closed !== false) latest.current.onClose();
+        else if (request) request.dismissed = false;
+    };
+
+    const apply = async event => {
+        const request = session.current;
+        if (busy.value) return;
+        if (!request && !lookup.manual) return;
+        busy.value = true;
+        setPending(true);
+        setError('');
+        try {
+            const updated = {...initial};
+            const picked = {include: [], exclude: []};
+            const changes = [...draft.value.values()];
+            for (const side of lookup.available) {
+                const removed = new Set(changes.flatMap(({row}) => match(row, side).map(entry => entry.value)));
+                const added = changes.filter(entry => entry.side === side).map(entry => entry.row);
+                if (added.length && lookup.manual) {
+                    picked[side] = added.map(row => row.projected[side]).filter(Boolean);
+                } else if (added.length) {
+                    if (!lookup.isCurrent() || !request.stage || !request.validate) throw new Error();
+                    let payload;
+                    request.capture = value => { payload = value; };
+                    const seed = lookup.seeds?.[side];
+                    await request.validate(() => request.stage(added, side, seed), event, seed);
+                    request.capture = null;
+                    picked[side] = projectLookupSelections(option[side + 'Filter'], payload);
+                    if (!picked[side].length) throw new Error();
+                }
+                updated[side] = mergeSelections(option[side + 'Filter'],
+                    initial[side].filter(entry => !removed.has(entry.value)), picked[side]);
+            }
+            if (!lookup.isCurrent() || !latest.current.onApply(option, initial, updated, picked)) {
+                throw new Error();
+            }
+            await dismiss();
+        } catch {
+            setError('Could not apply targeting. Check the current values or close and reopen the drawer.');
+        } finally {
+            if (request) request.capture = null;
+            busy.value = false;
+            setPending(false);
+        }
+    };
+
+    const changed = draft.value.size > 0;
+    return <ListPageDrawer isOpen={isOpen} title={'Edit ' + option.label} size={listPageDrawerSizes.wide}
+        className="forge-report-sidebar-targeting-drawer" onClose={dismiss} onClosed={onClosed}
+        canEscapeKeyClose={!pending && (ready || Boolean(error))}
+        canOutsideClickClose={!pending && (ready || Boolean(error))} isCloseButtonShown={!pending && (ready || Boolean(error))}>
+        {lookup.manual ? <ListPageDrawerBody><TargetingChoiceEntry choices={choiceProps} label={option.label}
+            placeholder={(option.includeFilter || option.excludeFilter)?.manualPlaceholder || 'Enter a value'} read={readManual}/>
+        </ListPageDrawerBody> : <div className="forge-report-inline-lookup" ref={setTarget}/>}
+        {!ready && !error && <ListPageDrawerBody><Typography as="p" typeRole="body" role="status">Loading targeting values…</Typography></ListPageDrawerBody>}
+        {error && <div className="forge-report-targeting-feedback">
+            <Typography as="p" typeRole="small" role="alert">{error}</Typography>
+            {!ready && <Button variant="link" onClick={() => {
+                setError('');
+                setAttempt(current => current + 1);
+            }}>Retry</Button>}
+        </div>}
+        <ListPageDrawerFooter actions={<>
+            <Button variant="secondary" disabled={pending || (!ready && !error)} onClick={dismiss}>Cancel</Button>
+            <Button variant="primary" disabled={!changed || !ready || pending} onClick={apply}>Apply targeting</Button>
+        </>}/>
+    </ListPageDrawer>;
+}
+
+function SidebarTargeting({categories, canBrowse, getSharedLookup, onBrowse, onApply, onChangeRows}) {
     const trigger = useRef(null);
     const menu = useRef(null);
     const returnTo = useRef(null);
@@ -308,7 +522,7 @@ function SidebarTargeting({categories, canBrowse, canBrowseTogether, onBrowse, o
     const edit = (option, anchor = trigger.current) => {
         returnTo.current = anchor;
         setOpen(false);
-        setEditor({option, initial: option.selections});
+        setEditor({option, initial: option.selections, sharedLookup: getSharedLookup?.(option, option.selections)});
         setDrawerOpen(true);
     };
     const restoreFocus = () => {
@@ -371,8 +585,10 @@ function SidebarTargeting({categories, canBrowse, canBrowseTogether, onBrowse, o
                 </SectionPattern>)}
             </React.Fragment>;
         })}
-        {editor && <TargetingEditor isOpen={drawerOpen} editor={editor} canBrowse={canBrowse} onBrowse={onBrowse}
-            canBrowseTogether={canBrowseTogether} onApply={onApply} onClose={() => setDrawerOpen(false)} onClosed={restoreFocus}/>}
+        {editor?.sharedLookup ? <SharedTargetingEditor isOpen={drawerOpen} editor={editor} lookup={editor.sharedLookup}
+            onApply={onApply} onClose={() => setDrawerOpen(false)} onClosed={restoreFocus}/>
+            : editor && <TargetingEditor isOpen={drawerOpen} editor={editor} canBrowse={canBrowse} onBrowse={onBrowse}
+                onApply={onApply} onClose={() => setDrawerOpen(false)} onClosed={restoreFocus}/>}
     </div>;
 }
 

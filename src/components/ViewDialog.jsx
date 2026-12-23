@@ -4,6 +4,8 @@ import React, {useEffect, useId, useLayoutEffect, useRef, useMemo, useState} fro
 import {Dialog as BlueprintDialog, DialogBody, DialogFooter, Button, Classes, InputGroup} from '@blueprintjs/core';
 import LayoutRenderer from './LayoutRenderer';
 import DataSource from './DataSource.jsx';
+import {TargetingBulkActions, TargetingChoicePostal, TargetingChoicesContext} from './TargetingChoiceList.jsx';
+import {DrawerTreeChoicesContext} from './TreeBrowser.jsx';
 import DataSourceContainer from './WindowContentDataSourceContainer.jsx';
 import {dialogDataSourceRefs} from './dialogDataSourceRefs.js';
 import MessageBus from './MessageBus.jsx';
@@ -37,7 +39,7 @@ export function resolveViewDialogDataSourceContext(context, reference, selection
     return reuse ? context : context.Context(reference, {selectionMode});
 }
 
-export function ViewDialogFooterAction({action, context, disabled = false, onClose, onInvoke, onOperateInvoke, dialogId, onConfirmedClose, onConfirmedFailure, invokeBeforeClose = false, variant, onValidate, commandFeedbackTarget}) {
+export function ViewDialogFooterAction({action, context, disabled = false, onClose, onInvoke, onOperateInvoke, dialogId, onConfirmedClose, onConfirmedFailure, invokeBeforeClose = false, variant, onValidate, commandFeedbackTarget, registerActivation}) {
     const [invoking, setInvoking] = useState(false);
     const invocationPending = useRef(false);
     const mounted = useRef(false);
@@ -75,6 +77,13 @@ export function ViewDialogFooterAction({action, context, disabled = false, onClo
             return false;
         }
     };
+    const activation = useRef(null);
+    activation.current = activate;
+    useLayoutEffect(() => {
+        if (!registerActivation) return;
+        return registerActivation({enabled: !disabled && !invoking, invoke: event => activation.current(event, true)});
+    }, [registerActivation, disabled, invoking]);
+    if (registerActivation) return null;
     if (action?.mutationCommand) {
         return <MutationCommand
             dialogId={dialogId}
@@ -135,7 +144,7 @@ function normalizeQuickFilterSpecs(dialog) {
     }));
 }
 
-const DialogQuickSearch = ({ dsCtx, dialog, quickFilterSpecs }) => {
+const DialogQuickSearch = ({ dsCtx, dialog, quickFilterSpecs, fill = false, toolbar = false }) => {
     useSignals();
     const searchable = !(dialog?.properties && dialog.properties.searchable === false);
     if (!searchable || quickFilterSpecs.length === 0) return null;
@@ -155,6 +164,7 @@ const DialogQuickSearch = ({ dsCtx, dialog, quickFilterSpecs }) => {
         ...(quickSearch.align ? { justifyContent: alignMap[quickSearch.align] || quickSearch.align } : {}),
         ...(quickSearch.gap ? { gap: quickSearch.gap } : {}),
         ...(quickSearch.style || {}),
+        ...(toolbar && { flexWrap: 'wrap', justifyContent: 'flex-end', margin: 0, padding: 0 }),
     };
     const wrapperClassName = [
         quickSearch.className,
@@ -254,6 +264,8 @@ const DialogQuickSearch = ({ dsCtx, dialog, quickFilterSpecs }) => {
                         ...(quickSearch.inputWidth ? { width: quickSearch.inputWidth } : {}),
                         ...(spec.width ? { width: spec.width } : {}),
                         ...(spec.style || {}),
+                        ...(fill && quickFilterSpecs.length === 1 && {width: '100%'}),
+                        ...(toolbar && {maxWidth: '100%', minWidth: 0}),
                     }}
                     className={[
                         "bp4-small",
@@ -296,6 +308,16 @@ function findDrawerFooterOwner(container) {
 
 const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, inlineDrawer = false, inlineHost}) => {
     useSignals();
+    const [targetingToolbarActions, setTargetingToolbarActions] = useState(null);
+    const registerToolbarActions = React.useCallback(actions => {
+        setTargetingToolbarActions(actions);
+        return () => setTargetingToolbarActions(current => current === actions ? null : current);
+    }, []);
+    const targeting = inlineHost?.targeting;
+    const hasTargetingToolbar = Boolean(targeting && !targeting.postal);
+    const targetingChoices = useMemo(() => hasTargetingToolbar
+        ? {...targeting, registerToolbarActions}
+        : targeting || null, [targeting, hasTargetingToolbar, registerToolbarActions]);
     const titleId = useId();
     const tableActionDrawer = useTableActionDrawer();
     const useDrawer = inlineDrawer || dialog.properties?.presentation === 'action-drawer';
@@ -636,11 +658,43 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const closeDisabledWhen = dialogCloseDisabledWhen(dialog);
     trackVisibleWhen(closeDisabledWhen, dsCtx);
     const closeDisabled = isDialogCloseDisabled(dialog, dsCtx) || (draftDrawer && (formEditorState.busy || formDismissalPending));
+    const inlineApply = inlineHost?.registerApply;
+    const defaultApply = useRef(null);
+    defaultApply.current = () => handlers.dialog.commit?.({context: dsCtx});
+    useLayoutEffect(() => {
+        if (!inlineApply || !dialogOpen || missingDataSourceDefinition || dialog.actions?.length) return;
+        return inlineApply({enabled: canSelect, invoke: () => defaultApply.current()});
+    }, [inlineApply, dialogOpen, missingDataSourceDefinition, dialog.actions?.length, canSelect]);
+    const validateInlineSelection = inlineHost?.registerValidation;
+    const inlineValidation = useRef(null);
+    inlineValidation.current = async (stage, event, seed) => {
+        const source = dsCtx.handlers.dataSource;
+        const parameters = source.peekInput().parameters;
+        const originalForm = source.getFormData();
+        try {
+            if (seed) source.setInputParameters({...parameters, Draft: seed});
+            stage();
+            const action = dialog.actions?.find(candidate => candidate.intent === 'primary' && !candidate.mutationCommand);
+            if (!action) return defaultApply.current();
+            if ((action.visibleWhen && !evaluatePlainVisibleWhen(action.visibleWhen, dsCtx))
+                || action.disabled === true || (action.disabledWhen && evaluatePlainVisibleWhen(action.disabledWhen, dsCtx))) {
+                return false;
+            }
+            return await events.actions?.[action.id]?.onClick?.executeStrict?.({event, action: action.id, context: dsCtx});
+        } finally {
+            if (seed && source.peekInput().parameters?.Draft === seed) source.setInputParameters(parameters);
+            if (originalForm) source.setEditedFormData({values: originalForm});
+        }
+    };
+    useLayoutEffect(() => {
+        if (!validateInlineSelection || !dialogOpen || missingDataSourceDefinition) return;
+        return validateInlineSelection((stage, event, seed) => inlineValidation.current(stage, event, seed));
+    }, [validateInlineSelection, dialogOpen, missingDataSourceDefinition]);
     const inlineClose = useRef(null);
     inlineClose.current = handleClose;
     useLayoutEffect(() => {
         if (!dialogOpen || missingDataSourceDefinition) return;
-        return inlineHost?.registerClose?.(() => inlineClose.current(), closeDisabled);
+        return inlineHost?.registerClose?.(() => inlineClose.current(), closeDisabled, handlers.dialog.isOpen);
     }, [inlineHost, closeDisabled, dialogOpen, missingDataSourceDefinition]);
 
     if (!dialogOpen || missingDataSourceDefinition) {
@@ -742,6 +796,8 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
             || (!!action?.disabledWhen && evaluatePlainVisibleWhen(action.disabledWhen, dsCtx));
     };
 
+    const inlineAccept = inlineApply && !validateInlineSelection && visibleDialogActions.find(action => action.intent === 'primary' && !action.mutationCommand);
+    const inlineRequiresSelection = inlineAccept && events.actions?.[inlineAccept.id]?.onClick?.handlerName?.() === 'dialog.commit';
     const fullScreen = dialogClassName.split(/\s+/).includes('forge-fullscreen-dialog');
     const formErrors = fullScreen && submitAttempted ? fullScreenFormErrors(dialog.content, dsCtx) : {};
     const validateFullScreen = () => {
@@ -755,23 +811,27 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         <MessageBus context={dsCtx}/>
         {dependencyRefs.map(ref => <DataSourceContainer key={ref} windowContext={dsCtx} dsKey={ref} suppressAutomaticFetch/>)}
     </>;
-    const quickSearch = <DialogQuickSearch dsCtx={dsCtx} dialog={dialog} quickFilterSpecs={quickFilterSpecs}/>;
-    const footer = formDrawer ? formFooter : dialog.actions?.length ? visibleDialogActions.map(action => (
+    const quickSearch = <DialogQuickSearch dsCtx={dsCtx} dialog={dialog} quickFilterSpecs={quickFilterSpecs}
+        fill={Boolean(inlineApply)} toolbar={hasTargetingToolbar}/>;
+    const footerActions = inlineApply ? (inlineAccept ? [inlineAccept] : []) : visibleDialogActions;
+    const footer = formDrawer ? formFooter : dialog.actions?.length ? footerActions.map(action => (
         <ViewDialogFooterAction key={action.id} action={action} dialogId={dialog.id} context={dsCtx}
             variant={fullScreen || useDrawer || inlineHost
                 ? (action.intent === 'primary' || (useDrawer && action.intent === 'danger') ? action.intent : 'ghost')
                 : undefined}
             commandFeedbackTarget={fullScreen ? commandFeedbackTarget : undefined}
+            registerActivation={action === inlineAccept ? inlineApply : undefined}
             onValidate={fullScreen && action.intent === 'primary' && (!action.close || action.mutationCommand) ? validateFullScreen : undefined}
             onOperateInvoke={event => events.actions?.[action.id]?.onClick?.executeStrict?.({event, action: action.id, context: dsCtx})}
-            disabled={dialogActionDisabled(action) || (hasDraftFooter && action.close && closeDisabled)}
+            disabled={dialogActionDisabled(action) || (hasDraftFooter && action.close && closeDisabled)
+                || (action === inlineAccept && inlineRequiresSelection && !canSelect)}
             onClose={canClose => hasDraftFooter && action.close && !action.mutationCommand
                 ? requestFormClose() : handleClose(canClose, action.id)}
             onConfirmedClose={inlineDrawer ? tableActionDrawer?.showSuccess : undefined}
             onConfirmedFailure={inlineDrawer && action.intent === 'primary' ? tableActionDrawer?.showFailure : undefined}
             invokeBeforeClose={events.actions?.[action.id]?.onClick?.isDefined?.() === true}
             onInvoke={event => events.actions[action.id]?.onClick?.execute({event, action: action.id, context: dsCtx})}/>
-    )) : hasDraftFooter ? null : renderFooterActions();
+    )) : hasDraftFooter || inlineApply ? null : renderFooterActions();
     const content = {
         dataSourceRef: resolvedDataSourceRef,
         ...dialog.content,
@@ -788,9 +848,22 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     if (inlineHost) return <>
         <ListPageDrawerBody className={[focusClassName, dialogClassName, bodyClassName].filter(Boolean).join(' ')}
             style={bodyStyle} tabIndex={-1}>
-            {sourceMounts}{quickSearch}{renderContent(content)}
+            {sourceMounts}
+            {hasTargetingToolbar ? <div className="forge-report-targeting-toolbar">
+                <div className="forge-report-targeting-toolbar-actions">
+                    <TargetingBulkActions actions={targetingToolbarActions}/>
+                </div>
+                {dialog.properties?.searchable !== false && quickFilterSpecs.length > 0 &&
+                    <div className="forge-report-targeting-toolbar-search">{quickSearch}</div>}
+            </div> : quickSearch}
+            <TargetingChoicesContext.Provider value={targetingChoices}>
+                <DrawerTreeChoicesContext.Provider value={inlineApply ? inlineHost.direction : null}>
+                    {inlineHost.targeting?.postal ? <TargetingChoicePostal choices={inlineHost.targeting} context={dsCtx} dialog={dialog}/>
+                        : renderContent(content)}
+                </DrawerTreeChoicesContext.Provider>
+            </TargetingChoicesContext.Provider>
         </ListPageDrawerBody>
-        <ListPageDrawerFooter actions={footer}/>
+        {inlineApply ? footer : <ListPageDrawerFooter actions={footer}/>}
     </>;
 
     const grouped = !dialog.content?.items?.length && dialog.content?.containers?.length > 0;

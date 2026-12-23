@@ -23,6 +23,7 @@ import ParameterEditor from "./primitives/ParameterEditor.jsx";
 import RuleEditor from "./primitives/RuleEditor.jsx";
 import GroupedSelection from "./primitives/GroupedSelection.jsx";
 import ChoiceBrowser from "./primitives/ChoiceBrowser.jsx";
+import {TargetingChoiceTable, TargetingChoicesContext} from './TargetingChoiceList.jsx';
 import TreeEditor from "./primitives/TreeEditor.jsx";
 import Wizard from "./primitives/Wizard.jsx";
 import UploadCollection from "./primitives/UploadCollection.jsx";
@@ -241,6 +242,7 @@ const ContainerContent = ({context, container, isActive, suppressTitle = false, 
         </>);
     }
 
+    const targetingChoices = React.useContext(TargetingChoicesContext);
     let tablePanel = null
     if (table) {
         const tableContext = resolveChildContext(effectiveContext, dataSourceRef);
@@ -248,6 +250,7 @@ const ContainerContent = ({context, container, isActive, suppressTitle = false, 
             ? <EditableCollection sizingMode={sizingMode} context={tableContext} container={container} isActive={isActive}/>
             : container.responsiveDataGrid
             ? <ResponsiveDataGrid sizingMode={sizingMode} context={tableContext} container={container} isActive={isActive}/>
+            : targetingChoices ? <TargetingChoiceTable context={tableContext} choices={targetingChoices}/>
             : <TablePanel sizingMode={sizingMode} context={tableContext} container={container} isActive={isActive}/>;
     }
 

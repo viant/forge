@@ -116,6 +116,9 @@ export function useDialogHandlers(windowId, dialogId) {
             }
         }
 
+        const inlineHost = getDialogSignal(dialogKey).peek()?.props?.inlineHost;
+        if (inlineHost?.captureSelection?.(payload)) return;
+
         if (entry) {
             const { resolve, outbound = [], caller } = entry;
 
