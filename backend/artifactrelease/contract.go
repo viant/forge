@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -52,6 +53,9 @@ func (k Key) Valid() bool {
 // hashes. It has no grant or permission rule; the channel's named policies
 // determine who may consume its roots.
 type Bundle struct {
+	// Inactive is an explicit empty assignment. Ordinary missing roots
+	// (including a truncated request) never imply deactivation.
+	Inactive  bool                     `json:"inactive,omitempty"`
 	Namespace string                   `json:"namespace"`
 	Roots     []artifactcohort.RootRef `json:"roots"`
 	Hash      string                   `json:"hash"`
@@ -93,8 +97,16 @@ func BundleHash(bundle Bundle) string {
 	return artifactcohort.Hash(raw)
 }
 
+// InactiveBundle records a reversible channel transition in the existing
+// immutable history. Its canonical empty array differs from omitted/null roots.
+func InactiveBundle(namespace string) (Bundle, error) {
+	b := Bundle{Namespace: namespace, Inactive: true, Roots: []artifactcohort.RootRef{}}
+	b.Hash = BundleHash(b)
+	return b, ValidateBundle(b)
+}
+
 func ValidateBundle(bundle Bundle) error {
-	if !validName(bundle.Namespace) || len(bundle.Roots) == 0 || !validHash(bundle.Hash) || bundle.Hash != BundleHash(bundle) {
+	if !validName(bundle.Namespace) || bundle.Roots == nil || bundle.Inactive != (len(bundle.Roots) == 0) || !validHash(bundle.Hash) || bundle.Hash != BundleHash(bundle) {
 		return ErrInvalid
 	}
 	prior := ""
@@ -207,6 +219,9 @@ func PrepareChannelUpdateAudience(current Channel, expectedRevision uint64, desc
 	next.Description = description
 	next.Policies = append([]authz.NamedReference(nil), policies...)
 	sort.Slice(next.Policies, func(i, j int) bool { return policyKey(next.Policies[i]) < policyKey(next.Policies[j]) })
+	if target.Inactive && (current.Revision == 0 || public || current.Public || !slices.Equal(next.Policies, current.Policies) || description != current.Description) {
+		return Channel{}, ErrInvalid
+	}
 	next.ActiveBundleHash = target.Hash
 	next.Revision++
 	if err := ValidateChannel(next); err != nil {

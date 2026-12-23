@@ -1,7 +1,7 @@
 .forge-release-manager {
   display: grid;
   gap: var(--forge-spacing-3, 12px);
-  max-width: 56rem;
+  max-width: 80rem;
 }
 
 .forge-release-manager h2,
@@ -54,3 +54,55 @@
 .forge-release-manager input,.forge-release-manager textarea{max-width:100%}
 
 .forge-release-manager-footer{display:flex;justify-content:flex-end;gap:var(--forge-spacing-2,8px);padding-block:var(--forge-spacing-4,16px);border-top:1px solid var(--forge-border-color);background:var(--forge-surface);position:sticky;bottom:0;z-index:1}
+
+.forge-release-manager > *, .forge-release-controls > * {min-width:0}
+.forge-release-controls,.forge-release-manager-artifact {
+  display:flex;align-items:center;gap:var(--forge-spacing-3,12px);
+  margin:0;padding-block:var(--forge-spacing-2,8px);
+}
+.forge-release-controls{flex-wrap:wrap}
+.forge-release-controls > :first-child{flex:1 1 12rem}
+.forge-release-controls .forge-select-control,.forge-release-manager-artifact .forge-select-control{width:fit-content;max-width:13rem}
+.forge-release-manager-artifact{border-bottom:1px solid var(--forge-border-color)}
+.forge-release-manager-artifact > :first-child{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}
+.forge-release-name small,.forge-release-rules span{display:block;color:var(--forge-text-secondary,inherit);overflow-wrap:anywhere}
+.forge-release-rules{display:grid;gap:var(--forge-spacing-1,4px);margin-top:var(--forge-spacing-1,4px)}
+@media(max-width:560px){
+ .forge-release-manager-artifact{flex-wrap:wrap}
+ .forge-release-manager-artifact > :first-child{flex-basis:100%}
+}
+.forge-release-order-row{display:grid;grid-template-columns:4rem minmax(0,1fr);padding-block:var(--forge-spacing-3,12px);border-bottom:1px solid var(--forge-border-color);overflow-wrap:anywhere}
+.forge-release-policy-edit{display:grid;gap:var(--forge-spacing-3,12px);overflow-wrap:anywhere}
+.forge-release-policy-edit label{display:grid;gap:var(--forge-spacing-1,4px)}
+.forge-release-siblings{display:flex;flex-wrap:wrap;gap:var(--forge-spacing-2,8px);overflow-wrap:anywhere}
+.forge-release-diff{max-height:18rem;overflow:auto}
+.forge-release-channel{padding-block:0;align-items:flex-end}
+.forge-release-channel .bp6-form-group{margin-bottom:0}
+.forge-release-summary{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--forge-spacing-3,12px)}
+.forge-release-summary .forge-release-rules{margin:0}
+.forge-release-manager [hidden]{display:none}
+.forge-release-contents .forge-release-rows{max-height:52vh;overflow:auto;scrollbar-gutter:stable}
+.forge-release-contents .forge-release-manager-artifact{padding-block:var(--forge-spacing-1,4px)}
+
+.forge-release-actions{display:flex;justify-content:flex-end;align-items:center}
+.forge-release-siblings span{padding:var(--forge-spacing-1,4px) var(--forge-spacing-2,8px);border-radius:var(--forge-control-radius,6px);background:var(--forge-surface-muted,var(--forge-surface));border:1px solid var(--forge-border-color)}
+.forge-release-columns,.forge-release-contents .forge-release-manager-artifact{
+ display:grid;
+ grid-template-columns:minmax(8rem,1.15fr) minmax(8rem,10rem) minmax(10rem,1fr) minmax(9rem,auto);
+ gap:var(--forge-spacing-2,8px);
+}
+.forge-release-columns{padding-block:var(--forge-spacing-2,8px);font-weight:600;border-bottom:1px solid var(--forge-border-color)}
+.forge-release-columns span:last-child{text-align:right;padding-right:var(--forge-spacing-3,12px)}
+.forge-release-contents .forge-release-manager-artifact .forge-select-control{max-width:100%}
+.forge-release-contents{container-type:inline-size}
+@container(max-width:680px){
+ .forge-release-columns{display:none}
+ .forge-release-contents .forge-release-manager-artifact{grid-template-columns:minmax(0,1fr) auto}
+ .forge-release-siblings{grid-column:1;grid-row:2}
+ .forge-release-actions{grid-column:2;grid-row:2;flex-wrap:wrap}
+ .forge-release-contents .forge-release-manager-artifact .forge-select-control{justify-self:end;max-width:9rem}
+}
+.forge-release-policy-edit .forge-revision-option{display:flex;align-items:center;gap:var(--forge-spacing-3,12px);padding:var(--forge-spacing-3,12px);border:1px solid var(--forge-border-color);border-radius:var(--forge-control-radius,8px);margin-block:var(--forge-spacing-2,8px)}
+.forge-revision-option small{display:block;margin-top:var(--forge-spacing-1,4px)}
+.forge-revision-option:has(:checked){border-color:var(--forge-accent-color,currentColor)}
+.forge-revision-option:has(:disabled){opacity:.7}

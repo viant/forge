@@ -18,19 +18,28 @@ const array = (value, field) => {
 
 // callTool is the Studio's existing authenticated MCP transport. The verified
 // actor and account scope remain server-owned; only namespace/name go on wire.
-export function createReleaseMCPAdapter({callTool, namespace, scope = '', listPolicies}) {
+export function createReleaseMCPAdapter({callTool, namespace, scope = '', listPolicies, createNamedPolicy}) {
   if (typeof callTool !== 'function' || typeof listPolicies !== 'function' || !namespace) throw new TypeError('An authenticated release adapter and selected namespace are required.');
   if (!['','namespace','global'].includes(scope)) throw new TypeError('Invalid release scope.');
   const invoke = (method, input) => callTool(method, scope ? {...input,scope} : input);
   const source = key => scope === 'global' ? {sourceNamespace:key.namespace} : {};
   return {
-    async list() {
-      const result = await invoke('releases/list',{namespace});
+    createNamedPolicy,
+    async list({channelName} = {}) {
+      const result = await invoke('releases/list',{namespace,...(channelName ? {name:channelName} : {})});
       return array(result,'channels').map(item => ({...item.channel,bundle:item.bundle,releaseStatus:item.status,activated:item.activated,operationId:item.operationId}));
     },
     async candidates() {
       const result = await invoke('releases/candidates',{namespace});
       return array(result,'artifacts').map(item => ({...item.root,title:item.title}));
+    },
+    async candidate(uri, version) {
+      const response = await invoke('releases/candidates',{namespace,uri,version});
+      const matches=array(response,'artifacts');
+      const item=matches[0];
+      if(matches.length!==1||item?.root?.uri!==uri||item.root.version!==version||!item.root.hash||!item.root.kind)
+        throw new Error('The server did not return this exact revision. Check its validation and reload.');
+      return item;
     },
     async policies() {
       const result = await listPolicies();
@@ -38,7 +47,7 @@ export function createReleaseMCPAdapter({callTool, namespace, scope = '', listPo
     },
     publish(input) {
       if (scope === 'global' && input.key.namespace !== namespace) throw new Error('Select the source namespace before publishing this channel.');
-      return invoke('releases/publish',{namespace,name:input.key.name,description:input.description,roots:input.roots,...(input.public?{public:true}:{}),policies:input.policies,expectedRevision:input.expectedRevision});
+      return invoke('releases/publish',{namespace,...(input.key.scope?{scope:input.key.scope}:{}),...(input.inactive?{inactive:true}:{}),name:input.key.name,description:input.description,roots:input.roots,...(input.public?{public:true}:{}),policies:input.policies,expectedRevision:input.expectedRevision});
     },
     promote(input) {
       return invoke('releases/promote',{namespace,...source(input.key),name:input.key.name,bundleHash:input.bundleHash,expectedRevision:input.expectedRevision});

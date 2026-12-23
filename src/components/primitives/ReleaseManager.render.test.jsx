@@ -31,6 +31,11 @@ const click = async element => act(async()=>element.click());
 const select = async(element,value) => act(async()=>{element.value=value;element.dispatchEvent(new Event('change',{bubbles:true}));});
 const button = (host,label) => [...host.querySelectorAll('button')].find(item=>item.textContent.trim()===label);
 const include = async(host,version=3) => {
+  if(!host.querySelector('#release-artifact-0')){
+    await click(button(host,'Add resources'));
+    await click(document.querySelector('.forge-list-page-drawer input[type=checkbox]'));
+    await click(button(document,'Add selected'));
+  }
   const input=host.querySelector('#release-artifact-0');
   const option=[...input.options].find(item=>item.textContent.includes(`Revision ${version}`));
   await select(input,option.value);
@@ -78,12 +83,12 @@ it('publishes exact roots and policy references within the host-bound namespace'
     expect(view.host.querySelector('label[for="release-name"]').textContent.trim()).toBe('Name');
     expect(view.host.querySelector('label[for="release-description"]').textContent.trim()).toBe('Description');
     expect(view.host.querySelector('legend').textContent).toBe('Who can use this?');
-    expect(view.host.textContent).toContain('Included artifacts');
+    expect(view.host.textContent).toContain('Included resources');
     await text(view.host.querySelector('#release-name'),'poc');
     await text(view.host.querySelector('#release-description'),'First release');
     await click(view.host.querySelector('input[type="checkbox"]'));
     await include(view.host);
-    expect(view.host.textContent).toContain('window · Overview');
+    expect(view.host.textContent).toContain('Overview');
     expect(view.host.querySelector('details').open).toBe(false);
     expect([...view.host.querySelectorAll('details code')].some(code => code.title === rootRef.hash)).toBe(true);
     await click(button(view.host,'Publish'));
@@ -106,7 +111,7 @@ it('keeps edits after a server error and blocks a duplicate in-flight publicatio
     await act(async()=>pending.resolve(Promise.reject(new Error('Revision changed. Reload before publishing.'))));
     expect(view.host.querySelector('[role="alert"]').textContent).toContain('Revision changed');
     expect(view.host.querySelector('#release-name').value).toBe('main');
-    expect(view.host.querySelector('#release-artifact-0').selectedIndex).toBeGreaterThan(0);
+    expect(view.host.querySelector('#release-artifact-0').selectedOptions[0].textContent).toBe('Revision 3');
     expect(view.host.textContent).not.toContain('Release activated.');
   }finally{await view.close();}
 });
@@ -122,7 +127,7 @@ it('keeps edits but blocks publication when one inventory refresh fails',async()
     await view.update(failed,scope);
     expect(view.host.querySelector('[role="alert"]').textContent).toContain('Policy inventory unavailable');
     expect(view.host.querySelector('#release-name').value).toBe('poc');
-    expect(view.host.querySelector('#release-artifact-0').selectedIndex).toBeGreaterThan(0);
+    expect(view.host.querySelector('#release-artifact-0').selectedOptions[0].textContent).toBe('Revision 3');
     expect(button(view.host,'Publish').disabled).toBe(true);
     await click(button(view.host,'Publish'));
     expect(failed.publish).not.toHaveBeenCalled();
@@ -186,7 +191,7 @@ it('does not replace an existing bundle when the server omits its active artifac
   const view=await render(adapter);
   try{
     await select(view.host.querySelector('#release-channel'),'poc');
-    await include(view.host);
+    expect(button(view.host,'Add resources').closest('fieldset').disabled).toBe(true);
     expect(view.host.textContent).toContain('has not supplied the active release’s included artifacts');
     expect(button(view.host,'Publish').disabled).toBe(true);
     expect(adapter.publish).not.toHaveBeenCalled();
@@ -285,13 +290,20 @@ it('offers an optional validation slot with the current exact selection without 
 it('searches the complete artifact inventory and keeps selections through 25-row pages',async()=>{
  const many=Array.from({length:123},(_,i)=>({...rootRef,uri:`window://sales/resource-${String(i).padStart(3,'0')}`,title:`Resource ${String(i).padStart(3,'0')}`}));
  const adapter=api({candidates:vi.fn(async()=>many)}),view=await render(adapter);
- expect(view.host.querySelectorAll('.forge-release-manager-artifact')).toHaveLength(25);
- const first=view.host.querySelector('.forge-release-manager-artifact select');await select(first,first.options[1].value);
- await click(button(view.host,'Next artifacts'));expect(view.host.textContent).toContain('Page 2 of 5');
+ expect(view.host.querySelectorAll('.forge-release-manager-artifact')).toHaveLength(0);
+ await click(button(view.host,'Add resources'));
+ const drawer=document.querySelector('.forge-list-page-drawer');
+ expect(drawer.querySelectorAll('.forge-release-manager-artifact')).toHaveLength(25);
+ await click(drawer.querySelector('input[type=checkbox]'));
+ await click(button(drawer,'Next'));expect(drawer.textContent).toContain('Page 2 of 5');
+ await text(drawer.querySelector('#release-add-query'),'Resource 122');
+ expect(drawer.querySelectorAll('.forge-release-manager-artifact')).toHaveLength(1);
+ await click(drawer.querySelector('input[type=checkbox]'));
+ await click(button(drawer,'Add selected'));
+ expect(view.host.querySelectorAll('.forge-release-manager-artifact')).toHaveLength(2);
  await text(view.host.querySelector('#release-artifact-query'),'Resource 122');
- expect(view.host.querySelectorAll('.forge-release-manager-artifact')).toHaveLength(1);expect(view.host.textContent).toContain('Resource 122');
- await text(view.host.querySelector('#release-artifact-query'),'');await click(button(view.host,'Previous artifacts'));
- expect(view.host.querySelector('.forge-release-manager-artifact select').value).not.toBe('');
+ expect(view.host.querySelectorAll('.forge-release-manager-artifact')).toHaveLength(1);
+ expect(view.host.textContent).toContain('Resource 122');
  expect(adapter.publish).not.toHaveBeenCalled();await view.close();
 });
 
@@ -405,9 +417,15 @@ it.each(['namespace','global'])('edits the exact retained assets in a %s channel
     await select(picker,picker.options[1].value);
     expect(view.host.querySelector('#release-audience').closest('fieldset').disabled).toBe(true);
     const assetSelects=[...view.host.querySelectorAll('select[id^="release-artifact-"]')];
-    const [edit,remove,add]=assetSelects;
+    expect(assetSelects).toHaveLength(2); const [edit]=assetSelects;
     const option=(el,n)=>[...el.options].find(o=>o.textContent.startsWith('Revision '+n)).value;
-    await select(edit,option(edit,3)); await select(remove,''); await select(add,option(add,3));
+    await select(edit,option(edit,3)); await click(view.host.querySelector('[aria-label="Remove window · Summary"]'));
+    await click(button(view.host,'Add resources'));
+    const drawer=document.querySelector('.forge-list-page-drawer');
+    expect(drawer.textContent).not.toContain('Overview');
+    expect(drawer.textContent).toContain('Summary');
+    await click(drawer.querySelector('[aria-label="Select window · Detail"]'));
+    await click(button(drawer,'Add selected'));
     await click(button(view.host,'Publish'));
     expect(adapter.publish).toHaveBeenCalledOnce();
     expect(adapter.publish.mock.calls[0][0]).toEqual(expect.objectContaining({
@@ -458,4 +476,111 @@ it('keeps scoped creation unavailable after policy denial and reports service er
     expect(button(view.host,'Publish').disabled).toBe(true);
     expect(down.publish).not.toHaveBeenCalled();
   } finally { await view.close(); }
+});
+
+it('orders real policy priorities and assigns a separate OR policy without writing to the shared policy',async()=>{
+ const shared={...policy,policies:{execute:{mode:'protected',rule:{kind:'role',value:'viewer'}}}};
+ const test={...shared,displayName:'Testers',resource:{...shared.resource,id:'test'},policies:{execute:{...shared.policies.execute,priority:300}}};
+ const created={...policy.resource,id:'test-new'};
+ const adapter=api({list:vi.fn(async()=>[main,{...channel,policies:[test]}]),policies:vi.fn(async()=>[shared,test]),
+  createNamedPolicy:vi.fn(async(id,def)=>({...def,resource:created,revision:1}))});
+ const view=await render(adapter);
+ try{
+   await select(view.host.querySelector('#release-channel'),'poc');
+   await click(button(view.host,'Release policies'));
+   const drawer=document.querySelector('.forge-list-page-drawer');
+   expect([...drawer.querySelectorAll('.forge-release-order-row')].map(row=>row.firstElementChild.textContent)).toEqual(['300','0']);
+   await click(button(drawer,'Assign roles'));
+   await text(drawer.querySelector('input[type=number]'),'125');
+   await text(drawer.querySelector('[aria-label="Role name"]'),'reviewer');
+   await click(button(drawer,'Add role'));
+   await click(button(drawer,'Create and select policy'));
+   expect(adapter.createNamedPolicy).toHaveBeenCalledOnce();
+   const definition=adapter.createNamedPolicy.mock.calls[0][1];
+   expect(definition.policies.execute).toEqual({mode:'protected',priority:125,rule:{kind:'any',rules:[{kind:'role',value:'viewer'},{kind:'role',value:'reviewer'}]}});
+   expect(adapter.publish).not.toHaveBeenCalled();
+   expect(view.host.textContent).toContain('viewer OR reviewer');
+   await click(button(view.host,'Publish'));
+   expect(adapter.publish.mock.calls[0][0].policies).toEqual([{resource:created,revision:1}]);
+ }finally{await view.close()}
+});
+
+it('keeps release membership distinct from the catalog across all 73 resources',async()=>{
+  const inventory=Array.from({length:73},(_,i)=>({...rootRef,uri:'window://sales/r'+i,title:'Example '+i}));
+  const original={...channel,bundle:{roots:inventory.slice(0,68)}};
+  const variant={...main,releaseStatus:'active',activated:true,bundle:{roots:[{...inventory[0],version:5,hash:'newer'}]}};
+  const view=await render(api({list:vi.fn(async()=>[original,variant]),candidates:vi.fn(async()=>inventory)}));
+  try{
+    await select(view.host.querySelector('#release-channel'),'poc');
+    expect(view.host.textContent).toContain('main · v5');
+    expect(view.host.textContent).toContain('Included resources (68)');
+    await click(button(view.host,'Add resources'));
+    const drawer=document.querySelector('.forge-list-page-drawer');
+    expect(drawer.querySelectorAll('input[type=checkbox]')).toHaveLength(5);
+    expect(drawer.textContent).not.toContain('Example 67');
+    await click(drawer.querySelector('[aria-label="Select window · Example 72"]'));
+    await click(button(drawer,'Add selected'));
+    expect(view.host.textContent).toContain('Included resources (69)');
+    expect(view.host.textContent).toContain('Review changes (1)');
+    await click(button(view.host,'Undo change'));
+    expect(view.host.textContent).toContain('Included resources (68)');
+  } finally {await view.close()}
+});
+
+it('shows conflicting priority before sending an ambiguous publication',async()=>{
+ const entry={...policy,policies:{execute:{mode:'protected',rule:{kind:'role',value:'viewer'},priority:100}}};
+ const adapter=api({list:vi.fn(async()=>[{...main,releaseStatus:'active',activated:true,bundle:{roots:[olderRoot]}}]),policies:vi.fn(async()=>[entry])});
+ const view=await render(adapter);
+ try{
+  await text(view.host.querySelector('#release-name'),'preview');
+  await click(view.host.querySelector('input[type="checkbox"]'));
+  await include(view.host,3);
+  expect(view.host.textContent).toContain('Priority 100 also selects a different revision');
+  expect(button(view.host,'Publish').disabled).toBe(true);
+  expect(adapter.publish).not.toHaveBeenCalled();
+  await include(view.host,2);
+  expect(button(view.host,'Publish').disabled).toBe(false);
+ }finally{await view.close()}
+});
+
+it('removes the final Draft item only on explicit deactivation and verifies the retained policy',async()=>{
+  const draft={...channel,key:{...scope,name:'draft'},releaseStatus:'active',activated:true,bundle:{roots:[rootRef]}};
+  const inactive={...draft,releaseStatus:'inactive',activated:false,revision:5,activeBundleHash:'empty',bundle:{roots:[],inactive:true}};
+  const adapter=api({
+    list:vi.fn(async input=>input?.channelName?[inactive]:[draft]),
+    publish:vi.fn(async()=>({channel:inactive,status:'inactive',activated:false})),
+  });
+  const view=await render(adapter,{...scope,scope:'namespace'});
+  try {
+    await select(view.host.querySelector('#release-channel'),'draft');
+    await click(view.host.querySelector('[aria-label^="Remove window"]'));
+    expect(view.host.textContent).toContain('make this release inactive');
+    expect(adapter.publish).not.toHaveBeenCalled();
+    await click(button(view.host,'Make inactive'));
+    expect(adapter.publish).toHaveBeenCalledWith(expect.objectContaining({inactive:true,roots:[],expectedRevision:4,policies:[{resource:policy.resource,revision:policy.revision}]}));
+    expect(view.host.textContent).toContain('Audience and priority retained.');
+    expect(view.host.textContent).toContain('Add a resource and publish to reactivate');
+    expect(button(view.host,'Publish').disabled).toBe(true);
+  } finally {await view.close()}
+});
+
+it('blocks a move that would put two different revisions at the same priority',async()=>{
+  const assignments=['draft','production','variant'].map((name,i)=>({
+    ...channel,key:{...scope,name},releaseStatus:'active',activated:true,
+    bundle:{roots:[{...rootRef,version:i+1,hash:'v'+(i+1)}]}
+  }));
+  const adapter=api({
+    list:vi.fn(async()=>assignments),
+    policies:vi.fn(async()=>[{...policy,policies:{execute:{mode:'protected',rule:{kind:'role',value:'reader'},priority:200}}}]),
+  });
+  const view=await render(adapter);
+  try {
+    await select(view.host.querySelector('#release-channel'),'draft');
+    await click(view.host.querySelector('[aria-label^="Move window"]'));
+    const drawer = document.querySelector('.forge-list-page-drawer');
+    await select(drawer.querySelector('select'),'production');
+    expect(drawer.textContent).toContain('Priority 200 conflicts with variant');
+    expect(button(drawer,'Move revision').disabled).toBe(true);
+    expect(adapter.publish).not.toHaveBeenCalled();
+  } finally {await view.close()}
 });

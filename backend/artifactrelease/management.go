@@ -7,6 +7,7 @@ import (
 
 	"github.com/viant/authz"
 	"github.com/viant/forge/backend/artifactcohort"
+	identity "github.com/viant/forge/backend/resource"
 )
 
 // These methods use the existing authenticated MCP tools/call boundary. A
@@ -28,9 +29,10 @@ func Methods() []string {
 }
 
 const (
-	StatusPending = "pending"
-	StatusActive  = "active"
-	StatusFailed  = "failed"
+	StatusInactive = "inactive"
+	StatusPending  = "pending"
+	StatusActive   = "active"
+	StatusFailed   = "failed"
 )
 
 const (
@@ -43,11 +45,21 @@ func validReleaseScope(scope string) bool {
 }
 
 type ListInput struct {
-	Scope     string `json:"scope,omitempty"`
-	Namespace string `json:"namespace"`
+	// Name reads one channel in the specified namespace, including its active graph.
+	Name string `json:"name,omitempty"`
+	// Optional exact component identity. Omit scope to follow the active family.
+	ComponentID string `json:"componentId,omitempty"`
+	Scope       string `json:"scope,omitempty"`
+	Namespace   string `json:"namespace"`
 }
 
 func (in ListInput) Validate() error {
+	if in.Name != "" && (!validName(in.Name) || in.ComponentID != "") {
+		return ErrInvalid
+	}
+	if in.ComponentID != "" && (!validName(in.ComponentID) || in.Scope != "") {
+		return ErrInvalid
+	}
 	if !validReleaseScope(in.Scope) || !validName(in.Namespace) {
 		return ErrInvalid
 	}
@@ -55,11 +67,20 @@ func (in ListInput) Validate() error {
 }
 
 type CandidatesInput struct {
+	// URI and Version together request exactly one validated candidate.
+	URI       string `json:"uri,omitempty"`
+	Version   uint64 `json:"version,omitempty"`
 	Scope     string `json:"scope,omitempty"`
 	Namespace string `json:"namespace"`
 }
 
 func (in CandidatesInput) Validate() error {
+	if in.URI != "" || in.Version != 0 {
+		uri, err := identity.ParseResourceURI(in.URI)
+		if err != nil || uri.Namespace != in.Namespace || !artifactcohort.RootKind(uri.Kind) || uri.String() != in.URI || in.Version == 0 || in.Version > math.MaxInt64 {
+			return ErrInvalid
+		}
+	}
 	if !validReleaseScope(in.Scope) || !validName(in.Namespace) {
 		return ErrInvalid
 	}
@@ -70,6 +91,7 @@ func (in CandidatesInput) Validate() error {
 // trusted adapter resolves root bytes and named policy heads, then calls
 // NewBundle and PrepareChannelUpdate inside its publication lifecycle.
 type PublishInput struct {
+	Inactive         bool                     `json:"inactive,omitempty"`
 	Scope            string                   `json:"scope,omitempty"`
 	Public           bool                     `json:"public,omitempty"`
 	Namespace        string                   `json:"namespace"`
@@ -81,7 +103,7 @@ type PublishInput struct {
 }
 
 func (in PublishInput) Validate() error {
-	if !validReleaseScope(in.Scope) || !validName(in.Namespace) || !validName(in.Name) || strings.TrimSpace(in.Description) != in.Description || len(in.Description) > 4096 || in.ExpectedRevision > math.MaxInt64 || (in.Public && len(in.Policies) != 0 || !in.Public && len(in.Policies) == 0) || len(in.Roots) == 0 {
+	if !validReleaseScope(in.Scope) || !validName(in.Namespace) || !validName(in.Name) || strings.TrimSpace(in.Description) != in.Description || len(in.Description) > 4096 || in.ExpectedRevision > math.MaxInt64 || (in.Public && len(in.Policies) != 0 || !in.Public && len(in.Policies) == 0) || in.Inactive != (len(in.Roots) == 0) || in.Inactive && (in.ExpectedRevision == 0 || in.Public || in.Roots == nil) {
 		return ErrInvalid
 	}
 	priorPolicies := map[string]bool{}
@@ -151,7 +173,14 @@ func (out Result) Validate() error {
 		return err
 	}
 	switch out.Status {
+	case StatusInactive:
+		if out.Activated || out.Bundle == nil || !out.Bundle.Inactive || out.Channel.ActiveBundleHash != out.Bundle.Hash || out.Channel.Public || out.Channel.Revision == 0 {
+			return ErrInvalid
+		}
 	case StatusActive:
+		if out.Bundle != nil && out.Bundle.Inactive {
+			return ErrInvalid
+		}
 		if !out.Activated || out.Channel.ActiveBundleHash == "" {
 			return ErrInvalid
 		}
@@ -170,13 +199,30 @@ func (out Result) Validate() error {
 	return nil
 }
 
+// ComponentAudience describes an active assignment, not an execution grant.
+// Selected identifies the highest matching release of the signed-in caller.
+type ComponentAudience struct {
+	Name     string                `json:"name"`
+	Version  uint64                `json:"version"`
+	Priority int                   `json:"priority"`
+	Public   bool                  `json:"public,omitempty"`
+	Policy   *authz.NamedReference `json:"policy,omitempty"`
+	Selected bool                  `json:"selected"`
+}
+
 type ListOutput struct {
-	Channels []Result `json:"channels"`
+	ComponentAudiences []ComponentAudience `json:"componentAudiences,omitempty"`
+	ComponentID        string              `json:"componentId,omitempty"`
+	Channels           []Result            `json:"channels"`
 }
 
 type Candidate struct {
-	Root  artifactcohort.RootRef `json:"root"`
-	Title string                 `json:"title,omitempty"`
+	// Only returned by an authorized exact revision read. Never part of a
+	// published component descriptor or an authorization credential.
+	RevisionAuthor string                 `json:"revisionAuthor,omitempty"`
+	SourceRevision int64                  `json:"sourceRevision,omitempty"`
+	Root           artifactcohort.RootRef `json:"root"`
+	Title          string                 `json:"title,omitempty"`
 }
 
 type CandidatesOutput struct {

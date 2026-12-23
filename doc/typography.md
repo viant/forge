@@ -2658,3 +2658,35 @@ C first. Drag a tag onto another position, or focus the tag and use Alt+Left
 or Alt+Right. Removing or moving a tag emits the updated array through the
 normal change handler. Read-only and disabled fields display the selection
 without editing controls. The default dropdown retains its compact summary.
+
+### Release contents and audience review
+
+The shared ReleaseManager shows the channel's included resources as compact
+rows. The Add resources drawer searches eligible resource families, excludes
+included identities across every page, and stages multiple exact versions.
+Changing a version, removing an item and undoing a change affect the local
+selection. A Move operation publishes the destination first and verifies its
+exact bundle before updating the source. Removing the final source assignment
+through Move explicitly marks that named channel inactive. Keep its roles and
+priority for the next assignment.
+
+Pass the existing host policy operation through the release adapter to enable
+role assignment. For example,
+
+```js
+createReleaseMCPAdapter({
+  namespace, scope, callTool,
+  listPolicies: () => api.listReleasePolicies(),
+  createNamedPolicy: (id, definition) => api.createNamedPolicy(id, definition),
+});
+```
+
+A new audience is saved separately and selected for publication. The editor
+does not edit a shared policy in place. The ordered view reads each policy
+head's execute priority. A numeric rank or a displayed role grants no access.
+Complex restrictions remain with the policy editor. Busy, unavailable and
+inactive states are separate. Older hosts without policy details can retain
+their stored references. Keyboard selection, exclusion, undo and inactive
+readback are covered in the release suite. The optional component access drawer
+uses declared host operations and the exact component ID. It never matches a
+release by label.

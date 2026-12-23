@@ -132,3 +132,53 @@ func TestScopePreservesLegacyKeyAndValidatesOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestInactivePublicationRequiresExplicitEmptySelectionAndPreservesPolicy(t *testing.T) {
+	key := Key{Tenant: "tenant", Account: "account", Workspace: "workspace", Namespace: "demo", Name: "draft"}
+	refs := []authz.NamedReference{{Resource: authz.Resource{Tenant: key.Tenant, Kind: "policy", ID: "testers", Version: "logical"}, Revision: 1}}
+	in := PublishInput{Namespace: key.Namespace, Name: key.Name, ExpectedRevision: 1, Policies: refs, Roots: []artifactcohort.RootRef{}}
+	if in.Validate() == nil {
+		t.Fatal("implicit empty publication accepted")
+	}
+	in.Inactive = true
+	if err := in.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	in.Roots = nil
+	if in.Validate() == nil {
+		t.Fatal("missing roots treated as explicit removal")
+	}
+	in.Roots = []artifactcohort.RootRef{{Kind: "component", URI: "component://demo/reader", Version: 4, Hash: strings.Repeat("a", 64)}}
+	if in.Validate() == nil {
+		t.Fatal("inactive publication carried a live root")
+	}
+	bundle, err := InactiveBundle(key.Namespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := NewChannel(key, "For testers", refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch.ActiveBundleHash = strings.Repeat("b", 64)
+	ch.Revision = 1
+	next, err := PreparePromotion(ch, 1, bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(next.Policies, ch.Policies) || next.Revision != 2 {
+		t.Fatal("inactive channel lost its audience or history")
+	}
+	if err = (Result{Channel: next, Status: StatusInactive, Bundle: &bundle}).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if err = (Result{Channel: next, Status: StatusActive, Activated: true, Bundle: &bundle}).Validate(); err == nil {
+		t.Fatal("inactive publication reported active")
+	}
+	if _, err = PrepareChannelUpdateAudience(ch, 1, ch.Description, nil, true, bundle); err == nil {
+		t.Fatal("deactivation must not open a public release")
+	}
+	if _, err = PreparePromotion(ch, 0, bundle); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale deactivation: %v", err)
+	}
+}

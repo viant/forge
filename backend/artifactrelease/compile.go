@@ -28,6 +28,9 @@ func CompileCohorts(ctx context.Context, channel Channel, bundle Bundle, namedDo
 	if ctx == nil || ctx.Err() != nil || validateTargetChannel(channel, bundle) != nil {
 		return Compilation{}, ErrInvalid
 	}
+	if channel.Public && bundle.Inactive {
+		return Compilation{}, ErrInvalid
+	}
 	if channel.Public {
 		return Compilation{Cohorts: []artifactcohort.Cohort{{Tenant: channel.Key.Tenant, Name: ReleasePublicCohortName(channel.Key), Public: true, Roots: append([]artifactcohort.RootRef(nil), bundle.Roots...)}}}, nil
 	}
@@ -89,6 +92,11 @@ func CompileCohorts(ctx context.Context, channel Channel, bundle Bundle, namedDo
 	sort.Slice(result.Dependencies, func(i, j int) bool {
 		return policyResourceKey(result.Dependencies[i].Resource) < policyResourceKey(result.Dependencies[j].Resource)
 	})
+	if bundle.Inactive {
+		// Retain and fence the configured named audience but withdraw every grant.
+		result.Policies = nil
+		result.Cohorts = nil
+	}
 	return result, nil
 }
 

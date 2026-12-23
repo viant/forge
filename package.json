@@ -52,6 +52,7 @@
     "./result-preview/model": "./src/components/primitives/resultPreviewModel.js",
     "./resource-policy-editor": "./src/components/primitives/ResourcePolicyEditor.jsx",
     "./release-manager": "./src/components/primitives/ReleaseManager.jsx",
+    "./release-manager/revision": "./src/components/primitives/ReleaseRevision.jsx",
     "./release-manager/assignments": "./src/components/primitives/ReleaseAssignments.jsx",
     "./release-manager/adapter": "./src/components/primitives/releaseMCPAdapter.js",
     "./resource-policy-editor/model": "./src/components/primitives/resourcePolicyReview.js",
@@ -73,6 +74,7 @@
   },
   "scripts": {
     "test:calculated-catalog": "node --no-warnings src/components/dashboard/reportBuilderCalculatedCatalog.test.js && node --no-warnings ./node_modules/vite-node/vite-node.mjs src/components/dashboard/reportBuilderCalculatedCatalog.render.test.mjs",
+    "test:releases:browser": "node scripts/test-release-editor.mjs",
     "test:releases": "node --test src/components/primitives/releaseAssignments.test.mjs && vitest run --config vitest.releases.config.mjs",
     "test:chart-axis-labels": "node --no-warnings src/reporting/reportChartAxisLabels.test.js && vitest run --config vitest.runtime.config.mjs src/components/Chart.axisLabels.render.test.jsx",
     "test:two-set-overlap": "node --no-warnings src/reporting/reportTwoSetOverlap.test.js && vitest run --config vitest.runtime.config.mjs src/components/Chart.twoSetOverlap.render.test.jsx",

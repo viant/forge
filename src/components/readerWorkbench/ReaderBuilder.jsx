@@ -24,6 +24,8 @@ import { ReaderValidationDialog } from './ReaderValidationDialog.jsx';
 import { ReaderPublicationDialog } from './ReaderPublicationDialog.jsx';
 import { ReaderResourcesDialog } from './ReaderResourcesDialog.jsx';
 import { hasRowScopeBinding, ReaderEntityScopeDialog } from './ReaderEntityScopeDialog.jsx';
+import ReleaseRevision,{componentReleaseAPI} from '../primitives/ReleaseRevision.jsx';
+import { ComponentAccess } from './ComponentAccess.jsx';
 import { ReaderACLDialog } from './ReaderACLDialog.jsx';
 import { ReaderConflictDialog } from './ReaderConflictDialog.jsx';
 import { ContractWorkspace } from './ContractWorkspace.jsx';
@@ -129,6 +131,12 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
   const [resourceMode, setResourceMode] = useState('skills');
   const [cloningDraft, setCloningDraft] = useState(false);
   useEffect(() => { if (openResources) setResourcesDialogOpen(true); }, [openResources, report?.id]);
+  const [assigning,setAssigning]=useState(false);
+  const [assigningBusy,setAssigningBusy]=useState(false);
+  const [releaseNote,setReleaseNote]=useState('');
+  const releaseNamespace=report?.namespace||api.namespaceName;
+  const audienceAPI=useMemo(()=>componentReleaseAPI(api,releaseNamespace),[api,releaseNamespace]);
+  const [accessOpen,setAccessOpen] = useState(false);
   const [aclDialogOpen, setACLDialogOpen] = useState(false);
   const [entityScopeOpen, setEntityScopeOpen] = useState(false);
   const [conflict, setConflict] = useState(null);
@@ -182,7 +190,7 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
   const [dirtyTabs,setDirtyTabs]=useState(()=>new Set());
   const [contractEditing,setContractEditing]=useState(false);
   const authoringSaveBusy = rootDraftSaving || dqlSaving;
-  useEffect(()=>{onStateChange?.({dirty:rootDraftDirty||dirtyTabs.size>0||contractEditing,busy:authoringSaveBusy||deleting});},[rootDraftDirty,dirtyTabs,contractEditing,authoringSaveBusy,deleting,onStateChange]);
+  useEffect(()=>{onStateChange?.({dirty:rootDraftDirty||dirtyTabs.size>0||contractEditing,busy:authoringSaveBusy||deleting||assigningBusy});},[assigningBusy,rootDraftDirty,dirtyTabs,contractEditing,authoringSaveBusy,deleting,onStateChange]);
   const [pendingTabAction,setPendingTabAction]=useState(null);
   // Blueprint retains closing alert handlers during its exit transition.
   const pendingTabActionRef=useRef(null);
@@ -603,11 +611,13 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
       <Button intent="primary" icon={<StudioIcon name={"play"} className="bp6-icon"/>} disabled={!canPreview} loading={previewing || Boolean(testingView) || currentPreview.status==='loading'} onClick={()=>requestPreview()}>Run preview</Button>
       {!inspection?.structure?.component?.settings?.report?.enabled && <Button icon={<StudioIcon name={"refresh"} className="bp6-icon"/>} disabled={!canPreview} loading={previewing || Boolean(testingView) || currentPreview.status==='loading'} onClick={()=>requestPreview(null,true)}>Refresh schema and run preview</Button>}
       <Button icon={<StudioIcon name={"endorsed"} className="bp6-icon"/>} disabled={!canEdit} onClick={()=>setValidationDialogOpen(true)}>Validate</Button>
+      {audienceAPI&&version&&<Button disabled={!canPublish||authoringSaveBusy||mutationState.busy||assigningBusy||rootDraftDirty||dirtyTabs.size>0||contractEditing} onClick={()=>{setReleaseNote('');setAssigning(true)}}>Revision audience</Button>}
       <Button icon={<StudioIcon name={"rocket-slant"} className="bp6-icon"/>} disabled={!canPublish} onClick={()=>setPublicationDialogOpen(true)}>Release</Button>
       <Popover isOpen={toolsOpen} onInteraction={setToolsOpen} placement="bottom-start" content={<Menu>
         <MenuItem text="Composition lab" icon={<StudioIcon name={"heatmap"} className="bp6-icon"/>} disabled={!canPreview} onClick={()=>runTool(()=>setAnalyticsDialogOpen(true))}/>
         <MenuItem text="Cache & warmup" icon={<StudioIcon name={"database"} className="bp6-icon"/>} disabled={!canEdit&&!canPublish} onClick={()=>runTool(()=>setCacheDialogOpen(true))}/>
         {rowAccessScope && <MenuItem text="Row access scope" icon={<StudioIcon name={"filter"} className="bp6-icon"/>} disabled={!canEdit||serverScoped} onClick={()=>runTool(()=>setEntityScopeOpen(true))}/>}
+        {api.getResourceAccess&&api.checkCurrentAccess&&<MenuItem text="Show effective access" disabled={!ready||!version} onClick={()=>runTool(()=>setAccessOpen(true))}/>}
         {onReleases&&<MenuItem text="Named release assignments" icon={<StudioIcon name={"tag"} className="bp6-icon"/>} disabled={!ready||capabilities.canPublish===false} onClick={()=>runTool(()=>onReleases(version))}/>}
         <MenuItem text="Source resources" icon={<StudioIcon name={"folder-open"} className="bp6-icon"/>} disabled={!ready||capabilities.canView===false} onClick={()=>runTool(()=>{setResourceMode('resources');setResourcesDialogOpen(true);})}/>
         <MenuItem text="Skills" icon={<StudioIcon name={"learning"} className="bp6-icon"/>} disabled={!ready||capabilities.canView===false} onClick={()=>runTool(()=>{setResourceMode('skills');setResourcesDialogOpen(true);})}/>
@@ -623,6 +633,7 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
       <p>Source, resources, and completed warmup evidence will be permanently removed. Retained publication and audit history survives. Unsaved edits for this version will also be discarded.</p>
     </Alert>
     {versionsLoading && <span role="status">Loading versions…</span>}
+    {releaseNote&&<p role="status">{releaseNote}</p>}
     {versionsError && <Callout intent="warning" title="Version list unavailable" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>{versionsError}<Button small onClick={()=>{refreshVersions();refreshPublication();}}>Retry version list</Button></Callout>}
     {versionSwitchError && <Callout intent="danger" role="alert" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{versionSwitchError}</Callout>}
     {error && <Callout intent="danger" title="Reader Builder request failed" role="alert" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error}<SharedRetryButton variant="ghost" size="compact" onClick={()=>load()}>Try again</SharedRetryButton></Callout>}
@@ -710,6 +721,15 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
     <ReaderValidationDialog isOpen={validationDialogOpen} version={version} canUseDQL={canUseDQL} onClose={()=>setValidationDialogOpen(false)} onValidate={validateDraft} onOpenSource={()=>{setValidationDialogOpen(false);setWorkspaceTab('sql');setSQLTab('advanced');setShowRawDQL(true);}}/>
     <ReaderPublicationDialog isOpen={publicationDialogOpen} api={api} report={report} version={version} inspection={inspection} onClose={()=>setPublicationDialogOpen(false)} onPublish={publishDraft} onPromote={promoteVersion} onUnpublish={unpublishDraft} onRollback={rollbackDraft}/>
     <ReaderResourcesDialog mode={resourceMode} isOpen={resourcesDialogOpen} initialAction={resourceAction} initialSkillId={report?.resourceSkillId || ''} api={api} report={report} version={version} structure={inspection?.structure} onClose={()=>{setResourcesDialogOpen(false);onResourcesClosed?.();}} onChanged={resourceChanged} onDraftCreated={async(draft)=>{if(onReportUpdated)onReportUpdated({...report,versionNo:draft.versionNo,currentDraftVersion:draft.versionNo});else await load(draft.versionNo,true);await refreshVersions();}}/>
+    {assigning&&version&&audienceAPI&&<ReleaseRevision key={JSON.stringify([report.id,version.versionNo])} api={audienceAPI} namespace={releaseNamespace}
+      title={report.title||report.id} uri={'component://'+releaseNamespace+'/'+report.id} version={version.versionNo} sourceRevision={version.sourceRevision}
+      onBusy={setAssigningBusy} onClose={()=>setAssigning(false)} onApplied={result=>{setAssigning(false);setReleaseNote('v'+result.version+' assigned to '+result.audience+'.')}}
+      onCreate={version.state==='draft'&&version.compileStatus!=='valid'?async()=>{
+       const {version:validated}=await validateDraft();
+       if(validated?.compileStatus!=='valid')throw new Error('Validation failed. Correct the component before assigning it.');
+       return {version:validated.versionNo,sourceRevision:validated.sourceRevision};
+      }:undefined}/>}
+    {accessOpen&&version&&<ComponentAccess api={api} report={report} version={version.versionNo} onClose={()=>setAccessOpen(false)}/>}
     <ReaderACLDialog isOpen={aclDialogOpen} api={api} report={report} onClose={()=>setACLDialogOpen(false)}/>
     <ReaderConflictDialog conflict={conflict} reloading={conflictReloading} onReview={()=>setConflict(null)} onReload={reloadAfterConflict}/>
     <Alert portalClassName="forge-reader-workbench-dialog" isOpen={Boolean(pendingTabAction)} intent="warning" icon="warning-sign" confirmButtonText="Discard changes" cancelButtonText="Keep editing" onCancel={()=>setPendingTabAction(null)} onConfirm={discardPendingTab} canEscapeKeyCancel canOutsideClickCancel><p>{pendingTabAction?.kind==='version'?`Open version v${pendingTabAction.versionNo}? Your unsaved edits will be discarded only after that version loads successfully.`:pendingTabAction?.reason==='contract'?'An input or output editor is still open. Leaving now discards its unsaved changes.':needsReader ? 'Your root SQL has unsaved changes. Leaving now discards the query you entered.' : 'This SQL tab has unsaved changes. Leaving it now discards the draft; the saved Datly view remains unchanged.'}</p></Alert>
