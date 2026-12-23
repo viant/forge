@@ -4,6 +4,7 @@ import {windowFillsAllocatedSpace, showWindowSelectionFooter} from './windowPres
 import {beginWindowStateAdoption, windowStateAdoptionCleared, completeWindowStateAdoption, rejectWindowStateAdoption} from '../runtime/windowStateAdoption.js';
 import {ForgeThemeBoundary, useForgeTheme, usesSharedDesignSystem} from './ThemeBoundary.jsx';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {useSignals} from '@preact/signals-react/runtime';
 
 import {Spinner} from '@blueprintjs/core';
@@ -1306,9 +1307,10 @@ function WindowContentInner({window, metadata, services, renderLayout}) {
     const renderDialog = (dialog, inlineDrawer = false) => {
         const dialogSignal = findDialogSignal(`${windowId}Dialog${dialog.id}`)?.value || {};
         const dialogProps = dialogSignal.props || {};
+        const inlineHost = !inlineDrawer ? dialogProps.inlineHost : null;
         const selectionMode = String(dialogSignal.selectionMode || dialog.selectionMode || dialog.properties?.selectionMode || '').trim().toLowerCase()
             || (dialogProps.multiple === true ? 'multi' : (dialogProps.multiple === false ? 'single' : ''));
-        return <ViewDialog
+        const content = <ViewDialog
             key={`${windowId}/D/${dialog.id}`}
             context={context.dialogContext(
                 dialog,
@@ -1319,7 +1321,12 @@ function WindowContentInner({window, metadata, services, renderLayout}) {
             mountedDataSourceRefs={requiredDataSourceRefs}
             focusRequest={Number(dialogSignal.focusRequest || 0)}
             inlineDrawer={inlineDrawer}
+            inlineHost={inlineHost}
         />;
+        if (!inlineHost) return content;
+        return inlineHost.target.isConnected
+            ? createPortal(content, inlineHost.target, `${windowId}/D/${dialog.id}`)
+            : null;
     };
 
     const renderDialogs = activeEditor => (dialogs || [])

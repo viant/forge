@@ -130,6 +130,84 @@
     gap: var(--forge-spacing-6, 24px);
 }
 
+.forge-report-inline-lookup {
+    display: contents;
+}
+
+.forge-report-targeting-choice-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--forge-spacing-2, 8px);
+}
+
+.forge-report-targeting-choices {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--forge-border-color);
+    border-radius: var(--forge-radius-surface);
+}
+
+.forge-report-targeting-choices > li {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--forge-control-height);
+    padding-inline: var(--forge-spacing-3, 12px);
+}
+
+.forge-report-targeting-choices > li + li {
+    border-block-start: 1px solid var(--forge-border-color);
+}
+
+.forge-report-targeting-choice {
+    position: relative;
+    flex: 1;
+    min-inline-size: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.forge-report-targeting-choice:has(> input[data-selection="include"]) {
+    --forge-targeting-color: var(--forge-interaction-color);
+}
+
+.forge-report-targeting-choice:has(> input[data-selection="exclude"]) {
+    --forge-targeting-color: var(--forge-status-danger-foreground);
+}
+
+.forge-report-targeting-choice:has(> input:is([data-selection="include"], [data-selection="exclude"])) {
+    --forge-targeting-fill: oklch(from var(--forge-targeting-color) min(l, 0.52) c h);
+}
+
+.forge-report-targeting-choice > input:is([data-selection="include"], [data-selection="exclude"]) ~ .bp6-control-indicator {
+    --forge-button-bg: var(--forge-targeting-fill);
+    --forge-button-hover-bg: oklch(from var(--forge-button-bg) calc(l * 0.94) c h);
+    --forge-button-active-bg: oklch(from var(--forge-button-bg) calc(l * 0.88) c h);
+    border-color: var(--forge-button-bg);
+}
+
+.forge-report-targeting-choice > input:is([data-selection="include"], [data-selection="exclude"]) ~ .bp6-control-indicator::before {
+    visibility: hidden;
+}
+
+.forge-report-targeting-choice-mark {
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    color: var(--forge-text-inverse, white);
+    pointer-events: none;
+}
+
+:where([data-forge-color-mode="dark"], [data-agently-color-mode="dark"], .bp6-dark) .forge-report-targeting-choice-mark {
+    color: var(--forge-text, white);
+}
+
+@supports (color: contrast-color(currentcolor)) {
+    .forge-report-targeting-choice-mark {
+        color: contrast-color(var(--forge-targeting-fill));
+    }
+}
+
 .forge-report-list-page--sidebar .forge-report-runtime-tabbed > .forge-section-tab-rail-frame {
     position: sticky;
     inset-block-start: 0;

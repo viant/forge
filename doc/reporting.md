@@ -182,10 +182,13 @@ reportBuilder:
 
 Use existing filter IDs for `controls`. Plain single-value and multivalue
 options use the shared radio and checkbox controls. `select` uses the shared
-dropdown. Lookup-backed filters retain their existing picker. Include and
-exclude rules use separate chip tones and labels for assistive technology.
-Users can pause, resume, or remove saved rules. The targeting drawer commits
-on Apply, and Cancel returns focus to its trigger.
+dropdown. The targeting drawer runs each existing native picker in place.
+When both directions resolve to the same multi-select picker and inputs,
+choose values once and cycle each admitted value through Included, Excluded,
+and clear. Direction-specific pickers keep their own choices and validation
+inside the same drawer. Both directions use one Apply targeting action.
+Existing rules can be paused, resumed or removed. Cancel discards the draft
+and restores focus to its trigger.
 Reset all resets the filters while retaining the date range. Reports that
 require explicit refresh keep the Apply filters action.
 
