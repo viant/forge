@@ -2,12 +2,95 @@ import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect,it} from 'vitest';
 import WindowContent from './WindowContent.jsx';
+import ListPageDrawer from './table/ListPageDrawer.jsx';
 import {requestLookupSelection} from '../utils/lookup.js';
 import {invokeRegisteredControlAction} from '../core/ui/controlActions.js';
 import {SettingProvider} from '../core/context/Setting.jsx';
 import {getWindowContext} from '../core/context/registry.js';
 import {removeSignalsForKey} from '../core/store/signals.js';
 import '../packs/blueprint/index.jsx';
+
+it('runs an awaited native lookup and its close guard inside the existing drawer', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const windowId = 'hosted-targeting-lookup';
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const requests = [];
+    const row = {id: 41, name: 'Eligible value'};
+    const metadata = {
+        dataSource: {
+            home: {id: 'home', autoFetch: false},
+            choices: {id: 'choices', autoFetch: false, autoSelect: false, cardinality: 'collection',
+                uniqueKey: [{field: 'id'}], selectors: {data: 'data'},
+                backend: {kind: 'mcp_tool', method: 'fixture.choices'}},
+        },
+        view: {content: {id: 'home', dataSourceRef: 'home', fetchData: false}},
+        dialogs: [{
+            id: 'picker', title: 'Choose value', dataSourceRef: 'choices', fetchOnOpen: true,
+            closeDisabledWhen: {source: 'form', field: 'busy', equals: true},
+            properties: {quickFilters: [{field: 'Name', placeholder: 'Find a native option'}]},
+            content: {id: 'options', fetchData: false, items: [{id: 'notice', type: 'label', value: 'Native options'}]},
+        }],
+    };
+    let target, close, result;
+    const flush = async task => act(async () => {
+        task?.();
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+    });
+    try {
+        await flush(() => root.render(
+            <SettingProvider endpoints={{}} connectorConfig={{window: {service: {uri: '/fixture'}}}}
+                services={{dataConnectorTransport: async request => {
+                    if (request.dataSourceRef === 'choices') requests.push({...request.options.inputParameters});
+                    return {data: [row]};
+                }}}>
+                <WindowContent window={{windowId, windowKey: 'lookup-fixture'}} selectedMetadata={metadata}/>
+                <ListPageDrawer title="Edit targeting" isOpen><div ref={node => { target = node; }}/></ListPageDrawer>
+            </SettingProvider>,
+        ));
+        const drawer = document.querySelector('[role="dialog"]');
+        const backdrop = document.querySelector('.bp6-overlay-backdrop');
+        const context = getWindowContext(windowId);
+        const options = {
+            target,
+            registerClose: (dismiss, blocked) => {
+                close = {dismiss, blocked};
+                return () => { close = null; };
+            },
+        };
+        await flush(() => {
+            result = context.handlers.window.openDialog({
+                execution: {args: ['picker', {awaitResult: true}]}, parameters: {Direction: 'include'},
+                inlineHost: options,
+            });
+        });
+        expect(requests).toEqual([{Direction: 'include'}]);
+        expect([...document.querySelectorAll('[role="dialog"]')]).toEqual([drawer]);
+        expect(document.querySelector('.bp6-overlay-backdrop')).toBe(backdrop);
+        expect(target.textContent).toContain('Native options');
+        await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
+        expect(document.activeElement).toBe(target.querySelector('input[placeholder="Find a native option"]'));
+
+        const source = context.Context('choices').handlers.dataSource;
+        await flush(() => source.setFormData({values: {busy: true}}));
+        expect(close.blocked).toBe(true);
+        await flush(() => expect(close.dismiss()).toBe(false));
+        expect(target.textContent).toContain('Native options');
+        await flush(() => {
+            source.setFormData({values: {busy: false}});
+            source.setSelected({selected: row, rowIndex: 0});
+        });
+        await flush(() => [...target.querySelectorAll('button')].find(button => button.textContent === 'Select').click());
+        await expect(result).resolves.toEqual(row);
+        expect(target.textContent).toBe('');
+        expect(document.querySelector('[role="dialog"]')).toBe(drawer);
+        expect(document.querySelector('.bp6-overlay-backdrop')).toBe(backdrop);
+    } finally {
+        await flush(() => root.unmount());
+        host.remove();
+        removeSignalsForKey(windowId);
+    }
+});
 
 it.each(['none', 'single'])('honors %s selection when a dialog receives one row', async selectionMode => {
  const windowId = 'dialog-one-row-' + selectionMode;
