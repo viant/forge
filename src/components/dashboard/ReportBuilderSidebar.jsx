@@ -5,7 +5,7 @@ import Button from '../Button.jsx';
 import DropdownMenu from '../DropdownMenu.jsx';
 import Icon from '../Icon.jsx';
 import StatusChip from '../StatusChip.jsx';
-import Typography from '../Typography.jsx';
+import Typography, {typographyProps} from '../Typography.jsx';
 import {dropdownMenuPopoverProps, menuTriggerMinWidthModifier} from '../anchoredPopoverProps.js';
 import SectionPattern from '../patterns/SectionPattern.jsx';
 import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter, listPageDrawerSizes} from '../table/ListPageDrawer.jsx';
@@ -89,6 +89,7 @@ export function ReportSidebarScopeField({id, label, choices, value, multiple, co
                     const option = options.find(entry => String(entry.value) === event.target.value);
                     if (option && !isSelectOptionDisabled(option)) onChange(option.value);
                 }}/> : <Select id={id} fill filterable={false} aria-labelledby={labelId}
+                data-forge-part="input" {...typographyProps('body')} menuProps={{'aria-labelledby': labelId}}
                 options={options} context={context} value={value} onChange={onChange}
                 placeholder={presentation.placeholder || 'Choose a value'}/>}
         </div>

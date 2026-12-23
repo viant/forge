@@ -6,7 +6,9 @@ import {invokeReportWindowAction} from '../../core/ui/reportActions.js';
 import {createSectionFilterBuilderFixture} from '../../demos/theme/reportSectionFiltersFixture.js';
 import {getScopeParamValue} from '../../reporting/scopeStateModel.js';
 import '../../packs/blueprint/index.jsx';
+import {ForgeThemeProvider} from '../ThemeBoundary.jsx';
 import ReportBuilder from './ReportBuilder.jsx';
+import {ReportSidebarScopeField} from './ReportBuilderSidebar.jsx';
 
 let host, root, display;
 
@@ -186,6 +188,31 @@ it('removes only the confirmed data source and preserves the other sources', asy
     } finally {
         dispose();
     }
+});
+
+it('renders persistent single-choice filters with the shared field recipe', async () => {
+    const {container, context} = createSectionFilterBuilderFixture();
+    const field = container.reportBuilder.staticFilters.find(item => item.id === 'quality');
+    const onChange = vi.fn();
+    await act(async () => root.render(<ForgeThemeProvider themeId="fixture-theme" componentSystem="shared">
+        <ReportSidebarScopeField id={field.id} label={field.label} choices={field.options} value={field.value}
+            presentation={{appearance: 'select'}} context={context} onChange={onChange}/>
+    </ForgeThemeProvider>));
+
+    const trigger = host.querySelector('button#quality');
+    expect(trigger?.getAttribute('data-forge-part')).toBe('input');
+    expect(trigger?.getAttribute('data-forge-type')).toBe('body');
+    await act(async () => trigger.click());
+    const option = await vi.waitFor(() => {
+        const list = document.querySelector('[role="listbox"][aria-labelledby]');
+        expect(document.getElementById(list?.getAttribute('aria-labelledby'))?.textContent).toBe('Quality level');
+        const next = [...list.querySelectorAll('[role="option"]')].find(item => item.textContent === 'Second quality');
+        const choice = next?.querySelector('a');
+        expect(choice).toBeTruthy();
+        return choice;
+    });
+    await act(async () => option.click());
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(2);
 });
 
 it('uses the native targeting picker and retains saved duplicate and paused rules in the sidebar', async () => {
