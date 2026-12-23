@@ -127,6 +127,12 @@ function authoredMetrics(container, context) {
     }).filter(([, current, lifetime]) => current != null || lifetime != null);
 }
 
+function AuthoredDetailsEmptyState({container}) {
+    return <DetailsListCard>
+        <EmptyState icon="lucide:target" title={container.title} description={container.subtitle}/>
+    </DetailsListCard>;
+}
+
 function AuthoredDetailsMetrics({container, context}) {
     useSignals();
     const metrics = authoredMetrics(container, context);
@@ -214,4 +220,5 @@ registerContainerRenderer('details.summary', AuthoredDetailsSummary, {nativeBoun
 registerContainerRenderer('details.card', AuthoredDetailsCard, {nativeBoundaries: true});
 registerContainerRenderer('details.glance', AuthoredDetailsGlance, {nativeBoundaries: true});
 registerContainerRenderer('details.metrics', AuthoredDetailsMetrics, {nativeBoundaries: true});
+registerContainerRenderer('details.empty-state', AuthoredDetailsEmptyState, {nativeBoundaries: true});
 registerContainerRenderer('details.breadcrumbs', AuthoredDetailsBreadcrumbs, {nativeBoundaries: true});

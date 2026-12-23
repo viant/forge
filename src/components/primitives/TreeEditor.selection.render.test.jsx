@@ -31,6 +31,40 @@ it('matches shared shown-selection actions and keeps loaded one-way exceptions',
   expect(updateTreeSelection(view, next.selected, next.excluded, {kind: 'clearShown'})).toEqual(clearShown);
 });
 
+it('cycles an authored targeting row through the native draft and respects disabled rows', async () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  let form = {selectedIds: [], excludedIds: []};
+  const rows = [{id: 'open', name: 'Available value', eligible: true}, {id: 'locked', name: 'Unavailable value'}];
+  const context = {
+    signals: {collection: signal(rows)},
+    handlers: {dataSource: {
+      getFormData: () => form,
+      setEditedFormData: ({values}) => { form = values; },
+    }},
+  };
+  const allowed = {source: 'row', field: 'eligible', equals: true};
+  const container = {role: 'targeting-value-tree', treeEditor: {
+    selectionMode: 'includeExclude',
+    selectionPolicy: {bindDraft: true, includeWhen: allowed, excludeWhen: allowed},
+  }};
+  const choice = label => host.querySelector(`input[aria-label="${label}"]`);
+  try {
+    await act(async () => root.render(<TreeEditor container={container} context={context}/>));
+    expect(choice('Clear Unavailable value')?.disabled).toBe(true);
+    await act(async () => choice('Target Available value').click());
+    expect(form).toEqual({selectedIds: ['open'], excludedIds: []});
+    await act(async () => choice('Exclude Available value').click());
+    expect(form).toEqual({selectedIds: [], excludedIds: ['open']});
+    expect(choice('Clear Available value')?.indeterminate).toBe(true);
+    await act(async () => choice('Clear Available value').click());
+    expect(form).toEqual({selectedIds: [], excludedIds: []});
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it('opens the marked category and keeps an ID match selectable', async () => {
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);

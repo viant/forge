@@ -11,6 +11,10 @@ import PaginationBar from './table/basic/PaginationBar.jsx';
 export const TargetingChoicesContext = createContext(null);
 const labels = {include: 'Target', exclude: 'Exclude'};
 
+export function nextTargetingMode(allowed, mode) {
+    return allowed[mode ? allowed.indexOf(mode) + 1 : 0] ?? null;
+}
+
 export function TargetingBulkActions({actions}) {
     return <div className="forge-report-targeting-choice-actions" aria-label="Targeting choices">
         <Button variant="ghost" disabled={!actions?.clear} onClick={actions?.clear}>Clear all</Button>
@@ -75,7 +79,7 @@ export default function TargetingChoiceList({choices, rows, expand, pending, err
                 {visible.map(row => {
                     const mode = choices.mode(row, state);
                     const allowed = choices.allowed.filter(side => row.allowed?.[side]);
-                    const next = mode ? allowed[allowed.indexOf(mode) + 1] : allowed[0];
+                    const next = nextTargetingMode(allowed, mode);
                     return <li key={row.id}>
                         {(allowed.length > 0 || (row.clearable && mode)) && <button type="button" role="checkbox"
                             className="forge-report-targeting-cycle" data-selection={mode || undefined}
@@ -83,7 +87,7 @@ export default function TargetingChoiceList({choices, rows, expand, pending, err
                             aria-label={(labels[next] || 'Clear') + ' ' + row.label}
                             aria-checked={mode === 'exclude' ? 'mixed' : mode === 'include'}
                             aria-description={mode === 'include' ? 'Targeted' : mode === 'exclude' ? 'Excluded' : undefined}
-                            onClick={() => choices.change([row], next || null)}>
+                            onClick={() => choices.change([row], next)}>
                             <span className="forge-report-targeting-indicator">
                                 {mode && <Icon name={mode === 'include' ? 'lucide:check' : 'lucide:x'} size={16} aria-hidden="true"/>}
                             </span>

@@ -106,7 +106,7 @@ it.each([true, false])('only exposes a bound chart metric picker when its parent
     const trend = {...context, identity: {...context.identity, dataSourceRef: 'trend'}};
     context.Context = trend.Context = ref => ref === 'trend' ? trend : context;
     const chart = {id: 'chart', kind: 'fixture.detailsContent', role: 'details-glance-chart',
-        title: 'Trend', chart: {series: {values: [
+        title: 'Trend', chart: {showControls: false, series: {values: [
             {value: 'first', label: 'First', format: 'number'},
             {value: 'second', label: 'Second', format: 'number'},
             {value: 'third', label: 'Third', format: 'number'},
@@ -122,6 +122,8 @@ it.each([true, false])('only exposes a bound chart metric picker when its parent
     const result = rendered.find(({container}) => container.id === 'chart');
     if (allowed) {
         expect(result?.context).toBe(trend);
+        expect(result?.container.chart.showControls).toBe(false);
+        expect(result?.container.chart.allowTableSwitch).toBeUndefined();
         expect(result?.container.chart.series.values.map(({value, axis}) => [value, axis]))
             .toEqual([['first', 'left'], ['second', 'right']]);
     } else {
@@ -348,14 +350,25 @@ it.each(['light', 'dark'])('keeps the last admitted breadcrumb actionable and na
     } finally {await flush(() => root.unmount());host.remove();}
 });
 
-it('keeps an admitted parent link when no current entry is admitted', () => {
+it.each([false, true])('keeps an admitted parent link with no current entry (fit: %s)', fit => {
     // Blueprint applies its current renderer to the last item even when the
     // authored current record is absent; the shared renderer retains its role.
-    const html = renderToStaticMarkup(<DetailsBreadcrumbs showHome={false}
+    const html = renderToStaticMarkup(<DetailsBreadcrumbs showHome={false} fit={fit}
         parents={[{label: 'Parent', name: 'Saved parent', href: '/parent'}]}/>);
     const doc = new DOMParser().parseFromString(html, 'text/html');
     expect(doc.querySelector('a[href="/parent"]')).toBeTruthy();
     expect(doc.querySelector('[aria-current]')).toBeNull();
+});
+
+it('renders authored empty guidance in a shared Details card', () => {
+    const container = {id: 'empty', kind: 'details.empty-state',
+        title: 'No selections yet', subtitle: 'Choose values to see them here.'};
+    const context = {identity: {windowId: 'empty-details'}, metadata: {}, signals: {}, handlers: {}};
+    const html = renderToStaticMarkup(<Container container={container} context={context}/>);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const card = doc.querySelector('.forge-details-card');
+    expect(card?.querySelector('.forge-empty-state__title')?.textContent).toBe(container.title);
+    expect(card?.textContent).toContain(container.subtitle);
 });
 
 it('preserves the pacing illustration when an authored summary has no pacing value', () => {

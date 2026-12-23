@@ -72,11 +72,16 @@ with their original consumers.
 A window opts in with `kind: details.page`. Its ordinary Forge children
 retain their own data, visibility and events. A direct child with
 `role: details-breadcrumbs` or `role: details-period` supplies the corresponding
-header slot. Both slots are optional.
+header slot. Both slots are optional. Set `appearance: fit` on the
+`details.breadcrumbs` child to collapse parent links into the overflow menu
+as the available width decreases. The home action and current record remain
+visible. The overflow menu retains the original parent actions.
 
 Use `details.summary` for a record's identity and main metrics,
 `details.overview` for the Overview grid and `details.card` around native
-forms, charts and lists. A card with `appearance: related` spans the
+forms, charts and lists. Use `kind: details.empty-state` with `title` and
+optional `subtitle` for authored empty guidance in a Details card. A card
+with `appearance: related` spans the
 related-record columns. An Overview with `appearance: records` uses a grid
 for records without delivery reporting. Native tab containers continue to
 own selection, visibility and panel loading. For a standalone settings card
@@ -93,7 +98,8 @@ more populated series. It starts with two and supports up to five. Keep the
 chart's data source and the card's loading and empty state in the authored
 definition. Use a native `radio` field with `appearance: segmented` in
 the card's controls. Its existing binding, options and change handler still
-own selection.
+own selection. Set `chart.allowTableSwitch: false` when the chart should
+offer a chart-only view. `chart.showControls` controls the other chart tools.
 
 For contextual help on a field that can be locked, add
 `properties.controlHelp: {text: "Explanation"}` to the field. An optional

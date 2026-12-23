@@ -1078,3 +1078,41 @@
     clip-path: inset(50%);
     white-space: nowrap;
 }
+
+.forge-details-toolbar .forge-details-breadcrumbs--fit {
+    display: flex;
+    align-items: center;
+    gap: var(--forge-spacing-1, 4px);
+}
+.forge-details-toolbar .forge-details-breadcrumbs--fit > .forge-details-home {
+    flex: none;
+}
+.forge-details-toolbar .forge-details-breadcrumbs--fit .bp6-breadcrumbs {
+    flex: 1 1 0;
+    min-inline-size: 0;
+}
+.forge-details-toolbar .forge-details-breadcrumbs--fit .bp6-breadcrumbs > li {
+    flex: none;
+    max-inline-size: none;
+}
+.forge-details-toolbar .forge-details-breadcrumbs--fit .bp6-breadcrumbs > li:has(> :is(a, button).bp6-breadcrumb) {
+    max-inline-size: none;
+}
+.forge-details-toolbar .forge-details-breadcrumbs--fit[data-forge-has-home] .bp6-breadcrumbs > li:first-child > .forge-details-crumb-separator {
+    display: inline-block;
+}
+.forge-details-toolbar .forge-details-breadcrumbs--fit .bp6-breadcrumbs:not(:has(> .forge-details-crumb-parent-item)) > .forge-details-crumb-current-item {
+    flex: 0 1 auto;
+}
+
+.forge-list-page-drawer:has(.forge-forecast-details) > .forge-drawer-body {
+    background: var(--forge-canvas, var(--forge-surface, Canvas));
+}
+
+.forge-list-page-drawer:has(.forge-forecast-details) > .forge-drawer-actions {
+    display: none !important;
+}
+
+.forge-forecast-details .forge-details-card {
+    border: var(--forge-border-width, 1px) solid var(--forge-surface-divider, var(--forge-border-color));
+}
