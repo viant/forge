@@ -294,7 +294,7 @@ function findDrawerFooterOwner(container) {
     return null;
 }
 
-const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, inlineDrawer = false}) => {
+const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, inlineDrawer = false, inlineHost}) => {
     useSignals();
     const titleId = useId();
     const tableActionDrawer = useTableActionDrawer();
@@ -636,6 +636,12 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const closeDisabledWhen = dialogCloseDisabledWhen(dialog);
     trackVisibleWhen(closeDisabledWhen, dsCtx);
     const closeDisabled = isDialogCloseDisabled(dialog, dsCtx) || (draftDrawer && (formEditorState.busy || formDismissalPending));
+    const inlineClose = useRef(null);
+    inlineClose.current = handleClose;
+    useLayoutEffect(() => {
+        if (!dialogOpen || missingDataSourceDefinition) return;
+        return inlineHost?.registerClose?.(() => inlineClose.current(), closeDisabled);
+    }, [inlineHost, closeDisabled, dialogOpen, missingDataSourceDefinition]);
 
     if (!dialogOpen || missingDataSourceDefinition) {
         return null;
@@ -752,7 +758,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const quickSearch = <DialogQuickSearch dsCtx={dsCtx} dialog={dialog} quickFilterSpecs={quickFilterSpecs}/>;
     const footer = formDrawer ? formFooter : dialog.actions?.length ? visibleDialogActions.map(action => (
         <ViewDialogFooterAction key={action.id} action={action} dialogId={dialog.id} context={dsCtx}
-            variant={fullScreen || useDrawer
+            variant={fullScreen || useDrawer || inlineHost
                 ? (action.intent === 'primary' || (useDrawer && action.intent === 'danger') ? action.intent : 'ghost')
                 : undefined}
             commandFeedbackTarget={fullScreen ? commandFeedbackTarget : undefined}
@@ -779,6 +785,13 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
             <LayoutRenderer context={dsCtx} container={container} sizingMode="content"/>
         </MutationCommandDialogContext.Provider>
     </div>;
+    if (inlineHost) return <>
+        <ListPageDrawerBody className={[dialogClassName, bodyClassName].filter(Boolean).join(' ')} style={bodyStyle}>
+            {sourceMounts}{quickSearch}{renderContent(content)}
+        </ListPageDrawerBody>
+        <ListPageDrawerFooter actions={footer}/>
+    </>;
+
     const grouped = !dialog.content?.items?.length && dialog.content?.containers?.length > 0;
     if (fullScreen && grouped) trackContainerVisibility(content, dsCtx);
     const renderSections = fullScreen && (!grouped || isContainerVisible(content, dsCtx));

@@ -843,7 +843,7 @@ export function useWindowHandlers(windowId) {
 
 
     const openDialog = (props = {}) => {
-        const { preparedReview, ...presentation } = props;
+        const { preparedReview, inlineHost, ...presentation } = props;
         const { execution = {}, parameters = {} } = presentation;
         const { args = [] } = execution;
 
@@ -907,6 +907,7 @@ export function useWindowHandlers(windowId) {
         if (callerContext !== undefined) Object.defineProperty(presentationProps, 'context', {
             value: callerContext, writable: true, configurable: true,
         });
+        if (inlineHost?.target) Object.defineProperty(presentationProps, 'inlineHost', {value: inlineHost});
         captureDialogReview(props.context || getWindowContext(windowId), dialogId, preparedReview?.parameters ?? argsObj,
             presentationProps, preparedReview?.selectionCurrent);
 

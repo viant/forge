@@ -7991,7 +7991,8 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 })),
             })).filter(category => category.options.length > 0);
             return <ReportBuilderSidebar entries={entries} targeting={familyMode ? {
-                categories, canBrowse: canBrowseSidebarTarget, onBrowse: browseSidebarTarget, onApply: applySidebarTarget,
+                categories, canBrowse: canBrowseSidebarTarget, canBrowseTogether: canBrowseSidebarTargetTogether,
+                onBrowse: browseSidebarTarget, onApply: applySidebarTarget,
                 onChangeRows: changeSidebarTargetRows,
             } : undefined} onReset={() => resetReportFiltersAndOptions({keepPeriod: true})}
                 changesPending={reportFiltersNeedApply}
@@ -20704,18 +20705,29 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         }, [group?.id]);
     };
 
-    const openReportLookup = async (filterDef, descriptor) => {
-        const dialogId = descriptor?.dialogId || filterDef?.dialogId || filterDef?.lookup?.dialogId;
+    const reportLookupDialogId = (filter, descriptor) => descriptor?.dialogId || filter?.dialogId || filter?.lookup?.dialogId;
+    const readReportLookup = async (filterDef, descriptor, inlineHost) => {
+        const dialogId = reportLookupDialogId(filterDef, descriptor);
         if (!dialogId) return [];
-        const payload = await builderContext?.handlers?.window?.openDialog?.({
+        const metadata = builderContext?.metadata;
+        if (inlineHost && Array.isArray(metadata?.dialogs)) {
+            const dialog = metadata.dialogs.find(candidate => candidate.id === dialogId);
+            if (!dialog || (dialog.dataSourceRef && metadata.dataSource && !metadata.dataSource[dialog.dataSourceRef])) {
+                throw new Error("The targeting picker is unavailable in this report.");
+            }
+        }
+        return builderContext?.handlers?.window?.openDialog?.({
             execution: {
                 args: [dialogId, { awaitResult: true, multiple: descriptor?.multiple ?? (filterDef?.multiple !== false) }],
             },
             parameters: descriptor?.parameters && typeof descriptor.parameters === "object" ? descriptor.parameters : undefined,
             context: builderContext,
+            ...(inlineHost && {inlineHost}),
         });
-        return projectLookupSelections(filterDef, payload);
     };
+
+    const openReportLookup = async (filterDef, descriptor, inlineHost) =>
+        projectLookupSelections(filterDef, await readReportLookup(filterDef, descriptor, inlineHost));
 
     const readSidebarTargetRows = (sourceState, option) => ["include", "exclude"].flatMap(direction => {
         const filterId = option[direction + "Filter"]?.id;
@@ -20742,7 +20754,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
 
     const canBrowseSidebarTarget = (option, direction) => {
         const {group, filter, rowId} = getSidebarTarget(option, direction, state);
-        return !!filter && !!(resolveLookup(group, filter, rowId)?.dialogId || filter.dialogId || filter.lookup?.dialogId);
+        return !!filter && !!reportLookupDialogId(filter, resolveLookup(group, filter, rowId));
     };
 
     const editSidebarRowSelections = (rowSelections, desiredValues, picked) => {
@@ -20751,10 +20763,10 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         return [...rowSelections.filter(selection => desiredValues.has(selection.value) && !pickedValues.has(selection.value)), ...retainedPicks];
     };
 
-    const browseSidebarTarget = (option, direction, selections, picked) => {
+    const prepareSidebarLookup = (option, direction, selections, picked) => {
         const current = currentBuilderStateRef.current || state;
         const {group, filter, rowId} = getSidebarTarget(option, direction, current);
-        if (!filter) return [];
+        if (!filter) return null;
         const groupRows = normalizeArray(current?.dynamicGroups?.[direction]);
         const effectiveRowId = rowId || nextDynamicRowId(groupRows);
         const desiredValues = new Set(selections.map(selection => selection.value));
@@ -20765,7 +20777,45 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             : [...groupRows, {id: effectiveRowId, filterId: filter.id, enabled: true, selections: draft}];
         const pickerState = {...current, dynamicGroups: {...current.dynamicGroups, [direction]: pickerRows}};
         const descriptor = resolveReportBuilderLookupDescriptor(builderContext, config, pickerState, group, filter, effectiveRowId);
-        return openReportLookup(filter, descriptor);
+        return {filter, descriptor, id: reportLookupDialogId(filter, descriptor)};
+    };
+
+    const sharedSidebarLookup = (option, selections, picked) => {
+        const include = prepareSidebarLookup(option, "include", selections.include, picked.include);
+        const exclude = prepareSidebarLookup(option, "exclude", selections.exclude, picked.exclude);
+        // Direction-specific arguments, dialogs and cardinality must keep their
+        // own native lookup sessions. Only share an identical multi-select call.
+        if (!include?.id || include.id !== exclude?.id ||
+            (include.descriptor?.multiple ?? include.filter.multiple) === false ||
+            (exclude.descriptor?.multiple ?? exclude.filter.multiple) === false ||
+            include.filter.multiple === false || exclude.filter.multiple === false ||
+            JSON.stringify(include.descriptor?.parameters || {}) !== JSON.stringify(exclude.descriptor?.parameters || {})) {
+            return null;
+        }
+        return {include, exclude};
+    };
+    const canBrowseSidebarTargetTogether = (option, selections, picked) => !!sharedSidebarLookup(option, selections, picked);
+
+    const browseSidebarTarget = async (option, direction, selections, picked, inlineHost) => {
+        if (direction !== "both") {
+            const lookup = prepareSidebarLookup(option, direction, selections[direction], picked[direction]);
+            return lookup ? openReportLookup(lookup.filter, lookup.descriptor, inlineHost) : [];
+        }
+        const shared = sharedSidebarLookup(option, selections, picked);
+        if (!shared) throw new Error("The targeting choices changed. Try again.");
+        const payload = await readReportLookup(shared.include.filter, shared.include.descriptor, inlineHost);
+        const isCurrent = () => {
+            const current = sharedSidebarLookup(option, selections, picked);
+            return current?.include.id === shared.include.id &&
+                JSON.stringify(current.include.descriptor?.parameters || {}) === JSON.stringify(shared.include.descriptor?.parameters || {});
+        };
+        if (!isCurrent()) throw new Error("The targeting choices changed. Try again.");
+        const records = Array.isArray(payload) ? payload : payload ? [payload] : [];
+        return records.flatMap(record => {
+            const [include] = projectLookupSelections(shared.include.filter, record);
+            const [exclude] = projectLookupSelections(shared.exclude.filter, record);
+            return include && exclude && include.value === exclude.value ? [{include, exclude, isCurrent}] : [];
+        });
     };
 
     const applySidebarTarget = (option, initial, updated, picked) => {

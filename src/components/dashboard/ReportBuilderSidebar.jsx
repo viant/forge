@@ -1,4 +1,4 @@
-import React, {useId, useRef, useState} from 'react';
+import React, {useCallback, useId, useRef, useState} from 'react';
 import {Menu, MenuItem} from '@blueprintjs/core';
 import AnchoredSubmenu from '../AnchoredSubmenu.jsx';
 import Button from '../Button.jsx';
@@ -8,16 +8,18 @@ import StatusChip from '../StatusChip.jsx';
 import Typography, {typographyProps} from '../Typography.jsx';
 import {dropdownMenuPopoverProps, menuTriggerMinWidthModifier} from '../anchoredPopoverProps.js';
 import SectionPattern from '../patterns/SectionPattern.jsx';
-import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter, listPageDrawerSizes} from '../table/ListPageDrawer.jsx';
+import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter, ListPageDrawerTitle, listPageDrawerSizes} from '../table/ListPageDrawer.jsx';
 import {permittedOptions} from '../../packs/blueprint/permittedOptions.js';
 import {isSelectOptionDisabled} from '../../packs/blueprint/selectOptionModel.js';
 import {getWidget} from '../../runtime/widgetRegistry.js';
 import {LookupSelectionInput} from './reportBuilderComponents.jsx';
 import {projectManualSelection} from './reportBuilderDynamicRows.js';
+import {leafCycleStates} from '../primitives/treeEditorSelection.js';
 import './reportBuilderSidebar.css';
 
 const directions = ['include', 'exclude'];
 const directionLabels = {include: 'Included', exclude: 'Excluded'};
+const targetingActionLabels = {include: 'Include', exclude: 'Exclude'};
 const submenuPopover = {
     ...dropdownMenuPopoverProps({
         placement: 'right-start',
@@ -120,34 +122,103 @@ function mergeSelections(filter, previous, incoming) {
     return [...previous.filter(entry => !incoming.some(next => next.value === entry.value)), ...incoming];
 }
 
-function TargetingEditor({isOpen, editor, canBrowse, onBrowse, onApply, onClose, onClosed}) {
+function TargetingChoiceList({choices, selections, onChange}) {
+    const Checkbox = getWidget('checkbox');
+    const ids = Array.from(choices.keys());
+    const stateIndex = new Map(ids.map(id => [id, {include: true, exclude: true, leaves: [{id, include: true, exclude: true}]}]));
+    const states = leafCycleStates(stateIndex, selections.include.map(item => item.value), selections.exclude.map(item => item.value));
+    return <>
+        <div className="forge-report-targeting-choice-actions" aria-label="Targeting choices">
+            <Button variant="ghost" size="compact" onClick={() => onChange(ids, null)}>Clear all</Button>
+            <Button variant="ghost" size="compact" onClick={() => onChange(ids, 'include')}>Target all</Button>
+            <Button variant="ghost" size="compact" onClick={() => onChange(ids, 'exclude')}>Exclude all</Button>
+        </div>
+        <ul className="forge-report-targeting-choices" aria-label="Targeting values">
+            {ids.map(id => {
+                const choice = choices.get(id);
+                const {effective, next, mixedInclude} = states.get(id);
+                const label = choice.include.label;
+                return <li key={JSON.stringify(id)}>
+                    <Checkbox className="forge-report-targeting-choice" value={effective === 'include'}
+                        indeterminate={effective === 'exclude' || mixedInclude} label={label}
+                        data-selection={effective || undefined}
+                        aria-label={(targetingActionLabels[next] || 'Clear') + ' ' + label}
+                        aria-description={mixedInclude ? 'Included and excluded' : directionLabels[effective]}
+                        onChange={() => onChange([id], next)}>
+                        {effective && <Icon name={effective === 'include' ? 'lucide:check' : 'lucide:x'}
+                            size={16} aria-hidden="true" className="forge-report-targeting-choice-mark"/>}
+                    </Checkbox>
+                </li>;
+            })}
+        </ul>
+    </>;
+}
+
+function TargetingEditor({isOpen, editor, canBrowse, canBrowseTogether, onBrowse, onApply, onClose, onClosed}) {
     const {option, initial} = editor;
     const [selections, setSelections] = useState(initial);
     const [picked, setPicked] = useState({include: [], exclude: []});
     const [input, setInput] = useState({include: '', exclude: ''});
-    const [pending, setPending] = useState(false);
+    const [direction, setDirection] = useState(null);
+    const [inlineEditor, setInlineEditor] = useState(null);
+    const [choices, setChoices] = useState(() => new Map());
+    const lookupTarget = useRef(null);
     const [error, setError] = useState('');
     const changed = JSON.stringify(selections) !== JSON.stringify(initial) || directions.some(side => picked[side].length > 0);
-    const replace = (side, values) => setSelections(current => ({...current, [side]: values}));
+    const replace = (side, values) => {
+        setSelections(current => ({...current, [side]: values}));
+        setPicked(current => ({...current, [side]: current[side].filter(entry => values.some(item => item.value === entry.value))}));
+    };
     const add = (side, filter, values) => {
         setSelections(current => ({...current, [side]: mergeSelections(filter, current[side], values)}));
         setPicked(current => ({...current, [side]: mergeSelections(filter, current[side], values)}));
     };
 
-    async function browse(direction, filter) {
-        setPending(true);
+    const registerClose = useCallback((close, disabled) => {
+        const editor = {close, disabled};
+        setInlineEditor(editor);
+        return () => setInlineEditor(current => current === editor ? null : current);
+    }, []);
+
+    async function browse(side, filter) {
+        setDirection(side);
         setError('');
         try {
-            const values = await onBrowse(option, direction, selections[direction], picked[direction]);
-            if (values.length) add(direction, filter, values);
+            const values = await onBrowse(option, side, selections, picked, {
+                target: lookupTarget.current,
+                registerClose,
+            });
+            if (side === 'both') {
+                setChoices(current => new Map([...current, ...values.map(choice => [choice.include.value, choice])]));
+            } else if (values.length) add(side, filter, values);
         } catch {
             setError('The targeting picker could not be opened. Try again.');
         } finally {
-            setPending(false);
+            setDirection(null);
         }
     }
 
+    function changeChoices(ids, side) {
+        const changedValues = new Set(ids);
+        const update = current => Object.fromEntries(directions.map(direction => [
+            direction,
+            [...current[direction].filter(item => !changedValues.has(item.value)),
+                ...(direction === side ? ids.map(id => choices.get(id)[direction]) : [])],
+        ]));
+        // Only values that completed the native selector can move between
+        // directions. Saved values outside this set remain in their own rule.
+        setSelections(update);
+        setPicked(update);
+    }
+
     function apply() {
+        if (directions.some(side => picked[side].some(item => {
+            const choice = choices.get(item.value);
+            return choice && !choice.isCurrent();
+        }))) {
+            setError('The active filters changed. Close this drawer and reopen it to edit the current values.');
+            return;
+        }
         if (!onApply(option, initial, selections, picked)) {
             setError('The active filters changed. Close this drawer and reopen it to edit the current values.');
             return;
@@ -155,23 +226,40 @@ function TargetingEditor({isOpen, editor, canBrowse, onBrowse, onApply, onClose,
         onClose();
     }
 
+    const sharedLookup = canBrowseTogether?.(option, selections, picked);
+    const editTitle = 'Edit ' + option.label;
+    const pickerTitle = direction === 'both' ? option.label : targetingActionLabels[direction] + ' ' + option.label;
+    const closeDisabled = direction && (!inlineEditor || inlineEditor.disabled);
+    const close = direction ? inlineEditor?.close : onClose;
+
     return (
-        <ListPageDrawer isOpen={isOpen} title={option.label} size={listPageDrawerSizes.wide}
-            className="forge-report-sidebar-targeting-drawer" onClose={pending ? undefined : onClose} onClosed={onClosed}
-            canEscapeKeyClose={!pending} canOutsideClickClose={!pending} isCloseButtonShown={!pending}>
+        <ListPageDrawer isOpen={isOpen} title={direction ? <ListPageDrawerTitle title={pickerTitle}
+            onBack={close} backLabel="Back to targeting draft" backDisabled={closeDisabled}/> : editTitle}
+            accessibleTitle={direction ? pickerTitle : editTitle} size={listPageDrawerSizes.wide}
+            className="forge-report-sidebar-targeting-drawer" onClose={close} onClosed={onClosed}
+            canEscapeKeyClose={!closeDisabled} canOutsideClickClose={!closeDisabled} isCloseButtonShown={!closeDisabled}>
+            <div className="forge-report-inline-lookup" ref={lookupTarget}/>
+            {direction && !inlineEditor && <ListPageDrawerBody>
+                <Typography as="p" typeRole="body" role="status">Loading targeting values…</Typography>
+            </ListPageDrawerBody>}
+            {!direction && <>
             <ListPageDrawerBody className="forge-report-sidebar-targeting-editor">
+                {sharedLookup && <Button variant="secondary" onClick={() => browse('both')}>Choose values</Button>}
+                {choices.size > 0 && <TargetingChoiceList choices={choices} selections={selections} onChange={changeChoices}/>}
                 {directions.map(direction => {
                     const filter = option[direction + 'Filter'];
                     if (!filter) return null;
                     const hasPicker = canBrowse(option, direction);
+                    const ordinarySelections = selections[direction].filter(selection => !choices.has(selection.value));
                     const manual = filter.manualEntry === true || (filter.manualEntry == null && !hasPicker);
+                    if (sharedLookup && !ordinarySelections.length && !manual) return null;
                     const label = directionLabels[direction];
                     return <div className="forge-report-sidebar-field" key={direction}>
                         <Typography as="h3" typeRole="label">{label}</Typography>
-                        <LookupSelectionInput selections={selections[direction]} inputValue={input[direction]}
+                        <LookupSelectionInput selections={ordinarySelections} inputValue={input[direction]}
                             placeholder={filter.manualPlaceholder || filter.placeholder || 'Choose values'}
                             browseLabel={'Choose ' + direction + ' values'} aria-label={label + ' values'}
-                            allowManualEntry={manual} disabled={pending} onInputChange={value => setInput(current => ({...current, [direction]: value}))}
+                            allowManualEntry={manual} onInputChange={value => setInput(current => ({...current, [direction]: value}))}
                             onInputCommit={raw => {
                                 const value = projectManualSelection(filter, raw);
                                 if (!value) {
@@ -182,21 +270,22 @@ function TargetingEditor({isOpen, editor, canBrowse, onBrowse, onApply, onClose,
                                 add(direction, filter, [value]);
                                 setInput(current => ({...current, [direction]: ''}));
                             }}
-                            onBrowse={hasPicker ? () => browse(direction, filter) : null}
-                            onRemoveSelection={index => replace(direction, selections[direction].filter((_, current) => current !== index))}/>
+                            onBrowse={!sharedLookup && hasPicker ? () => browse(direction, filter) : null}
+                            onRemoveSelection={index => replace(direction, selections[direction].filter(item => item !== ordinarySelections[index]))}/>
                     </div>;
                 })}
                 {error && <Typography as="p" typeRole="small" role="alert">{error}</Typography>}
             </ListPageDrawerBody>
             <ListPageDrawerFooter actions={<>
-                <Button variant="secondary" disabled={pending} onClick={onClose}>Cancel</Button>
-                <Button variant="primary" disabled={pending || !changed} onClick={apply}>Apply targeting</Button>
+                <Button variant="secondary" onClick={onClose}>Cancel</Button>
+                <Button variant="primary" disabled={!changed} onClick={apply}>Apply targeting</Button>
             </>}/>
+            </>}
         </ListPageDrawer>
     );
 }
 
-function SidebarTargeting({categories, canBrowse, onBrowse, onApply, onChangeRows}) {
+function SidebarTargeting({categories, canBrowse, canBrowseTogether, onBrowse, onApply, onChangeRows}) {
     const trigger = useRef(null);
     const menu = useRef(null);
     const returnTo = useRef(null);
@@ -271,7 +360,7 @@ function SidebarTargeting({categories, canBrowse, onBrowse, onApply, onChangeRow
             </React.Fragment>;
         })}
         {editor && <TargetingEditor isOpen={drawerOpen} editor={editor} canBrowse={canBrowse} onBrowse={onBrowse}
-            onApply={onApply} onClose={() => setDrawerOpen(false)} onClosed={restoreFocus}/>}
+            canBrowseTogether={canBrowseTogether} onApply={onApply} onClose={() => setDrawerOpen(false)} onClosed={restoreFocus}/>}
     </div>;
 }
 

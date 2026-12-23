@@ -351,3 +351,78 @@ it('uses the native targeting picker and retains saved duplicate and paused rule
     expect(rows()).toEqual([]);
     expect(getScopeParamValue(context.signals.windowForm.peek().sectionFilters, 'period')).toEqual(initial.staticFilters.period);
 });
+
+it.each([false, true])('stages both directions in one drawer (direction-specific sources: %s)', async directionSpecific => {
+    const {container, context} = createSectionFilterBuilderFixture();
+    const initial = context.signals.windowForm.peek().sectionFilters;
+    const filter = {label: 'Place', dialogId: 'placePicker', multiple: true, manualEntry: false,
+        valueSelector: 'id', labelSelector: 'name', recordSelectors: ['category']};
+    const saved = {id: 'row_1', filterId: 'includePlace', enabled: true,
+        selections: [{value: 9, label: 'Saved', group: '', record: {id: 9, name: 'Saved', category: 'historic'}}]};
+    const alpha = {id: 1, name: 'Alpha', category: 'current'};
+    const beta = {id: 2, name: 'Beta', category: 'current'};
+    let catalog = 'current';
+    context.signals.windowForm.value = {sectionFilters: {...initial, dynamicGroups: {include: [saved], exclude: []}}};
+    context.lookupHandler = () => ({group}) => ({
+        parameters: {catalog, ...(directionSpecific && {direction: group.id})},
+    });
+    context.handlers.window = {openDialog: vi.fn(async ({parameters}) => directionSpecific
+        ? parameters.direction === 'include' ? [alpha] : [beta]
+        : [alpha, beta])};
+    container.parameters = {executeOnOpen: true};
+    container.table = {presentation: 'list-page'};
+    Object.assign(container.reportBuilder, {
+        filterPresentation: 'pinned-left',
+        hooks: {resolveLookup: 'existingLookup'},
+        staticFilters: container.reportBuilder.staticFilters.map(entry => entry.id === 'period'
+            ? {...entry, presentation: 'inlineToolbar'} : entry),
+        dynamicFilterGroups: [
+            {id: 'include', filters: [{...filter, id: 'includePlace'}]},
+            {id: 'exclude', filters: [{...filter, id: 'excludePlace'}]},
+        ],
+        dynamicFilterFamilies: [{id: 'places', label: 'Places',
+            includeFilterIds: ['includePlace'], excludeFilterIds: ['excludePlace']}],
+        request: {autoFetch: false},
+    });
+    const findControl = label => [...document.querySelectorAll('button, input[type="checkbox"]')]
+        .find(element => (element.getAttribute('aria-label') || element.textContent.trim()) === label);
+    const click = async label => {
+        await vi.waitFor(() => expect(findControl(label), label).toBeTruthy());
+        await act(async () => findControl(label).click());
+    };
+    const draft = () => context.signals.windowForm.peek().sectionFilters.dynamicGroups;
+    await act(async () => root.render(<ReportBuilder container={container} context={context}/>));
+    await click('Edit Place');
+    const originalDrawer = document.querySelector('[role="dialog"]');
+    const originalBackdrop = document.querySelector('.bp6-overlay-backdrop');
+
+    if (directionSpecific) {
+        expect(findControl('Choose values')).toBeUndefined();
+        await click('Choose include values');
+        await click('Choose exclude values');
+        expect(context.handlers.window.openDialog.mock.calls.map(([input]) => input.parameters.direction))
+            .toEqual(['include', 'exclude']);
+    } else {
+        await click('Choose values');
+        await click('Include Alpha');
+        await click('Include Beta');
+        await click('Exclude Beta');
+        expect(findControl('Clear Beta').getAttribute('aria-description')).toBe('Excluded');
+        expect(context.handlers.window.openDialog.mock.calls.map(([input]) => input.parameters))
+            .toEqual([{catalog: 'current'}]);
+        catalog = 'changed';
+        await click('Apply targeting');
+        expect(originalDrawer.textContent).toContain('The active filters changed.');
+        expect(draft()).toEqual({include: [saved], exclude: []});
+        catalog = 'current';
+    }
+    for (const [input] of context.handlers.window.openDialog.mock.calls) {
+        expect(originalDrawer.contains(input.inlineHost.target)).toBe(true);
+    }
+    expect(document.querySelector('[role="dialog"]')).toBe(originalDrawer);
+    expect(document.querySelector('.bp6-overlay-backdrop')).toBe(originalBackdrop);
+    expect(draft()).toEqual({include: [saved], exclude: []});
+    await click('Apply targeting');
+    expect(draft().include.map(row => row.selections.map(item => item.value))).toEqual([[9, 1]]);
+    expect(draft().exclude.map(row => row.selections.map(item => item.value))).toEqual([[2]]);
+});
