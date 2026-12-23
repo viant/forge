@@ -10,7 +10,7 @@ export function reportRuntimeSectionDatasets(document, reportSpec, requestedSect
   return reportRuntimeSectionPlan(document, reportSpec, requestedSectionId)?.selection ?? null;
 }
 
-export function reportRuntimeSectionPlan(document, reportSpec, requestedSectionId='') {
+export function reportRuntimeSectionPlan(document, reportSpec, requestedSectionId='', sharedBlockIds=[]) {
   const blocks=Array.isArray(document?.blocks)?document.blocks:[];
   const datasets=Array.isArray(reportSpec?.datasets)?reportSpec.datasets:[];
   const tab=blocks.find(block=>name(block?.kind)==='tabGroupBlock');
@@ -52,6 +52,9 @@ export function reportRuntimeSectionPlan(document, reportSpec, requestedSectionI
     for(const child of ids(block?.childBlockIds||block?.content?.childBlockIds))visit(child);
   };
   for(const id of ownedIds)visit(id);
+  for (const id of ids(sharedBlockIds)) {
+    if (byId.has(id)) visit(id);
+  }
   if (!complete) return null;
   return {
     selection: {sectionId: selectedId, datasetIds: [...selectedDatasets]},

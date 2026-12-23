@@ -5343,6 +5343,8 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     const sidebarConfig = config?.filterSidebar || {};
     const listPageSidebar = listPageReport && hasFilterDrawerContent
         && config?.filterPresentation === "pinned-left" && authoredPrimaryFilterBarPlacement === "left";
+    const sharedRuntimeSummaryIds = listPageSidebar && Array.isArray(sidebarConfig.summaryBlockIds)
+        ? sidebarConfig.summaryBlockIds : undefined;
     const showUnifiedRuntimeFilterSurface = false;
     const showRuntimeFilterRail = false;
     const totalActiveFilterCount = activeStaticFilterCount + activeDynamicFilterCount;
@@ -10354,8 +10356,10 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         [runtimePreviewFetchReportSpec],
     );
     const runtimePreviewSectionPlan = useMemo(
-        () => reportRuntimeSectionPlan(authoredRuntimePreviewModel?.document, authoredRuntimePreviewModel?.reportSpec, activeRuntimeSectionId),
-        [activeRuntimeSectionId, authoredRuntimePreviewModel?.document, authoredRuntimePreviewModel?.reportSpec],
+        () => reportRuntimeSectionPlan(authoredRuntimePreviewModel?.document, authoredRuntimePreviewModel?.reportSpec,
+            activeRuntimeSectionId, sharedRuntimeSummaryIds),
+        [activeRuntimeSectionId, authoredRuntimePreviewModel?.document, authoredRuntimePreviewModel?.reportSpec,
+            sharedRuntimeSummaryIds],
     );
     const runtimePreviewSectionSelection = runtimePreviewSectionPlan?.selection;
     const awaitingAuthoredPresentation = authoredProfileHasTabs && !runtimePreviewSectionSelection;
@@ -11333,8 +11337,19 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         runtimePreviewDatasetPayloadState,
     ]);
     const lastAppliedReportPreviewRef = useRef(null);
+    const runtimePreviewScope = JSON.stringify([
+        runtimePreviewRetentionScopeKey, runtimePreviewRequestKey, builderContext?.identity?.actorRef,
+    ]);
     if (!reportFiltersNeedApply && authoredRuntimePreviewState?.canRenderRuntime) {
-        lastAppliedReportPreviewRef.current = { state: authoredRuntimePreviewState, artifact: runtimePreviewArtifact };
+        lastAppliedReportPreviewRef.current = {
+            state: authoredRuntimePreviewState,
+            artifact: runtimePreviewArtifact,
+            owner: builderContext,
+            scope: runtimePreviewScope,
+        };
+    } else if (!reportFiltersNeedApply && sharedRuntimeSummaryIds?.length && lastAppliedReportPreviewRef.current
+        && (lastAppliedReportPreviewRef.current.owner !== builderContext || lastAppliedReportPreviewRef.current.scope !== runtimePreviewScope)) {
+        lastAppliedReportPreviewRef.current = null;
     }
     const authoredRuntimeExpectedResultRequestKey = runtimePreviewPublishedDatasets.length > 0
         ? runtimePreviewPublishedDatasetsRequestKey
@@ -20969,13 +20984,21 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         );
     };
     const renderRuntimePreview = () => {
-        const previewStateForDisplay = reportFiltersNeedApply && lastAppliedReportPreviewRef.current
-            ? lastAppliedReportPreviewRef.current.state : authoredRuntimePreviewState;
-        const previewArtifactForDisplay = reportFiltersNeedApply && lastAppliedReportPreviewRef.current
-            ? lastAppliedReportPreviewRef.current.artifact : runtimePreviewArtifact;
+        const lastApplied = lastAppliedReportPreviewRef.current;
+        const useLastApplied = reportFiltersNeedApply && lastApplied;
+        const previewStateForDisplay = useLastApplied ? lastApplied.state : authoredRuntimePreviewState;
+        const previewArtifactForDisplay = useLastApplied ? lastApplied.artifact : runtimePreviewArtifact;
         if (!previewStateForDisplay) {
             return null;
         }
+        // Reuse report-wide blocks only from a completed preview for this
+        // scope. The selected tab's own content still waits for its read.
+        const sectionTransition = !previewStateForDisplay.canRenderRuntime
+            && canRunReport && authoredDocumentCompileValidation.valid
+            && sharedRuntimeSummaryIds?.length > 0 && runtimePreviewSectionSelection
+            && lastApplied?.owner === builderContext && lastApplied?.scope === runtimePreviewScope
+            && !previewStateForDisplay.errorState?.action;
+        const runtimeConfig = sectionTransition ? lastApplied.state.runtimeConfig : previewStateForDisplay.runtimeConfig;
         return (
             <section
                 className={listPageReport ? "forge-report-list-content" : "forge-report-builder__runtime-preview"}
@@ -20986,12 +21009,12 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         <span className="forge-report-builder__result-meta-chip">{requiredFilterSummary.text}</span>
                     </div>
                 ) : null}
-                {!previewStateForDisplay.canRenderRuntime && runtimePreviewSectionSelection ? (
+                {!previewStateForDisplay.canRenderRuntime && !sectionTransition && runtimePreviewSectionSelection ? (
                     <SectionTabRail items={reportRuntimeSectionNavigation(authoredRuntimePreviewModel?.document)}
                         selectedId={activeRuntimeSectionId ?? runtimePreviewSectionSelection.sectionId}
                         onChange={setActiveRuntimeSectionId} ariaLabel="Report sections" />
                 ) : null}
-                {previewStateForDisplay.loadingState ? (
+                {!sectionTransition && previewStateForDisplay.loadingState ? (
                     <ReportBuilderResultState
                         icon={previewStateForDisplay.loadingState.icon}
                         eyebrow={previewStateForDisplay.loadingState.eyebrow}
@@ -21044,7 +21067,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         ) : null}
                     </div>
                 ) : null}
-                {previewStateForDisplay.errorState && !hideAuthoredRuntimeSemanticErrorCard ? (
+                {!sectionTransition && previewStateForDisplay.errorState && !hideAuthoredRuntimeSemanticErrorCard ? (
                     <div>
                         <ReportBuilderResultState
                             tone={previewStateForDisplay.errorState.tone}
@@ -21093,20 +21116,22 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     <ReportBuilderInlineNotice notice={previewStateForDisplay.updatingNotice} />
                 ) : null}
                 {(() => {
-                    if (!previewStateForDisplay.canRenderRuntime) {
+                    if (!previewStateForDisplay.canRenderRuntime && !sectionTransition) {
                         return null;
                     }
                     const runtimeContent = (
                         <ReportRuntime reportRootRef={authoredRendererRoot}
                             key={currentWindowExportParameterIdentity}
                             headerActions={reportOptionHeaderActions}
-                            reportSpec={previewStateForDisplay.runtimeConfig.reportSpec}
+                            reportSpec={runtimeConfig.reportSpec}
                             tablePresentations={currentWindowTablePresentations}
                             onTablePresentationChange={onCurrentTablePresentationChange}
                             reportDocument={previewArtifactForDisplay?.document || null}
-                            reportFill={previewStateForDisplay.runtimeConfig.reportFill}
+                            reportFill={runtimeConfig.reportFill}
                             selectedSectionId={activeRuntimeSectionId ?? runtimePreviewSectionSelection?.sectionId ?? ""}
-                            sharedSectionBlockIds={listPageSidebar ? sidebarConfig.summaryBlockIds : undefined}
+                            sharedSectionBlockIds={sharedRuntimeSummaryIds}
+                            sectionLoading={!!sectionTransition && !previewStateForDisplay.errorState}
+                            sectionError={sectionTransition ? previewStateForDisplay.errorState?.description : undefined}
                             onSectionChange={setActiveRuntimeSectionId}
                             onActiveSectionChange={setActiveRuntimeSectionId}
                             title={previewArtifactForDisplay?.runtimeBlock?.title || ""}

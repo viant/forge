@@ -215,6 +215,67 @@ it('renders persistent single-choice filters with the shared field recipe', asyn
     expect(onChange).toHaveBeenCalledExactlyOnceWith(2);
 });
 
+it('keeps the same report totals mounted during a section read and clears them when scope changes', async () => {
+    const {container, context} = createSectionFilterBuilderFixture();
+    const initial = context.signals.windowForm.peek().sectionFilters;
+    const reportDocumentBlocks = [
+        {id: 'tabs', kind: 'tabGroupBlock', sectionIds: ['overview', 'detail'], defaultSectionId: 'overview', includeUnlistedSections: false},
+        {id: 'overview', kind: 'sectionBlock', title: 'Overview', blockIds: ['total']},
+        {id: 'total', kind: 'kpiBlock', datasetRef: 'primary', title: 'Report total', valueField: 'amount'},
+        {id: 'detail', kind: 'sectionBlock', title: 'Detail', blockIds: ['detailTotal']},
+        {id: 'detailTotal', kind: 'kpiBlock', datasetRef: 'detailReadings', title: 'Section total', valueField: 'amount'},
+    ];
+    context.signals.windowForm.value = {sectionFilters: {...initial, reportDocumentBlocks}};
+    context.identity = {windowId: 'shared-report', dataSourceRef: 'readings'};
+    context.dataSource = {selectors: {data: 'rows'}};
+    context.handlers.dataSource.fetchRecords = vi.fn(async () => ({rows: [{amount: 43}]}));
+    let failSection;
+    const reading = new Promise((_, reject) => { failSection = reject; });
+    const detail = {
+        dataSource: context.dataSource,
+        handlers: {dataSource: {fetchRecords: vi.fn().mockReturnValueOnce(reading).mockResolvedValue({rows: [{amount: 24}]})}},
+    };
+    context.Context = ref => ref === 'detailReadings' ? detail : context;
+    container.parameters = {executeOnOpen: true};
+    container.table = {presentation: 'list-page'};
+    Object.assign(container.reportBuilder, {
+        filterPresentation: 'pinned-left',
+        filterSidebar: {controls: [{id: 'mode', appearance: 'options'}], summaryBlockIds: ['total']},
+        resultContract: {rowPath: 'rows'},
+        dataSources: [{id: 'detailReadings', dataSourceRef: 'detailReadings', request: {filters: {}},
+            resultContract: {rowPath: 'rows'}, columnOptions: [{key: 'amount', kind: 'measure'}]}],
+    });
+    const totals = () => host.querySelector('[aria-label="Report totals"]');
+    const tab = label => [...host.querySelectorAll('[role="tab"]')].find(item => item.textContent === label);
+    await act(async () => root.render(<ReportBuilder container={container} context={context}/>));
+    expect(totals()?.textContent).toContain('43');
+    const original = totals();
+
+    await act(async () => tab('Detail').click());
+    expect(totals()).toBe(original);
+    expect(host.textContent).toContain('Loading section');
+    expect(host.textContent).not.toContain('Section total');
+    await act(async () => failSection(new Error('Detail source unavailable')));
+    expect(totals()).toBe(original);
+    expect(host.textContent).toContain('Detail source unavailable');
+    expect(host.textContent).not.toContain('Section total');
+
+    await act(async () => tab('Overview').click());
+    await act(async () => tab('Detail').click());
+    expect(totals()).toBe(original);
+    expect(totals().textContent).toContain('43');
+    expect(host.textContent).toContain('Section total');
+
+    let completeScope;
+    context.handlers.dataSource.fetchRecords.mockImplementation(() => new Promise(resolve => { completeScope = resolve; }));
+    const mode = [...host.querySelectorAll('label')].find(label => label.textContent.includes('First mode'));
+    expect(mode).toBeTruthy();
+    await act(async () => mode.querySelector('input').click());
+    expect(totals()).toBeNull();
+    await act(async () => completeScope({rows: [{amount: 82}]}));
+    expect(totals()?.textContent).toContain('82');
+});
+
 it('uses the native targeting picker and retains saved duplicate and paused rules in the sidebar', async () => {
     const {container, context} = createSectionFilterBuilderFixture();
     const initial = context.signals.windowForm.peek().sectionFilters;
