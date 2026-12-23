@@ -193,6 +193,9 @@ require explicit refresh keep the Apply filters action.
 while preserving their authored section and data bindings. Place a composite
 totals panel here by referencing the composite ID.
 
+The [report section filters example](../src/demos/theme/ReportSectionFiltersPreview.jsx)
+shows the persistent layout with synthetic choices and targeting.
+
 ### Unified predicates
 
 Use `predicates` with optional `predicateGroups` to declare filters once.
