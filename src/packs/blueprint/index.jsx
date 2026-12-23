@@ -1000,11 +1000,15 @@ export function registerPack() {
             const selectedValues = normalizeMultiValues(value);
             const selectedSet = new Set(selectedValues);
             const normalizedOptions = permittedOptions(options, context);
-            const selectedItems = onOptionsRequest
+            const ordered = appearance === 'orderedTags';
+            const byValue = ordered ? new Map(normalizedOptions.map(o => [String(o?.value ?? ''), o])) : null;
+            const selectedItems = ordered
+                ? selectedValues.map(value => byValue.get(value) || {value, label: value})
+                : onOptionsRequest
                 ? selectedValues.map(selected => normalizedOptions.find(opt => String(opt?.value ?? '') === selected)
                     || {value: selected, label: selected})
                 : normalizedOptions.filter((opt) => selectedSet.has(`${opt?.value ?? ''}`));
-            const availableOptions = themed ? normalizedOptions.filter(opt => !selectedSet.has(`${opt?.value ?? ''}`)) : normalizedOptions;
+            const availableOptions = themed || ordered ? normalizedOptions.filter(opt => !selectedSet.has(`${opt?.value ?? ''}`)) : normalizedOptions;
             const optionDisabled = option => isSelectOptionDisabled(option) && !selectedSet.has(String(option.value ?? ''));
             const itemDisabled = (item, index) => optionDisabled(item)
                 || (typeof rest.itemDisabled === 'function' ? rest.itemDisabled(item, index) : Boolean(item?.[rest.itemDisabled]));
@@ -1078,7 +1082,7 @@ export function registerPack() {
                 onChange?.(selectedValues.filter(value => value !== tagValue));
             };
 
-            return (
+            const picker = (
                 <MultiSelect
                     initialActiveItem={availableOptions.find((option,index)=>!itemDisabled(option,index))}
                     {...rest}
@@ -1090,15 +1094,18 @@ export function registerPack() {
                     disabled={unavailable}
                     fill
                     resetOnSelect={themed ? (rest.resetOnSelect === undefined ? false : rest.resetOnSelect) : true}
-                    itemPredicate={themed && rest.itemPredicate === undefined && rest.itemListPredicate === undefined ? defaultSelectItemPredicate : rest.itemPredicate}
-                    customTarget={themed && rest.customTarget === undefined ? selected => <div className={`forge-multi-select-trigger forge-token-summary${unavailable?' bp6-disabled':''}`} {...typographyProps('body')} title={selected.map(item=>item.label || item.value).join(', ')}>
+                    itemPredicate={(themed || ordered) && rest.itemPredicate === undefined && rest.itemListPredicate === undefined ? defaultSelectItemPredicate : rest.itemPredicate}
+                    customTarget={ordered ? () => <div className="forge-multi-select-trigger" {...typographyProps('body')}>
+                        <span className="forge-multi-select-placeholder">{placeholder || 'Select…'}</span>
+                        <SharedIcon name="lucide:chevron-down"/>
+                    </div> : themed && rest.customTarget === undefined ? selected => <div className={`forge-multi-select-trigger forge-token-summary${unavailable?' bp6-disabled':''}`} {...typographyProps('body')} title={selected.map(item=>item.label || item.value).join(', ')}>
                         {selected.length ? <OverflowList tagName="span" items={selected.slice(0,3)} collapseFrom="end" alwaysRenderOverflow
                             visibleItemRenderer={item=><Tag key={item.value}>{item.label || item.value}</Tag>}
                             overflowRenderer={hidden=>selected.length>3||hidden.length ? <Tag className="forge-multi-select-overflow">+{Math.max(0,selected.length-3)+hidden.length}</Tag> : null}/>
                             : <span className="forge-multi-select-placeholder">{placeholder || 'Select…'}</span>}
                         <SharedIcon name="lucide:chevron-down"/>
                     </div> : rest.customTarget}
-                    popoverTargetProps={themed ? {id,tabIndex:unavailable?-1:0,'aria-label':ariaLabel,'aria-labelledby':ariaLabelledBy,
+                    popoverTargetProps={themed || ordered ? {id,tabIndex:unavailable?-1:0,'aria-label':ariaLabel,'aria-labelledby':ariaLabelledBy,
                         'aria-describedby':rest['aria-describedby'],'aria-required':rest['aria-required'],'aria-invalid':rest['aria-invalid'],...rest.popoverTargetProps} : rest.popoverTargetProps}
                     noResults={optionsFetchStatus === 'error'
                         ? <MenuItem disabled text="Options could not be loaded. Open again to retry."/>
@@ -1120,7 +1127,7 @@ export function registerPack() {
                         disabled: unavailable,
                         style: style || undefined,
                         inputProps: {
-                            id:themed&&id?`${id}-query`:id, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy,
+                            id:(themed||ordered)&&id?`${id}-query`:id, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy,
                             'aria-describedby': rest['aria-describedby'],
                             'aria-errormessage': rest['aria-errormessage'],
                             'aria-required': rest['aria-required'],
@@ -1131,7 +1138,7 @@ export function registerPack() {
                                 if (['Enter', ' ', 'ArrowDown'].includes(event.key)) requestOptions('open');
                                 onKeyDown?.(event);
                             },
-                            placeholder: themed ? 'Search options…' : selectedItems.length ? '' : (placeholder || 'Select...'),
+                            placeholder: themed || ordered ? 'Search options…' : selectedItems.length ? '' : (placeholder || 'Select...'),
                         },
                     }}
                     onItemSelect={toggle}
@@ -1139,6 +1146,15 @@ export function registerPack() {
                     popoverProps={anchoredPopoverProps({minimal: true, matchTargetWidth: true, placement: 'bottom-start', popoverClassName:themed?'forge-multi-select-popover':undefined, onOpening: () => requestOptions('open')})}
                 />
             );
+            if (!ordered) return picker;
+            return <div className="forge-ordered-tags" style={style}>
+                {selectedItems.length > 0 && <ChipList value={selectedItems} maxVisible={selectedItems.length}
+                    readOnly={unavailable} reorderable onChange={next => {
+                        if (!unavailable) onChange?.(next.map(item => String(item.value)));
+                    }}/>}
+                {!unavailable && picker}
+                {unavailable && !selectedItems.length && <span className="forge-chip-list__empty">{placeholder || 'None'}</span>}
+            </div>;
         },
         { framework: 'blueprint' },
     );

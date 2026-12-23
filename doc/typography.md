@@ -2641,3 +2641,12 @@ their action contracts. The default appearance retains its existing controls.
 Use the selection-workspace layout classes around the paired browser and
 groups to keep their scroll areas independent and aligned. A narrow workspace
 stacks the panes without changing their inputs or actions.
+
+### Ordered tags in a multi-select
+
+Use `type: multiSelect` with `appearance: orderedTags` when array order changes
+the output. For example, a field with options A, B, C and value [C, A] displays
+C first. Drag a tag onto another position, or focus the tag and use Alt+Left
+or Alt+Right. Removing or moving a tag emits the updated array through the
+normal change handler. Read-only and disabled fields display the selection
+without editing controls. The default dropdown retains its compact summary.

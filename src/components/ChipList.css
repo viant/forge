@@ -9,3 +9,19 @@
 .forge-chip-list > .forge-status-chip { box-sizing: border-box; max-inline-size: 100%; }
 .forge-chip-list__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .forge-chip-list__empty { color: var(--forge-text-muted, #718096); font-size: 12px; font-style: italic; }
+
+.forge-ordered-tags {
+    min-inline-size: 0;
+    display: grid;
+    gap: var(--forge-spacing-2, 8px);
+}
+.forge-ordered-tags .forge-chip-list {
+    max-block-size: 10rem;
+    overflow: auto;
+    padding: var(--forge-spacing-1, 4px);
+}
+.forge-chip-list > [draggable="true"] { cursor: grab; }
+.forge-chip-list > [draggable="true"]:focus-visible {
+    outline: 2px solid var(--forge-focus-ring-color, currentColor);
+    outline-offset: 1px;
+}

@@ -130,3 +130,61 @@ it('removes the clicked multi-select value when tag order differs from stored or
         host.remove();
     }
 });
+
+it('ordered tags follow controlled values, support keyboard, drop and removal, and respect read-only mode', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const Widget = getWidget('multiSelect');
+    const options = ['A','B','C','D'].map(value => ({value, label:'Option '+value}));
+    const change = vi.fn();
+    const render = (value, props={}) => act(async () => root.render(
+        <Widget appearance="orderedTags" value={value} onChange={change} options={options} {...props}/>));
+    const chips = () => [...host.querySelectorAll('[draggable=true]')];
+    try {
+        await render(['C','B','D','A']);
+        expect(chips().map(el=>el.textContent)).toEqual(['Option C','Option B','Option D','Option A']);
+        const key = new KeyboardEvent('keydown',{key:'ArrowRight',altKey:true,bubbles:true});
+        await act(async()=>chips()[0].dispatchEvent(key));
+        expect(change).toHaveBeenCalledWith(['B','C','D','A']);
+        await render(['B','C','D','A']);
+        await act(async()=>{
+            chips()[3].dispatchEvent(new Event('dragstart',{bubbles:true}));
+            chips()[1].dispatchEvent(new Event('drop',{bubbles:true,cancelable:true}));
+        });
+        expect(change).toHaveBeenLastCalledWith(['B','A','C','D']);
+        await act(async()=>host.querySelector('[aria-label="Remove Option C"]').click());
+        expect(change).toHaveBeenLastCalledWith(['B','D','A']);
+        for (const flags of [{readOnly:true},{disabled:true}]) {
+            await render(['B','C'],flags);
+            expect(chips()).toHaveLength(0);
+            expect(host.querySelector('[aria-label="Remove Option C"]')).toBeNull();
+        }
+        expect(change).toHaveBeenCalledTimes(3);
+    } finally {
+        await act(async()=>root.unmount());
+        host.remove();
+    }
+});
+
+it('ignores a stale drag after replacing the controlled selection and retains missing option IDs', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const Widget = getWidget('multiSelect');
+    const change = vi.fn();
+    const render = value => act(async () => root.render(
+        <Widget appearance="orderedTags" value={value} onChange={change} options={[{value:'A',label:'First'}]}/>));
+    const chips = () => [...host.querySelectorAll('[draggable=true]')];
+    try {
+        await render(['A','B']);
+        await act(async () => chips()[0].dispatchEvent(new Event('dragstart',{bubbles:true})));
+        await render(['A','C']);
+        await act(async () => chips()[1].dispatchEvent(new Event('drop',{bubbles:true,cancelable:true})));
+        expect(change).not.toHaveBeenCalled();
+        await act(async () => host.querySelector('[aria-label="Remove First"]').click());
+        expect(change).toHaveBeenCalledWith(['C']);
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
