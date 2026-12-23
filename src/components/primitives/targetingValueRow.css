@@ -1,0 +1,55 @@
+.forge-targeting-value-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--forge-spacing-2, 8px);
+    min-block-size: var(--forge-control-height, 40px);
+    padding-block: var(--forge-spacing-1, 4px);
+    padding-inline: var(--forge-spacing-2, 8px);
+}
+
+.forge-targeting-value-row .forge-targeting-value-row__toggle {
+    position: relative;
+    margin: 0;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+}
+
+.forge-targeting-value-row__toggle[data-selection="exclude"] > .bp6-control-indicator::before {
+    visibility: hidden;
+}
+
+.forge-targeting-value-row__excluded {
+    position: absolute;
+    inset-inline-start: 1px;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    color: var(--forge-status-danger-foreground, currentColor);
+}
+
+.forge-targeting-value-row__branch {
+    min-inline-size: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.forge-targeting-choices .forge-tree-editor__nodes {
+    max-block-size: none;
+    overflow: visible;
+    padding: 0;
+    border: 0;
+}
+
+.forge-targeting-choices .forge-tree-editor__node {
+    margin-inline-start: 0;
+}
+
+.forge-targeting-choices .forge-tree-editor__children {
+    margin-inline-start: var(--forge-spacing-4, 16px);
+    padding-inline-start: var(--forge-spacing-2, 8px);
+}
+
+.forge-targeting-choices .forge-tree-editor__node + .forge-tree-editor__node {
+    border-block-start: 1px solid var(--forge-border-color);
+}

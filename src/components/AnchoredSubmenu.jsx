@@ -1,9 +1,10 @@
 import React, {useRef, useState} from 'react';
 import {MenuItem} from '@blueprintjs/core';
+import Icon from './Icon.jsx';
 
 // Blueprint owns pointer continuity and placement. Keyboard dismissal returns
 // focus to the same native trigger.
-export default function AnchoredSubmenu({children, disabled, onClick, popoverProps, submenuProps, openOnClick = false, ...props}) {
+export default function AnchoredSubmenu({children, disabled, onClick, popoverProps, submenuProps, openOnClick = false, className, labelElement, ...props}) {
     const [open, setOpen] = useState(false);
     const item = useRef(null);
     const focusOnOpen = useRef(false);
@@ -29,7 +30,10 @@ export default function AnchoredSubmenu({children, disabled, onClick, popoverPro
         if (open) focusFirst();
         else updateOpen(true);
     };
-    return <MenuItem {...props} disabled={disabled} ref={item}
+    const useSharedChevron = children != null && labelElement == null;
+    const menuClassName = [className, useSharedChevron && 'forge-submenu-chevron'].filter(Boolean).join(' ');
+    return <MenuItem {...props} disabled={disabled} ref={item} className={menuClassName}
+        labelElement={useSharedChevron ? <Icon name="lucide:chevron-right" aria-hidden="true"/> : labelElement}
         onClick={openOnClick ? () => updateOpen(true) : onClick}
         submenuProps={{...submenuProps, onKeyDown: dismiss}}
         popoverProps={{

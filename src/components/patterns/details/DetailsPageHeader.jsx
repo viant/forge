@@ -1,5 +1,5 @@
 import React, {useRef, useState} from 'react';
-import {Breadcrumb, Breadcrumbs, Menu, MenuItem, ResizeSensor} from '@blueprintjs/core';
+import {Boundary, Breadcrumb, Breadcrumbs, Menu, MenuItem, OverflowList, ResizeSensor} from '@blueprintjs/core';
 import Button from '../../Button.jsx';
 import DropdownMenu from '../../DropdownMenu.jsx';
 import Icon from '../../Icon.jsx';
@@ -25,7 +25,7 @@ function BreadcrumbOverflow({items}) {
             })}
         </Menu>}
         renderTarget={({isOpen, onMouseEnter, ...target}) => <Button {...target} variant="ghost" size="compact"
-            icon="lucide:ellipsis" hideLabel aria-label="Show parent pages" aria-expanded={isOpen}
+            icon="lucide:ellipsis" hideLabel aria-label="Show parent pages" aria-haspopup="menu" aria-expanded={isOpen}
             onMouseEnter={onMouseEnter} onClick={event => {
                 if (event.detail === 0 && isOpen) focusFirstItem();
                 else {
@@ -35,7 +35,9 @@ function BreadcrumbOverflow({items}) {
             }}/>}/>
 }
 
-export function DetailsBreadcrumbs({homeHref, homeAction, showHome = true, parents = [], current, compactCollapseCount = 0}) {
+export function DetailsBreadcrumbs({
+    homeHref, homeAction, showHome = true, parents = [], current, compactCollapseCount = 0, fit = false,
+}) {
     const [availableSpace, setAvailableSpace] = useState('wide');
     const labelItem = ({key, label, name, href, onClick, disabled, target, rel, wrap}) => ({
         key: key || label, href, onClick, disabled, target, rel, wrap,
@@ -45,12 +47,8 @@ export function DetailsBreadcrumbs({homeHref, homeAction, showHome = true, paren
     const hiddenCount = availableSpace === 'narrow' ? parentItems.length
         : availableSpace === 'compact' ? Math.min(compactCollapseCount, parentItems.length) : 0;
     const hiddenParents = parentItems.slice(0, hiddenCount);
-    const items = [
-        ...(showHome ? [{href: homeHref, ...homeAction, className: 'forge-details-home', text: <><Icon name="lucide:house"/></>}] : []),
-        ...(hiddenCount ? [{className: 'forge-details-crumb-overflow'}] : []),
-        ...parentItems.slice(hiddenCount),
-        ...(current ? [{...labelItem({...current, href: undefined}), isCurrent: true}] : []),
-    ];
+    const homeItem = {href: homeHref, ...homeAction, className: 'forge-details-home', text: <Icon name="lucide:house"/>};
+    const currentItem = current && {...labelItem({...current, href: undefined}), isCurrent: true};
     const separator = <Icon name="lucide:chevron-right" className="forge-details-crumb-separator"/>;
     const renderBreadcrumb = item => {
         if (item.className === 'forge-details-home') {
@@ -71,6 +69,32 @@ export function DetailsBreadcrumbs({homeHref, homeAction, showHome = true, paren
             : <Breadcrumb {...breadcrumb} wrap={undefined}/>;
         return <>{separator}{item.wrap ? item.wrap(control) : control}</>;
     };
+    const renderCurrent = item => <>{separator}<span className="bp6-breadcrumb bp6-breadcrumb-current"
+        aria-current="page">{item.text}</span></>;
+
+    if (fit) {
+        const trail = currentItem ? [...parentItems, currentItem] : parentItems;
+        return <nav aria-label="Breadcrumbs" className="forge-details-breadcrumbs forge-details-breadcrumbs--fit"
+            data-forge-has-home={showHome ? "" : undefined}>
+            {showHome && renderBreadcrumb(homeItem)}
+            <OverflowList className="bp6-breadcrumbs" tagName="ol" collapseFrom={Boundary.START}
+                items={trail} minVisibleItems={currentItem ? 1 : 0}
+                overflowRenderer={hidden => <li className="forge-details-crumb-overflow">
+                    {separator}<BreadcrumbOverflow items={hidden}/>
+                </li>}
+                visibleItemRenderer={item => <li key={item.key}
+                    className={item.isCurrent ? 'forge-details-crumb-current-item' : 'forge-details-crumb-parent-item'}>
+                    {item.isCurrent ? renderCurrent(item) : renderBreadcrumb(item)}
+                </li>}/>
+        </nav>;
+    }
+
+    const items = [
+        ...(showHome ? [homeItem] : []),
+        ...(hiddenCount ? [{className: 'forge-details-crumb-overflow'}] : []),
+        ...parentItems.slice(hiddenCount),
+        ...(currentItem ? [currentItem] : []),
+    ];
     return <ResizeSensor onResize={([entry]) => {
         const root = entry.target.ownerDocument.documentElement;
         const rem = parseFloat(getComputedStyle(root).fontSize);
@@ -79,9 +103,7 @@ export function DetailsBreadcrumbs({homeHref, homeAction, showHome = true, paren
     }}>
         <nav aria-label="Breadcrumbs" className="forge-details-breadcrumbs"><Breadcrumbs items={items} minVisibleItems={items.length}
             breadcrumbRenderer={renderBreadcrumb}
-            currentBreadcrumbRenderer={item => item.isCurrent
-                ? <>{separator}<span className="bp6-breadcrumb bp6-breadcrumb-current" aria-current="page">{item.text}</span></>
-                : renderBreadcrumb(item)}/>
+            currentBreadcrumbRenderer={item => item.isCurrent ? renderCurrent(item) : renderBreadcrumb(item)}/>
         </nav>
     </ResizeSensor>;
 }

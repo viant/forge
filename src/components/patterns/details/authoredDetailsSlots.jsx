@@ -155,6 +155,6 @@ export function AuthoredDetailsBreadcrumbs({container, context}) {
     });
     return <DetailsBreadcrumbs showHome={!!(home?.invoke || home?.href)}
         homeAction={home && {...home, onClick: home.invoke ? activate(homeEntry) : undefined, wrap: wrap(homeEntry, home)}}
-        parents={parents} compactCollapseCount={parents.filter(parent => parent.compact).length}
+        parents={parents} compactCollapseCount={parents.filter(parent => parent.compact).length} fit={container.appearance === 'fit'}
         current={currentDisplay ? {label: current.region.title, name: currentDisplay.content} : undefined}/>;
 }
