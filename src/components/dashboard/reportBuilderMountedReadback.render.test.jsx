@@ -202,11 +202,16 @@ it('uses the native targeting picker and retains saved duplicate and paused rule
     context.signals.windowForm.value = {sectionFilters: {...initial, dynamicGroups: {include: saved}}};
     context.handlers.window = {openDialog: vi.fn()
         .mockResolvedValueOnce([{id: 2, name: 'Firefox', class: 'four'}])
-        .mockResolvedValueOnce([{id: 1, name: 'Refreshed Chrome family', class: 'five'}])};
+        .mockResolvedValueOnce([{id: 1, name: 'Refreshed Chrome family', class: 'five'}])
+        .mockResolvedValueOnce(null)};
+    context.lookupHandler = () => ({state, group, rowId}) => ({
+        parameters: {classes: state.dynamicGroups[group.id].find(row => row.id === rowId)?.selections.map(entry => entry.record.class)},
+    });
     container.parameters = {executeOnOpen: true};
     container.table = {presentation: 'list-page'};
     Object.assign(container.reportBuilder, {
         filterPresentation: 'pinned-left',
+        hooks: {resolveLookup: 'existingLookup'},
         staticFilters: container.reportBuilder.staticFilters.map(entry => entry.id === 'period'
             ? {...entry, presentation: 'inlineToolbar'} : entry),
         dynamicFilterGroups: [{id: 'include', filters: [filter]}],
@@ -227,6 +232,7 @@ it('uses the native targeting picker and retains saved duplicate and paused rule
     await click('Choose include values');
     expect(context.handlers.window.openDialog).toHaveBeenCalledWith(expect.objectContaining({
         execution: {args: ['existingBrowserPicker', {awaitResult: true, multiple: true}]},
+        parameters: {classes: ['one']},
     }));
     expect(rows()).toEqual(saved);
     await click('Apply targeting');
@@ -243,6 +249,12 @@ it('uses the native targeting picker and retains saved duplicate and paused rule
         saved[1],
         saved[2],
     ]);
+    await click('Edit Browser');
+    await click('Choose include values');
+    expect(context.handlers.window.openDialog).toHaveBeenLastCalledWith(expect.objectContaining({
+        parameters: {classes: ['four', 'five']},
+    }));
+    await click('Cancel');
     await click('Resume Browser include rule');
     expect(rows()[2]).toEqual({...saved[2], enabled: true});
     await click('Pause Browser targeting');

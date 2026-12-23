@@ -137,7 +137,7 @@ function TargetingEditor({isOpen, editor, canBrowse, onBrowse, onApply, onClose,
         setPending(true);
         setError('');
         try {
-            const values = await onBrowse(option, direction, selections[direction]);
+            const values = await onBrowse(option, direction, selections[direction], picked[direction]);
             if (values.length) add(direction, filter, values);
         } catch {
             setError('The targeting picker could not be opened. Try again.');

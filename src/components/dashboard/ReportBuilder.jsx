@@ -20730,15 +20730,24 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         return !!filter && !!(resolveLookup(group, filter, rowId)?.dialogId || filter.dialogId || filter.lookup?.dialogId);
     };
 
-    const browseSidebarTarget = (option, direction, selections) => {
+    const editSidebarRowSelections = (rowSelections, desiredValues, picked) => {
+        const retainedPicks = picked.filter(selection => desiredValues.has(selection.value));
+        const pickedValues = new Set(retainedPicks.map(selection => selection.value));
+        return [...rowSelections.filter(selection => desiredValues.has(selection.value) && !pickedValues.has(selection.value)), ...retainedPicks];
+    };
+
+    const browseSidebarTarget = (option, direction, selections, picked) => {
         const current = currentBuilderStateRef.current || state;
         const {group, filter, rowId} = getSidebarTarget(option, direction, current);
         if (!filter) return [];
         const groupRows = normalizeArray(current?.dynamicGroups?.[direction]);
         const effectiveRowId = rowId || nextDynamicRowId(groupRows);
+        const desiredValues = new Set(selections.map(selection => selection.value));
+        const original = groupRows.find(row => row.id === rowId)?.selections || [];
+        const draft = editSidebarRowSelections(original, desiredValues, picked);
         const pickerRows = rowId
-            ? groupRows.map(row => row.id === rowId ? {...row, selections} : row)
-            : [...groupRows, {id: effectiveRowId, filterId: filter.id, enabled: true, selections}];
+            ? groupRows.map(row => row.id === rowId ? {...row, selections: draft} : row)
+            : [...groupRows, {id: effectiveRowId, filterId: filter.id, enabled: true, selections: draft}];
         const pickerState = {...current, dynamicGroups: {...current.dynamicGroups, [direction]: pickerRows}};
         const descriptor = resolveReportBuilderLookupDescriptor(builderContext, config, pickerState, group, filter, effectiveRowId);
         return openReportLookup(filter, descriptor);
@@ -20757,14 +20766,12 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             if (!applied.length && [...existingValues].every(value => desiredValues.has(value))) continue;
             const {group, filter, rowId} = getSidebarTarget(option, direction, current);
             if (!filter) return false;
-            const appliedValues = new Set(applied.map(selection => selection.value));
             const groupRows = normalizeArray(current?.dynamicGroups?.[direction]);
             const keep = groupRows.flatMap(row => {
                 if (row.filterId !== filter.id || row.enabled === false) return [row];
-                const selections = (row.selections || []).filter(selection => desiredValues.has(selection.value));
                 const updatedRow = row.id === rowId
-                    ? [...selections.filter(selection => !appliedValues.has(selection.value)), ...applied]
-                    : selections;
+                    ? editSidebarRowSelections(row.selections || [], desiredValues, applied)
+                    : (row.selections || []).filter(selection => desiredValues.has(selection.value));
                 return updatedRow.length > 0 ? [{...row, selections: updatedRow}] : [];
             });
             if (!rowId && applied.length > 0) {
