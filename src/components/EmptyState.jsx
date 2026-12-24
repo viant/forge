@@ -22,6 +22,7 @@ export default function EmptyState({
   actionIcon,
   action,
   tone = 'muted',
+  role,
   className = '',
   style,
   children,
@@ -41,6 +42,7 @@ export default function EmptyState({
 
   return (
     <section
+      role={role}
       className={['forge-empty-state', `forge-empty-state--${tone}`, className].filter(Boolean).join(' ')}
       data-forge-tone={tone}
       aria-label={title}

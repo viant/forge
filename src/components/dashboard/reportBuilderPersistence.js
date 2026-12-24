@@ -219,7 +219,10 @@ function shouldPreferStoredHydratedReportBuilderSessionState(windowState, stored
     return false;
 }
 
-export function resolveEffectiveReportBuilderState(windowState = null, storedState = null) {
+export function resolveEffectiveReportBuilderState(windowState = null, storedState = null, appliedState = null) {
+    // Browser storage is a recovery source. Once the mounted builder has
+    // applied an edit or a fresh projection, the initial snapshot is stale.
+    if (appliedState != null) return appliedState;
     if (
         hasHydratedReportBuilderSessionState(storedState)
         && shouldPreferStoredHydratedReportBuilderSessionState(windowState, storedState)
