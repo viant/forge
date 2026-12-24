@@ -102,6 +102,7 @@ export function applyReportBuilderRequestHook(builderContext, config = {}, state
         const result = handler({
             context: builderContext,
             request,
+            datasetId,
             state,
             config,
         });

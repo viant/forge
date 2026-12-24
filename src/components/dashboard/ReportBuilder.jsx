@@ -10423,15 +10423,11 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         }),
         [builderContext, runtimePreviewPrimaryDataset, runtimePreviewRequestKey],
     );
-    const hydrateRuntimePreviewRows = React.useCallback(async ({
-        rows,
-        request,
-    } = {}) => hydrateReportBuilderRuntimeRows({
-        builderContext,
-        config: displayConfig,
-        request,
-        rows,
-    }), [builderContext, displayConfig]);
+    const hydrateRuntimePreviewRows = React.useCallback(({rows, request, signal}) =>
+        hydrateReportBuilderRuntimeRows({
+            builderContext, config: displayConfig, state, request, rows, signal,
+            resolveHook: resolveReportBuilderHookHandler,
+        }), [builderContext, displayConfig, state]);
     const fetchedRuntimePreviewRowsState = useReportRuntimePreviewRows({
         enabled: !frozenRestore && !restoreBlocked && !embeddedMode && !reportFiltersNeedApply && (runtimePreviewEnabled || authoredRuntimeSurfaceEnabled)
             && !awaitingAuthoredPresentation

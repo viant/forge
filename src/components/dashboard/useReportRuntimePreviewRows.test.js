@@ -324,3 +324,37 @@ const abandonedResult = await reportRuntimePreviewRowsModule.fetchReportRuntimeP
 });
 assert.deepEqual(abandonedResult,{cancelled:true,body:null});
 assert.equal(abandonedCalls,1,'a cancelled response must not trigger a freshness retry');
+
+const scoped = new AbortController();
+let forwarded;
+const enrichedLifecycle = await fetchFreshRowsResult({
+  signal: scoped.signal, fetchRecords: async () => ({rows:[{count: 2}]}),
+  resolveFetchResult: body => body,
+  hydrateRows: async ({signal}) => {
+    forwarded = signal;
+    scoped.abort();
+    return [{count: 3}];
+  },
+});
+assert.equal(forwarded, scoped.signal);
+assert.deepEqual(enrichedLifecycle, {cancelled:true,nextState:null});
+
+// An unavailable optional lookup must not turn the admitted primary data into
+// a failed or empty preview, or log the failed request's contents.
+const warnings = [];
+const previousWarn = console.warn;
+try {
+  console.warn = (...parts) => warnings.push(parts);
+  const fallback = await fetchFreshRowsResult({
+    requestKey: "preview", fingerprint: "primary",
+    fetchRecords: async () => ({rows:[{count: 2}]}),
+    resolveFetchResult: body => body,
+    hydrateRows: async () => { throw new Error("private lookup detail"); },
+  });
+  assert.equal(fallback.cancelled, false);
+  assert.deepEqual(fallback.nextState.rows, [{count:2}]);
+  assert.equal(warnings.length, 1);
+  assert.ok(!JSON.stringify(warnings).includes("private lookup detail"));
+} finally {
+  console.warn = previousWarn;
+}

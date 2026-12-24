@@ -159,7 +159,9 @@ export async function executeReportRuntimePreviewRowsFetchLifecycle({
     let { rows, hasMore } = resolvedPayload;
     if (typeof hydrateRows === "function" && Array.isArray(rows) && rows.length > 0) {
       try {
+        if (signal?.aborted || (shouldContinue && !shouldContinue())) return { cancelled: true, nextState: null };
         const hydratedRows = await hydrateRows({
+          signal,
           rows,
           request,
           requestKey,
@@ -169,7 +171,8 @@ export async function executeReportRuntimePreviewRowsFetchLifecycle({
           rows = hydratedRows;
         }
       } catch (hydrationError) {
-        console.warn("reportRuntime preview row hydration failed", hydrationError);
+        if (signal?.aborted) return { cancelled: true, nextState: null };
+        console.warn("reportRuntime preview row hydration failed", hydrationError?.name || "Error");
       }
     }
     if (signal?.aborted) return { cancelled: true, nextState: null };

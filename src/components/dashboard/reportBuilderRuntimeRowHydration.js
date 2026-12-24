@@ -182,14 +182,14 @@ export async function hydrateReportBuilderRuntimeRows({
     config = {},
     request = {},
     rows = [],
+    state = {},
+    signal = null,
+    resolveHook = null,
 } = {}) {
-    if (!builderContext?.Context || !Array.isArray(rows) || rows.length === 0) {
+    if (signal?.aborted || !builderContext?.Context || !Array.isArray(rows) || rows.length === 0) {
         return rows;
     }
     const specs = collectHydrationSpecs(config, request);
-    if (specs.length === 0) {
-        return rows;
-    }
     let nextRows = rows;
     for (const spec of specs) {
         const values = uniqueHydrationValues(nextRows, spec);
@@ -203,5 +203,16 @@ export async function hydrateReportBuilderRuntimeRows({
         }
         nextRows = applyHydrationValues(nextRows, spec, lookup);
     }
-    return nextRows;
+    // The primary preview lifecycle owns scheduling, freshness and cancellation.
+    // Enrichment receives the same applied state and cannot change row count.
+    const name = normalizeString(config.hooks?.hydrateRows);
+    if (!name || signal?.aborted) return nextRows;
+    const enrich = resolveHook?.(builderContext, name);
+    if (typeof enrich !== "function") throw new Error("Report row hydration handler unavailable");
+    const hydrated = await enrich({context: builderContext, config, state, request, rows: nextRows, signal});
+    if (signal?.aborted) return nextRows;
+    if (!Array.isArray(hydrated) || hydrated.length !== nextRows.length) {
+        throw new Error("Report row hydration must preserve row count");
+    }
+    return hydrated;
 }

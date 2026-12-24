@@ -140,3 +140,29 @@ assert.deepEqual(connectorHydrated, [
 ]);
 
 console.log("reportBuilderRuntimeRowHydration ✓ batches lookup-backed display hydration for runtime rows");
+
+// One optional enrichment per result. Keep source rows and the query intact.
+const totals = [{count: 2}];
+const filterState = {scopeParams:{group:"A"}};
+const controller = new AbortController();
+let enrichments = 0;
+const enriched = await hydrateReportBuilderRuntimeRows({
+    builderContext, state: filterState, rows: totals,
+    config: {hooks: {hydrateRows: "example.enrich"}},
+    request: {measures: {count: true}}, signal: controller.signal,
+    resolveHook: (ctx, name) => {
+        assert.equal(ctx, builderContext);
+        assert.equal(name, "example.enrich");
+        return async ({context, state, rows, request, signal}) => {
+            enrichments++;
+            assert.equal(context, builderContext);
+            assert.equal(signal, controller.signal);
+            assert.equal(state, filterState);
+            assert.deepEqual(request.measures, {count:true});
+            return rows.map(row => ({...row, score: row.count * 4}));
+        };
+    },
+});
+assert.equal(enrichments, 1);
+assert.deepEqual(enriched, [{count:2, score:8}]);
+assert.deepEqual(totals, [{count:2}]);

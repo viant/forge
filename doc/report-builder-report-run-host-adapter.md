@@ -18,3 +18,18 @@ Core owns run IDs, revisions, owner scope, trusted-conversation authorization, i
 A plain-text 404 from `begin`, `getContext`, or `adopt` means the default-closed route is not mounted. Structured JSON errors from a mounted route, including scoped 404 and stale-revision 409 responses, are preserved. A structured context 404 maps to an enabled service with no current context so an authorized adoption attempt can perform Core's authoritative owner/conversation check.
 
 Backend enablement remains explicit: Core mounts the route only when reporting is enabled, `transitionalWithUI.admission` is `open`, and `transitionalWithUI.persistence` is `enabled`. Manual-run adoption additionally requires `transitionalWithUI.conversationAdoption: enabled`; the read-only active-run tool additionally depends on orchestration wiring. Forge does not open any of these backend gates.
+
+## Optional Web preview enrichment
+
+A window can declare `reportBuilder.hooks.hydrateRows` with the name of an
+authored action. Forge invokes it once for a nonempty primary preview after
+display lookups. It receives the applied `state`, `config`, `request`, `rows`,
+window `context` and cancellation `signal`. It does not run for secondary
+datasets or frozen restores. The existing request hook also receives
+`datasetId` so it can select the inputs needed by the primary result alone.
+
+Return a new array in the same order and with the same length. For example,
+`async ({rows}) => rows.map(row => ({...row, score: row.count * 4}))`
+adds one display field. Forward the signal to any authorized lookup, verify
+that its scope still matches and leave unavailable values absent. The preview
+keeps its original rows if enrichment fails. Server exports do not run Web hooks.
