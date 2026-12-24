@@ -10,7 +10,7 @@ import {removeSignalsForKey} from '../../core/store/signals.js';
 import '../../packs/blueprint/index.jsx';
 
 let serial=0;
-async function fixture(themeId='design-system-2',mode='light',{withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false,authoredCreations=false,authoredSecondary=false,leadingSelect=false,menuItems,withFieldDrawer=false,compactActions=false,failFirstWrite=false,preparedEdit=false,readPrepared,withMutation=false,withResponsiveGrid=false}={}){
+async function fixture(themeId='design-system-2',mode='light',{viewer=false,withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false,authoredCreations=false,authoredSecondary=false,leadingSelect=false,menuItems,withFieldDrawer=false,compactActions=false,failFirstWrite=false,preparedEdit=false,readPrepared,withMutation=false,withResponsiveGrid=false}={}){
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const windowId=`operation-toolbar-${++serial}`,host=document.createElement('div');document.body.append(host);
  const root=createRoot(host),create=vi.fn(),upload=vi.fn(),save=vi.fn(),dialog=vi.fn(),prepare=vi.fn(),writes=[],reads=[],refreshes=[];
@@ -102,6 +102,12 @@ async function fixture(themeId='design-system-2',mode='light',{withExport=false,
    id:'account',label:'Account',align:'left',placement:'before-primary',type:'select',scope:'windowForm',
    optionsDataSourceRef:'directory',optionsFetchMode:'onFocus',properties:{placeholder:'Select an account',filterable:true},
   });
+ }
+ if(viewer){
+  metadata.authorizationSnapshot={schemaVersion:2,account:{id:1},principal:{subject:'reader',roles:['viewer'],features:[]}};
+  const restricted={source:'authorization',field:'principal.roles',contains:'viewer'};
+  operations.find(op=>op.id==='upload').selection.disabledWhen=restricted;
+  operations.find(op=>op.id==='archive').disabledWhen=restricted;
  }
  if(commonDefinition){const table=metadata.view.content.containers[0].table;Object.assign(table,table.targetOverrides['theme:design-system-2']);delete table.targetOverrides;}
  const settle=async fn=>act(async()=>{fn?.();for(let i=0;i<30;i++)await Promise.resolve()});
@@ -476,6 +482,22 @@ it.each(['light','dark'])('groups the original guarded operations only in DS2 (%
   expect(f.upload).toHaveBeenCalledTimes(1);expect(f.upload.mock.calls[0][0].parameters.selectedRows).toEqual([{id:1,name:'First',writable:true}]);
   await f.click(f.button('Actions'));await f.click(f.item('Archive'));
   expect(f.dialog.mock.calls.at(-1)[0]).toMatchObject({execution:{args:['archiveDialog',{awaitResult:false}]},parameters:{operationId:'archive',selectedRows:[{id:1,name:'First',writable:true}]}});
+ }finally{await f.close();}
+});
+
+it('keeps folded operation and selection guards disabled on an otherwise writable row',async()=>{
+ const f=await fixture('design-system-2','light',{viewer:true,withExport:true});
+ try{
+  await f.select([{id:1,name:'First',writable:true}]);
+  await f.click(f.button('Actions'));
+  for(const label of ['Upload entries','Archive']){
+   const item=f.item(label);
+   expect(item?.getAttribute('aria-disabled'),label).toBe('true');
+   await f.click(item);
+  }
+  expect(f.dialog).not.toHaveBeenCalled();
+  expect(f.upload).not.toHaveBeenCalled();
+  expect(f.writes).toEqual([]);
  }finally{await f.close();}
 });
 

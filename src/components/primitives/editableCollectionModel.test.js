@@ -7,6 +7,7 @@ import {
   reconcileEditableCollection,
 } from './editableCollectionModel.js';
 import {dispatchMutationCommand} from './primitiveMutation.js';
+import {compileDeliveryHintView, compilePermittedView} from '../../runtime/permittedView.js';
 
 const context = {authorization: {resource: {capabilities: {write: true}}}};
 const operation = {
@@ -24,6 +25,30 @@ assert.equal(editableCollectionOperationState({...operation, selection: {min: 1,
 assert.equal(editableCollectionOperationState({...operation, selection: {min: 1, any: {source: 'row', field: 'state', equals: 'ready'}}}, context, {selection: [{state: 'draft'}, {state: 'ready'}]}).disabled, false);
 assert.equal(editableCollectionOperationState({...operation, selection: {min: 1, none: {source: 'row', field: 'locked', equals: true}}}, context, {selection: [{locked: false}, {locked: true}]}).disabled, true);
 assert.deepEqual(editableCollectionRows({selected: {id: 4}}), [{id: 4}]);
+
+// Authorization can resolve a mixed guard before the table receives the row.
+// Once folded, disabled survives on the operation or selection descriptor.
+const disabledWhen = {any: [
+  {source: 'authorization', field: 'principal.roles', contains: 'viewer'},
+  {source: 'windowForm', field: 'busy', equals: true},
+]};
+const metadata = {view: {content: {editableCollection: {operations: [
+  {id: 'change', requiresSelection: true, disabledWhen},
+  {id: 'review', selection: {min: 1, disabledWhen}},
+]}}}};
+for (const compile of [compileDeliveryHintView, (data, auth) => compilePermittedView(data, auth).metadata]) {
+  for (const role of ['viewer', 'editor']) {
+    const authorization = {principal: {roles: [role]}};
+    const state = {authorization, signals: {windowForm: {value: {busy: false}, peek() {return this.value;}}}};
+    const selected = {selection: [{id: 1, writable: true}]};
+    for (const op of compile(metadata, authorization).view.content.editableCollection.operations) {
+      assert.equal(editableCollectionOperationState(op, state, selected).disabled, role === 'viewer', op.id);
+      state.signals.windowForm.value.busy = true;
+      assert.equal(editableCollectionOperationState(op, state, selected).disabled, true);
+      state.signals.windowForm.value.busy = false;
+    }
+  }
+}
 
 const rows = [{id: 1, name: 'one'}, {id: 2, name: 'two'}];
 assert.deepEqual(

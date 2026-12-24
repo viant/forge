@@ -11,13 +11,17 @@ export function editableCollectionOperationState(operation = {}, context, select
   const min = Number(operation?.selection?.min ?? (required ? 1 : 0));
   const max = Number(operation?.selection?.max ?? 0);
   const visible = !operation.visibleWhen || evaluatePlainVisibleWhen(operation.visibleWhen, context);
+  // The permitted view folds authorization-only guards into static flags.
+  if (!visible || operation.disabled === true || operation.selection?.disabled === true) {
+    return {visible, disabled: true, rows};
+  }
   const predicateDisabled = !!operation.disabledWhen && evaluatePlainVisibleWhen(operation.disabledWhen, context);
-  const selectionPredicateDisabled = !!operation?.selection?.disabledWhen && evaluatePlainVisibleWhen(operation.selection.disabledWhen, context);
+  const selectionPredicateDisabled = !!operation.selection?.disabledWhen && evaluatePlainVisibleWhen(operation.selection.disabledWhen, context);
   const selectionDisabled = rows.length < min || (max > 0 && rows.length > max);
   const everyFailed = !!operation?.selection?.every && (rows.length === 0 || !rows.every((row) => evaluatePlainVisibleWhen(operation.selection.every, context, row)));
   const anyFailed = !!operation?.selection?.any && (rows.length === 0 || !rows.some((row) => evaluatePlainVisibleWhen(operation.selection.any, context, row)));
   const noneFailed = !!operation?.selection?.none && rows.some((row) => evaluatePlainVisibleWhen(operation.selection.none, context, row));
-  return {visible, disabled: !visible || predicateDisabled || selectionPredicateDisabled || selectionDisabled || everyFailed || anyFailed || noneFailed, rows};
+  return {visible, disabled: predicateDisabled || selectionPredicateDisabled || selectionDisabled || everyFailed || anyFailed || noneFailed, rows};
 }
 
 export function applyPrimitiveState(context, patch = {}) {
