@@ -54,7 +54,13 @@ export default function NavigationFlyout({title, icon, iconSvg, current = false,
   return <DropdownMenu menu interactionKind="hover" openOnTargetFocus={false} autoFocus={false} enforceFocus={false}
     placement="right-start" popupKind={popupKind} isOpen={open} disabled={disabled}
     popoverClassName="forge-navigation-flyout" hoverCloseDelay={180}
-    modifiersCustom={[{name: 'offset', options: {offset: ({placement}) => {
+    modifiersCustom={[
+      // Let overflow handling slide tall menus along the rail rather than
+      // treating their height as a reason to switch sides.
+      ...(popupKind === 'menu' ? [{name: 'flip', options: {
+        altAxis: false, fallbackPlacements: ['left-start', 'bottom-start', 'top-start'],
+      }}] : []),
+      {name: 'offset', options: {offset: ({placement}) => {
       // The authored rail inset belongs to its surface. Let native Popper
       // measure from that edge while retaining the shared anchored-panel gap.
       const parent = trigger.current?.parentElement;
