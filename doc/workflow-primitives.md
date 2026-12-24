@@ -1219,7 +1219,7 @@ On Web, a dialog command can retain its raw identity acknowledgement when its da
 
 A dialog footer that uses verified readback can declare `settledFormPatch: Editor.applyReadback`. Forge calls this synchronous handler after an acknowledged write reaches `succeeded` or `verification_failed`. It receives detached `form` and `result` snapshots. The result carries `status`, `invocationId`, `writerRecords`, `readbackRows`, `warnings`, and `error`. A handler can use the original receipt to display producer warnings even when the read fails. A successful verification retry supplies fresh rows while retaining the same write receipt.
 
-A command in a live dialog can use its confirmed writer receipt as the settlement evidence. Set `settledFormPatchSource: receipt`, name a `settledFormPatch` handler, and declare `receiptWhen` or `receiptIdentity`. This mode supports dialog footers and `mutationCommand` containers in the dialog body. The handler runs after a confirmed write and receives `result.commandId` and read-only `result.writerRecords` from that invocation. It returns the same plain top-level form patch as a verified-readback handler.
+A command in a live dialog can use its confirmed writer receipt as the settlement evidence. Set `settledFormPatchSource: receipt`, name a `settledFormPatch` handler, and declare `receiptWhen` or `receiptIdentity`. The web renderer supports dialog footers, `mutationCommand` containers and `uploadCollection.upload` in the dialog body. The handler runs after a confirmed write and receives `result.commandId` and read-only `result.writerRecords` from that invocation. It returns the same plain top-level form patch as a verified-readback handler.
 
 Use `settledFormPatchFields` to name the draft values that must stay current through dispatch and settlement. Include the selected file field and any writable target field whose edits should supersede the response. Forge checks the original dialog, actor, reviewed scope, and selection. A file selection change takes effect before decoding completes. Merely watching a field preserves its value on rejection and while the outcome is unknown. The handler can clear the file together with the confirmed data in one patch. Existing `clearFormFields` has its own lifecycle.
 
@@ -1234,6 +1234,28 @@ mutationCommand:
   settledFormPatchSource: receipt
   settledFormPatchFields: [file, attachmentUrl]
 ```
+
+In this synthetic dialog example, choosing files stages them once. Open the dialog with the reviewed `parent` parameter matching the current `windowForm.parent`. The preparation handler maps `extras.files` to the writer input. The settlement handler returns the verified reference for a separate Apply action.
+
+```yaml
+id: attachments
+dataSourceRef: draft
+uploadCollection:
+  multiple: true
+  transport: mcpBlob
+  uploadOnSelect: true
+  upload:
+    commandId: stage
+    dataSourceRef: stageFiles
+    prepare: Editor.prepareFiles
+    reviewedScope: [{parameter: parent, source: windowForm, field: parent}]
+    receiptWhen: {source: collection, field: '0.confirmed', equals: true}
+    settledFormPatchSource: receipt
+    settledFormPatch: Editor.acceptFiles
+    settledFormPatchFields: [destination]
+```
+
+The standard file picker retains keyboard and focus behavior. Keep Apply disabled until the reference is confirmed. A changed parent during encoding prevents dispatch. A late result cannot patch a replacement dialog. Omit `uploadOnSelect` for manual staging. Standalone upload controls cannot use dialog receipt settlement. This example covers the web runtime only.
 
 An ordered command can carry its preparation receipt to the writer through the existing `steps` bindings. Receipt settlement uses the final writer's acknowledgement and issues zero verification calls. Verified readback remains available on commands that require an authoritative reader before applying the result.
 

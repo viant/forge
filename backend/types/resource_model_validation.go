@@ -510,7 +510,9 @@ func validateContainerResourceModels(window *Window, container *Container, inDia
 		if err := validateCommandResultState(command); err != nil {
 			return fmt.Errorf("container %s: %w", container.ID, err)
 		}
-		receiptInDialog := inDialog && command == container.MutationCommand && command.SettledFormPatchSource == "receipt"
+		dialogCommand := command == container.MutationCommand ||
+			(container.UploadCollection != nil && command == container.UploadCollection.Upload)
+		receiptInDialog := inDialog && dialogCommand && command.SettledFormPatchSource == "receipt"
 		if command.ReviewedScope != nil {
 			if !receiptInDialog {
 				return fmt.Errorf("container %s: reviewedScope requires a dialog footer or a dialog receipt command", container.ID)

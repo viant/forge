@@ -53,6 +53,54 @@ func TestReceiptSettledFormPatchConfiguration(t *testing.T) {
 	}
 }
 
+func TestUploadDialogReceipt(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*types.MutationCommand)
+		want string
+	}{
+		{"reviewed upload", nil, ""},
+		{"missing receipt", func(c *types.MutationCommand) { c.ReceiptWhen = nil }, "explicit receipt check"},
+		{"invalid scope", func(c *types.MutationCommand) { c.ReviewedScope[0].Field = "" }, "safe parameter"},
+		{"unreviewed mode", func(c *types.MutationCommand) {
+			c.SettledFormPatchSource, c.SettledFormPatch = "", ""
+		}, "dialog receipt command"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := &types.MutationCommand{
+				CommandID: "upload", DataSourceRef: "stage",
+				ReviewedScope:          []types.ReviewedScopeMatch{{Parameter: "id", Source: "windowForm", Field: "id"}},
+				SettledFormPatchSource: "receipt", SettledFormPatch: "Editor.received",
+				ReceiptWhen: map[string]interface{}{"source": "collection", "field": "0.confirmed", "equals": true},
+			}
+			if tc.edit != nil {
+				tc.edit(command)
+			}
+			window := orderedFooter(nil)
+			window.Dialogs[0].Actions = nil
+			window.Dialogs[0].Content = &types.Container{Containers: []types.Container{{
+				ID:               "picker",
+				UploadCollection: &types.UploadCollectionSpec{Upload: command, UploadOnSelect: true},
+			}}}
+			err := types.ValidateResourceModels(window)
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("expected %q, got %v", tc.want, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			window.View.Content = window.Dialogs[0].Content
+			window.Dialogs = nil
+			if err := types.ValidateResourceModels(window); err == nil || !strings.Contains(err.Error(), "dialog receipt command") {
+				t.Fatalf("outside a dialog: %v", err)
+			}
+		})
+	}
+}
+
 func TestVerifiedReadbackConfiguration(t *testing.T) {
 	for _, test := range []struct {
 		name   string

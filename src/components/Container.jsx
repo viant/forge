@@ -283,7 +283,8 @@ const ContainerContent = ({context, container, isActive, suppressTitle = false, 
         ? <TreeEditor container={container} context={effectiveContext}/>
         : null;
     const uploadCollectionPanel = container.uploadCollection
-        ? <UploadCollection container={container} context={effectiveContext}/>
+        ? <UploadCollection container={container} context={effectiveContext}
+            dialogId={container.uploadCollection.upload?.settledFormPatchSource === 'receipt' ? dialogId : undefined}/>
         : null;
     const historyDiffPanel = container.historyDiff
         ? <HistoryDiff container={container} context={effectiveContext}/>

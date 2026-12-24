@@ -4,6 +4,7 @@ import {signal} from '@preact/signals-react';
 import MutationCommand from './primitives/MutationCommand.jsx';
 import {it, expect, vi} from 'vitest';
 import WindowContent from './WindowContent.jsx';
+import {ForgeThemeBoundary, ForgeThemeProvider} from './ThemeBoundary.jsx';
 import {SettingProvider} from '../core/context/Setting.jsx';
 import {getWindowContext} from '../core/context/registry.js';
 import {getDialogSignal, removeSignalsForKey} from '../core/store/signals.js';
@@ -163,7 +164,7 @@ it('retains a producer rejection across host rerenders, then scopes feedback to 
 const stagedReceipt = {confirmed: true, url: 'https://example.test/resource', proof: 'example-proof'};
 const originalAttachment = {name: 'source.txt', filename: 'source.txt', data: 'AQ=='};
 
-async function mountReceiptStage(scenario, recover) {
+async function mountReceiptStage(scenario, recover, upload) {
     const windowId = 'receipt-stage-' + scenario;
     const host = document.createElement('div');
     document.body.append(host);
@@ -178,7 +179,8 @@ async function mountReceiptStage(scenario, recover) {
         receiptWhen: {source: 'collection', field: '0.confirmed', equals: true},
         rejectedWhen: {source: 'collection', field: '0.rejected', equals: true},
         reviewedScope: [{parameter: 'parent', source: 'windowForm', field: 'parent'}],
-        parameters: [{name: 'attachment', in: 'form', location: 'draft.attachment'}],
+        ...(upload ? {prepare: 'example.prepareFiles'} :
+            {parameters: [{name: 'attachment', in: 'form', location: 'draft.attachment'}]}),
         ...(recover && {invocationParameter: 'RequestId', recovery: {dataSourceRef: 'session', parameter: 'RequestId'}}),
     };
     const apply = {
@@ -194,7 +196,7 @@ async function mountReceiptStage(scenario, recover) {
     const metadata = {
         windowKey: 'editor', namespace: 'example',
         authorizationSnapshot: {schemaVersion: 2, principal: {subject: 'operator', roles: [], features: []}},
-        actions: {code: '({settle: args => context.services.example.settle(args)})'},
+        actions: {code: '({settle: args => context.services.example.settle(args), prepareFiles: ({extras}) => ({attachments: extras.files})})'},
         dataSource: Object.fromEntries(['owner', 'draft', 'stage', 'apply', ...(recover ? ['session'] : [])].map(ref => [ref, {
             service: {endpoint: 'test', uri: '/' + ref, method: ref === 'session' ? 'GET' : 'POST'}, autoFetch: ref === 'session',
             replayPendingFetchOnRestore: false, selectors: {data: 'rows'},
@@ -204,7 +206,11 @@ async function mountReceiptStage(scenario, recover) {
             {id: 'stage-source', dataSourceRef: 'stage', fetchData: false},
         ]}},
         dialogs: [{id: 'form', title: 'Edit', dataSourceRef: 'draft', fetchOnOpen: false,
-            content: {dataSourceRef: 'draft', fetchData: false, containers: [
+            content: {dataSourceRef: 'draft', fetchData: false, containers: upload ? [
+                {id: 'attachments', dataSourceRef: 'draft', fetchData: false, uploadCollection: {
+                    upload: stage, multiple: true, transport: 'mcpBlob', uploadOnSelect: upload.auto,
+                }},
+            ] : [
                 {id: 'stage-button', mutationCommand: stage},
                 {id: 'attachment-field', items: [{id: 'attachment', type: 'file'}]},
             ]},
@@ -218,9 +224,14 @@ async function mountReceiptStage(scenario, recover) {
         return dataSourceRef === 'stage' ? stageReply : {rows: [{confirmed: true}]};
     };
     transport.supportsReviewedDispatch = true;
-    await turn(() => root.render(<SettingProvider connectorConfig={{window: {service: {uri: '/window'}}}}
-        services={{dataConnectorTransport: transport, example: {settle}}}><WindowContent window={{windowId, windowKey: 'editor'}}
-        selectedMetadata={metadata}/></SettingProvider>));
+    const editor = <SettingProvider connectorConfig={{window: {service: {uri: '/window'}}}}
+        services={{dataConnectorTransport: transport, example: {settle}}}><WindowContent window={{windowId, windowKey: 'editor',
+            ...(upload && {resourceTarget: {platform: 'web', formFactor: upload.size}})}}
+        selectedMetadata={metadata}/></SettingProvider>;
+    await turn(() => root.render(upload
+        ? <ForgeThemeProvider themeId={upload.theme} componentSystem="shared" mode={upload.mode}>
+            <ForgeThemeBoundary>{editor}</ForgeThemeBoundary>
+        </ForgeThemeProvider> : editor));
     const owner = getWindowContext(windowId).Context('owner');
     const draft = owner.Context('draft');
     const setSelection = id => {owner.signals.selection.value = {selected: {id}, selection: [{id}], rowIndex: 0};};
@@ -239,6 +250,95 @@ async function mountReceiptStage(scenario, recover) {
     };
     return {calls, close, completeStage, open, owner, draft, button, stage, apply, settle, setSelection};
 }
+
+// Synthetic one-byte file. No filesystem or network input.
+async function selectAttachment(read) {
+    const picker = () => document.querySelector('[role=dialog] .forge-upload-collection input[type=file]');
+    await until(picker);
+    const file = {name: 'sample.txt', type: 'text/plain', size: 1, arrayBuffer: read};
+    const input = picker();
+    Object.defineProperty(input, 'files', {configurable: true, value: [file]});
+    await turn(() => input.dispatchEvent(new Event('change', {bubbles: true})));
+}
+
+it.each([
+    {auto: true, size: 'desktop', theme: 'design-system-2', mode: 'light'},
+    {auto: true, size: 'phone', theme: 'test-contrast', mode: 'dark'},
+    {auto: false, size: 'desktop', theme: 'test-contrast', mode: 'light'},
+])('settles a reviewed upload once before explicit Apply ($size, $mode, auto=$auto)', async options => {
+    const check = vi.fn(async () => ({rows: [{...stagedReceipt, rejected: false}]}));
+    const v = await mountReceiptStage('upload-' + options.size + options.auto, check, options);
+    try {
+        await v.open(7, null);
+        const read = vi.fn(async () => new Uint8Array([1]).buffer);
+        await selectAttachment(read);
+        if (!options.auto) {
+            expect(v.calls).toEqual([]);
+            await until(() => v.button('Stage') && !v.button('Stage').disabled);
+            await turn(() => v.button('Stage').click());
+        }
+        await until(() => {
+            const state = getCommandState(v.draft, v.stage);
+            if (state.phase === 'failed') throw state.error || Error(state.message);
+            return v.calls.length > 0;
+        });
+        expect(v.calls).toHaveLength(1);
+        const [ref, input] = v.calls[0];
+        expect(ref).toBe('stage');
+        expect(input.attachments).toMatchObject([{filename: 'sample.txt', mimeType: 'text/plain', data: 'AQ=='}]);
+        expect(input.RequestId).toBeTruthy();
+        expect(v.button('Apply').disabled).toBe(true);
+        await turn(() => v.completeStage({rows: [{confirmed: false, rejected: false}]}));
+        await until(() => v.button('Check outcome') && !v.button('Check outcome').disabled);
+        expect(v.settle).not.toHaveBeenCalled();
+        await turn(() => v.button('Check outcome').click());
+        await until(() => !v.button('Apply').disabled);
+        expect(v.calls.slice(1)).toEqual([['session', {RequestId: input.RequestId}]]);
+        expect(v.settle).toHaveBeenCalledOnce();
+        expect(read).toHaveBeenCalledOnce();
+        await turn(() => v.button('Apply').click());
+        await until(() => v.calls.length === 3);
+        expect(v.calls[2]).toEqual(['apply', {url: stagedReceipt.url, proof: stagedReceipt.proof}]);
+    } finally {await v.close();}
+});
+
+it.each([false, true])('applies an upload receipt only to its original dialog (reopened: %s)', async reopened => {
+    const v = await mountReceiptStage('upload-settlement-' + reopened, null,
+        {auto: true, size: 'phone', theme: 'test-contrast', mode: 'light'});
+    try {
+        await v.open(7, null);
+        await selectAttachment(async () => new Uint8Array([1]).buffer);
+        await until(() => v.calls.length === 1);
+        if (reopened) {
+            await turn(() => v.button('Dismiss').click());
+            await until(() => !v.button('Apply'));
+            await v.open(8, null);
+            await until(() => v.button('Apply'));
+        }
+        await turn(() => v.completeStage({rows: [{...stagedReceipt, rejected: false}]}));
+        await until(() => !getCommandState(v.draft, v.stage).pending);
+        expect(v.settle).toHaveBeenCalledTimes(reopened ? 0 : 1);
+        expect(v.button('Apply').disabled).toBe(reopened);
+        expect(v.calls.map(([ref]) => ref)).toEqual(['stage']);
+    } finally {await v.close();}
+});
+
+it('does not upload if the reviewed parent changes while file bytes are being read', async () => {
+    const v = await mountReceiptStage('upload-changed', null, {auto: true, size: 'desktop', theme: 'design-system-2', mode: 'dark'});
+    try {
+        await v.open(7, null);
+        let finish;
+        await selectAttachment(() => new Promise(resolve => {finish = resolve;}));
+        await until(() => finish);
+        await turn(() => {v.owner.signals.windowForm.value = {parent: 8};});
+        await turn(() => finish(new Uint8Array([1]).buffer));
+        await until(() => getCommandState(v.draft, v.stage).phase === 'failed');
+        expect(getCommandState(v.draft, v.stage).error.code).toBe('reviewed_scope_changed');
+        expect(v.calls).toEqual([]);
+        expect(v.settle).not.toHaveBeenCalled();
+        expect(v.button('Apply').disabled).toBe(true);
+    } finally {await v.close();}
+});
 
 it('checks an unconfirmed submission by its exact captured parameter and settles only once after confirmation', async () => {
     const check = vi.fn().mockResolvedValueOnce({rows: [{confirmed: false, rejected: false}]})

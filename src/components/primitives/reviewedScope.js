@@ -39,10 +39,13 @@ function plansFor(dialogs) {
     const byId = new Map();
     for (const dialog of dialogs) {
         const commands = (Array.isArray(dialog?.actions) ? dialog.actions : []).map(action => planFor(action?.mutationCommand?.reviewedScope)).filter(Boolean);
-        const visit = container => {
-            const command = container?.mutationCommand;
+        const addReceipt = command => {
             const plan = command?.settledFormPatchSource === 'receipt' && planFor(command.reviewedScope);
             if (plan) commands.push(plan);
+        };
+        const visit = container => {
+            addReceipt(container?.mutationCommand);
+            addReceipt(container?.uploadCollection?.upload);
             if (Array.isArray(container?.containers)) container.containers.forEach(visit);
         };
         visit(dialog?.content);

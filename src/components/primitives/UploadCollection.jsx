@@ -25,7 +25,7 @@ function UploadOnSelection({selection, scope, pendingSelection, invoke, disabled
   return explanation ? <span role="status">{explanation}</span> : null;
 }
 
-export default function UploadCollection({container, context}) {
+export default function UploadCollection({container, context, dialogId}) {
   const spec = container.uploadCollection || {};
   usePredicateSignals(context);
   const unavailable = () => !!((container.disabledWhen && evaluatePlainVisibleWhen(container.disabledWhen, context)) || (container.readOnlyWhen && evaluatePlainVisibleWhen(container.readOnlyWhen, context)));
@@ -40,7 +40,7 @@ export default function UploadCollection({container, context}) {
   const command = spec.upload;
   const authority = context?.signals?.authorization?.value ?? context?.authorization;
   const epoch = context?.identity?.protectedWindow ? protectedWindowEpoch(context.identity.windowId) : undefined;
-  const scope = React.useMemo(() => ({}), [owner, command,
+  const scope = React.useMemo(() => ({}), [owner, command, dialogId,
     authority, epoch, spec.uploadOnSelect, spec.transport, spec.blobField, spec.metadataField]);
   const busy = mutationState.pending || mutationState.guarded || ['validating', 'confirming', 'preparing', 'pending'].includes(mutationState.phase);
   const blocked = unavailable();
@@ -112,7 +112,7 @@ export default function UploadCollection({container, context}) {
       {!validation.valid || encodingError ? <Callout intent="danger" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{[...validation.errors, encodingError].filter(Boolean).join(' ')}</Callout> : null}
       <MutationCommand
         command={{...spec.upload, label: uploadLabel, intent: 'primary'}}
-        context={context} extras={uploadExtras}
+        context={context} extras={uploadExtras} dialogId={dialogId}
         disabled={blocked || !!replacement || !files.length || !validation.valid || encoding || !!encodingError || blobs.length !== files.length}
         triggerOwnsExplanation={spec.uploadOnSelect === true}
         renderTrigger={({invoke, disabled, pending, blockedExplanation}) => spec.uploadOnSelect === true
