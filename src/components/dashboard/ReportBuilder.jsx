@@ -10503,7 +10503,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     // Expand the same retained section read only for an explicit workbook
     // request. The existing scheduler reuses completed datasets for this run.
     const [workbookIntent, setWorkbookIntent] = useState(null);
-    const preparingWorkbook = !!workbookIntent && !reportFiltersNeedApply && canRunReport
+    const workbookInScope = !!workbookIntent && !reportFiltersNeedApply && canRunReport
         && workbookIntent.scope === runtimePreviewRetentionScopeKey
         && workbookIntent.hydration === hydrationKey
         && workbookIntent.section === runtimePreviewSectionSelection?.sectionId
@@ -10511,8 +10511,8 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     const runtimePreviewPublishedDatasets = useMemo(() => {
         if (frozenRestore) return runtimePreviewAllPublishedDatasets;
         return reportRuntimeSectionReads(runtimePreviewAllPublishedDatasets, runtimePreviewSectionSelection,
-            runtimePreviewPrimaryDataset?.id, preparingWorkbook);
-    }, [preparingWorkbook, frozenRestore, runtimePreviewAllPublishedDatasets, runtimePreviewSectionSelection, runtimePreviewPrimaryDataset?.id]);
+            runtimePreviewPrimaryDataset?.id, workbookInScope);
+    }, [workbookInScope, frozenRestore, runtimePreviewAllPublishedDatasets, runtimePreviewSectionSelection, runtimePreviewPrimaryDataset?.id]);
 
     const runtimePreviewPublishedDatasetsRequestKey = useMemo(() => JSON.stringify({
         datasets: runtimePreviewPublishedDatasets,
@@ -16423,21 +16423,28 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         hydrationKey, runtimePreviewSectionSelection, reportExportHandler]);
     useEffect(() => {
         if (!workbookIntent) return;
-        if (!preparingWorkbook || runtimePreviewDatasetPayloadState.error || runtimePreviewRowsState.error
+        if (!workbookInScope || runtimePreviewDatasetPayloadState.error || runtimePreviewRowsState.error
             || !authoredDocumentCompileValidation.valid) {
             setWorkbookIntent(null);
             return;
         }
         if (runtimePreviewDatasetPayloadState.requestKey !== runtimePreviewPublishedDatasetsRequestKey
             || runtimePreviewDatasetPayloadState.loading || runtimePreviewRowsState.loading) return;
-        setWorkbookIntent(null);
-        if (currentPrimaryRuntimeResultFresh && currentPublishedDatasetResultsFresh && draftXlsxExportRequest) {
-            triggerDraftXlsxExport();
+        // Reverting to the active section here changes the export request
+        // and invalidates the pending receipt. Retain the full workbook
+        // for this scope, but submit it only once.
+        if (workbookIntent.submitted) return;
+        if (!currentPrimaryRuntimeResultFresh || !currentPublishedDatasetResultsFresh || !draftXlsxExportRequest) {
+            setWorkbookIntent(null);
+            return;
         }
-    }, [workbookIntent, preparingWorkbook, runtimePreviewDatasetPayloadState, runtimePreviewRowsState,
+        setWorkbookIntent({...workbookIntent, submitted: true});
+        triggerDraftXlsxExport();
+    }, [workbookIntent, workbookInScope, runtimePreviewDatasetPayloadState, runtimePreviewRowsState,
         runtimePreviewPublishedDatasetsRequestKey, authoredDocumentCompileValidation.valid,
         currentPrimaryRuntimeResultFresh, currentPublishedDatasetResultsFresh, draftXlsxExportRequest, triggerDraftXlsxExport]);
-    const draftXlsxPending = preparingWorkbook || !!draftXlsxExportSubmitting || (!!draftXlsxExportJobSummary?.canRefresh && !draftXlsxExportJobSummary?.hasArtifact && !draftXlsxExportJobSummary?.hasFailure);
+    const draftXlsxPending = (workbookInScope && !workbookIntent.submitted) || !!draftXlsxExportSubmitting
+        || (!!draftXlsxExportJobSummary?.canRefresh && !draftXlsxExportJobSummary?.hasArtifact && !draftXlsxExportJobSummary?.hasFailure);
     const draftPdfReady = !!draftExportJobSummary?.hasArtifact;
     const draftXlsxReady = !!draftXlsxExportJobSummary?.hasArtifact;
     const draftPdfFailed = !!draftExportJobSummary?.hasFailure;

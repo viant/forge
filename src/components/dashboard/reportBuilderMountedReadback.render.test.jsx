@@ -217,7 +217,7 @@ it('renders persistent single-choice filters with the shared field recipe', asyn
     expect(onChange).toHaveBeenCalledExactlyOnceWith(2);
 });
 
-it('keeps the same report totals mounted during a section read and clears them when scope changes', async () => {
+function sectionReport(readDetail) {
     const {container, context} = createSectionFilterBuilderFixture();
     const initial = context.signals.windowForm.peek().sectionFilters;
     const reportDocumentBlocks = [
@@ -231,11 +231,9 @@ it('keeps the same report totals mounted during a section read and clears them w
     context.identity = {windowId: 'shared-report', dataSourceRef: 'readings'};
     context.dataSource = {selectors: {data: 'rows'}};
     context.handlers.dataSource.fetchRecords = vi.fn(async () => ({rows: [{amount: 43}]}));
-    let failSection;
-    const reading = new Promise((_, reject) => { failSection = reject; });
     const detail = {
         dataSource: context.dataSource,
-        handlers: {dataSource: {fetchRecords: vi.fn().mockReturnValueOnce(reading).mockResolvedValue({rows: [{amount: 24}]})}},
+        handlers: {dataSource: {fetchRecords: readDetail}},
     };
     context.Context = ref => ref === 'detailReadings' ? detail : context;
     container.parameters = {executeOnOpen: true};
@@ -247,6 +245,53 @@ it('keeps the same report totals mounted during a section read and clears them w
         dataSources: [{id: 'detailReadings', dataSourceRef: 'detailReadings', request: {filters: {}},
             resultContract: {rowPath: 'rows'}, columnOptions: [{key: 'amount', kind: 'measure'}]}],
     });
+    return {container, context};
+}
+
+it.each(['succeeded', 'failed', 'queued', 'changed scope'])('handles a delayed section workbook response (%s)', async scenario => {
+    const changed = scenario === 'changed scope';
+    const status = changed ? 'succeeded' : scenario;
+    const readDetail = vi.fn().mockResolvedValue({rows: [{amount: 24}]});
+    const {container, context} = sectionReport(readDetail);
+    const receipt = Promise.withResolvers();
+    const submitRequest = vi.fn(() => receipt.promise);
+    const completed = {jobId: 'job', status: 'succeeded', artifactId: 'result.xlsx', format: 'xlsx'};
+    const getStatus = vi.fn().mockResolvedValue(completed);
+    context.handlers.reportExport = {submitRequest, getStatus, getArtifact: vi.fn()};
+    await act(async () => root.render(<ReportBuilder container={container} context={context}/>));
+    expect(readDetail).not.toHaveBeenCalled();
+    await act(async () => host.querySelector('.forge-list-page__actions button.forge-dropdown-trigger').click());
+    await act(async () => document.querySelector('[role="menuitem"][aria-label="Export"] .bp6-menu-item').click());
+    const xlsx = [...document.querySelectorAll('ul[aria-label="Export formats"] .bp6-menu-item')]
+        .find(item => item.textContent.trim() === 'XLSX');
+    await act(async () => xlsx.click());
+    expect(submitRequest).toHaveBeenCalledTimes(1);
+    const {request} = submitRequest.mock.calls[0][0];
+    expect(request.reportFill.datasets.map(d => d.id)).toEqual(['primary', 'detailReadings']);
+    if (changed) {
+        const mode = [...host.querySelectorAll('label')].find(label => label.textContent.includes('First mode'));
+        await act(async () => mode.querySelector('input').click());
+    }
+    await act(async () => receipt.resolve({jobId: 'job', status, format: 'xlsx', artifactRef: request.source.artifactRef,
+        ...(status === 'succeeded' && {artifactId: 'result.xlsx'}),
+        ...(status === 'failed' && {error: 'Export service failed'})}));
+    const ready = () => [...host.querySelectorAll('button')].some(b => b.textContent.trim() === 'Download XLSX' && !b.disabled);
+    if (status === 'queued') {
+        await act(async () => {
+            await vi.waitFor(() => expect(getStatus).toHaveBeenCalledTimes(1), {timeout: 4000});
+        });
+    }
+    if (status === 'failed') expect(host.textContent).toContain('Export service failed');
+    expect(ready()).toBe(!changed && status !== 'failed');
+    expect(getStatus).toHaveBeenCalledTimes(status === 'queued' ? 1 : 0);
+    expect(submitRequest).toHaveBeenCalledTimes(1);
+    expect(readDetail).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the same report totals mounted during a section read and clears them when scope changes', async () => {
+    let failSection;
+    const reading = new Promise((_, reject) => { failSection = reject; });
+    const {container, context} = sectionReport(vi.fn().mockReturnValueOnce(reading).mockResolvedValue({rows: [{amount: 24}]}));
     const totals = () => host.querySelector('[aria-label="Report totals"]');
     const tab = label => [...host.querySelectorAll('[role="tab"]')].find(item => item.textContent === label);
     await act(async () => root.render(<ReportBuilder container={container} context={context}/>));
