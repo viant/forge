@@ -27,6 +27,7 @@ import './theme.css';
 
 import React from 'react';
 import {batch} from '@preact/signals-react';
+import {useSignals} from '@preact/signals-react/runtime';
 import {fileToMCPBlob} from './fileBlob.js';
 import {beginFileSelection, currentFileRead, finishFileRead} from '../../runtime/formFileSelection.js';
 import {createPortal, flushSync} from 'react-dom';
@@ -266,6 +267,7 @@ export function DateRangePresetInput({
     onDraftChange,
     presetPending = false,
 }) {
+    useSignals();
     const theme = useForgeTheme();
     const themedCalendar = usesSharedDesignSystem(theme);
     const controlled = range != null && typeof onRangeChange === 'function';

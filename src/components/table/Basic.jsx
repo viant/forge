@@ -912,7 +912,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         </div>
     );
     if (!listPage) return tableSurface;
-    const pageItems = primaryToolbarItems.filter(item => item.type !== 'refresh' && item.id !== 'refresh').map(item => {
+    const pageItems = primaryToolbarItems.filter(item => item.placement === 'actions' || (item.type !== 'refresh' && item.id !== 'refresh')).map(item => {
         if (item.intent === 'primary' && item.label && item.hideLabel !== true) return {...item, hideLabel: false, icon: ['add', 'plus', 'lucide:plus'].includes(item.icon) ? undefined : item.icon};
         if (item.appearance === 'starred-toggle' || item.type === 'quickSearch') return {...item, align: 'right'};
         if (['settings','filterList'].includes(item.id)) return {...item, align: 'right', appearance: 'minimal', tooltip: item.id === 'filterList' ? 'Filter view' : item.tooltip, icon: item.id === 'settings' ? 'lucide:sliders-horizontal' : 'lucide:funnel'};

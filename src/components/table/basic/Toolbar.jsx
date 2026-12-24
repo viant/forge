@@ -572,7 +572,8 @@ const Toolbar = ({
                             <Menu className="forge-toolbar-select-menu" aria-label={`${item.label || item.id || 'Actions'} menu`}>
                                 <ToolbarMenuItems context={context} items={item.menuItems} source={item.menuItemsFrom} owner={item.id}
                                     close={close} hasSelection={hasSelection} enforceGuards={isActionsMenu}
-                                    disabled={menuDisabled || gatesOnSelection} textOnly={isActionsMenu}
+                                    disabled={menuDisabled || gatesOnSelection}
+                                    textOnly={isActionsMenu || item.properties?.textOnly === true}
                                     requireSelection={item.enableWhenSelection === true} returnFocus={returnFocus}
                                     alphabetical={isActionsMenu} exportState={exportState}/>
                             </Menu>
