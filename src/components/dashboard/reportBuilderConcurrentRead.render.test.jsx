@@ -1,5 +1,6 @@
 import {dispatchReportBuilderDatasourceRequest,reportBuilderDatasetOwnsRequest} from './reportBuilderDatasourceDispatch.js';
 import {reportDatasetReadContextIdentity} from './reportBuilderConcurrentRead.js';
+import {reportRuntimeSectionReads} from './reportRuntimeSectionDatasets.js';
 import React,{act,useMemo} from 'react';
 import {createRoot} from 'react-dom/client';
 import {it,expect,vi} from 'vitest';
@@ -134,4 +135,85 @@ it('returning from the authored report to a normal table owner fetches even when
   await act(async()=>{root.render(<ThreeOwners owner={h.owner} audience={false}/>);await tick();});await settle(h);expect(h.calls).toHaveLength(5);expect(h.owner.signals.input.peek().fetch).toBe(true);
   await act(async()=>{root.render(<ThreeOwners owner={h.owner}/>);await tick();});expect(h.calls).toHaveLength(5);expect(h.owner.signals.input.peek().fetch).toBe(false);
  }finally{await act(async()=>root.unmount());element.remove();}
+});
+
+it('reuses only current primary rows when display inputs change and cancels stale enrichment', async () => {
+    const node = document.createElement('div');
+    const root = createRoot(node);
+    const fetchRecords = vi.fn(async () => [{value: 8}]);
+    const pending = [];
+    function Display({unit, scope}) {
+        const result = useReportRuntimePreviewRows({
+            enabled: true, canRun: true, hasModel: true,
+            fingerprint: 'same-query', requestKey: scope, request: {total: true},
+            fetchRecords, resolveFetchResult: rows => ({rows}),
+            hydrationKey: unit,
+            hydrateRows: ({rows, signal}) => new Promise((resolve, reject) =>
+                pending.push({unit, rows, signal, reject, finish: () => resolve(rows.map(row => ({...row, unit})))})),
+        });
+        return <output>{result.loading ? 'pending' : result.rows[0]?.unit || 'unavailable'}</output>;
+    }
+    const show = (unit, scope = 'one') => act(async () => {
+        root.render(<Display unit={unit} scope={scope}/>);
+        await tick();
+    });
+    try {
+        await show('a');
+        await act(async () => pending[0].finish());
+        expect(node.textContent).toBe('a');
+        await show('b');
+        expect(node.textContent).toBe('pending');
+        await show('c');
+        expect(pending[1].signal.aborted).toBe(true);
+        await act(async () => pending[2].finish());
+        await act(async () => pending[1].finish());
+        expect(node.textContent).toBe('c');
+        await show('c');
+        expect(pending).toHaveLength(3);
+        expect(fetchRecords).toHaveBeenCalledTimes(1);
+        expect(pending[2].rows).toEqual([{value: 8}]);
+        await show('c', 'two');
+        expect(fetchRecords).toHaveBeenCalledTimes(2);
+        await act(async () => pending[3].reject(new Error('lookup unavailable')));
+        expect(node.textContent).toBe('unavailable');
+    } finally {
+        await act(async () => root.unmount());
+    }
+});
+
+it('retains the open section and reads missing workbook datasets once per scope', async () => {
+    const node = document.createElement('div');
+    const root = createRoot(node);
+    const h = host();
+    const selection = {datasetIds: ['primary', 'shown']};
+    function Sections({workbook, scope}) {
+        const catalog = ['primary', 'shown', 'next', 'detail'].map(id => ({
+            id, dataSourceRef: 'example', request: {filter: scope, dimensions: [id]}, resultContract: {rowPath: 'data'},
+        }));
+        const datasets = reportRuntimeSectionReads(catalog, selection, 'primary', workbook);
+        const state = useReportRuntimePreviewDatasetPayloads({
+            enabled: true, builderContext: h.owner, datasets, requestKey: JSON.stringify([scope, workbook]),
+            retentionScopeKey: scope, retainResolvedRequests: true,
+        });
+        return <output>{JSON.stringify(state.freshDatasetIds)}</output>;
+    }
+    const show = async (workbook, scope = 'one') => {
+        await act(async () => root.render(<Sections workbook={workbook} scope={scope}/>));
+        await settle(h);
+    };
+    try {
+        await show(false);
+        expect(h.calls).toHaveLength(1);
+        await show(true);
+        expect(h.calls.map(c => c.parameters.dimensions[0]).sort()).toEqual(['detail', 'next', 'shown']);
+        expect(JSON.parse(node.textContent).sort()).toEqual(['detail', 'next', 'shown']);
+        await show(false);
+        await show(true);
+        expect(h.calls).toHaveLength(3);
+        await show(false, 'two');
+        expect(h.calls).toHaveLength(4);
+        expect(JSON.parse(node.textContent)).toEqual(['shown']);
+    } finally {
+        await act(async () => root.unmount());
+    }
 });

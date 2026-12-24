@@ -214,6 +214,7 @@ export function useReportRuntimePreviewRows({
   seedRows = null,
   seedHasMore = false,
   hydrateRows = null,
+  hydrationKey = "",
   resolveFetchResult = null,
 } = {}) {
   const [state, setState] = React.useState(buildIdleReportRuntimePreviewRowsState);
@@ -289,7 +290,7 @@ export function useReportRuntimePreviewRows({
       requestKey: requestedRequestKey,
       fingerprint,
       resolveFetchResult,
-      hydrateRows,
+      hydrateRows: hydrationKey ? null : hydrateRows,
       getCurrentState: () => stateRef.current,
       shouldContinue: () => !controller.signal.aborted && resolveReportRuntimePreviewRowsSettlementPlan({
         mounted: mountedRef.current,
@@ -331,9 +332,47 @@ export function useReportRuntimePreviewRows({
     requestKey,
     requestKind,
     hydrateRows,
+    hydrationKey,
     resolveFetchResult,
     unavailableError,
   ]);
 
-  return state;
+  // A display-only change never starts a second fact read. Keep only the
+  // result for this exact source state and the selected presentation inputs.
+  // Pending, aborted and failed lookups cannot expose the previous values.
+  const [display, setDisplay] = React.useState(null);
+  const current = enabled && canRun && hasModel && !!request && !!hydrationKey
+    && !!requestKey && state.freshResultRequestKey === requestKey
+    && !state.loading && !state.error && state.rows.length > 0;
+  const hydration = React.useRef(null);
+  hydration.current = {hydrateRows, request, requestKind};
+  React.useEffect(() => {
+    if (!current) {
+      setDisplay(null);
+      return;
+    }
+    const controller = new AbortController();
+    const {signal} = controller;
+    const {hydrateRows: apply, request: input, requestKind: kind} = hydration.current;
+    async function refresh() {
+      try {
+        const rows = await apply({signal, rows: state.rows, request: input, requestKey, requestKind: kind});
+        if (!signal.aborted) setDisplay({state, hydrationKey, rows});
+      } catch (error) {
+        if (signal.aborted) return;
+        console.warn("reportRuntime preview row hydration failed", error?.name || "Error");
+        setDisplay({state, hydrationKey, rows: state.rows});
+      }
+    }
+    refresh();
+    return () => controller.abort();
+  }, [current, state, requestKey, hydrationKey]);
+
+  return React.useMemo(() => {
+    if (!current) return state;
+    if (display?.state === state && display.hydrationKey === hydrationKey) {
+      return {...state, rows: display.rows};
+    }
+    return {...state, loading: true, freshResultRequestKey: ""};
+  }, [current, state, display, hydrationKey]);
 }

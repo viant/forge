@@ -117,3 +117,11 @@ export function reportResourceSectionPlan(definition, sectionValue) {
     pagedDatasets,
   };
 }
+
+// The caller supplies the resolved, authorized catalog for this run. The
+// primary dataset has its own request lifecycle, including row enrichment.
+export function reportRuntimeSectionReads(datasets, selection, primaryId, workbook = false) {
+  if (!selection) return datasets;
+  const ids = workbook ? null : new Set(selection.datasetIds);
+  return datasets.filter(dataset => dataset.id !== primaryId && (!ids || ids.has(dataset.id)));
+}

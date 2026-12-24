@@ -44,7 +44,7 @@ import { useSignals } from "@preact/signals-react/runtime";
 
 import Chart from "../Chart.jsx";
 import { useDataSourceState } from "../../hooks/useDataSourceState.js";
-import { reportRuntimeSectionPlan, reportRuntimeSectionNavigation } from "./reportRuntimeSectionDatasets.js";
+import { reportRuntimeSectionPlan, reportRuntimeSectionNavigation, reportRuntimeSectionReads } from "./reportRuntimeSectionDatasets.js";
 import {
     resolveReportBuilderDefinitionDataSourceRef,
     resolveReportBuilderDefinitionInitialization,
@@ -10406,15 +10406,21 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         () => buildReportRuntimePreviewResultContractFingerprint(runtimePreviewPrimaryDataset?.resultContract || null),
         [runtimePreviewPrimaryDataset?.resultContract],
     );
+    const runtimePreviewPublishedContextKey = JSON.stringify(reportDatasetReadContextIdentity(builderContext));
+    const rowParams = displayConfig?.hydrateRowsParams;
+    const hydrationKey = displayConfig?.hooks?.hydrateRows && Array.isArray(rowParams) && rowParams.length
+        ? JSON.stringify([displayConfig.hooks.hydrateRows, rowParams.map(id => [id, getScopeParamValue(state, id)])])
+        : "";
+    const sourceScope = hydrationKey ? runtimePreviewPublishedContextKey : "";
     const runtimePreviewRequestKey = useMemo(
         () => buildReportRuntimePreviewRequestKey(
             runtimePreviewFingerprint,
             manualRunSequence,
             runtimePreviewRecoveryToken,
             runtimePreviewExtractConfigFingerprint,
-            runtimePreviewResultContractFingerprint,
+            sourceScope ? JSON.stringify([runtimePreviewResultContractFingerprint, sourceScope]) : runtimePreviewResultContractFingerprint,
         ),
-        [manualRunSequence, runtimePreviewExtractConfigFingerprint, runtimePreviewFingerprint, runtimePreviewRecoveryToken, runtimePreviewResultContractFingerprint],
+        [manualRunSequence, runtimePreviewExtractConfigFingerprint, runtimePreviewFingerprint, runtimePreviewRecoveryToken, runtimePreviewResultContractFingerprint, sourceScope],
     );
     const runtimePreviewPrimaryFetcher = useMemo(
         () => resolveReportBuilderDatasetPreviewFetcher(builderContext, runtimePreviewPrimaryDataset, {
@@ -10450,6 +10456,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         requestKind: "runtimePreview",
         unavailableErrorMessage: "Runtime preview fetch is unavailable for this data source.",
         hydrateRows: hydrateRuntimePreviewRows,
+        hydrationKey,
     });
     const runtimePreviewRowsState = frozenRestore ? {...fetchedRuntimePreviewRowsState, rows:frozenRestore.payloads.primary?.rows || [], hasMore:false, error:null, loading:false, requestKey:runtimePreviewRequestKey, freshResultRequestKey:runtimePreviewRequestKey} : fetchedRuntimePreviewRowsState;
     const runtimePreviewAllPublishedDatasets = useMemo(() => {
@@ -10490,15 +10497,23 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             })
             .filter((dataset) => dataset.id && dataset.dataSourceRef && dataset.request);
     }, [frozenRestore, runtimePreviewPrimaryDataset, runtimePreviewRequest, authoredDatasetOptionIndex, authoredRuntimePreviewModel?.reportSpec?.datasets, authoredRuntimePreviewModel?.staticDatasetPayloads, builderContext, displayConfig, state]);
-    const runtimePreviewPublishedDatasets = useMemo(() => {
-        if (frozenRestore || !runtimePreviewSectionSelection) return runtimePreviewAllPublishedDatasets;
-        const ids = new Set(runtimePreviewSectionSelection.datasetIds);
-        return runtimePreviewAllPublishedDatasets.filter(dataset => ids.has(dataset.id) && dataset.id !== runtimePreviewPrimaryDataset?.id);
-    }, [frozenRestore, runtimePreviewAllPublishedDatasets, runtimePreviewSectionSelection, runtimePreviewPrimaryDataset?.id]);
-    const runtimePreviewPublishedContextKey = JSON.stringify(reportDatasetReadContextIdentity(builderContext));
     const runtimePreviewRetentionScopeKey = useMemo(() => JSON.stringify({datasets:runtimePreviewAllPublishedDatasets,
         manualRunSequence,recovery:runtimePreviewRecoveryToken,extract:runtimePreviewExtractConfigFingerprint,context:runtimePreviewPublishedContextKey}),
         [runtimePreviewAllPublishedDatasets,manualRunSequence,runtimePreviewRecoveryToken,runtimePreviewExtractConfigFingerprint,runtimePreviewPublishedContextKey]);
+    // Expand the same retained section read only for an explicit workbook
+    // request. The existing scheduler reuses completed datasets for this run.
+    const [workbookIntent, setWorkbookIntent] = useState(null);
+    const preparingWorkbook = !!workbookIntent && !reportFiltersNeedApply && canRunReport
+        && workbookIntent.scope === runtimePreviewRetentionScopeKey
+        && workbookIntent.hydration === hydrationKey
+        && workbookIntent.section === runtimePreviewSectionSelection?.sectionId
+        && workbookIntent.handler === reportExportHandler;
+    const runtimePreviewPublishedDatasets = useMemo(() => {
+        if (frozenRestore) return runtimePreviewAllPublishedDatasets;
+        return reportRuntimeSectionReads(runtimePreviewAllPublishedDatasets, runtimePreviewSectionSelection,
+            runtimePreviewPrimaryDataset?.id, preparingWorkbook);
+    }, [preparingWorkbook, frozenRestore, runtimePreviewAllPublishedDatasets, runtimePreviewSectionSelection, runtimePreviewPrimaryDataset?.id]);
+
     const runtimePreviewPublishedDatasetsRequestKey = useMemo(() => JSON.stringify({
         datasets: runtimePreviewPublishedDatasets,
         manualRunSequence,
@@ -11270,7 +11285,12 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         ? authoredCsvTables.some(table => !table.unavailable)
         : Array.isArray(selectedColumns) && selectedColumns.length > 0
             && Array.isArray(exportCollection) && exportCollection.length > 0);
-    const canOpenDraftExportMenu = !reportFiltersNeedApply && (!!draftExportRequest || !!draftXlsxExportRequest || canDownloadCsv);
+    const canPrepareWorkbook = displayPreview?.sectionOnly && !!runtimePreviewSectionSelection
+        && runtimePreviewPrimaryRequired && currentPrimaryRuntimeResultFresh
+        && currentPublishedDatasetResultsFresh && !runtimePreviewDatasetPayloadState.error
+        && !frozenRestore && typeof reportExportHandler?.submitRequest === "function"
+        && typeof reportExportHandler?.exportCurrent !== "function";
+    const canOpenDraftExportMenu = !reportFiltersNeedApply && (!!draftExportRequest || !!draftXlsxExportRequest || canPrepareWorkbook || canDownloadCsv);
 
     const { activeResultLoading, activeResultError, reportBuilderStateMarker } = useMemo(() => resolveReportBuilderActiveResultState({
         loading,
@@ -16393,7 +16413,31 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         ],
     );
     const draftPdfPending = !!draftExportSubmitting || (!!draftExportJobSummary?.canRefresh && !draftExportJobSummary?.hasArtifact && !draftExportJobSummary?.hasFailure);
-    const draftXlsxPending = !!draftXlsxExportSubmitting || (!!draftXlsxExportJobSummary?.canRefresh && !draftXlsxExportJobSummary?.hasArtifact && !draftXlsxExportJobSummary?.hasFailure);
+    const requestWorkbook = React.useCallback(() => {
+        if (draftXlsxExportRequest) return triggerDraftXlsxExport();
+        if (canPrepareWorkbook) setWorkbookIntent({
+            scope: runtimePreviewRetentionScopeKey, hydration: hydrationKey,
+            section: runtimePreviewSectionSelection.sectionId, handler: reportExportHandler,
+        });
+    }, [draftXlsxExportRequest, triggerDraftXlsxExport, canPrepareWorkbook, runtimePreviewRetentionScopeKey,
+        hydrationKey, runtimePreviewSectionSelection, reportExportHandler]);
+    useEffect(() => {
+        if (!workbookIntent) return;
+        if (!preparingWorkbook || runtimePreviewDatasetPayloadState.error || runtimePreviewRowsState.error
+            || !authoredDocumentCompileValidation.valid) {
+            setWorkbookIntent(null);
+            return;
+        }
+        if (runtimePreviewDatasetPayloadState.requestKey !== runtimePreviewPublishedDatasetsRequestKey
+            || runtimePreviewDatasetPayloadState.loading || runtimePreviewRowsState.loading) return;
+        setWorkbookIntent(null);
+        if (currentPrimaryRuntimeResultFresh && currentPublishedDatasetResultsFresh && draftXlsxExportRequest) {
+            triggerDraftXlsxExport();
+        }
+    }, [workbookIntent, preparingWorkbook, runtimePreviewDatasetPayloadState, runtimePreviewRowsState,
+        runtimePreviewPublishedDatasetsRequestKey, authoredDocumentCompileValidation.valid,
+        currentPrimaryRuntimeResultFresh, currentPublishedDatasetResultsFresh, draftXlsxExportRequest, triggerDraftXlsxExport]);
+    const draftXlsxPending = preparingWorkbook || !!draftXlsxExportSubmitting || (!!draftXlsxExportJobSummary?.canRefresh && !draftXlsxExportJobSummary?.hasArtifact && !draftXlsxExportJobSummary?.hasFailure);
     const draftPdfReady = !!draftExportJobSummary?.hasArtifact;
     const draftXlsxReady = !!draftXlsxExportJobSummary?.hasArtifact;
     const draftPdfFailed = !!draftExportJobSummary?.hasFailure;
@@ -16436,8 +16480,8 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         const xlsx = format({
             label: draftXlsxPending ? `Exporting ${draftXlsxFormatLabel}…` : draftXlsxReady ? `Export ${draftXlsxFormatLabel} again` : draftXlsxFormatLabel,
             iconName: draftXlsxPending ? 'time' : 'th',
-            disabled: reportFiltersNeedApply || !draftXlsxExportRequest || draftXlsxPending,
-            run: triggerDraftXlsxExport,
+            disabled: reportFiltersNeedApply || (!draftXlsxExportRequest && !canPrepareWorkbook) || draftXlsxPending,
+            run: requestWorkbook,
             tables: currentWindowExportTables.length > 1 ? currentWindowExportTables.map(table => <MenuItem
                 key={table.id} text={table.title} onClick={closeAndRun(() => triggerDraftXlsxExport({tableBlockId: table.id}))}/>) : [],
         });
@@ -16486,6 +16530,8 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         canDownloadCsv,
         triggerDraftExport,
         triggerDraftXlsxExport,
+        requestWorkbook,
+        canPrepareWorkbook,
         currentWindowExportTables,
         listPageReport,
         reportFiltersNeedApply,
