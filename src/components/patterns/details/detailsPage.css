@@ -889,9 +889,6 @@
        on the row scroll area so its toolbar and summary stay inside the card. */
     max-height: none !important;
 }
-.forge-details-page .forge-details-list-table.forge-list-page--embedded .forge-list-page-review {
-    background: transparent;
-}
 /* Embedded tables scroll with their Details page. Reserve a viewport dock
    for the floating review so it clears both rows and the table summary. */
 .window-layout:has(.forge-details-page .forge-list-page--embedded .forge-list-page-review > .forge-table-edit-review) {
