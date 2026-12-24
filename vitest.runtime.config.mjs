@@ -24,6 +24,7 @@ export default defineConfig({
       'src/components/primitives/DraftForm.validation.render.test.jsx',
       'src/components/primitives/DraftForm.lifecycle.render.test.jsx',
       'src/components/primitives/TreeEditor.selection.render.test.jsx',
+      'src/components/TreeBrowser.targeting.render.test.jsx',
       'src/components/table/basic/TableCell.mutation.render.test.jsx',
       'src/utils/applicationScope.test.js',
       'src/components/ResourceWindow.applicationScope.render.test.jsx',

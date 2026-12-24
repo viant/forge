@@ -345,7 +345,7 @@ it('uses the native targeting picker and retains saved duplicate and paused rule
     }));
     expect(rows()).toEqual(saved);
     await act(async () => picker.select([{id: 2, name: 'Firefox', class: 'four'}]));
-    await click('Apply targeting');
+    await click('Apply Targeting');
     expect(rows()).toEqual([
         {...saved[0], selections: [...saved[0].selections, selection(2, 'Firefox', 'four')]},
         saved[1],
@@ -354,7 +354,7 @@ it('uses the native targeting picker and retains saved duplicate and paused rule
     await click('Edit Browser');
     await vi.waitFor(() => expect(picker.openDialog).toHaveBeenCalledTimes(2));
     await act(async () => picker.select([{id: 1, name: 'Refreshed Chrome family', class: 'five'}]));
-    await click('Apply targeting');
+    await click('Apply Targeting');
     expect(rows()).toEqual([
         {...saved[0], selections: [selection(2, 'Firefox', 'four'), selection(1, 'Refreshed Chrome family', 'five')]},
         saved[1],
@@ -422,7 +422,7 @@ it.each(['shared', 'parameters', 'selector', 'value type'])('stages both directi
     await vi.waitFor(() => expect(picker.openDialog).toHaveBeenCalledTimes(1));
     expect(findControl('Choose values')).toBeUndefined();
     expect(findControl('Select')).toBeUndefined();
-    expect(findControl('Apply targeting').disabled).toBe(true);
+    expect(findControl('Apply Targeting').disabled).toBe(true);
     await act(async () => picker.select([alpha]));
     await click('Exclude');
     await vi.waitFor(() => expect(picker.openDialog).toHaveBeenCalledTimes(2));
@@ -437,7 +437,7 @@ it.each(['shared', 'parameters', 'selector', 'value type'])('stages both directi
     expect(document.querySelector('[role="dialog"]')).toBe(originalDrawer);
     expect(document.querySelector('.bp6-overlay-backdrop')).toBe(originalBackdrop);
     expect(draft()).toEqual({include: [saved], exclude: []});
-    await click('Apply targeting');
+    await click('Apply Targeting');
     expect(draft().include.map(row => row.selections.map(item => item.value))).toEqual([[9, 1]]);
     const excludedValue = mode === 'value type' ? '2' : mode === 'selector' ? 22 : 2;
     expect(draft().exclude.map(row => row.selections.map(item => item.value))).toEqual([[excludedValue]]);
@@ -446,7 +446,7 @@ it.each(['shared', 'parameters', 'selector', 'value type'])('stages both directi
     const applied = draft();
     await act(async () => picker.select([{id: 5, name: 'Gamma'}]));
     catalog = 'changed';
-    await click('Apply targeting');
+    await click('Apply Targeting');
     expect(document.querySelector('[role="dialog"]').textContent).toContain('The active filters changed.');
     expect(draft()).toEqual(applied);
     await click('Cancel');

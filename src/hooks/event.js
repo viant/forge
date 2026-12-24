@@ -630,14 +630,14 @@ export const useToolbarControlEvents = (context, items = [], filteredRows) => {
 
         const events = {};
         const stateEvents = {};
-        const eventArgs = (key, event) => ({context, event, item,
-            ...(key === 'onClick' && item.properties?.includeFilteredRows === true && {filteredRows}),
-        });
+        const filteredRowArgs = key => (key === 'onClick' || key === 'onReadonly') &&
+            item.properties?.includeFilteredRows === true ? {filteredRows} : {};
+        const eventArgs = (key, event) => ({context, event, item, ...filteredRowArgs(key)});
         for (const key in handlers) {
             const handler = handlers[key];
             if (handler && handler.isDefined()) {
                 if (isStateEvent(key)) {
-                    stateEvents[key] = () => handler.execute({context, item});
+                    stateEvents[key] = () => handler.execute({context, item, ...filteredRowArgs(key)});
                     continue;
                 }
                 if (["onClick", "onChange", "onSelection", "onOpen"].includes(key)) {

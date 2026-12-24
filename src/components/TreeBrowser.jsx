@@ -1,10 +1,11 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Tree, Tag } from '@blueprintjs/core';
 import EmptyState from './EmptyState.jsx';
-import Button from './Button.jsx';
-import TargetingChoiceList, {TargetingChoicesContext} from './TargetingChoiceList.jsx';
-import Icon from './Icon.jsx';
-import {getWidget} from '../runtime/widgetRegistry.js';
+import TargetingChoiceList, {
+    TargetingChoiceBreadcrumb, TargetingChoicesContext, TargetingDrawerTitleContext, TargetingDrawerToolbar,
+    TargetingDrawerToolbarContext, useTargetingChoiceNavigation, useTargetingDrawerToolbar,
+} from './TargetingChoiceList.jsx';
+import TargetingValueRow from './primitives/TargetingValueRow.jsx';
 import { useSignalEffect } from '@preact/signals-react';
 import { useSignals } from '@preact/signals-react/runtime';
 import { buildTreeBrowserNodes } from './treeBrowserUtils.js';
@@ -15,42 +16,28 @@ import './tree-browser.css';
 
 export const DrawerTreeChoicesContext = createContext(null);
 
-function DrawerTreeChoices({nodes, onSelect, direction}) {
-    const [branch, setBranch] = useState([]);
-    const Checkbox = getWidget('checkbox');
-    const listHeading = useRef(null);
-    const levels = [];
-    let rows = nodes;
-    for (const id of branch) {
-        const match = rows.find(node => node.id === id);
-        if (!match) break;
-        levels.push(match);
-        rows = match.childNodes;
-    }
-    const browse = path => {
-        setBranch(path);
-        listHeading.current?.focus();
+function DrawerTreeChoices({rows, onSelect, onClear, direction, title, multiple}) {
+    const toolbar = useContext(TargetingDrawerToolbarContext);
+    const register = toolbar?.register;
+    const {levels, visible, current, heading, navigate} = useTargetingChoiceNavigation(rows);
+    const leaves = visible.filter(row => !row.branch);
+    const selected = leaves.filter(row => row.selected);
+    const toggle = (rows, event) => rows.forEach(row => onSelect(row.record, row.nodePath, event));
+    const actions = {
+        clear: selected.length && toolbar?.canClear !== false ? onClear : undefined,
+        [direction]: leaves.length && (multiple || leaves.length === 1)
+            ? event => toggle(leaves.filter(row => !row.selected), event) : undefined,
     };
-    return <div ref={listHeading} tabIndex={-1} aria-label="Targeting values">
-        {!!levels.length && <nav className="forge-report-targeting-path" aria-label="Targeting location">
-            <Button variant="link" size="compact" onClick={() => browse([])}>All values</Button>
-            {levels.map((entry, index) => <React.Fragment key={entry.id}>
-                <Icon name="lucide:chevron-right" aria-hidden="true"/>
-                {index === levels.length - 1 ? <span aria-current="page">{entry.label}</span>
-                    : <Button variant="link" size="compact" onClick={() => browse(branch.slice(0, index + 1))}>{entry.label}</Button>}
-            </React.Fragment>)}
-        </nav>}
-        <ul className="forge-report-targeting-choices">
-            {rows.map(node => <li key={node.id}>
-                {node.isLeaf ? <Checkbox label={String(node.nodeData?.label || node.nodeData?.name || node.nodeData?.displayName || node.label)}
-                    className={node.isSelected ? 'forge-targeting-selected forge-targeting-selected--' + direction : undefined}
-                    value={node.isSelected} onChange={() => onSelect(node, node.nodePath)}>
-                    {node.isSelected && <Icon name={direction === 'exclude' ? 'lucide:x' : 'lucide:check'} size={16}
-                        aria-hidden="true" className="forge-targeting-selected__mark"/>}
-                </Checkbox>
-                    : <Button variant="ghost" className="forge-report-targeting-branch" onClick={() => browse([...levels.map(item => item.id), node.id])}>
-                        {node.label}<Icon name="lucide:chevron-right" aria-hidden="true"/>
-                    </Button>}
+    useTargetingDrawerToolbar(register, actions);
+    return <div ref={heading} tabIndex={-1} aria-label={current?.label || 'Targeting values'}>
+        {!register && <TargetingDrawerToolbar actions={actions}/>}
+        <TargetingChoiceBreadcrumb title={title || 'All values'} levels={levels} navigate={navigate}/>
+        <ul className="forge-report-targeting-choices forge-targeting-choice-rows" aria-label="Targeting results">
+            {visible.map(row => <li key={row.id}>
+                <TargetingValueRow label={row.label} selection={row.selected ? direction : null}
+                    canTarget={!row.branch && direction === 'include'} canExclude={!row.branch && direction === 'exclude'}
+                    onExpand={row.branch ? () => navigate([...levels.map(level => level.id), row.id]) : undefined}
+                    onChange={() => onSelect(row.record, row.nodePath)}/>
             </li>)}
         </ul>
     </div>;
@@ -112,6 +99,7 @@ export default function TreeBrowser(props) {
     useSignals();
     const drawerChoices = useContext(DrawerTreeChoicesContext);
     const targeting = useContext(TargetingChoicesContext);
+    const targetingDrawerTitle = useContext(TargetingDrawerTitleContext);
     const { context, config = {}, isActive } = props;
     const { handlers, signals } = context;
     const { control } = signals;
@@ -237,15 +225,24 @@ export default function TreeBrowser(props) {
     useLayoutEffect(() => {
         if (targeting) return targeting.registerStage(rows => stageRows.current(rows));
     }, [targeting]);
-    if (targeting) {
-        const choiceRows = nodes => nodes.map(node => ({
-            id: node.id, label: String(node.nodeData?.label || node.label), branch: !node.isLeaf,
-            selection: treeSelectionRecord(node), nodePath: node.nodePath,
-            children: choiceRows(node.childNodes),
-            allowed: Object.fromEntries(targeting.allowed.map(side => [side, node.isLeaf && !loading && !error])),
-        }));
-        return <TargetingChoiceList choices={targeting} rows={choiceRows(decoratedNodes)} pending={loading} error={error && formatDataSourceError(error)}
+    const useDrawerChoices = Boolean(drawerChoices || targetingDrawerTitle) && !config.lazyExpand;
+    if (targeting || useDrawerChoices && !loading && !error && treeNodes.length) {
+        const choiceRows = (nodes, parentPath = []) => nodes.map((node, index) => {
+            const nodePath = [...parentPath, index];
+            const selection = treeSelectionRecord(node);
+            return {
+                id: node.id, label: selection.label, branch: !node.isLeaf, record: node, selection, nodePath,
+                children: choiceRows(node.childNodes, nodePath),
+                ...(targeting ? {allowed: Object.fromEntries(targeting.allowed.map(side => [side, node.isLeaf && !loading && !error]))}
+                    : {selected: handlers.dataSource.isSelected?.({row: node.nodeData, nodePath})}),
+            };
+        });
+        const rows = choiceRows(treeNodes);
+        if (targeting) return <TargetingChoiceList choices={targeting} rows={rows} pending={loading} error={error && formatDataSourceError(error)}
             retry={() => handlers.dataSource.fetchCollection?.({})}/>;
+        return <DrawerTreeChoices title={targetingDrawerTitle} rows={rows} onSelect={handleNodeClick}
+            onClear={handlers.dataSource.resetSelection} direction={drawerChoices || 'include'}
+            multiple={context.dataSource?.selectionMode === 'multi'}/>;
     }
 
     if (loading && decoratedNodes.length === 0) {
@@ -260,7 +257,6 @@ export default function TreeBrowser(props) {
         return <EmptyState icon="lucide:folder-open" title="No tree data" />;
     }
 
-    if (drawerChoices && !config.lazyExpand) return <DrawerTreeChoices nodes={decoratedNodes} onSelect={handleNodeClick} direction={drawerChoices}/>;
     return (
         <div className={`forge-tree-browser ${config.className || ''}`} style={config.style || {}}>
             <Tree

@@ -5,7 +5,7 @@
     gap: var(--forge-spacing-2, 8px);
     min-block-size: var(--forge-control-height, 40px);
     padding-block: var(--forge-spacing-1, 4px);
-    padding-inline: var(--forge-spacing-2, 8px);
+    padding-inline: var(--forge-spacing-3, 12px);
 }
 
 .forge-targeting-value-row .forge-targeting-value-row__toggle {
@@ -15,30 +15,43 @@
     overflow-wrap: anywhere;
 }
 
-.forge-targeting-value-row__toggle[data-selection="exclude"] > .bp6-control-indicator::before {
+.forge-targeting-value-row__toggle > input[data-selection]:not(:disabled) ~ .bp6-control-indicator {
+    --forge-button-bg: var(--forge-targeting-fill);
+    --forge-button-hover-bg: oklch(from var(--forge-targeting-fill) calc(l * 0.94) c h);
+    --forge-button-active-bg: oklch(from var(--forge-targeting-fill) calc(l * 0.88) c h);
+    background: var(--forge-button-bg);
+    border-color: transparent;
+}
+
+.forge-targeting-value-row__toggle > input[data-selection] ~ .bp6-control-indicator::before {
     visibility: hidden;
 }
 
-.forge-targeting-value-row__excluded {
+.forge-targeting-value-row__mark {
     position: absolute;
-    inset-inline-start: 1px;
+    inset-inline-start: 2px;
     inset-block-start: 50%;
     transform: translateY(-50%);
     pointer-events: none;
-    color: var(--forge-status-danger-foreground, currentColor);
+    color: var(--forge-targeting-ink);
 }
 
 .forge-targeting-value-row__branch {
+    flex: 1;
+    justify-content: space-between;
     min-inline-size: 0;
     white-space: normal;
     overflow-wrap: anywhere;
+}
+
+.forge-targeting-value-row__branch .forge-icon {
+    flex: none;
 }
 
 .forge-targeting-choices .forge-tree-editor__nodes {
     max-block-size: none;
     overflow: visible;
     padding: 0;
-    border: 0;
 }
 
 .forge-targeting-choices .forge-tree-editor__node {
@@ -52,4 +65,19 @@
 
 .forge-targeting-choices .forge-tree-editor__node + .forge-tree-editor__node {
     border-block-start: 1px solid var(--forge-border-color);
+}
+
+.forge-targeting-choice-rows > li {
+    padding-inline: 0;
+}
+
+.forge-targeting-choice-rows .forge-targeting-value-row {
+    flex: 1;
+    min-inline-size: 0;
+}
+
+.forge-targeting-choices .forge-tree-editor__choice {
+    min-block-size: var(--forge-control-height, 40px);
+    padding: var(--forge-spacing-2, 8px) var(--forge-spacing-3, 12px);
+    justify-content: flex-start;
 }

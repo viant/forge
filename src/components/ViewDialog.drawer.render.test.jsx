@@ -1,6 +1,8 @@
 import React, {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect, it, vi} from 'vitest';
+import {signal} from '@preact/signals-react';
+import {TargetingChoicePostal} from './TargetingChoiceList.jsx';
 import WindowContent from './WindowContent.jsx';
 import {SettingProvider} from '../core/context/Setting.jsx';
 import {getWindowContext} from '../core/context/registry.js';
@@ -428,5 +430,79 @@ it.each([
         await act(async () => {root.unmount();});
         host.remove();
         removeSignalsForKey(windowId);
+    }
+});
+
+
+it('prepares postal codes directly from the textarea and preserves saved targeting', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const draft = signal(new Map());
+    const entryInvalid = signal(false);
+    const staged = vi.fn();
+    const rows = new Map();
+    let stageSelection;
+    const choices = {
+        draft, entryInvalid, entry: true, allowed: ['include'], initialValues: ['10001'], retained: () => [], single: {},
+        seeds: {include: {allowUS: true}},
+        mode: (row, state) => state.get(row.id) || (row.id === '10001' ? 'include' : null),
+        change: (entries, mode) => {
+            const next = new Map(draft.peek());
+            for (const row of entries) {
+                if (mode) {
+                    rows.set(row.id, row);
+                    next.set(row.id, mode);
+                } else {
+                    rows.delete(row.id);
+                    next.delete(row.id);
+                }
+            }
+            draft.value = next;
+        },
+        registerStage: callback => { stageSelection = callback; },
+    };
+    const dialog = {
+        content: {items: [
+            {dataField: 'codes', label: 'Postal codes', properties: {placeholder: '02108, 80209'}},
+            {id: 'forecastPostalFormat', value: 'Separate codes with commas.'},
+        ]},
+        actions: [{intent: 'primary', disabledWhen: {not: {all: [
+            {source: 'form', field: 'allowUS', equals: true},
+            {source: 'form', field: 'codes', matches: String.raw`^\s*[0-9]{5}(\s*,\s*[0-9]{5})*\s*$`},
+        ]}}}],
+    };
+    const context = {handlers: {dataSource: {getFormData: () => ({existing: true}), setEditedFormData: staged}}};
+    const input = value => act(async () => {
+        const field = host.querySelector('textarea');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, value);
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    try {
+        await act(async () => root.render(<TargetingChoicePostal choices={choices} context={context} dialog={dialog}/>));
+        expect(host.querySelector('label').textContent).toContain('Postal codes');
+        expect(host.querySelector('textarea').rows).toBe(4);
+        expect([...host.querySelectorAll('button')].some(button => button.textContent === 'Add codes')).toBe(false);
+        expect(host.querySelector('.forge-report-targeting-toolbar')).toBeNull();
+        expect(host.querySelector('[aria-label="Clear 10001"]')).not.toBeNull();
+        await input('02108, invalid');
+        expect(host.querySelector('[role="alert"]').textContent).toContain('valid postal codes');
+        expect(entryInvalid.value).toBe(true);
+        expect(draft.peek().size).toBe(0);
+
+        await input('02108,\n80209, 02108, 10001');
+        expect(entryInvalid.value).toBe(false);
+        expect([...draft.peek().keys()]).toEqual(['02108', '80209']);
+        expect(host.querySelector('.forge-report-targeting-toolbar')).toBeNull();
+        expect(host.querySelector('textarea').value).toBe('02108,\n80209, 02108, 10001');
+        expect(staged).not.toHaveBeenCalled();
+
+        await input('80209');
+        expect([...draft.peek().keys()]).toEqual(['80209']);
+        expect(host.querySelector('[aria-label="Clear 10001"]')).not.toBeNull();
+        stageSelection([...rows.values()], 'include', choices.seeds.include);
+        expect(staged).toHaveBeenCalledWith({values: {existing: true, allowUS: true, codes: '80209'}});
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
     }
 });
