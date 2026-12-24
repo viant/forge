@@ -30,11 +30,18 @@ const text = async(input,value) => act(async()=>{
 const click = async element => act(async()=>element.click());
 const select = async(element,value) => act(async()=>{element.value=value;element.dispatchEvent(new Event('change',{bubbles:true}));});
 const button = (host,label) => [...host.querySelectorAll('button')].find(item=>item.textContent.trim()===label);
+const addPolicy=async(host)=>{
+  await click(button(host,'Add existing'));
+  const picker=document.querySelector('.forge-audience-drawer');
+  await click(picker.querySelector('input[type=checkbox]'));
+  await click(button(picker,'Add selected'));
+};
 const include = async(host,version=3) => {
   if(!host.querySelector('#release-artifact-0')){
     await click(button(host,'Add resources'));
-    await click(document.querySelector('.forge-list-page-drawer input[type=checkbox]'));
-    await click(button(document,'Add selected'));
+    const contents=document.querySelector('.forge-list-page-drawer:not(.forge-audience-drawer)');
+    await click(contents.querySelector('input[type=checkbox]'));
+    await click(button(contents,'Add selected'));
   }
   const input=host.querySelector('#release-artifact-0');
   const option=[...input.options].find(item=>item.textContent.includes(`Revision ${version}`));
@@ -64,7 +71,7 @@ it('cannot announce an old namespace activation after the host switches scope',a
   const view=await render(old,scope,onActivated);
   try{
     await text(view.host.querySelector('#release-name'),'poc');
-    await click(view.host.querySelector('input[type="checkbox"]'));
+    await addPolicy(view.host);
     await include(view.host);
     await click(button(view.host,'Publish'));
     expect(old.publish).toHaveBeenCalledOnce();
@@ -82,11 +89,11 @@ it('publishes exact roots and policy references within the host-bound namespace'
     expect(view.host.querySelector('section[aria-label="Releases"]')).toBeTruthy();
     expect(view.host.querySelector('label[for="release-name"]').textContent.trim()).toBe('Name');
     expect(view.host.querySelector('label[for="release-description"]').textContent.trim()).toBe('Description');
-    expect(view.host.querySelector('legend').textContent).toBe('Who can use this?');
+    expect(view.host.querySelector('legend').textContent).toBe('Release audience');
     expect(view.host.textContent).toContain('Included resources');
     await text(view.host.querySelector('#release-name'),'poc');
     await text(view.host.querySelector('#release-description'),'First release');
-    await click(view.host.querySelector('input[type="checkbox"]'));
+    await addPolicy(view.host);
     await include(view.host);
     expect(view.host.textContent).toContain('Overview');
     expect(view.host.querySelector('details').open).toBe(false);
@@ -102,7 +109,7 @@ it('keeps edits after a server error and blocks a duplicate in-flight publicatio
   const pending=deferred();const adapter=api({publish:vi.fn(()=>pending.promise)});const view=await render(adapter);
   try{
     await text(view.host.querySelector('#release-name'),'main');
-    await click(view.host.querySelector('input[type="checkbox"]'));
+    await addPolicy(view.host);
     await include(view.host);
     const publish=button(view.host,'Publish');
     await click(publish);
@@ -120,7 +127,7 @@ it('keeps edits but blocks publication when one inventory refresh fails',async()
   const original=api(),view=await render(original);
   try{
     await text(view.host.querySelector('#release-name'),'poc');
-    await click(view.host.querySelector('input[type="checkbox"]'));
+    await addPolicy(view.host);
     await include(view.host);
     expect(button(view.host,'Publish').disabled).toBe(false);
     const failed=api({policies:vi.fn(async()=>{throw new Error('Policy inventory unavailable');})});
@@ -140,7 +147,7 @@ it('chooses only one exact revision for an artifact URI',async()=>{
   const adapter=api();const view=await render(adapter);
   try{
     await text(view.host.querySelector('#release-name'),'main');
-    await click(view.host.querySelector('input[type="checkbox"]'));
+    await addPolicy(view.host);
     await include(view.host,3);
     await include(view.host,2);
     await click(button(view.host,'Publish'));
@@ -154,7 +161,7 @@ it('promotes the source channel bundle to a target channel using the target revi
     await select(view.host.querySelector('#release-channel'),'poc');
     expect(view.host.querySelector('#release-name').value).toBe('poc');
     expect(view.host.textContent).toContain('Current release revision 4');
-    expect(view.host.querySelector('input[type="checkbox"]').checked).toBe(true);
+    expect(view.host.querySelector('[aria-label="Remove Readers"]')).toBeTruthy();
     await select(view.host.querySelector('#release-promotion-target'),'main');
     await click(button(view.host,'Promote to main'));
     expect(adapter.promote).toHaveBeenCalledWith({key:main.key,expectedRevision:6,bundleHash:'sha256:old'});
@@ -202,7 +209,7 @@ it('does not report success when the adapter returns an unactivated proposal',as
   const adapter=api({publish:vi.fn(async()=>({channel:{key:{...scope,name:'poc'},revision:0,activeBundleHash:''},status:'pending',activated:false}))});const view=await render(adapter);
   try{
     await text(view.host.querySelector('#release-name'),'poc');
-    await click(view.host.querySelector('input[type="checkbox"]'));
+    await addPolicy(view.host);
     await include(view.host);
     await click(button(view.host,'Publish'));
     expect(view.host.querySelector('[role="status"]').textContent).toContain('Publishing is in progress');
@@ -216,7 +223,7 @@ it('keeps confirmed activation visible when the subsequent list refresh fails',a
   const view=await render(adapter);
   try{
     await text(view.host.querySelector('#release-name'),'poc');
-    await click(view.host.querySelector('input[type="checkbox"]'));
+    await addPolicy(view.host);
     await include(view.host);
     await click(button(view.host,'Publish'));
     expect(view.host.querySelector('[role="status"]').textContent).toContain('Release activated.');
@@ -230,7 +237,7 @@ it('reports a pending publication as active only after an authoritative refreshe
   const view=await render(adapter);
   try{
     await text(view.host.querySelector('#release-name'),'poc');
-    await click(view.host.querySelector('input[type="checkbox"]'));
+    await addPolicy(view.host);
     await include(view.host);
     await click(button(view.host,'Publish'));
     expect(view.host.textContent).toContain('Publishing is in progress');
@@ -280,7 +287,7 @@ it('offers an optional validation slot with the current exact selection without 
     await include(host);
     expect(validation.mock.calls.at(-1)[0].roots).toEqual([rootRef]);
     await text(host.querySelector('#release-name'),'review');
-    await click(host.querySelector('input[type="checkbox"]'));
+    await addPolicy(host);
     expect(button(host,'Publish').disabled).toBe(false);
     await click(button(host,'Publish'));
     expect(adapter.publish).toHaveBeenCalledOnce();
@@ -334,7 +341,7 @@ it('a complete source must be ready and switching back preserves stamped publica
   const view=await render(adapter,scope,undefined,source);
   try {
     await text(view.host.querySelector('#release-name'),'poc');
-    await click(view.host.querySelector('input[type="checkbox"]'));
+    await addPolicy(view.host);
     await include(view.host);
     await select(view.host.querySelector('#release-contents'),'source');
     expect(button(view.host,'Publish').disabled).toBe(true);
@@ -533,7 +540,7 @@ it('shows conflicting priority before sending an ambiguous publication',async()=
  const view=await render(adapter);
  try{
   await text(view.host.querySelector('#release-name'),'preview');
-  await click(view.host.querySelector('input[type="checkbox"]'));
+  await addPolicy(view.host);
   await include(view.host,3);
   expect(view.host.textContent).toContain('Priority 100 also selects a different revision');
   expect(button(view.host,'Publish').disabled).toBe(true);
@@ -583,4 +590,193 @@ it('blocks a move that would put two different revisions at the same priority',a
     expect(button(drawer,'Move revision').disabled).toBe(true);
     expect(adapter.publish).not.toHaveBeenCalled();
   } finally {await view.close()}
+});
+
+it('indexes exact policy identities, excludes assigned policies and keeps multi-selection through search and paging', async () => {
+  const entries = Array.from({ length: 61 }, (_, i) => ({
+    ...policy,
+    displayName: 'Audience ' + i,
+    resource: { ...policy.resource, id: 'audience-' + i },
+    policies: {
+      execute: { mode: 'protected', rule: { kind: 'role', value: 'TEST_ROLE_' + i }, priority: i },
+    },
+  }));
+  const previous = { ...entries[50], revision: 6 };
+  const adapter = api({
+    list: vi.fn(async () => [{ ...channel, policies: [previous], bundle: { roots: [rootRef] } }]),
+    policies: vi.fn(async () => entries),
+  });
+  const view = await render(adapter, { ...scope, scope: 'namespace' });
+  try {
+    await select(view.host.querySelector('#release-channel'), 'poc');
+    expect(view.host.querySelectorAll('.forge-policy-row:not(.forge-policy-head)')).toHaveLength(1);
+    expect(view.host.textContent).toContain('Reviewed v6');
+    await click(button(view.host, 'Add existing'));
+    const panel = document.querySelector('.forge-audience-drawer');
+    const search = panel.querySelector('input[type=search]');
+    expect(panel.querySelectorAll('input[type=checkbox]')).toHaveLength(25);
+    await text(search, 'TEST_ROLE_50');
+    expect(panel.textContent).toContain('No matching policies');
+    await text(search, 'TEST_ROLE_60');
+    await click(panel.querySelector('input[type=checkbox]'));
+    await text(search, '');
+    await click(button(panel, 'Show more policies'));
+    expect(panel.querySelectorAll('input[type=checkbox]')).toHaveLength(50);
+    await click(panel.querySelector('[aria-label="Select Audience 20"]'));
+    await click(button(panel, 'Add selected'));
+    expect(view.host.querySelectorAll('.forge-policy-row:not(.forge-policy-head)')).toHaveLength(3);
+    expect(button(view.host, 'Publish').disabled).toBe(true);
+    await click(view.host.querySelector('[aria-label="Remove Audience 50"]'));
+    await click(button(view.host, 'Publish'));
+    expect(adapter.publish.mock.calls[0][0].policies.map((p) => p.resource.id)).toEqual([
+      'audience-60',
+      'audience-20',
+    ]);
+    expect(adapter.policies).toHaveBeenCalledOnce();
+  } finally {
+    await view.close();
+  }
+});
+
+it('preserves existing policy references on creation and displays complex conditions without flattening them', async () => {
+  const complex = {
+    ...policy,
+    policies: {
+      execute: {
+        mode: 'protected',
+        priority: 500,
+        requiredScopes: ['reports.use'],
+        rule: { kind: 'group', value: 'finance' },
+      },
+    },
+  };
+  const adapter = api({
+    list: vi.fn(async () => [{ ...channel, bundle: { roots: [rootRef] } }]),
+    policies: vi.fn(async () => [complex]),
+    createNamedPolicy: vi.fn(async (id, def) => ({
+      ...def,
+      resource: { ...policy.resource, id: 'added' },
+      revision: 1,
+    })),
+  });
+  const view = await render(adapter);
+  try {
+    await select(view.host.querySelector('#release-channel'), 'poc');
+    expect(view.host.textContent).toContain('reports.use');
+    expect(view.host.querySelector('[aria-label^="Copy Readers"]')).toBeNull();
+    await click(button(view.host, 'Create policy'));
+    const panel = document.querySelector('.forge-audience-drawer');
+    for (const name of ['a', 'b']) {
+      await text(panel.querySelector('[aria-label="Role name"]'), name);
+      await click(button(panel, 'Add role'));
+    }
+    await click(button(panel, 'All roles (AND)'));
+    expect(panel.textContent).toContain('Some conditions require a verified user');
+    await click(button(panel, 'Create and select policy'));
+    const definition = adapter.createNamedPolicy.mock.calls[0][1];
+    for (const action of ['discover', 'open', 'execute', 'describe'])
+      expect(definition.policies[action].rule).toEqual({
+        kind: 'all',
+        rules: [
+          { kind: 'role', value: 'a' },
+          { kind: 'role', value: 'b' },
+        ],
+      });
+    expect(adapter.publish).not.toHaveBeenCalled();
+    await click(button(view.host, 'Publish'));
+    expect(adapter.publish.mock.calls[0][0].policies).toEqual([
+      { resource: policy.resource, revision: 7 },
+      { resource: { ...policy.resource, id: 'added' }, revision: 1 },
+    ]);
+  } finally {
+    await view.close();
+  }
+});
+
+it('simulates only the selected resource and compares author, draft and production without service calls', async () => {
+  const subject = {
+    ...policy,
+    displayName: 'Author only',
+    resource: { ...policy.resource, id: 'mine' },
+    policies: { execute: { mode: 'protected', priority: 400, rule: { kind: 'subject', value: 'writer' } } },
+  };
+  const viewers = {
+    ...policy,
+    policies: { execute: { mode: 'protected', priority: 0, rule: { kind: 'role', value: 'viewer' } } },
+  };
+  const released = (base, name, ref, root) => ({
+    ...base,
+    key: { ...scope, name },
+    policies: [ref],
+    activated: true,
+    releaseStatus: 'active',
+    bundle: { roots: [root] },
+  });
+  const special = { ...rootRef, uri: 'window://sales/second', title: 'Second' };
+  const adapter = api({
+    list: vi.fn(async () => [
+      released(channel, 'Author only', subject, { ...rootRef, version: 5, hash: 'author' }),
+      released(main, 'Production', viewers, olderRoot),
+    ]),
+    candidates: vi.fn(async () => [rootRef, olderRoot, special]),
+    policies: vi.fn(async () => [subject, viewers]),
+    createNamedPolicy: vi.fn(),
+  });
+  const view = await render(adapter);
+  try {
+    await text(view.host.querySelector('#release-name'), 'Draft');
+    await click(button(view.host, 'Add resources'));
+    const picker = document.querySelector('.forge-list-page-drawer');
+    for (const el of picker.querySelectorAll('input[type=checkbox]')) await click(el);
+    await click(button(picker, 'Add selected'));
+    await click(button(view.host, 'Create policy'));
+    const panel = document.querySelector('.forge-audience-drawer');
+    expect(panel.querySelector('input[type=number]').value).toBe('300');
+    await text(panel.querySelector('[aria-label="Role name"]'), 'viewer');
+    await click(button(panel, 'Add role'));
+    await click(panel.querySelector('.forge-audience-checks input'));
+    expect(panel.textContent).toContain('Gets Draft · v3');
+    expect(panel.textContent).toContain('Production also matches');
+    const [resource, principal] = panel.querySelectorAll('select');
+    await select(principal, 'writer');
+    expect(panel.textContent).toContain('Gets Author only · v5');
+    await text(panel.querySelector('input[type=number]'), '0');
+    expect(button(panel, 'Create and select policy').disabled).toBe(true);
+    await text(panel.querySelector('input[type=number]'), '250');
+    await select(resource, resource.options[1].value);
+    expect(panel.textContent).toContain('Gets Draft');
+    expect(panel.textContent).not.toContain('Author only');
+    expect(adapter.createNamedPolicy).not.toHaveBeenCalled();
+    expect(adapter.list).toHaveBeenCalledOnce();
+    expect(adapter.policies).toHaveBeenCalledOnce();
+  } finally {
+    await view.close();
+  }
+});
+
+it('keeps the authored rule on a failed creation, prevents duplicate writes and leaves the release unchanged', async () => {
+  const request = deferred();
+  const adapter = api({ createNamedPolicy: vi.fn(() => request.promise) });
+  const view = await render(adapter);
+  try {
+    await text(view.host.querySelector('#release-name'), 'Draft');
+    await click(button(view.host, 'Create policy'));
+    const panel = document.querySelector('.forge-audience-drawer');
+    expect(panel.textContent).toContain('Add a resource');
+    await text(panel.querySelector('[aria-label="Role name"]'), 'reviewer');
+    await click(button(panel, 'Add role'));
+    const save = button(panel, 'Create and select policy');
+    await act(async () => {
+      save.click();
+      save.click();
+    });
+    expect(adapter.createNamedPolicy).toHaveBeenCalledOnce();
+    await act(async () => request.resolve(Promise.reject(new Error('Create denied'))));
+    expect(panel.textContent).toContain('Create denied');
+    expect(panel.textContent).toContain('reviewer');
+    expect(view.host.querySelectorAll('.forge-policy-row')).toHaveLength(0);
+    expect(adapter.publish).not.toHaveBeenCalled();
+  } finally {
+    await view.close();
+  }
 });

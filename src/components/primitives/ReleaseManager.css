@@ -22,14 +22,6 @@
   padding: 0 0.35rem;
 }
 
-.forge-release-manager-choice {
-  align-items: start;
-  display: flex;
-  gap: 0.5rem;
-  padding: 0.25rem 0;
-  overflow-wrap: anywhere;
-}
-
 .forge-release-manager-artifact {
   margin: 0.5rem 0 0;
 }
@@ -49,7 +41,7 @@
 }
 
 .forge-release-manager .forge-select-control{width:100%;min-width:0}
-.forge-release-manager .forge-release-manager-choice{align-items:center}
+
 .forge-release-manager .bp6-form-content{min-width:0}
 .forge-release-manager input,.forge-release-manager textarea{max-width:100%}
 

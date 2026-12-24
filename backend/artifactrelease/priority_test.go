@@ -82,3 +82,63 @@ func TestNamedExecutePrioritySelectsReleaseAfterColdSync(t *testing.T) {
 	}
 	require.Equal(t, 1, caller.calls, "local release selection must not rediscover metadata")
 }
+
+// Match the four actions and role combinations authored by the release drawer.
+// The real cohort compiler and replica remain authoritative for access.
+func TestReleasePolicyRoleCombinations(t *testing.T) {
+	for _, kind := range []string{"any", "all"} {
+		t.Run(kind, func(t *testing.T) {
+			ctx := t.Context()
+			publisher := artifactcohort.NewPublisher()
+			root := releaseArtifact(t, publisher, "window://demo/overview", 4, `{"title":"Overview"}`)
+			bundle, err := NewBundle(ctx, "demo", []artifactcohort.RootRef{root}, func(_ context.Context, r artifactcohort.RootRef) (*artifactcohort.Artifact, error) {
+				return publisher.Get(r)
+			})
+			require.NoError(t, err)
+			doc, ref := releaseNamedPolicy("tenant", "review", "reader", 1)
+			rule := &authz.Rule{Kind: kind, Rules: []authz.Rule{{Kind: "role", Value: "reader"}, {Kind: "role", Value: "tester"}}}
+			policies := doc.Policies[authz.NamedDefinitionAction].Definition.Policies
+			for _, action := range []string{"discover", "describe", "open", "execute"} {
+				p := authz.Policy{Mode: "protected", Rule: rule}
+				if action == "execute" {
+					p.Priority = 300
+				}
+				policies[action] = p
+			}
+			channel, err := NewChannel(Key{Tenant: "tenant", Account: "account", Workspace: "workspace", Namespace: "demo", Name: "draft"}, "Draft", []authz.NamedReference{ref})
+			require.NoError(t, err)
+			channel, err = PreparePromotion(channel, 0, bundle)
+			require.NoError(t, err)
+			compiled, err := CompileCohorts(ctx, channel, bundle, []authz.Document{doc})
+			require.NoError(t, err)
+			require.Equal(t, 300, compiled.Cohorts[0].Priority)
+			_, err = publisher.ReplaceCatalog(ctx, compiled.Policies, compiled.Cohorts, publisher.Generation())
+			require.NoError(t, err)
+			caller := &priorityCaller{publisher: publisher}
+			replica, err := artifactcohort.NewReplica(artifactcohort.Config{Enabled: true, Source: "producer", Tenant: "tenant", Account: "account", Caller: caller, Facts: priorityFacts{}, SessionKey: func(ctx context.Context) (string, error) {
+				return ctx.Value(priorityFactsKey{}).(authz.Facts).Subject, nil
+			}})
+			require.NoError(t, err)
+			require.NoError(t, replica.Sync(ctx))
+			for _, tc := range []struct {
+				subject string
+				roles   []string
+				allowed bool
+			}{
+				{"neither", nil, false}, {"reader", []string{"reader"}, kind == "any"}, {"tester", []string{"tester"}, kind == "any"}, {"both", []string{"reader", "tester"}, true},
+			} {
+				actor := context.WithValue(ctx, priorityFactsKey{}, authz.Facts{Subject: tc.subject, Issuer: "fixture", Tenant: "tenant", Roles: tc.roles, ValidUntil: time.Now().Add(time.Hour)})
+				err = replica.Admit(actor)
+				if !tc.allowed {
+					require.ErrorIs(t, err, artifactcohort.ErrDenied, tc.subject)
+					continue
+				}
+				require.NoError(t, err, tc.subject)
+				result, err := replica.Open(actor, root.URI)
+				require.NoError(t, err)
+				require.Equal(t, root, result.Ref())
+			}
+			require.Equal(t, 1, caller.calls)
+		})
+	}
+}

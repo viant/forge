@@ -1,17 +1,17 @@
 import StudioIcon from '../Icon.jsx';
 import Button from "../Button.jsx";import SelectControl from "../SelectControl.jsx";import { TextInput } from "../../packs/blueprint/index.jsx";import FormGroup from "../../packs/blueprint/ForgeFormGroup.jsx";import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Callout, Spinner, TextArea, Checkbox } from '@blueprintjs/core';
+import { Callout, Spinner, TextArea } from '@blueprintjs/core';
 import './ReleaseManager.css';
 import ReleaseMove from './ReleaseMove.jsx';
 import {otherAssignments,applyMove} from './releaseAssignments.js';
 import ReleaseContents from './ReleaseContents.jsx';
-import {ReleasePolicies, PolicyRules, policyHeads, currentPolicy, rankedAudiences, priorityOf, priorityConflict} from './ReleasePolicies.jsx';
+import {ReleasePolicies} from './ReleasePolicies.jsx';
+import {policyHeads, rankedAudiences, releaseConflicts, policyLabel, policyKey} from './releasePolicyModel.js';
 
 const policyAccessDenied = Symbol();
 const rows = (value, field) => Array.isArray(value) ? value : value?.[field] || [];
 const rootID = (root) => `${root.uri}\u0000${root.kind}\u0000${root.version}\u0000${root.hash}`;
-const policyID = (policy) => `${policy.resource?.tenant || ''}\u0000${policy.resource?.kind || ''}\u0000${policy.resource?.id || ''}\u0000${policy.resource?.version || ''}\u0000${policy.revision}`;
-const policyLabel = (policy) => policy.displayName || policy.name || policy.resource?.id || 'Policy';
+const policyID = (policy) => policyKey(policy) + policy.revision;
 const shortHash = (hash) => hash?.length > 14 ? `${hash.slice(0, 12)}…` : hash;
 const historyEntry = (item) => item.bundle ? { ...item.bundle, revision: item.revision ?? item.channelRevision, description: item.description, activatedAt: item.activatedAt || item.publishedAt } : item;
 const historyLabel = (item) => [item.description, item.revision != null ? `Revision ${item.revision}` : '', item.activatedAt ? new Date(item.activatedAt).toLocaleDateString() : ''].filter(Boolean).join(' · ') || `Retained release ${item.hash?.slice(0, 8) || ''}`;
@@ -149,11 +149,6 @@ function ScopedReleaseManager({ api, channelKey, disabled, onActivated, renderVa
       if (ticket === request.current) setLoading(false);
     }
   };
-  const toggle = (list, setList, item, identity) => {
-    const id = identity(item);
-    setList(list.some((value) => identity(value) === id) ? list.filter((value) => identity(value) !== id) : [...list, item]);
-    setNotice('');
-  };
   const refreshAfterActivation = async (channel, message, selectedRoots) => {
     if (!alive.current) return;
     setChannels((previous) => [...previous.filter((item) => channelID(item.key) !== channelID(channel.key)), channel]);
@@ -245,16 +240,17 @@ function ScopedReleaseManager({ api, channelKey, disabled, onActivated, renderVa
   };
   const heads = useMemo(()=>policyHeads(availablePolicies),[availablePolicies]);
   const audiences = useMemo(()=>rankedAudiences(channels,heads),[channels,heads]);
-  const policyChoices = [...availablePolicies, ...policies.filter((policy) => !availablePolicies.some((candidate) => policyID(candidate) === policyID(policy)))].sort((a,b)=>(priorityOf(b)??-Infinity)-(priorityOf(a)??-Infinity));
+  const assigned = useMemo(()=>new Map((current?.policies||[]).map(p=>[policyKey(p),p.revision])),[current]);
   const matchesSavedAudience = Boolean(current && publicAudience === (current.public === true) &&
-  policies.length === (current.policies || []).length && policies.every((policy) =>
-  current.policies?.some((original) => policyID(original) === policyID(policy))) && (publicAudience || policies.length > 0));
+  policies.length === (current.policies || []).length && policies.every((policy) => assigned.get(policyKey(policy))===policy.revision) && (publicAudience || policies.length > 0));
   const sameAudience = Boolean(channelKey.scope && matchesSavedAudience);
-  const policiesAssignable = policies.every((policy) => availablePolicies.some((candidate) => policyID(candidate) === policyID(policy)));
+  const policiesAssignable = policies.every(policy=>heads.get(policyKey(policy))?.revision===policy.revision);
   const audienceValid = policyDenied ? sameAudience : publicAudience || policies.length > 0 && (sameAudience || policiesAssignable);
   const currentRootsKnown = !current?.activeBundleHash || Array.isArray(current?.bundle?.roots) || history.some((bundle) => bundle.hash === current.activeBundleHash && Array.isArray(bundle.roots));
   const others = useMemo(()=>otherAssignments(channels,channelKey.namespace,selectedChannel(selected)?.key.name),[channels,channelKey.namespace,selected]);
-  const collision = useMemo(()=>source?null:priorityConflict(roots,others,heads,policies,publicAudience),[source,roots,others,heads,policies,publicAudience]);
+  const stagedContents = Boolean(source);
+  const conflicts = useMemo(()=>stagedContents ? null : releaseConflicts(roots,others,heads),[stagedContents,roots,others,heads]);
+  const collision = useMemo(()=>conflicts?.assignment(policies,publicAudience),[conflicts,policies,publicAudience]);
   const original = current?.bundle?.roots || history.find(bundle=>bundle.hash===current?.activeBundleHash)?.roots || [];
   const emptying = !source && current?.releaseStatus==='active' && current.activated===true &&
     !current.public && !publicAudience && original.length>0 && !roots.length &&
@@ -267,11 +263,7 @@ function ScopedReleaseManager({ api, channelKey, disabled, onActivated, renderVa
   const promotionChannels = current && current.releaseStatus!=='inactive' ? channels.filter((channel) => channelID(channel.key) !== selected && channel.key.namespace === current.key.namespace) : [];
 
   return <section className="forge-release-manager" aria-label="Releases">
-    <div className="forge-release-controls"><h2>Releases</h2>
-      <ReleasePolicies key={selected} api={api} rows={audiences} heads={heads} name={name} selected={policies}
-        disabled={disabled||loading||pending||!inventoryReady||!canPublishHere||policyDenied}
-        onSelect={policy=>{setAvailablePolicies(previous=>[...previous,policy]);setPolicies([policy]);setPublicAudience(false);setNotice('Policy saved. Publish to apply it to this release.')}}/>
-    </div>
+    <h2>Releases</h2>
     {!current&&<p>Choose a release or create one to start adding resources.</p>}
     {loading && <div role="status"><Spinner size={16} /> Loading releases…</div>}
     {error && <Callout intent="danger" role="alert" icon={<StudioIcon name={"lucide:circle-alert"} className="bp6-icon"/>}>{error} <Button disabled={pending} onClick={load} variant="ghost">Reload</Button></Callout>}
@@ -296,14 +288,6 @@ function ScopedReleaseManager({ api, channelKey, disabled, onActivated, renderVa
       }} disabled={disabled || pending || loading} variant="secondary">Edit assets in {current.key.namespace}</Button>}
     </Callout>}
     {current?.releaseStatus==='inactive'&&<Callout>Inactive · This release has no resources. Its audience and priority are saved. Add a resource and publish to reactivate it.</Callout>}
-    {current&&!settings&&<div className="forge-release-summary">
-      <strong>{publicAudience?'Public access':'Release access'}</strong>
-      {!publicAudience&&policies.map(ref=>{
-       const head=currentPolicy(heads,ref);
-       return <div key={policyID(ref)}>{head?.policies?<PolicyRules policy={head}/>:policyLabel(head||ref)+' · Policy details unavailable'}</div>
-      })}
-      {!publicAudience&&!policies.length&&<span>Choose an audience in settings.</span>}
-    </div>}
     <div hidden={Boolean(current)&&!settings}>
     <FormGroup label="Name" labelFor="release-name">
       <TextInput id="release-name" value={name} disabled={disabled || pending || loading || Boolean(current)} onChange={(nextValue) => {setName(nextValue);setNotice('');}} />
@@ -311,17 +295,16 @@ function ScopedReleaseManager({ api, channelKey, disabled, onActivated, renderVa
     <FormGroup label="Description" labelFor="release-description">
       <TextArea id="release-description" fill value={description} disabled={disabled || pending || loading || !canPublishHere} onChange={(event) => {setDescription(event.target.value);setNotice('');}} className="forge-textarea" data-forge-part="input" data-forge-type="body" />
     </FormGroup>
-    <fieldset disabled={disabled || pending || loading || !inventoryReady || !canPublishHere || policyDenied}><legend>Who can use this?</legend>
-      <FormGroup label="Audience" labelFor="release-audience">
-        <SelectControl id="release-audience" value={publicAudience ? 'public' : 'policies'} onChange={(event) => {setPublicAudience(event.target.value === 'public');setNotice('');}}>
-          <option value="policies">Selected policy members</option><option value="public">Public</option>
-        </SelectControl>
-      </FormGroup>
-      {publicAudience ? <p>Anyone can read the published contents. Editing and publishing still require permission.</p> : policyChoices.length ? policyChoices.map((policy) => <Checkbox key={policyID(policy)} className="forge-release-manager-choice" checked={policies.some((item) => policyID(item) === policyID(policy))} disabled={!availablePolicies.some((candidate) => policyID(candidate) === policyID(policy)) && !policies.some((item) => policyID(item) === policyID(policy))} onChange={() => toggle(policies, setPolicies, policy, policyID)}>
-        <span>{policyLabel(policy)}<PolicyRules policy={currentPolicy(heads,policy)}/>{!policyDenied && !availablePolicies.some((candidate) => policyID(candidate) === policyID(policy)) ? ' · Unavailable for new releases' : ''}</span>
-      </Checkbox>) : !error && !policyDenied && <p>No policies are available for this release. Create an account policy in Security, then reload.</p>}
-    </fieldset>
     </div>
+    <ReleasePolicies key={'audience-'+selected} api={api} rows={audiences} heads={heads} name={name} selected={policies}
+      namespace={current?.key.namespace || channelKey.namespace} roots={source ? null : roots} others={others} conflicts={conflicts} candidates={candidates}
+      publicAudience={publicAudience} onPublicChange={value=>{setPublicAudience(value);setNotice('');}}
+      disabled={disabled||loading||pending||!inventoryReady||!canPublishHere||policyDenied}
+      onSelect={(next,created)=>{
+        if(created)setAvailablePolicies(previous=>[...previous,created]);
+        setPolicies(next);
+        setNotice(created?'Policy saved and selected. Publish to apply it to this release.':'');
+      }}/>
     {policyDenied && <Callout>{current ? 'The current audience is retained when you publish asset changes.' : 'Policy access is required to create a release.'}</Callout>}
     {!policyDenied && !publicAudience && !sameAudience && !policiesAssignable && <Callout intent="warning" icon={<StudioIcon name={"lucide:triangle-alert"} className="bp6-icon"/>}>Remove unavailable policies before publishing. The server will verify every chosen policy again.</Callout>}
     {publicationSource && <FormGroup label="Release contents" labelFor="release-contents">

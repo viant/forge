@@ -2690,3 +2690,31 @@ their stored references. Keyboard selection, exclusion, undo and inactive
 readback are covered in the release suite. The optional component access drawer
 uses declared host operations and the exact component ID. It never matches a
 release by label.
+
+#### Selecting and creating release policies
+
+The release audience lists only assigned references. **Add existing** searches
+the authorized inventory by policy name and role. It excludes selected policy
+identities across revisions and retains checked items while filtering or
+showing another 25 choices. Removing a reference affects this release only.
+**Undo** restores its original reviewed revision. Publication sends the
+selected references and the release revision through the existing adapter.
+
+**Create policy** adds a separate policy without removing the existing audience.
+For a simple role policy, **Copy** replaces just that reference with a new
+definition. For example, choose two roles, **All roles (AND)** and priority
+300. The same rule applies to discover, describe, open and execute. Only
+execution carries the ranking priority. Creating a policy saves it immediately.
+Publishing the release applies the assignment. Shared definitions stay intact.
+
+**Test access** compares one included resource against its active alternatives
+in the same namespace. It shows the selected revision, lower matches and
+priority conflicts. The simulation uses example roles and explicit subjects.
+Unavailable rules, scopes and complex requirements stay unknown. A staged
+bundle without exact roots cannot be simulated. The server owns every actual
+decision. No simulated role or identity is submitted.
+
+The release drawer uses the shared shell for review, creation and picking.
+The existing public audience, advanced Security editor and legacy revision
+shortcuts keep their prior behavior. Run `npm run test:releases` and
+`npm run test:releases:browser` for synthetic desktop and phone checks.

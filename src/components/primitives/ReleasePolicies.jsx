@@ -1,50 +1,46 @@
-import React, { useMemo, useState, useRef } from 'react';
-import { Callout } from '@blueprintjs/core';
+import React, { useMemo, useState, useRef, useEffect } from 'react';
+import { Callout, Checkbox } from '@blueprintjs/core';
 import Button from '../Button.jsx';
-import { TextInput } from '../../packs/blueprint/index.jsx';
+import SelectControl from '../SelectControl.jsx';
+import CreatePolicy from './ReleasePolicyForm.jsx';
+import './ReleasePolicies.css';
 import ListPageDrawer, {
   ListPageDrawerBody,
   ListPageDrawerFooter,
-  listPageDrawerSizes,
+  ListPageDrawerSearch,
+  ListPageDrawerTitle,
 } from '../table/ListPageDrawer.jsx';
-import { describePolicy } from './resourcePolicyReview.js';
-import { releaseName, releaseArtifactID, releaseRootID } from './releaseAssignments.js';
+import { releaseName } from './releaseAssignments.js';
+import {
+  action,
+  currentPolicy,
+  policyKey,
+  policyLabel,
+  priorityOf,
+  ruleText,
+  simpleRoles,
+} from './releasePolicyModel.js';
+export {
+  conflictsAtPriority,
+  currentPolicy,
+  policyHeads,
+  policyKey,
+  policyLabel,
+  priorityOf,
+  rankedAudiences,
+  priorityConflict,
+  ruleText,
+} from './releasePolicyModel.js';
 
-// A channel stores a reviewed reference. The producer projects the current
-// named head, which may be newer. Never infer policy membership from a label.
-export function policyKey({ resource: r }) {
-  return JSON.stringify([r?.tenant, r?.kind, r?.id, r?.version]);
-}
-export function policyHeads(policies) {
-  return new Map(policies.map((p) => [policyKey(p), p]));
-}
-export function currentPolicy(heads, reference) {
-  const head = heads.get(policyKey(reference));
-  return head?.revision >= reference.revision ? head : undefined;
-}
-const action = (p, name) => p?.policies?.[name] ?? p?.policies?.['*'];
-export const priorityOf = (p) => (action(p, 'execute') ? action(p, 'execute').priority ?? 0 : undefined);
-function roleNames(rule) {
-  if (rule?.kind === 'role' && rule.value) return [rule.value];
-  if (rule?.kind === 'any' && rule.rules?.length && rule.rules.every((r) => r.kind === 'role' && r.value))
-    return rule.rules.map((r) => r.value);
-  return null;
-}
-export function ruleText(p) {
-  if (!p) return 'Unavailable';
-  const roles = p.mode === 'protected' && roleNames(p.rule);
-  const text = roles
-    ? roles.join(' OR ') + (p.entityType ? ' · ' + p.entityType + ' scope' : '')
-    : describePolicy(p);
-  return text + (p.requiredScopes?.length ? ' · Required scopes ' + p.requiredScopes.join(', ') : '');
-}
-export function PolicyRules({ policy }) {
+export function PolicyRules({ policy, showPriority = true }) {
   if (!policy?.policies) return null;
   const execute = action(policy, 'execute');
   return (
     <span className="forge-release-rules">
       <span>
-        Run · {ruleText(execute)} · Priority {priorityOf(policy) ?? 'unavailable'}
+        {showPriority && 'Run · '}
+        {ruleText(execute)}
+        {showPriority && ' · Priority ' + (priorityOf(policy) ?? 'unavailable')}
       </span>
       {['describe', 'discover', 'open'].map((name) => {
         const value = action(policy, name);
@@ -57,19 +53,6 @@ export function PolicyRules({ policy }) {
     </span>
   );
 }
-export function rankedAudiences(channels, heads) {
-  return channels
-    .flatMap((channel) =>
-      channel.public
-        ? [{ channel, priority: 0 }]
-        : (channel.policies || []).map((ref) => {
-            const policy = currentPolicy(heads, ref);
-            return { channel, policy, ref, priority: priorityOf(policy) };
-          })
-    )
-    .sort((a, b) => (b.priority ?? -Infinity) - (a.priority ?? -Infinity));
-}
-
 export function AudienceOrder({ rows }) {
   return (
     <div className="forge-release-order">
@@ -93,256 +76,431 @@ export function AudienceOrder({ rows }) {
   );
 }
 
-// The shortcut creates a standalone named audience. Never rewrite shared
-// roles, nested rules, scope restrictions, or audience assignments in place.
-function simpleRoles(policy) {
-  if (!policy?.policies) return null;
-  const roles = roleNames(action(policy, 'execute')?.rule);
-  if (!roles) return null;
-  for (const [key, p] of Object.entries(policy.policies)) {
-    if (
-      !['*', 'discover', 'describe', 'execute', 'open'].includes(key) ||
-      p.mode !== 'protected' ||
-      Object.keys(p).some((k) => !['mode', 'priority', 'rule'].includes(k)) ||
-      JSON.stringify(roleNames(p.rule)) !== JSON.stringify(roles)
-    )
-      return null;
-  }
-  return roles;
+function PolicyRows({ list, heads, usage, picking, pending, onToggle, onCopy, disabled }) {
+  return (
+    <div className="forge-policy-rows">
+      <div className="forge-policy-row forge-policy-head" aria-hidden="true">
+        <span>Policy</span>
+        <span>Required roles and rules</span>
+        <span>Priority</span>
+        <span />
+      </div>
+      {list.map((ref) => {
+        const key = policyKey(ref),
+          p = currentPolicy(heads, ref),
+          label = policyLabel(p || ref);
+        const shared = usage.get(key);
+        const content = (
+          <>
+            <span>
+              <strong>{label}</strong>
+              {shared?.size > 0 && <small>Also used by {[...shared].join(', ')}</small>}
+              {!p && <small>Unavailable for new releases</small>}
+              {p && p.revision !== ref.revision && (
+                <small>
+                  Reviewed v{ref.revision} · Current v{p.revision}
+                </small>
+              )}
+            </span>
+            <span>
+              {p?.policies ? (
+                <PolicyRules policy={p} showPriority={false} />
+              ) : (
+                <small>Policy details unavailable</small>
+              )}
+            </span>
+            <span className="forge-policy-rank">
+              <span>Priority </span>
+              {priorityOf(p) ?? '—'}
+            </span>
+          </>
+        );
+        if (picking)
+          return (
+            <div
+              className="forge-policy-row forge-policy-choice"
+              key={key}
+              onClick={(e) => {
+                if (!disabled && !e.target.closest('label,input')) onToggle(ref);
+              }}
+            >
+              {content}
+              <Checkbox
+                aria-label={'Select ' + label}
+                checked={pending.has(key)}
+                onChange={() => onToggle(ref)}
+                disabled={disabled}
+              />
+            </div>
+          );
+        return (
+          <div className="forge-policy-row" key={key}>
+            {content}
+            <div className="forge-policy-actions">
+              {onCopy && simpleRoles(p) && (
+                <Button
+                  variant="ghost"
+                  size="compact"
+                  disabled={disabled}
+                  icon="lucide:copy"
+                  hideLabel
+                  title="Copy and replace for this release"
+                  aria-label={'Copy ' + label + ' for this release'}
+                  onClick={() => onCopy(p)}
+                />
+              )}
+              <Button
+                variant="ghost"
+                size="compact"
+                icon="lucide:x"
+                hideLabel
+                aria-label={'Remove ' + label}
+                title="Remove from this release"
+                disabled={disabled}
+                onClick={() => onToggle(ref)}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
-export function ReleasePolicies({ api, rows, heads, name, disabled, selected, onSelect }) {
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [roles, setRoles] = useState([]);
-  const [role, setRole] = useState('');
-  const [priority, setPriority] = useState('0');
-  const [label, setLabel] = useState('');
-  const [error, setError] = useState('');
+export function ReleasePolicies({
+  api,
+  rows,
+  heads,
+  name,
+  namespace,
+  selected,
+  disabled,
+  publicAudience,
+  onPublicChange,
+  onSelect,
+  roots,
+  candidates,
+  others,
+  conflicts,
+}) {
+  const [view, setView] = useState('');
+  const [previous, setPrevious] = useState('');
+  const [seed, setSeed] = useState(null);
   const [busy, setBusy] = useState(false);
-  const locked = useRef(false);
-  const suggestions = useMemo(
+  const [query, setQuery] = useState('');
+  const [pending, setPending] = useState(new Map());
+  const [limit, setLimit] = useState(25);
+  const [undo, setUndo] = useState(null);
+  const change = (next, created) => {
+    setUndo(null);
+    onSelect(next, created);
+  };
+  const chosen = useMemo(() => new Set(selected.map(policyKey)), [selected]);
+  const usage = useMemo(() => {
+    const result = new Map();
+    for (const { ref, channel } of rows) {
+      if (!ref || (releaseName(channel) === name && channel.key.namespace === namespace)) continue;
+      const k = policyKey(ref);
+      if (!result.has(k)) result.set(k, new Set());
+      result
+        .get(k)
+        .add(
+          (channel.key.namespace === namespace ? '' : channel.key.namespace + ' / ') + releaseName(channel)
+        );
+    }
+    return result;
+  }, [rows, namespace, name]);
+  const inventory = useMemo(
     () =>
-      Array.from(
-        new Set(Array.from(heads.values()).flatMap((p) => roleNames(action(p, 'execute')?.rule) || []))
-      ).sort(),
+      Array.from(heads.values(), (p) => ({
+        policy: p,
+        key: policyKey(p),
+        priority: priorityOf(p),
+        search: [policyLabel(p), ...Object.values(p.policies || {}).map(ruleText)].join(' ').toLowerCase(),
+      })).sort((a, b) => (b.priority ?? -Infinity) - (a.priority ?? -Infinity)),
     [heads]
   );
+  const options = useMemo(() => inventory.filter((entry) => !chosen.has(entry.key)), [inventory, chosen]);
+  const matches = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return term ? options.filter((p) => p.search.includes(term)) : options;
+  }, [options, query]);
+  const canCreate = !!api.createNamedPolicy && !disabled && !publicAudience;
   const original = selected.length === 1 ? currentPolicy(heads, selected[0]) : null;
-  const currentRoles = simpleRoles(original);
-  const canCreate = api.createNamedPolicy && !disabled && (!selected.length || !!currentRoles);
-  const start = () => {
-    setRoles(currentRoles || []);
-    setRole('');
-    setError('');
-    setLabel([name.trim(), 'viewers'].filter(Boolean).join(' '));
-    setPriority(String(priorityOf(original) ?? 0));
-    setEditing(true);
-  };
-  const trimmed = role.trim();
-  const add = () => {
-    if (trimmed && !roles.includes(trimmed)) {
-      setRoles([...roles, trimmed]);
-      setRole('');
-    }
-  };
+  const copied = simpleRoles(original) ? original : null;
+  const ordered = useMemo(
+    () =>
+      [...selected].sort(
+        (a, b) =>
+          (priorityOf(currentPolicy(heads, b)) ?? -Infinity) -
+          (priorityOf(currentPolicy(heads, a)) ?? -Infinity)
+      ),
+    [heads, selected]
+  );
   const close = () => {
-    if (!locked.current) {
-      setOpen(false);
-      setEditing(false);
-    }
+    setBusy(false);
+    setView('');
+    setPrevious('');
+    setSeed(null);
   };
-  const valid =
-    label.trim() && roles.length && priority.trim() && Number.isSafeInteger(Number(priority)) && !trimmed;
-  const save = async () => {
-    if (locked.current || !valid || !canCreate) return;
-    locked.current = true;
-    setBusy(true);
-    setError('');
-    const rules = roles.map((value) => ({ kind: 'role', value }));
-    const audience = { mode: 'protected', rule: rules.length === 1 ? rules[0] : { kind: 'any', rules } };
-    try {
-      const definition = {
-        displayName: label.trim(),
-        policies: {
-          discover: audience,
-          describe: audience,
-          execute: { ...audience, priority: Number(priority) },
-          open: audience,
-        },
-      };
-      const policy = await api.createNamedPolicy(globalThis.crypto.randomUUID(), definition);
-      if (!policy?.resource?.id || !(policy.revision > 0))
-        throw new Error('No saved policy reference returned. Reload before retrying.');
-      onSelect(policy);
-      setOpen(false);
-      setEditing(false);
-    } catch (cause) {
-      setError(cause.message || 'Could not confirm the policy save. Reload to check before retrying.');
-    } finally {
-      locked.current = false;
-      setBusy(false);
-    }
+  const back = () => (previous ? setView(previous) : close());
+  const create = (from = null) => {
+    setPrevious(view);
+    setSeed(from);
+    setView('create');
   };
+  const openPicker = () => {
+    setQuery('');
+    setPending(new Map());
+    setLimit(25);
+    setView('pick');
+  };
+  const toggle = (ref) =>
+    setPending((old) => {
+      const next = new Map(old);
+      if (!next.delete(policyKey(ref))) next.set(policyKey(ref), ref);
+      return next;
+    });
+  const staged = useMemo(() => [...selected, ...pending.values()], [selected, pending]);
+  const overlap = useMemo(
+    () => (view === 'pick' ? conflicts?.assignment(staged, false) : null),
+    [view, conflicts, staged]
+  );
+  const title =
+    view === 'create' ? 'Create policy' : view === 'pick' ? 'Add existing policies' : 'Release policies';
+  const target = name.trim() || 'New release';
+  const body = useRef(null);
+  const focusView = () => {
+    const el = body.current?.querySelector(
+      '.forge-drawer-body input:not(:disabled), .forge-drawer-actions button:not(:disabled)'
+    );
+    el?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    if (view) focusView();
+  }, [view]);
   return (
     <>
-      <Button variant="secondary" disabled={disabled} onClick={() => setOpen(true)}>
-        Release policies
-      </Button>
-      <ListPageDrawer
-        isOpen={open}
-        title={editing ? 'Assign roles' : 'Release policies'}
-        onClose={close}
-        isCloseButtonShown={!busy}
-        size={listPageDrawerSizes.wide}
-      >
-        <ListPageDrawerBody>
-          {!editing ? (
-            <>
-              <AudienceOrder rows={rows} />
-              {api.createNamedPolicy && !canCreate && (
-                <p>
-                  Use Security to edit complex or shared rules. To create a separate audience, clear the
-                  selected policies first.
-                </p>
-              )}
-            </>
-          ) : (
-            <div className="forge-release-policy-edit">
-              <p>
-                Create a separate policy for {name || 'this release'}. Existing policies and their other
-                assignments stay unchanged. Publish the release to apply this selection.
-              </p>
-              <label>
-                Policy name
-                <TextInput value={label} disabled={busy} onChange={setLabel} />
-              </label>
-              <label>
-                Priority
-                <TextInput type="number" value={priority} disabled={busy} onChange={setPriority} />
-              </label>
-              <p>
-                Higher numbers win. For example, use 300 for Draft, 200 and 100 for test variants, and 0 for
-                Production.
-              </p>
-              <strong>Any of these roles</strong>
-              <div className="forge-release-controls">
-                {roles.map((value) => (
-                  <Button
-                    key={value}
-                    size="compact"
-                    variant="secondary"
-                    aria-label={'Remove role ' + value}
-                    disabled={busy}
-                    onClick={() => setRoles(roles.filter((item) => item !== value))}
-                  >
-                    {value} ×
-                  </Button>
-                ))}
-              </div>
-              <div className="forge-release-controls">
-                <TextInput
-                  aria-label="Role name"
-                  list="forge-release-known-roles"
-                  value={role}
-                  placeholder="Exact identity provider role"
-                  onChange={setRole}
-                  disabled={busy}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      add();
-                    }
-                  }}
-                />
+      <fieldset className="forge-release-audience" disabled={disabled}>
+        <legend>Release audience</legend>
+        <div className="forge-audience-bar">
+          <SelectControl
+            id="release-audience"
+            aria-label="Audience"
+            disabled={disabled}
+            value={publicAudience ? 'public' : 'policies'}
+            onChange={(e) => {
+              setUndo(null);
+              onPublicChange(e.target.value === 'public');
+            }}
+          >
+            <option value="policies">Selected policies ({selected.length})</option>
+            <option value="public">Public</option>
+          </SelectControl>
+          <div className="forge-policy-actions">
+            <Button variant="ghost" onClick={() => setView('order')} disabled={disabled}>
+              Release policies
+            </Button>
+            {!publicAudience && (
+              <>
                 <Button
                   variant="secondary"
-                  onClick={add}
-                  disabled={busy || !trimmed || roles.includes(trimmed)}
+                  icon="lucide:plus"
+                  disabled={disabled || !options.length}
+                  onClick={openPicker}
                 >
-                  Add role
+                  Add existing
+                </Button>
+                {api.createNamedPolicy && (
+                  <Button variant="primary" icon="lucide:plus" disabled={!canCreate} onClick={() => create()}>
+                    Create policy
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+        {publicAudience ? (
+          <p>Anyone can read the published contents. Editing and publishing still require permission.</p>
+        ) : (
+          <>
+            {selected.length > 0 ? (
+              <>
+                <p>Users can qualify through any selected policy. Each keeps its own priority.</p>
+                <PolicyRows
+                  list={ordered}
+                  heads={heads}
+                  usage={usage}
+                  onCopy={canCreate ? create : null}
+                  disabled={disabled}
+                  onToggle={(ref) => {
+                    setUndo({ ref, index: selected.indexOf(ref) });
+                    onSelect(selected.filter((p) => p !== ref));
+                  }}
+                />
+              </>
+            ) : (
+              !disabled && (
+                <p>
+                  {!options.length && !canCreate
+                    ? 'No policies are available for this release. Create an account policy in Security, then reload.'
+                    : canCreate
+                    ? 'Add an existing policy or create one for this release.'
+                    : 'Add an existing policy to define who can use this release.'}
+                </p>
+              )
+            )}
+            {undo && !chosen.has(policyKey(undo.ref)) && (
+              <div role="status" className="forge-audience-note">
+                Removed {policyLabel(currentPolicy(heads, undo.ref) || undo.ref)} from this release only.
+                <Button
+                  variant="ghost"
+                  size="compact"
+                  disabled={disabled}
+                  onClick={() => {
+                    const next = [...selected];
+                    next.splice(undo.index, 0, undo.ref);
+                    onSelect(next);
+                    setUndo(null);
+                  }}
+                >
+                  Undo
                 </Button>
               </div>
-              <datalist id="forge-release-known-roles">
-                {suggestions
-                  .filter((r) => !roles.includes(r))
-                  .map((r) => (
-                    <option key={r} value={r} />
-                  ))}
-              </datalist>
-              {roles.length > 0 && <p>Discover, describe, open and run · {roles.join(' OR ')}</p>}
-              {error && (
-                <Callout role="alert" intent="danger">
-                  {error}
-                </Callout>
-              )}
-            </div>
-          )}
-        </ListPageDrawerBody>
-        <ListPageDrawerFooter
-          actions={
-            <>
-              <Button variant="ghost" disabled={busy} onClick={editing ? () => setEditing(false) : close}>
-                {editing ? 'Back' : 'Close'}
-              </Button>
-              {editing ? (
-                <Button
-                  variant="primary"
-                  loading={busy}
-                  disabled={busy || !valid || !canCreate}
-                  onClick={save}
-                >
-                  Create and select policy
-                </Button>
-              ) : (
-                canCreate && (
-                  <Button variant="primary" onClick={start}>
-                    Assign roles
+            )}
+          </>
+        )}
+      </fieldset>
+      <ListPageDrawer
+        isOpen={!!view}
+        className="forge-audience-drawer"
+        onOpened={() => {
+          if (!body.current?.contains(document.activeElement)) focusView();
+        }}
+        onOpening={(el) => {
+          body.current = el;
+        }}
+        title={
+          <ListPageDrawerTitle
+            title={title}
+            onBack={view === 'create' && previous ? back : undefined}
+            backDisabled={busy}
+            backLabel="Back to release policies"
+          />
+        }
+        accessibleTitle={title}
+        size={view === 'create' ? 'min(1040px, 100vw)' : 'min(780px, 100vw)'}
+        onClose={() => {
+          if (!busy) close();
+        }}
+        isCloseButtonShown={!busy}
+      >
+        {view === 'create' ? (
+          <CreatePolicy
+            api={api}
+            seed={seed}
+            initialName={seed ? policyLabel(seed) + ' copy' : name.trim() ? name.trim() + ' viewers' : ''}
+            name={target}
+            namespace={namespace}
+            heads={heads}
+            selected={selected}
+            roots={roots}
+            candidates={candidates}
+            others={others}
+            conflicts={conflicts}
+            disabled={!canCreate}
+            busy={busy}
+            setBusy={setBusy}
+            close={close}
+            onSelect={change}
+            back={back}
+          />
+        ) : view === 'pick' ? (
+          <>
+            <ListPageDrawerBody>
+              <div className="forge-policy-picker">
+                <p>
+                  Choose policies to add to <strong>{target}</strong>. Existing assignments stay unchanged.
+                </p>
+                <ListPageDrawerSearch
+                  label="Search policies by name or role"
+                  value={query}
+                  onChange={(q) => {
+                    setQuery(q);
+                    setLimit(25);
+                  }}
+                />
+                <small>
+                  {matches.length} available · {pending.size} selected
+                </small>
+                {matches.length ? (
+                  <PolicyRows
+                    list={matches.slice(0, limit).map((m) => m.policy)}
+                    picking
+                    pending={pending}
+                    heads={heads}
+                    usage={usage}
+                    onToggle={toggle}
+                    disabled={disabled}
+                  />
+                ) : (
+                  <p>No matching policies available.</p>
+                )}
+                {limit < matches.length && (
+                  <Button variant="ghost" onClick={() => setLimit(limit + 25)}>
+                    Show more policies
                   </Button>
-                )
-              )}
-            </>
-          }
-        />
+                )}
+                {overlap && (
+                  <Callout intent="warning" role="alert">
+                    Priority {overlap.rank} also selects a different revision in {overlap.channel}. Resolve
+                    the conflict before publishing.
+                  </Callout>
+                )}
+              </div>
+            </ListPageDrawerBody>
+            <ListPageDrawerFooter
+              actions={
+                <>
+                  <Button variant="ghost" onClick={close}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="primary"
+                    disabled={!pending.size || disabled}
+                    onClick={() => {
+                      change(staged);
+                      close();
+                    }}
+                  >
+                    Add selected
+                  </Button>
+                </>
+              }
+            />
+          </>
+        ) : (
+          <>
+            <ListPageDrawerBody>
+              <AudienceOrder rows={rows} />
+            </ListPageDrawerBody>
+            <ListPageDrawerFooter
+              actions={
+                <>
+                  <Button variant="ghost" onClick={close}>
+                    Close
+                  </Button>
+                  {canCreate && (
+                    <Button variant="primary" onClick={() => create(copied)}>
+                      Assign roles
+                    </Button>
+                  )}
+                </>
+              }
+            />
+          </>
+        )}
       </ListPageDrawer>
     </>
   );
-}
-
-// Review only. Never make access decisions here. Distinct role names may
-// overlap on the same identity; flag that case even when the groups differ.
-// Distinct single-subject rules cannot overlap. Do not extend that
-// inference to role names, group membership or compound policy conditions.
-export function conflictsAtPriority(left, right) {
-  const rank = priorityOf(left);
-  if (!Number.isSafeInteger(rank) || rank !== priorityOf(right)) return false;
-  const a = action(left, 'execute').rule,
-    b = action(right, 'execute').rule;
-  return !(a?.kind === 'subject' && b?.kind === 'subject' && a.value && b.value && a.value !== b.value);
-}
-
-export function priorityConflict(roots, others, heads, policies, isPublic) {
-  const declarations = (refs, open) =>
-    open
-      ? [{ policies: { execute: { priority: 0 } } }]
-      : refs?.map((ref) => currentPolicy(heads, ref)).filter(Boolean) || [];
-  const chosen = declarations(policies, isPublic);
-  if (!chosen.length) return null;
-  const byChannel = new Map();
-  for (const root of roots) {
-    for (const { channel, root: existing } of others.get(releaseArtifactID(root)) || []) {
-      if (releaseRootID(root) === releaseRootID(existing)) continue;
-      if (!byChannel.has(channel)) byChannel.set(channel, declarations(channel.policies, channel.public));
-      const collision = byChannel
-        .get(channel)
-        .find((policy) => chosen.some((item) => conflictsAtPriority(item, policy)));
-      if (collision)
-        return {
-          rank: priorityOf(collision),
-          channel: releaseName(channel),
-          resource: root.title || root.uri,
-        };
-    }
-  }
-  return null;
 }
