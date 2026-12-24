@@ -54,7 +54,8 @@ test('a producer denial remains closed after reconnect and is not retried again'
  transport.current={...transport.current,sessionId:'after'};
  const ready=()=>window.dispatchEvent(new CustomEvent('forge:retry-window-metadata',{detail:{reason:'transport-ready'}}));
  await act(async()=>ready());await flush();expect(state.calls()).toBe(2);
- expect(host.querySelector('[role=alert]')).not.toBeNull();expect(host.querySelector('[data-recovered-window]')).toBeNull();
+ expect(host.querySelector('[role=alert]')?.textContent).toContain('Access denied');
+ expect(host.querySelector('[data-recovered-window]')).toBeNull();
  await act(async()=>ready());await flush();expect(state.calls()).toBe(2);
 });
 

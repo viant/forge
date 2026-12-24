@@ -2242,7 +2242,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         [embeddedMode, legacyStateStorageScopes, stateStorageScope],
     );
     const effectivePersistedState = useMemo(() => {
-        return frozenRestore?.authorState || resolveEffectiveReportBuilderState(persistedStateOverride || persistedState, locallyStoredState);
+        return frozenRestore?.authorState || resolveEffectiveReportBuilderState(persistedState, locallyStoredState, persistedStateOverride);
     }, [frozenRestore, locallyStoredState, persistedState, persistedStateOverride]);
     const hydratedReportDocumentSession = useMemo(
         () => resolveReportBuilderHydratedDocumentSessionFromState(effectivePersistedState),
@@ -3642,7 +3642,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     }, [builderContext, config, effectivePersistedState, replaceWindowFormBuilderState, stateKey, windowFormSignal, windowFormValue, frozenRestore]);
 
     useEffect(() => {
-        if (frozenRestore) return;
+        if (frozenRestore || persistedStateOverride != null) return;
         if (!shouldHydrateStoredReportBuilderWindowState(persistedState, locallyStoredState)) {
             return;
         }
@@ -3656,7 +3656,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             return;
         }
         persistState(normalizedState);
-    }, [config, locallyStoredState, persistState, persistedState, state, frozenRestore]);
+    }, [config, locallyStoredState, persistState, persistedState, persistedStateOverride, state, frozenRestore]);
 
     useEffect(() => {
         if (frozenRestore) { appliedPrefillSignatureRef.current = currentPrefillSignature; return; }

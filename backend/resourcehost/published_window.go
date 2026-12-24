@@ -5,6 +5,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"sync"
+
+	"github.com/tiendc/go-deepcopy"
 
 	primitive "github.com/viant/forge/backend/provider/contract"
 	identity "github.com/viant/forge/backend/resource"
@@ -20,10 +23,31 @@ type windowDefinitionRead struct {
 // publishedWindowTemplate is immutable representation metadata, never authority.
 // Publication already validated the closure; the original content hash keys it.
 type publishedWindowTemplate struct {
-	resource   primitive.ResourceState
 	historical bool
 	targets    []types.WindowTargetBinding
-	variants   map[string]json.RawMessage
+	variants   map[string]func() (*types.WindowResourceVariant, error)
+}
+
+// A published hash can contain several profiles that select the same variant.
+// Decode only selected variants, once per entry in the gateway's bounded cache.
+// The closure has no request context, principal, selection token or authority.
+func publishedVariant(raw json.RawMessage, historical bool) func() (*types.WindowResourceVariant, error) {
+	return sync.OnceValues(func() (*types.WindowResourceVariant, error) {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber()
+		var variant types.WindowResourceVariant
+		var dest any = &variant
+		if historical {
+			dest = &variant.Window
+		}
+		if err := decoder.Decode(dest); err != nil {
+			return nil, err
+		}
+		if variant.Window == nil {
+			return nil, identity.ErrResourceDenied
+		}
+		return &variant, nil
+	})
 }
 
 // OpenPublishedWindowVariantForProvider adapts the shared typed loader to
@@ -89,7 +113,16 @@ func (g *Gateway) readPublishedWindow(ctx context.Context, connection Connection
 		if err := json.Unmarshal(raw, &envelope); err != nil {
 			return nil, err
 		}
-		return &publishedWindowTemplate{historical: envelope.Format == "", targets: envelope.Targets, variants: envelope.Variants, resource: primitive.ResourceState{Definition: raw}}, nil
+		template := &publishedWindowTemplate{historical: envelope.Format == "", targets: envelope.Targets,
+			variants: make(map[string]func() (*types.WindowResourceVariant, error), len(envelope.Variants))}
+		if template.historical {
+			template.variants[""] = publishedVariant(raw, true)
+		} else {
+			for id, body := range envelope.Variants {
+				template.variants[id] = publishedVariant(body, false)
+			}
+		}
+		return template, nil
 	}})
 	if err != nil {
 		return nil, err
@@ -110,7 +143,7 @@ func (g *Gateway) readPublishedWindow(ctx context.Context, connection Connection
 	if err != nil {
 		return nil, err
 	}
-	var variant types.WindowResourceVariant
+	var id string
 	if template.historical {
 		presentation := normalized
 		presentation.SelectionToken = ""
@@ -118,31 +151,33 @@ func (g *Gateway) readPublishedWindow(ctx context.Context, connection Connection
 		if !types.SameWindowTarget(&presentation, nil) {
 			return nil, identity.ErrResourceDenied
 		}
-		variant.Window = &types.Window{}
-		decoder := json.NewDecoder(bytes.NewReader(template.resource.Definition))
-		decoder.UseNumber()
-		if err = decoder.Decode(variant.Window); err != nil {
-			return nil, err
-		}
-		variant.Fingerprint = selected.ContentFingerprint
 	} else {
 		binding, err := types.SelectWindowTargetBinding(template.targets, normalized)
 		if err != nil {
 			return nil, err
 		}
-		raw := template.variants[binding.Variant]
-		variant.Fingerprint = binding.Variant
-		if len(raw) == 0 {
-			return nil, identity.ErrResourceDenied
-		}
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		decoder.UseNumber()
-		if err = decoder.Decode(&variant); err != nil {
-			return nil, err
-		}
+		id = binding.Variant
 	}
-	if variant.Window == nil {
+	load := template.variants[id]
+	if load == nil {
 		return nil, identity.ErrResourceDenied
+	}
+	original, err := load()
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// Match CompiledWindowResource.Select. Projection and binding may mutate
+	// nested metadata and descriptor bytes, so a shallow copy is insufficient.
+	var variant types.WindowResourceVariant
+	if err := deepcopy.Copy(&variant, original, deepcopy.CopyViaCopyingMethod(false)); err != nil {
+		return nil, err
+	}
+	variant.Fingerprint = id
+	if template.historical {
+		variant.Fingerprint = selected.ContentFingerprint
 	}
 	variant.Window.ResourceTarget = &normalized
 	variant.PublishedVersion = loaded.Version

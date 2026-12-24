@@ -417,3 +417,22 @@ for (const platform of ['web', 'ios', 'android']) {
     assert.deepEqual(containers[0].derivedDataSource, groupedMetadata.view.content.containers[0].derivedDataSource);
     assert.equal(containers.length, platform === 'web' ? 2 : 1);
 }
+
+// Resolution must detach untouched branches, grouped measures and theme
+// overrides, even when the caller mutates the resolved model.
+{
+    const original = {
+        operation: 'group', measures: [{target: 'spend', fields: ['sum']}],
+        view: {items: [{value: {title: 'base'}}]},
+        targetOverrides: {web: {caption: 'web'}, 'theme:blue': {palette: ['blue']}},
+    };
+    const baseline = JSON.stringify(original);
+    for (const platform of ['android', 'web']) {
+        const result = resolveMetadataForTarget(original, {platform});
+        assert.equal(result.measures[0].target, 'spend');
+        result.measures[0].fields.push('changed');
+        result.view.items[0].value.title = 'changed';
+        result.targetOverrides['theme:blue'].palette[0] = 'changed';
+        assert.equal(JSON.stringify(original), baseline);
+    }
+}

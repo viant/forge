@@ -817,4 +817,21 @@ assert.equal(loadStoredReportBuilderState("unknownBuilderScope", []), null);
 persistStoredReportBuilderState("forecastingCubeBuilder.forecastingCubeBuilder__conv-1", null);
 persistStoredReportBuilderState("metricsCubeBuilder.metricReportBuilder__conv-1", null);
 
+// A newly applied projection can legitimately have fewer blocks than the
+// stored copy. Keep the recovery heuristic for an incomplete initial window.
+{
+    const session = {reportId: "weekly", documentVersion: 3};
+    const stored = {
+        reportDocumentReopenSession: session,
+        reportDocumentBlocks: [{id: "overview"}, {id: "details"}],
+    };
+    const active = {
+        reportDocumentReopenSession: session,
+        reportDocumentBlocks: [{id: "overview"}],
+        staticFilters: {mode: "edited"},
+    };
+    assert.equal(resolveEffectiveReportBuilderState(active, stored), stored);
+    assert.equal(resolveEffectiveReportBuilderState(active, stored, active), active);
+}
+
 console.log("reportBuilderPersistence ✓ local report-builder state storage");

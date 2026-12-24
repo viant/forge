@@ -25,6 +25,7 @@ import {
     findMetricsSignal,
     primeWindowSignals,
     clearProtectedWindowState,
+    protectedWindowEpoch,
     clearProtectedWindowDenial,
     getActiveUIBridgeTransportContext,
     protectedWindowDenials,
@@ -933,7 +934,10 @@ function WindowContentInner({window, metadata, services, renderLayout}) {
     // Window actions share resources for the lifetime of this mounted owner.
     // Parameter changes can replace both metadata and datasource contexts
     // while their onInit state is still in use by the next click.
+    // A protected-state clear also discards the form seeded by onInit.
+    // Reinitialize that owner even if the actor and resource are unchanged.
     const actionResources = useMemo(() => ({}), [
+        protectedWindowEpoch(windowId),
         windowId, windowKey, window.contextKey, window.conversationId, window.providerIdentity,
         hookContext.identity.actorRef, metadata.resource?.uri, metadata.resource?.contentFingerprint,
         metadata.resource?.authorityBinding, metadata.localStateOwner?.binding,
@@ -1854,6 +1858,7 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
         const denied = status === 403;
         return (
             <EmptyState
+                role="alert"
                 tone="danger"
                 icon={unauthorized || denied ? 'lucide:shield-alert' : 'lucide:circle-alert'}
                 title={unauthorized ? 'Sign in required' : denied ? 'Access denied' : 'Unable to load this window'}

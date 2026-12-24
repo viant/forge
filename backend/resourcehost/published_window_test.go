@@ -167,3 +167,81 @@ func TestPublishedBrowserWindowSourceRejectsWrongBindingOwnerBeforeBodyRead(t *t
 	require.Zero(t, source.gets.Load())
 	require.Zero(t, trap.calls)
 }
+
+// Synthetic published window, with deliberately distinct web/phone metadata.
+func TestPublishedWindowConcurrentVariantReuseAndReplacement(t *testing.T) {
+	gateway, source, trap, _ := publishedFixture(t)
+	uri := closedPublishedWindow(t, source)
+	publish := func(title string) {
+		base := source.states[uri]
+		var envelope types.WindowResourceEnvelope
+		require.NoError(t, json.Unmarshal(base.DefinitionBytes, &envelope))
+		phone := types.WindowTarget{Platform: "web", FormFactor: "phone"}
+		variant := envelope.Variants[envelope.Targets[0].Variant]
+		window := *variant.Window
+		window.Title = title
+		window.Parameters = []map[string]any{{"value": json.Number("9007199254740993")}}
+		variant.Window = &window
+		fingerprint, err := types.WindowVariantFingerprint(variant)
+		require.NoError(t, err)
+		envelope.Variants[fingerprint] = variant
+		envelope.Targets = append(envelope.Targets[:1], types.WindowTargetBinding{Target: phone, Variant: fingerprint})
+		base.DefinitionBytes, err = json.Marshal(envelope)
+		require.NoError(t, err)
+		base.ContentFingerprint = identity.ContentFingerprint(base.DefinitionBytes)
+		source.states[uri] = base
+	}
+	publish("phone")
+	target := &types.WindowTarget{Platform: "web", FormFactor: "phone"}
+	ctx := context.Background()
+	type result struct {
+		v   *types.WindowResourceVariant
+		err error
+	}
+	results := make(chan result, 12)
+	for range cap(results) {
+		go func() {
+			v, _, err := gateway.OpenPublishedWindowVariantForProvider(ctx, "publisher", uri, target)
+			results <- result{v, err}
+		}()
+	}
+	for range cap(results) {
+		r := <-results
+		require.NoError(t, r.err)
+		require.Equal(t, "phone", r.v.Window.Title)
+		require.Equal(t, json.Number("9007199254740993"), r.v.Window.Parameters[0]["value"])
+		r.v.Window.Parameters[0]["value"] = "caller"
+		r.v.Window.AuthorizationSnapshot = map[string]any{"subject": "test"}
+		r.v.DataSources["rows"][0] = '!'
+	}
+	require.EqualValues(t, 1, source.gets.Load())
+	var template *publishedWindowTemplate
+	cache := gateway.publishedCompiledCache()
+	cache.mu.Lock()
+	for _, entry := range cache.entries {
+		if v, ok := entry.value.(*publishedWindowTemplate); ok {
+			template = v
+		}
+	}
+	cache.mu.Unlock()
+	require.NotNil(t, template)
+	id := template.targets[1].Variant
+	first, err := template.variants[id]()
+	require.NoError(t, err)
+	second, err := template.variants[id]()
+	require.NoError(t, err)
+	require.Same(t, first, second)
+	require.Nil(t, first.Window.AuthorizationSnapshot)
+	require.Equal(t, byte('{'), first.DataSources["rows"][0])
+	require.Nil(t, first.Window.ResourceTarget)
+	def, oldHash, err := gateway.OpenPublishedWindowVariantForProvider(ctx, "publisher", uri, nil)
+	require.NoError(t, err)
+	require.NotEqual(t, "phone", def.Window.Title)
+	publish("replacement")
+	next, newHash, err := gateway.OpenPublishedWindowVariantForProvider(ctx, "publisher", uri, target)
+	require.NoError(t, err)
+	require.NotEqual(t, oldHash, newHash)
+	require.Equal(t, "replacement", next.Window.Title)
+	require.EqualValues(t, 2, source.gets.Load())
+	require.Zero(t, trap.calls)
+}

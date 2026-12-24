@@ -347,3 +347,50 @@ it('retains action resources across parameter rebinding and isolates a new owner
   }
   expect(stops).toEqual(starts);
 });
+
+it('initializes the new form once after a protected window refresh for the same actor', async () => {
+  const windowId = 'protected-refresh';
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const owners = [], disposed = [];
+  const services = {actorRef: 'reader', fixture: {
+    start({context}) {
+      owners.push(context.resources);
+      context.handlers.dataSource.setWindowFormData({values: {ready: true}});
+    },
+    stop({context}) { disposed.push(context.resources); },
+  }};
+  const selection = features => ({
+    authorization: {scope: 'principal'},
+    authorizationSnapshot: {schemaVersion: 2, principal: {subject:'reader', roles:[], features}, account: {id:1}},
+    window: {on: [{event:'onInit', handler:'fixture.start'}, {event:'onDestroy', handler:'fixture.stop'}]},
+    dataSource: {items: {id:'items', autoFetch:false}},
+    view: {content: {id:'chooser', dataSourceRef:'items',
+      visibleWhen: {source:'windowForm', field:'ready', equals:true},
+      items: [{id:'caption',type:'label',value:'Ready'}]}},
+  });
+  const window = {windowId, windowKey:'chooser'};
+  const show = selectedMetadata => act(async () => root.render(
+    <SettingProvider connectorConfig={{window:{service:{uri:'/window'}}}} services={services}>
+      <WindowContent window={window} selectedMetadata={selectedMetadata}/>
+    </SettingProvider>
+  ));
+  try {
+    const initial = selection([]);
+    await show(initial);
+    const form = () => getWindowContext(windowId).Context('items').signals.windowForm.peek();
+    expect(form().ready).toBe(true);
+    await show(initial);
+    expect(owners).toHaveLength(1);
+    await show(selection(['DETAIL']));
+    expect(form().ready).toBe(true);
+    expect(owners).toHaveLength(2);
+    expect(owners[1]).not.toBe(owners[0]);
+    expect(disposed).toEqual([owners[0]]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    removeSignalsForKey(windowId);
+  }
+  expect(disposed).toEqual(owners);
+});

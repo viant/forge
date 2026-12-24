@@ -203,7 +203,9 @@ function resolveValue(node, targetContext = {}) {
         return undefined;
     }
 
-    let working = cloneValue(node);
+    // The recursive walk below already detaches every child. Copying the
+    // entire subtree here cloned deep controls once for each ancestor.
+    let working = {...node};
     const overrides = applicableOverrides(working.targetOverrides, targetContext);
     for (const override of overrides) {
         working = deepMerge(working, override);
@@ -228,7 +230,7 @@ function resolveValue(node, targetContext = {}) {
     for (const [key, value] of Object.entries(working)) {
         if (key === 'measures' && working.operation === 'group' && Array.isArray(value)) {
             // A grouped measure's target names an output column.
-            result[key] = value;
+            result[key] = cloneValue(value);
             continue;
         }
         const resolved = resolveValue(value, targetContext);
