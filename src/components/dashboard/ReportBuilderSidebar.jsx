@@ -312,7 +312,7 @@ function TargetingEditor({isOpen, editor, canBrowse, onBrowse, onApply, onClose,
             <ListPageDrawerFooter actions={<>
                 <Button variant="secondary" disabled={!canCancel} onClick={event => run('cancel', event)}>Cancel</Button>
                 <Button variant="primary" disabled={pending || opening || (!changed && !canSelect)}
-                    onClick={event => run('apply', event)}>Apply targeting</Button>
+                    onClick={event => run('apply', event)}>Apply Targeting</Button>
             </>}/>
         </ListPageDrawer>
     );
@@ -322,6 +322,7 @@ function SharedTargetingEditor({isOpen, editor, lookup, onApply, onClose, onClos
     useSignals();
     const {option, initial} = editor;
     const [draft] = useState(() => signal(new Map()));
+    const [entryInvalid] = useState(() => signal(false));
     const [busy] = useState(() => signal(false));
     const [target, setTarget] = useState(null);
     const [ready, setReady] = useState(Boolean(lookup.manual));
@@ -374,7 +375,7 @@ function SharedTargetingEditor({isOpen, editor, lookup, onApply, onClose, onClos
         postal: lookup.postal,
         entry: lookup.manual || lookup.postal,
         initialValues: lookup.available.flatMap(side => initial[side].map(entry => entry.value)),
-        busy, draft, mode, change, retained,
+        busy, draft, entryInvalid, mode, change, retained,
         describe: record => projectLookupSelections(option[lookup.available[0] + 'Filter'], record)[0],
     };
     const readManual = raw => {
@@ -448,7 +449,7 @@ function SharedTargetingEditor({isOpen, editor, lookup, onApply, onClose, onClos
 
     const apply = async event => {
         const request = session.current;
-        if (busy.value) return;
+        if (busy.value || entryInvalid.value) return;
         if (!request && !lookup.manual) return;
         busy.value = true;
         setPending(true);
@@ -506,7 +507,7 @@ function SharedTargetingEditor({isOpen, editor, lookup, onApply, onClose, onClos
         </div>}
         <ListPageDrawerFooter actions={<>
             <Button variant="secondary" disabled={pending || (!ready && !error)} onClick={dismiss}>Cancel</Button>
-            <Button variant="primary" disabled={!changed || !ready || pending} onClick={apply}>Apply targeting</Button>
+            <Button variant="primary" disabled={!changed || !ready || pending || entryInvalid.value} onClick={apply}>Apply Targeting</Button>
         </>}/>
     </ListPageDrawer>;
 }

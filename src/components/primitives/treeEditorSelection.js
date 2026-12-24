@@ -131,12 +131,14 @@ export function updateTreeSelection(view, selected, excluded, action, inherited,
         visit(child.children);
       }
     };
-    const descendants = action.kind === 'selectShown' ? node.children : (inherited?.view.byId.get(node.id) || node).children;
+    const descendants = action.kind === 'selectShown' || action.kind === 'setShown' ? node.children : (inherited?.view.byId.get(node.id) || node).children;
     visit(descendants);
   };
 
   if (action.kind === 'clearShown') {
     for (const id of view.byId.keys()) clear(id);
+  } else if (action.kind === 'setShown') {
+    for (const node of action.nodes) assign(node, action.mode, true);
   } else if (action.kind === 'selectShown') {
     const visit = nodes => {
       for (const node of nodes) {
@@ -150,10 +152,37 @@ export function updateTreeSelection(view, selected, excluded, action, inherited,
     const node = view.byId.get(action.id);
     if (node?.[action.mode] && !disabled?.has(node.id)) {
       const current = inherited?.states.get(node.id);
-      assign(node, action.mode, action.checked && !current?.mixedInclude && !current?.mixedExclude);
+      const hasMixedChildren = current?.mixedInclude || current?.mixedExclude;
+    assign(node, action.mode, action.checked && (action.kind === 'setMode' || !hasMixedChildren));
     }
   }
   return {selected: [...include], excluded: [...exclude]};
+}
+
+export function canBulkEditTreeNode(node, mode, {disabled, inherited, leafPolicy, cycle}) {
+  return node[mode] && !disabled?.has(node.id) &&
+    (!inherited || cycle || inherited.states.get(node.id)?.[leafPolicy ? 'include' : mode]);
+}
+
+export function treeBulkCandidates(view, mode, options, visibleChildren) {
+  const collect = nodes => nodes.flatMap(node => {
+    if (!canBulkEditTreeNode(node, mode, options)) return collect(visibleChildren(node));
+    if (options.leafPolicy && node.category) {
+      return (options.inherited.states.get(node.id)?.leaves || [])
+        .filter(leaf => canBulkEditTreeNode(leaf, mode, options));
+    }
+    return view.independent ? [node, ...collect(visibleChildren(node))] : [node];
+  });
+  const candidates = collect(view.roots);
+  if (!options.leafPolicy || options.cycle) return candidates;
+  // A bulk action cannot choose one of several mutually exclusive branches.
+  const branches = new Map();
+  for (const {group, branch} of candidates) {
+    if (!group || !branch) continue;
+    if (branches.has(group) && branches.get(group) !== branch) return [];
+    branches.set(group, branch);
+  }
+  return candidates;
 }
 
 export async function completeTreeSelection(rows, view, spec, context, query, side, load, ancestors = new Set()) {

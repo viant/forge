@@ -154,26 +154,11 @@
     margin: 0;
 }
 
-.forge-report-targeting-directions,
-.forge-report-targeting-path {
+.forge-report-targeting-directions {
     display: flex;
     align-items: center;
     gap: var(--forge-spacing-2, 8px);
     flex-wrap: wrap;
-}
-
-.forge-report-targeting-path {
-    margin-block-end: var(--forge-spacing-3, 12px);
-    color: var(--forge-text-secondary);
-}
-
-.forge-report-targeting-choices,
-.forge-report-sidebar-targeting-drawer .forge-tree-editor__nodes {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    border: 1px solid var(--forge-border-color);
-    border-radius: var(--forge-radius-surface);
 }
 
 .forge-report-targeting-choices > li,
@@ -200,41 +185,6 @@
 .forge-report-targeting-branch {
     flex: 1;
     justify-content: space-between;
-}
-
-.forge-targeting-selected {
-    position: relative;
-    --forge-targeting-color: var(--forge-interaction-color);
-    --forge-targeting-fill: oklch(from var(--forge-targeting-color) min(l, 0.52) c h);
-}
-
-.forge-targeting-selected--exclude {
-    --forge-targeting-color: var(--forge-status-danger-foreground);
-}
-
-.forge-targeting-selected > input:checked ~ .bp6-control-indicator {
-    --forge-button-bg: var(--forge-targeting-fill);
-    --forge-button-hover-bg: oklch(from var(--forge-targeting-fill) calc(l * 0.94) c h);
-    --forge-button-active-bg: oklch(from var(--forge-targeting-fill) calc(l * 0.88) c h);
-    border-color: var(--forge-targeting-fill);
-}
-
-.forge-targeting-selected > input:checked ~ .bp6-control-indicator::before {
-    visibility: hidden;
-}
-
-.forge-targeting-selected__mark {
-    position: absolute;
-    inset-block-start: 2px;
-    inset-inline-start: 2px;
-    color: var(--forge-text-inverse, white);
-    pointer-events: none;
-}
-
-@supports (color: contrast-color(currentcolor)) {
-    .forge-targeting-selected__mark {
-        color: contrast-color(var(--forge-targeting-fill));
-    }
 }
 
 .forge-report-list-page--sidebar .forge-report-runtime-tabbed > .forge-section-tab-rail-frame {
@@ -267,46 +217,6 @@
     }
 }
 
-.forge-report-targeting-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--forge-spacing-2, 8px) var(--forge-spacing-3, 12px);
-}
-
-.forge-report-targeting-toolbar-search {
-    flex: 1 1 120px;
-    min-inline-size: min(120px, 100%);
-    max-inline-size: min(252px, 100%);
-    margin-inline-start: auto;
-}
-
-.forge-report-targeting-toolbar-actions .forge-report-targeting-choice-actions {
-    margin-block-end: 0;
-}
-
-@media (max-width: 480px) {
-    .forge-report-targeting-toolbar {
-        column-gap: var(--forge-spacing-2, 8px);
-    }
-
-    .forge-report-targeting-toolbar .forge-report-targeting-choice-actions .forge-button[data-forge-variant="ghost"] {
-        --forge-control-padding-inline: var(--forge-spacing-1, 4px);
-    }
-
-    .forge-report-targeting-toolbar-search {
-        flex-basis: 92px;
-        min-inline-size: min(92px, 100%);
-    }
-}
-
-.forge-report-targeting-choice-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--forge-spacing-1, 4px);
-    margin-block-end: var(--forge-spacing-3, 12px);
-}
-
 .forge-report-targeting-cycle {
     display: flex;
     flex: 1;
@@ -327,37 +237,13 @@
     flex: 0 0 auto;
 }
 
-.forge-report-targeting-indicator {
-    display: grid;
-    place-items: center;
-    inline-size: 20px;
-    block-size: 20px;
-    flex: none;
-    color: var(--forge-text-inverse, white);
-    border: 1px solid var(--forge-control-border);
-    border-radius: var(--forge-radius-1, 4px);
-    --forge-targeting-color: var(--forge-interaction-color);
-    --forge-targeting-fill: oklch(from var(--forge-targeting-color) min(l, 0.52) c h);
-}
-
-.forge-report-targeting-cycle[data-selection="exclude"] .forge-report-targeting-indicator {
-    --forge-targeting-color: var(--forge-status-danger-foreground);
-}
-
-.forge-report-targeting-cycle[data-selection] .forge-report-targeting-indicator {
-    background: var(--forge-targeting-fill);
-    border-color: transparent;
-}
-
-@supports (color: contrast-color(currentcolor)) {
-    .forge-report-targeting-cycle[data-selection] .forge-report-targeting-indicator {
-        color: contrast-color(var(--forge-targeting-fill));
-    }
-}
-
 .forge-report-targeting-entry {
     display: grid;
     gap: var(--forge-spacing-4, 16px);
+}
+
+.forge-report-targeting-entry > .forge-report-targeting-text-entry {
+    margin: 0;
 }
 
 .forge-report-targeting-entry p {

@@ -670,6 +670,8 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
 
     const tableDisplayWidth = tableSurfaceWidth(container.table, sizedVisibleColumns, availableWidth);
     const toolbarConfig = container?.table?.toolbar || {};
+    const targetingCatalog = catalogPresentation &&
+        toolbarConfig.className?.split(/\s+/).includes('forge-targeting-catalog-toolbar');
     const emptyState = container?.table?.emptyState;
     const resolvedEmptyState = resolveTableEmptyState(emptyState, currentFilter);
     const showEmptyState = shouldRenderTableEmptyState({
@@ -791,6 +793,24 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         disabled={queryDisabled || context.signals.control?.value?.inactive
             || toolbarItemShouldDisable(footerPager, context, pagerReadOnly)}
         pageSize={pagingSize} pageSizeOptions={pagination?.pageSizeOptions}/>;
+    const nativeToolbar = !listPage && <div
+        className={targetingCatalog ? toolbarConfig.className : `basic-table-filterbar${(tablePreferences.preferences?.density || toolbarConfig.density) === 'compact' ? ' is-compact' : ''}${toolbarConfig.className ? ` ${toolbarConfig.className}` : ''}`}
+        style={toolbarConfig.style || undefined}
+    >
+        <Toolbar
+            context={toolbarContext}
+            queryDisabled={queryDisabled}
+            toolbarItems={primaryToolbarItems}
+            leftContent={toolbarActions}
+            centerContent={!footerPagers.length && (!catalogPresentation || (pagingEnabled && (collection.length >= pagingSize || Number(context?.signals?.input?.value?.page || 1) > 1 || Number(context?.signals?.input?.value?.offset || 0) > 0))) && <PaginationBar context={toolbarContext} disabled={queryDisabled} pagingEnabled={!!pagingEnabled && pagingSize > 0} pageSize={pagingSize} pageSizeOptions={pagination?.pageSizeOptions}/>}
+            className={targetingCatalog ? "forge-report-targeting-toolbar" : "has-table-navigation"}
+            exportRows={sortedCollection}
+            exportPageRows={renderedCollection}
+            exportColumns={exportColumns}
+            density={tablePreferences.preferences?.density || toolbarConfig.density}
+            layout={targetingCatalog ? undefined : toolbarConfig.layout}
+        />
+    </div>;
     const tableSurface = (
         <div
             className={`basic-table-wrapper${catalogPresentation ? ' is-catalog-presentation' : ''}${!catalogPresentation && container.table?.fullWidth !== true && !container.table?.width ? ' is-content-width' : ''}${rowSlots.rowHeight ? ' has-fixed-row-slots' : ''}${String(effectiveDensity || '').toLowerCase() === 'compact' ? " is-compact-density" : ""}${loadingMode === 'refresh' ? " is-refreshing" : ""}${showEmptyState ? " has-metadata-empty-state" : ""}${horizontalOverflow.left ? " has-table-overflow-left" : ""}${horizontalOverflow.right ? " has-table-overflow-right" : ""}`}
@@ -803,24 +823,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
             }}
             ref={tableRef}
         >
-                {!listPage && <div
-                    className={`basic-table-filterbar${(tablePreferences.preferences?.density || toolbarConfig.density) === 'compact' ? ' is-compact' : ''}${toolbarConfig.className ? ` ${toolbarConfig.className}` : ''}`}
-                    style={toolbarConfig.style || undefined}
-                >
-                    <Toolbar
-                        context={toolbarContext}
-                        queryDisabled={queryDisabled}
-                        toolbarItems={primaryToolbarItems}
-                        leftContent={toolbarActions}
-                        centerContent={!footerPagers.length && (!catalogPresentation || (pagingEnabled && (collection.length >= pagingSize || Number(context?.signals?.input?.value?.page || 1) > 1 || Number(context?.signals?.input?.value?.offset || 0) > 0))) && <PaginationBar context={toolbarContext} disabled={queryDisabled} pagingEnabled={!!pagingEnabled && pagingSize > 0} pageSize={pagingSize} pageSizeOptions={pagination?.pageSizeOptions}/>}
-                        className="has-table-navigation"
-                        exportRows={sortedCollection}
-                        exportPageRows={renderedCollection}
-                        exportColumns={exportColumns}
-                        density={tablePreferences.preferences?.density || toolbarConfig.density}
-                        layout={toolbarConfig.layout}
-                    />
-                </div>}
+            {!targetingCatalog && nativeToolbar}
 
             {tablePreferences.error ? <div className="forge-table-preference-error" role="alert">Table preferences could not be loaded or saved. Changes may not survive reload.</div> : null}
 
@@ -911,7 +914,10 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
             />
         </div>
     );
-    if (!listPage) return tableSurface;
+    if (!listPage) return targetingCatalog ? <div className="forge-targeting-catalog">
+        {nativeToolbar}
+        {tableSurface}
+    </div> : tableSurface;
     const pageItems = primaryToolbarItems.filter(item => item.placement === 'actions' || (item.type !== 'refresh' && item.id !== 'refresh')).map(item => {
         if (item.intent === 'primary' && item.label && item.hideLabel !== true) return {...item, hideLabel: false, icon: ['add', 'plus', 'lucide:plus'].includes(item.icon) ? undefined : item.icon};
         if (item.appearance === 'starred-toggle' || item.type === 'quickSearch') return {...item, align: 'right'};

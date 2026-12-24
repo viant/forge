@@ -31,11 +31,18 @@ it('matches shared shown-selection actions and keeps loaded one-way exceptions',
   expect(updateTreeSelection(view, next.selected, next.excluded, {kind: 'clearShown'})).toEqual(clearShown);
 });
 
-it('cycles an authored targeting row through the native draft and respects disabled rows', async () => {
+it('drills into a targeting group with breadcrumbs and keeps the native selection draft', async () => {
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
   let form = {selectedIds: [], excludedIds: []};
-  const rows = [{id: 'open', name: 'Available value', eligible: true}, {id: 'locked', name: 'Unavailable value'}];
+  const rows = [{id: 'group', name: 'Navigation group', children: [
+    {id: 'nested', name: 'Nested group', children: [
+      {id: 'open', name: 'Available value', eligible: true},
+      {id: 'locked', name: 'Unavailable value'},
+    ]},
+  ]}, {id: 'other', name: 'Other group', children: [
+    {id: 'outside', name: 'An unrelated value'},
+  ]}];
   const context = {
     signals: {collection: signal(rows)},
     handlers: {dataSource: {
@@ -44,21 +51,174 @@ it('cycles an authored targeting row through the native draft and respects disab
     }},
   };
   const allowed = {source: 'row', field: 'eligible', equals: true};
-  const container = {role: 'targeting-value-tree', treeEditor: {
+  const container = {role: 'targeting-value-tree', title: 'Audience targeting', treeEditor: {
     selectionMode: 'includeExclude',
-    selectionPolicy: {bindDraft: true, includeWhen: allowed, excludeWhen: allowed},
+    selectionPolicy: {bindDraft: true, allActions: true, includeWhen: allowed, excludeWhen: allowed},
   }};
   const choice = label => host.querySelector(`input[aria-label="${label}"]`);
   try {
     await act(async () => root.render(<TreeEditor container={container} context={context}/>));
+    const open = name => host.querySelector(`[aria-label="Open ${name}"]`);
+    const breadcrumb = () => host.querySelector('[aria-label="Targeting location"]');
+    const navigate = label => [...breadcrumb().querySelectorAll('button')].find(item => item.textContent === label);
+    expect(choice('Clear Navigation group')).toBeNull();
+    expect(choice('Target Available value')).toBeNull();
+    const toolbar = host.querySelector('.forge-report-targeting-toolbar');
+    const action = label => [...toolbar.querySelectorAll('button')].find(button => button.textContent === label);
+    const assertDisabled = () => {
+      for (const label of ['Clear all', 'Target all', 'Exclude all']) expect(action(label).disabled).toBe(true);
+    };
+    assertDisabled();
+    await act(async () => open('Navigation group').click());
+    expect(breadcrumb().querySelector('[aria-current="page"]').textContent).toBe('Navigation group');
+    expect(open('Other group')).toBeNull();
+    assertDisabled();
+    await act(async () => open('Nested group').click());
+    expect(breadcrumb().querySelector('[aria-current="page"]').textContent).toBe('Nested group');
+    expect(document.activeElement.getAttribute('aria-label')).toBe('Nested group');
     expect(choice('Clear Unavailable value')?.disabled).toBe(true);
     await act(async () => choice('Target Available value').click());
     expect(form).toEqual({selectedIds: ['open'], excludedIds: []});
     await act(async () => choice('Exclude Available value').click());
     expect(form).toEqual({selectedIds: [], excludedIds: ['open']});
     expect(choice('Clear Available value')?.indeterminate).toBe(true);
+    const search = host.querySelector('[aria-label="Search tree options"]');
+    const setSearch = query => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, query);
+      search.dispatchEvent(new Event('input', {bubbles: true}));
+    };
+    await act(async () => setSearch('unrelated'));
+    expect(breadcrumb().querySelector('[aria-current="page"]').textContent).toBe('Nested group');
+    expect(choice('Clear Available value')).toBeNull();
+    expect(choice('Clear An unrelated value')).toBeNull();
+    assertDisabled();
+    await act(async () => setSearch(''));
+    await act(async () => navigate('Navigation group').click());
+    expect(breadcrumb().querySelector('[aria-current="page"]').textContent).toBe('Navigation group');
+    await act(async () => open('Nested group').click());
+    expect(choice('Clear Available value')?.indeterminate).toBe(true);
     await act(async () => choice('Clear Available value').click());
     expect(form).toEqual({selectedIds: [], excludedIds: []});
+
+    expect(toolbar.querySelector('[aria-label="Search tree options"]')).not.toBeNull();
+    expect([...host.querySelectorAll('button')].some(button => button.textContent === 'Reset')).toBe(false);
+    expect(action('Clear all').disabled).toBe(true);
+    await act(async () => action('Target all').click());
+    expect(form).toEqual({selectedIds: ['open'], excludedIds: []});
+    expect(action('Clear all').disabled).toBe(false);
+    await act(async () => navigate('Audience targeting').click());
+    expect(breadcrumb()).toBeNull();
+    assertDisabled();
+    expect(form).toEqual({selectedIds: ['open'], excludedIds: []});
+    await act(async () => open('Navigation group').click());
+    await act(async () => open('Nested group').click());
+    await act(async () => action('Exclude all').click());
+    expect(form).toEqual({selectedIds: [], excludedIds: ['open']});
+    await act(async () => action('Clear all').click());
+    expect(form).toEqual({selectedIds: [], excludedIds: []});
+    expect(action('Clear all').disabled).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('uses one targeting control for inherited Media options and keeps child overrides', async () => {
+  let form = {selectedIds: [], excludedIds: []};
+  const context = {signals: {collection: signal([
+    {id: 'video', name: 'Video', canInclude: true, canExclude: true, children: [
+      {id: 'stream', name: 'Streaming', canInclude: true, canExclude: true},
+      {id: 'outstream', name: 'Outstream', canExclude: true},
+    ]},
+  ])}, handlers: {dataSource: {
+    getFormData: () => form,
+    setEditedFormData: ({values}) => { form = values; },
+  }}};
+  const container = {role: 'targeting-value-tree', title: 'Media', treeEditor: {
+    selectionMode: 'includeExclude',
+    selectionPolicy: {bindDraft: true, inheritSelection: true,
+      includeWhen: {source: 'row', field: 'canInclude', equals: true},
+      excludeWhen: {source: 'row', field: 'canExclude', equals: true}},
+  }};
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const checkbox = label => host.querySelector(`input[aria-label="${label}"]`);
+  const click = element => act(async () => element.click());
+  try {
+    await act(async () => root.render(<TreeEditor context={context} container={container}/>));
+    expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
+    expect(host.textContent).not.toContain('Exclude Video');
+    const toolbar = host.querySelector('.forge-report-targeting-toolbar');
+    expect([...toolbar.querySelectorAll('button')].every(button => button.disabled)).toBe(true);
+    await click(checkbox('Target Video'));
+    expect([...toolbar.querySelectorAll('button')].every(button => button.disabled)).toBe(true);
+    expect(form).toEqual({selectedIds: ['video'], excludedIds: []});
+    await click(host.querySelector('[aria-label="Open Video"]'));
+    expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(2);
+    expect(checkbox('Exclude Streaming').checked).toBe(true);
+    expect(checkbox('Clear Outstream').disabled).toBe(true);
+    await click(checkbox('Exclude Streaming'));
+    expect(form).toEqual({selectedIds: ['video'], excludedIds: ['stream']});
+    expect(checkbox('Clear Streaming').indeterminate).toBe(true);
+    await click(checkbox('Clear Streaming'));
+    expect(form).toEqual({selectedIds: ['video'], excludedIds: []});
+    await click([...host.querySelectorAll('nav button')].find(button => button.textContent === 'Media'));
+    await click(checkbox('Exclude Video'));
+    expect(form).toEqual({selectedIds: [], excludedIds: ['video']});
+    await click(checkbox('Clear Video'));
+    expect(form).toEqual({selectedIds: [], excludedIds: []});
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('loads targeting values for the current branch and keeps the breadcrumb through Retry', async () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const requests = [];
+  const input = signal({filter: {}});
+  const collection = signal([
+    {id: 'region', name: 'Regions', branch: true},
+    {id: 'device', name: 'Devices', branch: true},
+  ]);
+  const reader = {handlers: {dataSource: {fetchRecords: request => new Promise((resolve, reject) => {
+    requests.push({...request, resolve, reject});
+  })}}};
+  const context = {
+    metadata: {dataSource: {children: {selectors: {data: 'data.nodes'}}}},
+    signals: {collection, input, control: signal({loaded: true})},
+    Context: ref => ref === 'children' ? reader : context,
+    handlers: {dataSource: {getFormData: () => ({selectedIds: [], excludedIds: []})}},
+  };
+  const container = {role: 'targeting-value-tree', title: 'Targeting', treeEditor: {
+    dataSourceRef: 'roots', searchable: false,
+    lazyChildren: {dataSourceRef: 'children', parentParameter: 'ParentID', hasChildrenField: 'branch'},
+    selectionPolicy: {searchFilterField: 'Search', includeWhen: {source: 'row', field: 'allowed', equals: true}},
+  }};
+  const click = name => act(async () => [...host.querySelectorAll('button')]
+    .find(button => (button.getAttribute('aria-label') || button.textContent) === name).click());
+  const current = () => host.querySelector('[aria-current="page"]')?.textContent;
+  try {
+    await act(async () => root.render(<TreeEditor container={container} context={context}/>));
+    await click('Open Regions');
+    expect(current()).toBe('Regions');
+    expect(requests[0].parameters).toEqual({ParentID: 'region'});
+    await act(async () => requests[0].reject(new Error('Read failed')));
+    expect(host.querySelector('[role="alert"]').textContent).toContain('Read failed');
+    await click('Retry');
+    expect(current()).toBe('Regions');
+    expect(requests[1].parameters).toEqual({ParentID: 'region'});
+    await act(async () => {input.value = {filter: {Search: 'TV'}};});
+    expect(requests[1].signal.aborted).toBe(true);
+    expect(current()).toBeUndefined();
+    await click('Open Devices');
+    expect(requests[2].parameters).toEqual({ParentID: 'device'});
+    await act(async () => requests[1].resolve({data: {nodes: [{id: 'us', name: 'United States', allowed: true}]}}));
+    await act(async () => requests[2].resolve({data: {nodes: [{id: 'tv', name: 'Connected TV', allowed: true}]}}));
+    expect(current()).toBe('Devices');
+    expect(host.querySelector('input[aria-label="Target Connected TV"]')).not.toBeNull();
+    expect(host.textContent).not.toContain('United States');
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -319,9 +479,9 @@ it.each(['include', 'exclude'])('writes loaded one-way child IDs into the draft 
   }}};
   try {
     await act(async () => root.render(<TreeEditor container={{treeEditor: spec}} context={context}/>));
-    const name = mode === 'include' ? 'Complete match' : 'Exclude Complete match';
-    const label = [...host.querySelectorAll('label')].find(item => item.textContent.trim() === name);
-    await act(async () => label.querySelector('input').click());
+    const checkbox = label => host.querySelector(`input[aria-label="${label}"]`);
+    await act(async () => checkbox('Target Complete match').click());
+    if (mode === 'exclude') await act(async () => checkbox('Exclude Complete match').click());
     const expected = shownFixture[mode + 'Parent'];
     expect(form).toEqual({selectedIds: expected.selected, excludedIds: expected.excluded});
   } finally {
@@ -373,8 +533,7 @@ it('preserves sparse family choices and version exceptions through search and re
     selectionPolicy: {includeWhen: available, excludeWhen: available, bindDraft: true, inheritSelection: true}};
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
-  const checkbox = label => [...host.querySelectorAll('label')]
-    .find(item => item.textContent.trim() === label)?.querySelector('input');
+  const checkbox = label => host.querySelector(`input[aria-label="${label}"]`);
   const click = async element => act(async () => element.click());
   const search = async value => act(async () => {
     const input = host.querySelector('[aria-label="Search tree options"]');
@@ -383,32 +542,31 @@ it('preserves sparse family choices and version exceptions through search and re
   });
   try {
     await act(async () => root.render(<TreeEditor container={{treeEditor: spec}} context={context}/>));
-    await click(checkbox('14'));
-    expect(checkbox('Android').indeterminate).toBe(true);
+    await click(checkbox('Target 14'));
+    expect(checkbox('Clear Android').indeterminate).toBe(true);
     await search('Android');
-    await click(checkbox('Android'));
+    await click(checkbox('Clear Android'));
     expect(form).toEqual(initial);
-    await click(checkbox('Android'));
+    await click(checkbox('Target Android'));
     expect(form).toEqual({...initial, targets: ['Android']});
     await search('');
-    expect(checkbox('14').checked).toBe(true);
-    expect(checkbox('14').disabled).toBe(true);
+    expect(checkbox('Exclude 14').checked).toBe(true);
     await click(checkbox('Exclude 14'));
     expect(form).toEqual({...initial, targets: ['Android'], exclusions: ['Android/14']});
-    expect(checkbox('Exclude Android').indeterminate).toBe(true);
-    expect(checkbox('15').checked).toBe(true);
-    await click(checkbox('Exclude Android'));
-    expect(form).toEqual(initial);
-    await click(checkbox('Android'));
-    await click(checkbox('Exclude 14'));
-    await click(checkbox('Exclude 14'));
-    expect(form).toEqual({...initial, targets: ['Android']});
-    expect(checkbox('14').checked).toBe(true);
+    expect(checkbox('Exclude 15').checked).toBe(true);
     await click(checkbox('Exclude Android'));
     expect(form).toEqual({...initial, exclusions: ['Android']});
+    await click(checkbox('Clear Android'));
+    expect(form).toEqual(initial);
+    await click(checkbox('Target Android'));
+    await click(checkbox('Exclude 14'));
+    await click(checkbox('Clear 14'));
+    expect(form).toEqual({...initial, targets: ['Android']});
     expect(checkbox('Exclude 14').checked).toBe(true);
-    expect(checkbox('14').disabled).toBe(true);
-    expect(checkbox('Exclude 14').disabled).toBe(true);
+    await click(checkbox('Exclude Android'));
+    expect(form).toEqual({...initial, exclusions: ['Android']});
+    expect(checkbox('Clear 14').indeterminate).toBe(true);
+    expect(checkbox('Clear 14').disabled).toBe(true);
     await click([...host.querySelectorAll('button')].find(item => item.textContent === 'Reset'));
     expect(form).toEqual(initial);
   } finally {
@@ -446,8 +604,7 @@ it('enforces provider sides, applies shown actions and preserves hidden draft se
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
   const button = label => [...host.querySelectorAll('button')].find(item => item.textContent.trim() === label);
-  const checkbox = label => [...host.querySelectorAll('label')]
-    .find(item => item.textContent.trim() === label)?.querySelector('input');
+  const checkbox = label => host.querySelector(`input[aria-label="${label}"]`);
   const click = async element => act(async () => element.click());
   const search = async value => act(async () => {
     const input = host.querySelector('[aria-label="Search tree options"]');
@@ -457,10 +614,10 @@ it('enforces provider sides, applies shown actions and preserves hidden draft se
   try {
     await act(async () => root.render(<TreeEditor container={{treeEditor: spec}} context={context}/>));
     expect(button('Select All Shown').disabled).toBe(true);
-    expect(checkbox('Shown excluded child').disabled).toBe(true);
+    expect(checkbox('Target Shown excluded child')).toBeNull();
     expect(checkbox('Exclude Shown excluded child').disabled).toBe(false);
-    expect(checkbox('Navigation group').disabled).toBe(true);
-    await click(checkbox('Shown category'));
+    expect(checkbox('Clear Navigation group')).toBeNull();
+    await click(checkbox('Target Shown category'));
     expect(form.targeting).toEqual({included: ['hidden', 'parent'], excluded: ['opposite']});
 
     await search('Shown');
@@ -506,7 +663,7 @@ it('matches the cross-platform exclusive branch fixture', () => {
   }
 });
 
-it('cycles a restored branch through exclusions and keeps bulk edits on eligible leaves', async () => {
+it.each([false, true])('cycles a restored branch and keeps bulk edits on eligible leaves (targeting drawer: %s)', async drawer => {
   const spec = {
     ...leafSelectionSpec,
     selectionMode: 'includeExclude',
@@ -525,11 +682,13 @@ it('cycles a restored branch through exclusions and keeps bulk edits on eligible
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
   const checkbox = label => [...host.querySelectorAll('label')]
-    .find(item => item.textContent.trim() === label)?.querySelector('input');
+    .map(item => item.querySelector('input'))
+    .filter(Boolean).find(input => input.getAttribute('aria-label')?.endsWith(' '+label));
   const click = element => act(async () => element.click());
-  const targetAll = () => [...host.querySelectorAll('button')].find(button => button.textContent.trim() === 'Target All');
+  const targetAll = () => [...host.querySelectorAll('button')].find(button => button.textContent.trim().toLowerCase() === 'target all');
   try {
-    await act(async () => root.render(<TreeEditor container={{treeEditor: spec}} context={context}/>));
+    await act(async () => root.render(<TreeEditor container={{treeEditor: spec, role: drawer ? 'targeting-value-tree' : undefined}} context={context}/>));
+    if (drawer) await click(host.querySelector('[aria-label="Open Root A"]'));
     expect(checkbox('Medium A').checked).toBe(true);
     await click(checkbox('Medium A'));
     expect(form).toEqual({targets: ['b-1'], exclusions: ['a-1', 'a-2']});
@@ -541,6 +700,13 @@ it('cycles a restored branch through exclusions and keeps bulk edits on eligible
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'High leaf');
       search.dispatchEvent(new Event('input', {bubbles: true}));
     });
+    if (drawer) {
+      await click(host.querySelector('[aria-label="Targeting location"] button'));
+      expect(targetAll().disabled).toBe(true);
+      await click(host.querySelector('[aria-label="Open Root A"]'));
+      await click(host.querySelector('[aria-label="Open High A"]'));
+      expect(targetAll().disabled).toBe(false);
+    }
     await click(targetAll());
     expect(form).toEqual({targets: ['b-1', 'a-4'], exclusions: []});
   } finally {
@@ -586,6 +752,38 @@ it('keeps filtered competitors locked and binds only eligible leaves', async () 
   }
 });
 
+it('keeps mutually exclusive tiers locked across targeting drawer groups', async () => {
+  let form = {targets: [], exclusions: []};
+  const context = {signals: {collection: signal(leafFixture.nodes)}, handlers: {dataSource: {
+    getFormData: () => form,
+    setEditedFormData: ({values}) => { form = values; },
+  }}};
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const click = selector => act(async () => host.querySelector(selector).click());
+  try {
+    await act(async () => root.render(<TreeEditor container={{role: 'targeting-value-tree', treeEditor: leafSelectionSpec}} context={context}/>));
+    await click('[aria-label="Open Root A"]');
+    await click('[aria-label="Open Medium A"]');
+    await click('input[aria-label="Target First eligible"]');
+    expect(form.targets).toEqual(['a-1']);
+    expect(host.querySelector('input[aria-label="Clear Unavailable"]').disabled).toBe(true);
+    const nav = host.querySelector('[aria-label="Targeting location"]');
+    await act(async () => [...nav.querySelectorAll('button')].find(button => button.textContent === 'Root A').click());
+    expect(host.querySelector('input[aria-label="Clear High A"]')).toBeNull();
+    await click('[aria-label="Open High A"]');
+    expect(host.querySelector('input[aria-label="Clear High leaf"]').disabled).toBe(true);
+    await act(async () => [...nav.querySelectorAll('button')].find(button => button.textContent === 'Root A').click());
+    await click('[aria-label="Open Medium A"]');
+    expect(host.querySelector('input[aria-label="Clear First eligible"]').checked).toBe(true);
+    await click('input[aria-label="Clear First eligible"]');
+    expect(form.targets).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it('uses only opened branches for prefetched parent and shown edits in the current result', async () => {
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
@@ -596,23 +794,25 @@ it('uses only opened branches for prefetched parent and shown edits in the curre
     setEditedFormData: ({values}) => { form = values; },
   }}};
   const click = element => act(async () => element.click());
-  const check = text => [...host.querySelectorAll('label')].find(label => label.textContent.trim() === text)?.querySelector('input');
+  const check = text => host.querySelector(`input[aria-label="${text}"]`);
   const button = text => [...host.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || b.textContent.trim()) === text);
   try {
     await act(async () => root.render(<TreeEditor container={{treeEditor: openedFixture.spec}} context={context}/>));
-    expect(check('Deep')).toBeUndefined();
-    await click(check('Parent'));
+    expect(check('Exclude Deep')).toBeNull();
+    await click(check('Target Parent'));
     expect(form).toEqual({selectedIds: ['offscreen', 'parent'], excludedIds: ['immediate']});
-    await click(check('Parent'));
+    await click(check('Exclude Parent'));
+    await click(check('Clear Parent'));
     await click(button('Select All Shown'));
     expect(form.excludedIds).toEqual(['immediate']);
     await click(button('Clear All Shown'));
-    await click(button('Expand Branch'));
-    expect(check('Deep')).toBeDefined();
+    await click(button('Open Branch'));
+    expect(check('Exclude Deep')).not.toBeNull();
     await click(button('Collapse Branch'));
+    await click(check('Target Parent'));
     await click(check('Exclude Parent'));
     expect(form).toEqual({selectedIds: ['offscreen', 'deep-include'], excludedIds: ['parent']});
-    await click(check('Exclude Parent'));
+    await click(check('Clear Parent'));
     await click(button('Select All Shown'));
     expect(form.excludedIds).toEqual(['immediate', 'deep']);
     await act(async () => { signals.input.value = {filter: {Search: 'second'}}; });

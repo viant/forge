@@ -836,6 +836,19 @@ views, showing validation and returning after Apply keep the same drawer
 and backdrop nodes. Check keyboard Back and Escape and the layout at phone
 width. The shared Bulk Edit test exercises drawer and backdrop identity.
 
+A drawer tree with the `targeting-value-tree` role opens a category's
+contents in the same drawer and shows the category path above the list.
+Use `targeting-exclude-tree` for an exclusion-only editor whose selection
+stores the checked values in one lane. The path links return to ancestor
+groups without discarding selections. Rows use one control for the
+permitted Target, Exclude and Clear states, including inherited trees.
+Enable tree bulk actions through the authored `shownActions` or `allActions`
+policy. The toolbar operates on eligible choices at the current level.
+Native lookup Clear all invokes the datasource reset when that level has
+a selection. Keep the authored eligibility rules and save action. Use
+the shared search input for browsing and the shared textarea for
+comma-separated postal codes.
+
 In an authored action drawer, add `forge-drawer-footer-form` to the
 existing draft form container's `className` to place Reset at the start of the
 shared footer and the primary save action at the end. The header close button

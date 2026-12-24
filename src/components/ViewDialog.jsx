@@ -4,8 +4,9 @@ import React, {useEffect, useId, useLayoutEffect, useRef, useMemo, useState} fro
 import {Dialog as BlueprintDialog, DialogBody, DialogFooter, Button, Classes, InputGroup} from '@blueprintjs/core';
 import LayoutRenderer from './LayoutRenderer';
 import DataSource from './DataSource.jsx';
-import {TargetingBulkActions, TargetingChoicePostal, TargetingChoicesContext} from './TargetingChoiceList.jsx';
+import {TargetingDrawerToolbar, TargetingChoicePostal, TargetingChoicesContext, TargetingDrawerTitleContext, TargetingDrawerToolbarContext} from './TargetingChoiceList.jsx';
 import {DrawerTreeChoicesContext} from './TreeBrowser.jsx';
+import {isRowSelectionDisabled} from './table/rowSelection.js';
 import DataSourceContainer from './WindowContentDataSourceContainer.jsx';
 import {dialogDataSourceRefs} from './dialogDataSourceRefs.js';
 import MessageBus from './MessageBus.jsx';
@@ -21,6 +22,7 @@ import MutationCommand, {MutationCommandDialogContext} from './primitives/Mutati
 import {takeReviewedRefreshes} from './primitives/reviewedScope.js';
 import DisabledActionShell from './DisabledActionShell.jsx';
 import ForgeButton from './Button.jsx';
+import {TextInput} from '../packs/blueprint/index.jsx';
 import Icon from './Icon.jsx';
 import FullScreenPattern from './patterns/FullScreenPattern.jsx';
 import {DetailsSettingsDrawerBody} from './patterns/details/DetailsSettingsEditDrawer.jsx';
@@ -144,7 +146,7 @@ function normalizeQuickFilterSpecs(dialog) {
     }));
 }
 
-const DialogQuickSearch = ({ dsCtx, dialog, quickFilterSpecs, fill = false, toolbar = false }) => {
+const DialogQuickSearch = ({ dsCtx, dialog, quickFilterSpecs, fill = false, toolbar = false, shared = false }) => {
     useSignals();
     const searchable = !(dialog?.properties && dialog.properties.searchable === false);
     if (!searchable || quickFilterSpecs.length === 0) return null;
@@ -235,16 +237,20 @@ const DialogQuickSearch = ({ dsCtx, dialog, quickFilterSpecs, fill = false, tool
         }
     };
 
+    const SearchField = shared ? TextInput : InputGroup;
     return (
         <div className={wrapperClassName} style={wrapperStyle}>
             {quickFilterSpecs.map((spec) => (
-                <InputGroup
+                <SearchField
                     key={spec.field}
                     leftIcon={typeof (spec.icon || quickSearch.icon || "search") === "string" && (spec.icon || quickSearch.icon || "search") ? <Icon name={spec.icon || quickSearch.icon || "search"} className="bp6-icon"/> : (spec.icon || quickSearch.icon || "search")}
                     placeholder={spec.placeholder}
+                    aria-label={spec.placeholder}
+                    type={shared ? 'search' : undefined}
+                    data-forge-part={shared ? 'input' : undefined}
                     value={values[spec.field] || ''}
-                    onChange={(e) => updateQuickFilterValue(spec, e?.target?.value)}
-                    onInput={(e) => updateQuickFilterValue(spec, e?.target?.value)}
+                    onChange={value => updateQuickFilterValue(spec, shared ? value : value?.target?.value)}
+                    onInput={shared ? undefined : event => updateQuickFilterValue(spec, event?.target?.value)}
                     onBlur={(e) => {
                         const v = e?.target?.value ?? '';
                         const trigger = spec.trigger || quickSearch.trigger || "commit";
@@ -268,8 +274,8 @@ const DialogQuickSearch = ({ dsCtx, dialog, quickFilterSpecs, fill = false, tool
                         ...(toolbar && {maxWidth: '100%', minWidth: 0}),
                     }}
                     className={[
-                        "bp4-small",
-                        quickSearch.inputClassName,
+                        shared ? 'forge-drawer-search' : 'bp4-small',
+                        !shared || quickSearch.inputClassName !== 'bp4-small' ? quickSearch.inputClassName : undefined,
                         spec.className,
                     ].filter(Boolean).join(" ")}
                 />
@@ -773,11 +779,12 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         <div className="forge-drawer-draft-actions" ref={setFormFooterTarget}/>
     </>;
     // Build footer actions: prefer metadata actions; otherwise provide defaults
+    const targetingDrawer = useDrawer && hasContainerClass({className: contentClassName}, 'forge-targeting-choices');
     const renderFooterActions = () => {
         if (dialog.actions && Array.isArray(dialog.actions) && dialog.actions.length > 0) return undefined; // keep metadata-driven buttons
         return (
             <>
-                <NativeControlTarget context={dsCtx} controlId={`${dialog.id}:cancel`} item={{type:'button'}} disabled={closeDisabled} actions={{click:handleClose}}><ForgeButton variant="ghost" onClick={handleClose}>Cancel</ForgeButton></NativeControlTarget>
+                <NativeControlTarget context={dsCtx} controlId={`${dialog.id}:cancel`} item={{type:'button'}} disabled={closeDisabled} actions={{click:handleClose}}><ForgeButton variant={targetingDrawer ? 'secondary' : 'ghost'} disabled={closeDisabled} onClick={handleClose}>Cancel</ForgeButton></NativeControlTarget>
                 <NativeControlTarget context={dsCtx} controlId={`${dialog.id}:select`} item={{type:'button'}} disabled={!canSelect} actions={{click:()=>context.handlers.dialog.commit?.({context:dsCtx})}}><ForgeButton variant="primary" disabled={!canSelect} onClick={() => context.handlers.dialog.commit?.({ context: dsCtx })}>Select</ForgeButton></NativeControlTarget>
             </>
         );
@@ -811,13 +818,44 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         <MessageBus context={dsCtx}/>
         {dependencyRefs.map(ref => <DataSourceContainer key={ref} windowContext={dsCtx} dsKey={ref} suppressAutomaticFetch/>)}
     </>;
+    const nativeTargetingToolbar = !inlineHost && targetingDrawer &&
+        dialog.properties?.searchable !== false && quickFilterSpecs.length > 0;
+    const resetItems = (dialog.content?.items || []).filter(item => item.type === 'button' &&
+        item.on?.some(event => event.event === 'onClick' && event.handler === 'dataSource.resetSelection'));
+    const [resetItem] = resetItems;
+    const plainReset = resetItems.length === 1 && resetItem.on.length === 1 &&
+        Object.keys(resetItem.on[0]).length === 2 &&
+        Object.keys(resetItem).every(key => ['id', 'type', 'label', 'disabledWhen', 'on'].includes(key)) &&
+        resetItem.disabledWhen?.source === 'selection' && resetItem.disabledWhen.field === 'selection' &&
+        resetItem.disabledWhen.empty === true && Object.keys(resetItem.disabledWhen).length === 3;
+    const replaceReset = nativeTargetingToolbar && dialog.content?.treeBrowser &&
+        !dialog.content.treeBrowser.lazyExpand && plainReset;
+    const nativeTargetingControls = targetingDrawer && !inlineHost ? {
+        register: nativeTargetingToolbar ? registerToolbarActions : null,
+        canClear: !resetItems.length || replaceReset,
+    } : null;
+    const singleTargetingCatalog = nativeTargetingToolbar && dialog.content?.table?.presentation === 'catalog' &&
+        dialog.selectionMode === 'single';
+    const catalogRows = singleTargetingCatalog ? dsCtx?.signals?.collection?.value || [] : [];
+    const catalogControl = singleTargetingCatalog ? dsCtx?.signals?.control?.value : null;
+    const selectionGuard = dialog.content?.table?.columns?.find(column => column.multiSelect)?.selectionDisabledWhen;
+    // The single-choice dialog automatically selects its sole result.
+    const canClearCatalog = canSelect && catalogRows.length > 1 &&
+        !catalogControl?.loading && !catalogControl?.stale && !catalogControl?.error &&
+        catalogRows.some(row => !isRowSelectionDisabled(selectionGuard, row, dsCtx) &&
+            dsCtx.handlers.dataSource.isSelected?.({row}));
+    const nativeToolbarActions = singleTargetingCatalog ? {
+        clear: canClearCatalog ? dsCtx.handlers.dataSource.resetSelection : undefined,
+    } : targetingToolbarActions;
     const quickSearch = <DialogQuickSearch dsCtx={dsCtx} dialog={dialog} quickFilterSpecs={quickFilterSpecs}
-        fill={Boolean(inlineApply)} toolbar={hasTargetingToolbar}/>;
+        fill={Boolean(inlineApply) || targetingDrawer} toolbar={hasTargetingToolbar || nativeTargetingToolbar}
+        shared={hasTargetingToolbar || targetingDrawer}/>;
     const footerActions = inlineApply ? (inlineAccept ? [inlineAccept] : []) : visibleDialogActions;
     const footer = formDrawer ? formFooter : dialog.actions?.length ? footerActions.map(action => (
         <ViewDialogFooterAction key={action.id} action={action} dialogId={dialog.id} context={dsCtx}
             variant={fullScreen || useDrawer || inlineHost
-                ? (action.intent === 'primary' || (useDrawer && action.intent === 'danger') ? action.intent : 'ghost')
+                ? (action.intent === 'primary' || (useDrawer && action.intent === 'danger') ? action.intent
+                    : targetingDrawer && action.id === 'cancel' ? 'secondary' : 'ghost')
                 : undefined}
             commandFeedbackTarget={fullScreen ? commandFeedbackTarget : undefined}
             registerActivation={action === inlineAccept ? inlineApply : undefined}
@@ -835,6 +873,9 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const content = {
         dataSourceRef: resolvedDataSourceRef,
         ...dialog.content,
+        // Only replace the button when the toolbar can preserve its exact
+        // native action and the selection-empty guard.
+        ...(replaceReset && {items: dialog.content.items.filter(item => item !== resetItem)}),
         // The open effect binds the caller arguments before reading this
         // source. Distinct child sources retain their own fetch behavior.
         ...(fetchOnOpen && (!dialog.content?.dataSourceRef || dialog.content.dataSourceRef === resolvedDataSourceRef)
@@ -842,25 +883,25 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     };
     const renderContent = container => <div className={contentClassName} style={contentStyle}>
         <MutationCommandDialogContext.Provider value={dialog.id}>
-            <LayoutRenderer context={dsCtx} container={container} sizingMode="content"/>
+            <TargetingDrawerTitleContext.Provider value={targetingDrawer ? title : null}>
+                <TargetingDrawerToolbarContext.Provider value={nativeTargetingControls}>
+                    <DrawerTreeChoicesContext.Provider value={inlineApply ? inlineHost.direction : null}>
+                        <LayoutRenderer context={dsCtx} container={container} sizingMode="content"/>
+                    </DrawerTreeChoicesContext.Provider>
+                </TargetingDrawerToolbarContext.Provider>
+            </TargetingDrawerTitleContext.Provider>
         </MutationCommandDialogContext.Provider>
     </div>;
     if (inlineHost) return <>
         <ListPageDrawerBody className={[focusClassName, dialogClassName, bodyClassName].filter(Boolean).join(' ')}
             style={bodyStyle} tabIndex={-1}>
             {sourceMounts}
-            {hasTargetingToolbar ? <div className="forge-report-targeting-toolbar">
-                <div className="forge-report-targeting-toolbar-actions">
-                    <TargetingBulkActions actions={targetingToolbarActions}/>
-                </div>
-                {dialog.properties?.searchable !== false && quickFilterSpecs.length > 0 &&
-                    <div className="forge-report-targeting-toolbar-search">{quickSearch}</div>}
-            </div> : quickSearch}
+            {hasTargetingToolbar ? <TargetingDrawerToolbar actions={targetingToolbarActions}
+                search={dialog.properties?.searchable !== false && quickFilterSpecs.length > 0 ? quickSearch : null}/>
+                : quickSearch}
             <TargetingChoicesContext.Provider value={targetingChoices}>
-                <DrawerTreeChoicesContext.Provider value={inlineApply ? inlineHost.direction : null}>
-                    {inlineHost.targeting?.postal ? <TargetingChoicePostal choices={inlineHost.targeting} context={dsCtx} dialog={dialog}/>
-                        : renderContent(content)}
-                </DrawerTreeChoicesContext.Provider>
+                {inlineHost.targeting?.postal ? <TargetingChoicePostal choices={inlineHost.targeting} context={dsCtx} dialog={dialog}/>
+                    : renderContent(content)}
             </TargetingChoicesContext.Provider>
         </ListPageDrawerBody>
         {inlineApply ? footer : <ListPageDrawerFooter actions={footer}/>}
@@ -889,7 +930,10 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
 
     if (useDrawer) {
         const settingsDrawer = !inlineDrawer && hasContainerClass({className: bodyClassName}, 'forge-details-drawer-body');
-        const fields = <>{sourceMounts}{quickSearch}{renderContent(content)}</>;
+        const fields = <>{sourceMounts}
+            {nativeTargetingToolbar ? <TargetingDrawerToolbar actions={nativeToolbarActions} search={quickSearch}/> : quickSearch}
+            {renderContent(content)}
+        </>;
         const drawerContent = <>
             {settingsDrawer ? <DetailsSettingsDrawerBody>{fields}</DetailsSettingsDrawerBody> :
                 <ListPageDrawerBody>
