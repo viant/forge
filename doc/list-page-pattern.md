@@ -8,6 +8,13 @@ Customize and Filter use the existing native right-hand Drawer at 360px. Header 
 
 Pointer activation has no outer focus ring or glow. Keyboard focus uses the shared semantic indicator inside the existing border, including owned portals and nested menus. Open ghost dropdowns retain selection through native expanded state until dismissed. Menus have a subtle semantic border, no shadow, and committed selection colors without decorative checkmarks. These rules apply to future DS2 compositions; other profiles retain their appearance.
 
+In the Within Tabs variant, use the existing `forge-list-page--embedded`
+container class so the toolbar uses the surrounding canvas. Selection columns
+use the same semantic inset for the select-all control and every row checkbox.
+Keep the header, tabs and actions above the native row scroll area by enabling
+`tabs.fill: true` on a section tab list in a fill-sized container. The row
+viewport retains scrolling at its top and bottom edges.
+
 The mounted native table regression verifies opt-in theme gating, header period, existing select bindings and drawer reuse using independently authored synthetic data.
 
 In the shared List Page action bar, the native primary creation action comes

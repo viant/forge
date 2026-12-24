@@ -1,4 +1,8 @@
 .forge-list-page{container-type:inline-size;display:flex;flex-direction:column;gap:var(--forge-spacing-4);width:100%;min-width:0;min-height:0;flex:1 1 auto;background:var(--forge-canvas);color:var(--forge-text);font-family:var(--forge-type-body-family)}
+
+:is(.forge-list-page--embedded .forge-list-page-review, .forge-list-page--embedded.forge-list-page-review):has(.forge-list-page > .forge-list-page__table) {
+    background: transparent;
+}
 .forge-list-page__header,.forge-list-page__actions,.forge-list-page__filters{flex:0 0 auto}
 .forge-list-page__filters{display:flex;flex-wrap:wrap;align-items:center;gap:var(--forge-spacing-2)}
 .forge-list-page__filter-chip.bp6-tag{display:inline-flex;align-items:center;gap:var(--forge-spacing-2);min-height:calc(var(--forge-spacing-4)*2);padding:0 var(--forge-spacing-2);border:var(--forge-border-width,1px) solid var(--forge-interaction-color);border-radius:var(--forge-control-radius);background:var(--forge-selected-background,var(--forge-surface-subtle));color:var(--forge-interaction-color);font-family:var(--forge-type-body-family);font-size:var(--forge-type-body-size);font-weight:var(--forge-type-body-weight);line-height:var(--forge-type-body-line-height)}
@@ -84,11 +88,26 @@ section.forge-list-page .forge-list-page__table .basic-table-wrapper{flex:1!impo
 section.forge-list-page > .forge-list-page__table:has(> .basic-table-wrapper){min-height:calc(var(--forge-control-height)*3 + var(--forge-spacing-4) + var(--forge-spacing-2))!important}
 .forge-list-page__table .basic-table-filterbar{display:none}
 .forge-list-page__table .basic-table-scroll{flex:1!important;min-height:0!important;max-height:none;overflow:auto}
+/* A filling tab keeps wheel and touch scrolling inside its native row viewport. */
+.forge-form-panel-section-tabs.is-fill .forge-list-page__table .basic-table-scroll {
+    overscroll-behavior-y: contain;
+}
 section.forge-list-page .forge-list-page__table .basic-table-wrapper table{border-collapse:collapse}
 /* Tables inside Details Page cards fit their declared columns. */
 section.forge-list-page:not(.forge-details-list-table *) .forge-list-page__table .basic-table-wrapper table{min-width:1100px!important;width:100%!important;table-layout:fixed!important}
 .forge-list-page .forge-list-page__table .basic-table-wrapper table thead th{height:calc(var(--forge-control-height) + var(--forge-spacing-2))!important;background:var(--forge-table-header-surface)!important;color:var(--forge-text)!important;vertical-align:middle}
 .forge-list-page .forge-list-page__table .basic-table-wrapper table tbody td{height:calc(var(--forge-control-height) + var(--forge-spacing-4))!important;padding-block:var(--forge-spacing-3)!important;vertical-align:middle;background:var(--forge-surface)!important;border-block-end:var(--forge-border-width,1px) solid var(--forge-border-color)!important}
+/* Align native row and select-all checkboxes with the same utility-column inset. */
+section.forge-list-page > .forge-list-page__table .basic-table-wrapper table :is(thead th, tbody td)[data-forge-cell-kind="selection"] {
+    padding-inline: var(--forge-spacing-2) !important;
+    text-align: start !important;
+}
+.forge-list-page__table th[data-forge-cell-kind="selection"] .forge-table-header-content {
+    justify-content: flex-start;
+}
+.forge-list-page__table [data-forge-cell-kind="selection"] input[type="checkbox"] {
+    margin-inline: 0;
+}
 .forge-list-page .forge-list-page__table .basic-table-wrapper table tbody tr:hover td{background:var(--forge-surface-subtle)!important}
 .forge-list-page .forge-list-page__table .basic-table-wrapper table tbody tr[aria-selected=true] td,.forge-list-page .forge-list-page__table .basic-table-wrapper table tbody td.selected-cell{background:var(--forge-selected-background)!important}
 .forge-list-page__table .basic-table-wrapper table tbody tr:last-child td{border-block-end:0!important}
