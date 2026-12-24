@@ -15,6 +15,11 @@ Keep the header, tabs and actions above the native row scroll area by enabling
 `tabs.fill: true` on a section tab list in a fill-sized container. The row
 viewport retains scrolling at its top and bottom edges.
 
+For a standalone List Page with tabs, apply `className: forge-list-page` to the
+container that owns the heading and tabs. Keep `forge-list-page--embedded` on
+each inner list. The outer page supplies the responsive inset, and the filling
+tab layout leaves scrollbar space to the scrollable content.
+
 The mounted native table regression verifies opt-in theme gating, header period, existing select bindings and drawer reuse using independently authored synthetic data.
 
 In the shared List Page action bar, the native primary creation action comes
