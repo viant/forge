@@ -2142,6 +2142,8 @@ definition and retain its revision/hash receipt.
 
 Category flyouts open directly on their options. The tile shows the category
 name, and the menu keeps its accessible name without a repeated visible heading.
+When there is room beside the rail, a tall menu stays on that side and slides
+vertically to fit the viewport. Native fallback placement still handles narrow screens.
 
 In DS2 only, direct destinations and menu categories share the navigation
 semantic default foreground for both Lucide icon and label. Hover, current
