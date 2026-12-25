@@ -10508,11 +10508,14 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         && workbookIntent.hydration === hydrationKey
         && workbookIntent.section === runtimePreviewSectionSelection?.sectionId
         && workbookIntent.handler === reportExportHandler;
+    // Keep the failure with its original scope while returning to the
+    // selected section. Only a new export may expand the reads again.
+    const workbookExpanded = workbookInScope && !workbookIntent.failure;
     const runtimePreviewPublishedDatasets = useMemo(() => {
         if (frozenRestore) return runtimePreviewAllPublishedDatasets;
         return reportRuntimeSectionReads(runtimePreviewAllPublishedDatasets, runtimePreviewSectionSelection,
-            runtimePreviewPrimaryDataset?.id, workbookInScope);
-    }, [workbookInScope, frozenRestore, runtimePreviewAllPublishedDatasets, runtimePreviewSectionSelection, runtimePreviewPrimaryDataset?.id]);
+            runtimePreviewPrimaryDataset?.id, workbookExpanded);
+    }, [workbookExpanded, frozenRestore, runtimePreviewAllPublishedDatasets, runtimePreviewSectionSelection, runtimePreviewPrimaryDataset?.id]);
 
     const runtimePreviewPublishedDatasetsRequestKey = useMemo(() => JSON.stringify({
         datasets: runtimePreviewPublishedDatasets,
@@ -16429,9 +16432,16 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         hydrationKey, runtimePreviewSectionSelection, reportExportHandler]);
     useEffect(() => {
         if (!workbookIntent) return;
-        if (!workbookInScope || runtimePreviewDatasetPayloadState.error || runtimePreviewRowsState.error
-            || !authoredDocumentCompileValidation.valid) {
+        if (!workbookInScope) {
             setWorkbookIntent(null);
+            return;
+        }
+        if (workbookIntent.failure) return;
+        const readError = runtimePreviewDatasetPayloadState.error || runtimePreviewRowsState.error;
+        if (readError || !authoredDocumentCompileValidation.valid) {
+            setWorkbookIntent(readError && !workbookIntent.submitted
+                ? {...workbookIntent, failure: renderReportBuilderError(readError) || "A required dataset could not be loaded."}
+                : null);
             return;
         }
         if (runtimePreviewDatasetPayloadState.requestKey !== runtimePreviewPublishedDatasetsRequestKey
@@ -16449,7 +16459,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     }, [workbookIntent, workbookInScope, runtimePreviewDatasetPayloadState, runtimePreviewRowsState,
         runtimePreviewPublishedDatasetsRequestKey, authoredDocumentCompileValidation.valid,
         currentPrimaryRuntimeResultFresh, currentPublishedDatasetResultsFresh, draftXlsxExportRequest, triggerDraftXlsxExport]);
-    const draftXlsxPending = (workbookInScope && !workbookIntent.submitted) || !!draftXlsxExportSubmitting
+    const draftXlsxPending = (workbookExpanded && !workbookIntent.submitted) || !!draftXlsxExportSubmitting
         || (!!draftXlsxExportJobSummary?.canRefresh && !draftXlsxExportJobSummary?.hasArtifact && !draftXlsxExportJobSummary?.hasFailure);
     const draftPdfReady = !!draftExportJobSummary?.hasArtifact;
     const draftXlsxReady = !!draftXlsxExportJobSummary?.hasArtifact;
@@ -22414,6 +22424,12 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                         downloadArtifact: downloadDraftExportArtifact,
                         failureNotice: draftExportFailureNotice,
                     })}
+                    {workbookInScope && workbookIntent.failure ? (
+                        <ReportBuilderInlineNotice notice={{
+                            level: "danger",
+                            message: `XLSX export failed before submission. ${workbookIntent.failure}`,
+                        }}/>
+                    ) : null}
                     {renderExportJobPanelNotice(draftXlsxExportJobPanelState, {
                         refreshStatus: refreshDraftXlsxExportStatus,
                         downloadArtifact: downloadDraftXlsxExportArtifact,

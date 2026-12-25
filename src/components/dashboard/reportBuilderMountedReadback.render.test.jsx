@@ -248,6 +248,45 @@ function sectionReport(readDetail) {
     return {container, context};
 }
 
+async function requestSectionWorkbook() {
+    await act(async () => host.querySelector('.forge-list-page__actions button.forge-dropdown-trigger').click());
+    await act(async () => document.querySelector('[role="menuitem"][aria-label="Export"] .bp6-menu-item').click());
+    const xlsx = [...document.querySelectorAll('ul[aria-label="Export formats"] .bp6-menu-item')]
+        .find(item => item.textContent.trim() === 'XLSX');
+    await act(async () => xlsx.click());
+}
+
+it.each(['explicit retry', 'changed scope', 'late failure'])('retains a workbook read error only for the requesting view (%s)', async scenario => {
+    const detail = Promise.withResolvers();
+    const readDetail = vi.fn().mockReturnValueOnce(detail.promise).mockResolvedValue({rows: [{amount: 24}]});
+    const {container, context} = sectionReport(readDetail);
+    const submitRequest = vi.fn().mockResolvedValue({jobId: 'job', status: 'succeeded', artifactId: 'result.xlsx', format: 'xlsx'});
+    context.handlers.reportExport = {submitRequest, getStatus: vi.fn(), getArtifact: vi.fn()};
+    const changeScope = async () => {
+        const mode = [...host.querySelectorAll('label')].find(label => label.textContent.includes('First mode'));
+        await act(async () => mode.querySelector('input').click());
+    };
+    await act(async () => root.render(<ReportBuilder container={container} context={context}/>));
+    await requestSectionWorkbook();
+    expect(readDetail).toHaveBeenCalledTimes(1);
+    if (scenario === 'late failure') await changeScope();
+    await act(async () => detail.reject(new Error('Detail source unavailable, data: [private row]')));
+    expect(submitRequest).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain('private row');
+    if (scenario !== 'late failure') {
+        expect(host.textContent).toContain('XLSX export failed');
+        expect(host.textContent).toContain('Detail source unavailable');
+        expect(host.textContent).not.toContain('Loading section');
+        expect(readDetail).toHaveBeenCalledTimes(1);
+    }
+    if (scenario === 'changed scope') await changeScope();
+    if (scenario === 'explicit retry') await requestSectionWorkbook();
+    expect(host.textContent).not.toContain('XLSX export failed');
+    expect(host.textContent).not.toContain('Detail source unavailable');
+    expect(readDetail).toHaveBeenCalledTimes(scenario === 'explicit retry' ? 2 : 1);
+    expect(submitRequest).toHaveBeenCalledTimes(scenario === 'explicit retry' ? 1 : 0);
+});
+
 it.each(['succeeded', 'failed', 'queued', 'changed scope'])('handles a delayed section workbook response (%s)', async scenario => {
     const changed = scenario === 'changed scope';
     const status = changed ? 'succeeded' : scenario;
@@ -260,11 +299,7 @@ it.each(['succeeded', 'failed', 'queued', 'changed scope'])('handles a delayed s
     context.handlers.reportExport = {submitRequest, getStatus, getArtifact: vi.fn()};
     await act(async () => root.render(<ReportBuilder container={container} context={context}/>));
     expect(readDetail).not.toHaveBeenCalled();
-    await act(async () => host.querySelector('.forge-list-page__actions button.forge-dropdown-trigger').click());
-    await act(async () => document.querySelector('[role="menuitem"][aria-label="Export"] .bp6-menu-item').click());
-    const xlsx = [...document.querySelectorAll('ul[aria-label="Export formats"] .bp6-menu-item')]
-        .find(item => item.textContent.trim() === 'XLSX');
-    await act(async () => xlsx.click());
+    await requestSectionWorkbook();
     expect(submitRequest).toHaveBeenCalledTimes(1);
     const {request} = submitRequest.mock.calls[0][0];
     expect(request.reportFill.datasets.map(d => d.id)).toEqual(['primary', 'detailReadings']);
