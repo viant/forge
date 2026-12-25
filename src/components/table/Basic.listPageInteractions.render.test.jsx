@@ -219,3 +219,31 @@ it.each(['light', 'dark'])('excludes theme-hidden columns from layout and Custom
     expect(f.order()).not.toContain('details');
     expect(columnCount()).toBe(f.order().length);
 });
+
+
+it.each([['light', 'design-system-2'], ['dark', 'synthetic']])(
+    'uses the native segmented view before Customize with %s %s appearance',
+    async (mode, themeId) => {
+        const {context} = await fixture(mode, themeId, {toolbarItems: [
+            {id: 'settings', label: 'Customize view', icon: 'settings', hideLabel: true, align: 'right'},
+            {id: 'view', label: 'Record view', type: 'radio', appearance: 'segmented',
+                scope: 'windowForm', align: 'right', value: 'all',
+                options: [{value: 'open', label: 'Open'}, {value: 'closed', label: 'Closed'}, {value: 'all', label: 'All'}],
+                disabledWhen: {source: 'windowForm', field: 'locked', equals: true}},
+        ]});
+        const toolbar = host.querySelector('.forge-list-page__actions');
+        const control = toolbar.querySelector('[role="group"][aria-label="Record view"]');
+        const options = [...control.querySelectorAll('button')];
+        const customize = toolbar.querySelector('button[aria-label="Customize view"]');
+        expect(control.compareDocumentPosition(customize) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(options.map(option => option.textContent)).toEqual(['Open', 'Closed', 'All']);
+        expect(options[2].getAttribute('aria-pressed')).toBe('true');
+        await act(async () => options[0].click());
+        expect(context.signals.windowForm.peek().view).toBe('open');
+        expect(options[0].getAttribute('aria-pressed')).toBe('true');
+        await act(async () => {
+            context.signals.windowForm.value = {view: 'open', locked: true};
+        });
+        expect(options.every(option => option.disabled)).toBe(true);
+    },
+);
