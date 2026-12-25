@@ -14,14 +14,25 @@ export function resolveReportBuilderExportSubmission({
     runReference = null,
     requireRunReference = false,
     builderSelection = null,
+    previewWorkbook = false,
     signal = undefined,
     tableBlockId = undefined,
     windowParameters = null,
     tablePresentations = null,
 } = {}) {
     if (!requireRunReference && builderSelection && typeof reportExportHandler?.exportCurrent === "function") {
+        const builder = typeof builderSelection === "function" ? builderSelection() : builderSelection;
+        if (previewWorkbook && sourceKind === "draft" && request?.target?.format === "xlsx"
+            && (tableBlockId ?? request.target.tableBlockId) === undefined) {
+            if (typeof reportExportHandler.exportPreviewWorkbook !== "function" || !request.reportFill || !request.reportPrint) return null;
+            if (Object.values(tablePresentations || {}).some(value => value?.filter || value?.sort || value?.expandedKeys !== undefined)) {
+                throw new Error("Reset table overrides before exporting the full preview workbook.");
+            }
+            const input = {containerId: builder.containerId, reportFill: request.reportFill, reportPrint: request.reportPrint};
+            return {mode: "current", input, execute: () => reportExportHandler.exportPreviewWorkbook(input, {signal})};
+        }
         const input = {
-            builder: cloneValue(typeof builderSelection === "function" ? builderSelection() : builderSelection),
+            builder: cloneValue(builder),
             ...(windowParameters ? {parameters:cloneValue(typeof windowParameters === "function" ? windowParameters() : windowParameters)} : {}),
             ...(tablePresentations ? {tablePresentations:cloneValue(tablePresentations)} : {}),
             format: normalizeString(request?.target?.format).toLowerCase(),

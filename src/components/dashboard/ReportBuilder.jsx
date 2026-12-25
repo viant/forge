@@ -10936,8 +10936,13 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             metadata: runtimeExportMetadata,
         });
     }, [runtimeExportMetadata, runtimePreviewArtifact]);
+    // Only current, hook-built previews need the browser's resolved rows.
+    // Ordinary windows retain server derivation and selected-table exports.
+    const previewWorkbook = !!displayConfig.hooks?.buildRequest && !frozenRestore
+        && typeof reportExportHandler?.exportCurrent === "function"
+        && typeof reportExportHandler?.exportPreviewWorkbook === "function";
     const currentWindowExportTables = useMemo(() => {
-        if (typeof reportExportHandler?.exportCurrent !== "function") return [];
+        if (previewWorkbook || typeof reportExportHandler?.exportCurrent !== "function") return [];
         try {
             return advisoryReportExportTables(runtimePreviewArtifact?.reportSpec);
         } catch (_) {
@@ -10945,7 +10950,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
             // independently rejects it before dispatch when export is tried.
             return [];
         }
-    }, [reportExportHandler, runtimePreviewArtifact?.reportSpec]);
+    }, [previewWorkbook, reportExportHandler, runtimePreviewArtifact?.reportSpec]);
     const canSaveCurrentReportFile = useMemo(
         () => !!showAuthoredReportSurface
             && !!runtimePreviewArtifact?.document
@@ -11176,6 +11181,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     });
     const draftXlsxExportExecution = useReportBuilderExportExecution({
         request: draftXlsxExportRequest,
+        previewWorkbook,
         builderSelection: currentWindowBuilderExportSelection,
         windowParameters: currentWindowExportParameters,
         tablePresentations: currentWindowTablePresentations,
@@ -11288,8 +11294,8 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     const canPrepareWorkbook = displayPreview?.sectionOnly && !!runtimePreviewSectionSelection
         && runtimePreviewPrimaryRequired && currentPrimaryRuntimeResultFresh
         && currentPublishedDatasetResultsFresh && !runtimePreviewDatasetPayloadState.error
-        && !frozenRestore && typeof reportExportHandler?.submitRequest === "function"
-        && typeof reportExportHandler?.exportCurrent !== "function";
+        && !frozenRestore && (previewWorkbook || (typeof reportExportHandler?.submitRequest === "function"
+            && typeof reportExportHandler?.exportCurrent !== "function"));
     const canOpenDraftExportMenu = !reportFiltersNeedApply && (!!draftExportRequest || !!draftXlsxExportRequest || canPrepareWorkbook || canDownloadCsv);
 
     const { activeResultLoading, activeResultError, reportBuilderStateMarker } = useMemo(() => resolveReportBuilderActiveResultState({

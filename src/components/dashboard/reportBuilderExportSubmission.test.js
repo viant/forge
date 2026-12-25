@@ -109,3 +109,33 @@ assert.deepEqual((await presented.execute()).tablePresentations,{details:{filter
 assert.deepEqual(presented.input.parameters,{AdvertiserId:[42],Trial:false});
 assert.equal("reportSpec" in presented.input,false);
 console.log("reportBuilderExportSubmission ✓ current builder handoff excludes client render artifacts and preserves cancellation");
+
+// Browser workbooks are explicit, for whole hook-backed drafts only. Other
+// paths must never copy materialized rows into a server submission.
+{
+    const reportFill = {datasets:[{id:"synthetic", rows:[{value:2}]}]};
+    const reportPrint = {fillHash:"paired"};
+    const signal = new AbortController().signal;
+    const draft = {
+        previewWorkbook:true, sourceKind:"draft", signal,
+        request:{target:{format:"xlsx"}, reportFill, reportPrint},
+        builderSelection:()=>({containerId:"panel",state:{}}),
+        reportExportHandler:{
+            exportCurrent:input=>input,
+            exportPreviewWorkbook:(input,options)=>({input,options}),
+        },
+    };
+    const submit = resolveReportBuilderExportSubmission(draft);
+    assert.equal(submit.mode, "current");
+    assert.deepEqual(await submit.execute(), {input:{containerId:"panel",reportFill,reportPrint},options:{signal}});
+    assert.equal(resolveReportBuilderExportSubmission({...draft,requireRunReference:true}),null);
+    assert.equal(resolveReportBuilderExportSubmission({...draft,request:{...draft.request,reportPrint:null}}),null);
+    assert.throws(()=>resolveReportBuilderExportSubmission({...draft,tablePresentations:{sales:{filter:"east"}}}),/table overrides/);
+    for (const change of [{previewWorkbook:false},{tableBlockId:"sales"},{sourceKind:"saved"},
+        {request:{...draft.request,target:{format:"pdf"}}}]) {
+        const input = await resolveReportBuilderExportSubmission({...draft,...change}).execute();
+        assert.equal(input.builder.containerId,"panel");
+        assert.equal("reportFill" in input,false);
+        assert.equal("reportPrint" in input,false);
+    }
+}

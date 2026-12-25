@@ -214,6 +214,7 @@ export function useReportBuilderExportExecution({
     reportEventContext = {},
     resolveRunReference = null,
     builderSelection = null,
+    previewWorkbook = false,
     windowParameters = null,
     tablePresentations = null,
     setFeedback = () => {},
@@ -253,14 +254,14 @@ export function useReportBuilderExportExecution({
     const completedEventKeysRef = React.useRef(new Set());
     const currentExportRef = React.useRef(null);
     const exportContextRef = React.useRef(null);
-    exportContextRef.current = { requestIdentity, reportExportHandler, builderSelection, windowParameters, tablePresentations };
+    exportContextRef.current = { requestIdentity, reportExportHandler, builderSelection, previewWorkbook, windowParameters, tablePresentations };
     React.useEffect(() => {
         setSubmitting(false);
         return () => {
             currentExportRef.current?.abort();
             currentExportRef.current = null;
         };
-    }, [requestIdentity, reportExportHandler, builderSelection, windowParameters, tablePresentations]);
+    }, [requestIdentity, reportExportHandler, builderSelection, previewWorkbook, windowParameters, tablePresentations]);
     const jobSummary = React.useMemo(
         () => buildReportBuilderExportJobSummary(job),
         [job],
@@ -442,6 +443,7 @@ export function useReportBuilderExportExecution({
             && exportContextRef.current.requestIdentity === selectedContext.requestIdentity
             && exportContextRef.current.reportExportHandler === selectedContext.reportExportHandler
             && exportContextRef.current.builderSelection === selectedContext.builderSelection
+            && exportContextRef.current.previewWorkbook === selectedContext.previewWorkbook
             && exportContextRef.current.windowParameters === selectedContext.windowParameters
             && exportContextRef.current.tablePresentations === selectedContext.tablePresentations;
         setSubmitting(true);
@@ -462,6 +464,7 @@ export function useReportBuilderExportExecution({
                 runReference,
                 requireRunReference,
                 builderSelection,
+                previewWorkbook,
                 signal: controller.signal,
                 windowParameters,
                 tablePresentations,
@@ -551,6 +554,7 @@ export function useReportBuilderExportExecution({
     }, [
         historyAvailable,
         builderSelection,
+        previewWorkbook,
         windowParameters,
         tablePresentations,
         missingRequestMessage,
