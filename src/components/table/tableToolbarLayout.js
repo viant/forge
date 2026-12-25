@@ -1,3 +1,4 @@
+export const isSegmentedToolbarItem = item => item?.type === 'radio' && item.appearance === 'segmented';
 export const isTablePaginationItem = item => item?.type === 'pagination' || item?.id === 'pagination';
 export function tablePrimaryToolbarItems(items = []) {
     return items.filter(item => !isTablePaginationItem(item)).map(item => {

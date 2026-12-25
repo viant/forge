@@ -35,6 +35,14 @@ color modes, without a profile-specific behavior flag. Control geometry and
 semantic appearance values are unchanged. Pointer activation retains no outer
 ring and keyboard focus remains inside the existing control border.
 
+For a short set of mutually exclusive views, declare a toolbar item with
+`type: radio`, `appearance: segmented`, and `align: right`. Use the existing
+`scope`, `dataField`, `options`, and `onChange` declarations to bind it to its
+producer-owned query. The native radio widget supplies keyboard focus and
+pressed states. The List Page keeps the control before Customize, Filter, and
+Search. The same binding works across workspace themes. The catalog's
+**With view selector** variant shows this composition with sample records.
+
 A toolbar `select` with `optionsDataSourceRef` uses the same Forge field
 renderer as a form select. Use its existing `optionLabelField`,
 `optionValueField`, `optionSecondaryField`, `optionsFetchMode` and
