@@ -75,10 +75,11 @@ export default function ListPageSpecimen({state='Default',variant='Default'}) {
     useEffect(()=>{if(state==='With invalid edits')native.draft.handlers.dataSource.setEditedFormData({values:{pending:{1001:{contact:'not-an-email',amount:-1}}}});},[native,state]);
     const context=native.context;
     const rows=native.saved.signals.collection.value;
-    const search=context.signals.windowForm.value?.search || ''; 
+    const search=context.signals.windowForm.value?.search || '';
+    const view=context.signals.windowForm.value?.recordView || 'all';
     const edits=tableEditSpecimenState(native.draft.signals.form.value?.pending,columnDefinitions);
     useEffect(()=>()=>native.root.dispose(),[native]);
-    const visibleRows=useMemo(()=>state==='Empty'||state==='Error'?[]:applyClientFilters(rows.filter(row=>!starredOnly||row.starred),{template:[{id:'search',field:'name',operator:'contains'}]},{search}),[rows,starredOnly,state,search]);
+    const visibleRows=useMemo(()=>state==='Empty'||state==='Error'?[]:applyClientFilters(rows.filter(row=>(!starredOnly||row.starred)&&(view==='all'||row.status===view)),{template:[{id:'search',field:'name',operator:'contains'}]},{search}),[rows,starredOnly,state,search,view]);
     useEffect(()=>{
         context.dataSource.filterSet[0].template[0].options=rows.map(row=>({value:row.id,label:row.name}));
         statusColumn.badge.valueMap=Object.fromEntries(rows.map(row=>[row.status,row.status]));
@@ -95,11 +96,15 @@ export default function ListPageSpecimen({state='Default',variant='Default'}) {
             {id:'view',label:'View',type:'select',appearance:'starred-toggle',ariaLabel:'Starred view',value:'all',scope:'windowForm',align:'left',options:[{value:'all',label:'All records'},{value:'starred',label:'Starred only'}],on:[{event:'onChange',handler:'example.changeView'}]},
             {id:'actions',label:'Actions',type:'menu',align:'left',className:'forge-list-page-actions-menu',enableWhenSelection:true,menuItems:[{id:'star',label:'Star selected records',on:[{event:'onClick',handler:'example.starSelected'}]},{id:'unstar',label:'Unstar selected records',on:[{event:'onClick',handler:'example.unstarSelected'}]}]},
             {id:'export',label:'Export',type:'tableExport',align:'left',properties:{filename:'example-records',formats:['csv','xlsx'],scope:'filtered'}},
+            ...(variant==='With view selector' ? [{id:'recordView',label:'Record view',type:'radio',appearance:'segmented',
+                scope:'windowForm',align:'right',value:'all',options:[
+                    {value:'Active',label:'Active'},{value:'Archived',label:'Archived'},{value:'all',label:'All'},
+                ]}] : []),
             {id:'settings',label:'Customize view',icon:'settings',hideLabel:true,align:'right'},
             {id:'filterList',label:'Filter records',icon:'filter',hideLabel:true,align:'right'},
             {id:'search',type:'quickSearch',appearance:'field',scope:'windowForm',align:'center',properties:{field:'search',label:'Search records',placeholder:'Search records'},on:[{event:'onChange',handler:'example.search'}]},
         ]},
-    }}),[state]);
+    }}),[state,variant]);
     const createRecord=()=>{
         native.saved.handlers.dataSource.setCollection([...rows,{id:Math.max(...rows.map(row=>row.id),1000)+1,name:draftName.trim(),workspace:'Shared library',owner:'You',contact:'you@example.com',amount:0,status:'Active',starred:false,starOrder:1}]);
         setDrawer(null);

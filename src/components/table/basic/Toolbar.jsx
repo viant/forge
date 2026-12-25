@@ -6,6 +6,7 @@ import RegisteredPopover from '../../RegisteredPopover.jsx';
 import {DropdownOptionText} from '../../DropdownMenu.jsx';
 import WidgetRenderer from '../../../runtime/WidgetRenderer.jsx';
 import {isSelectWithOptionsSource} from '../../../runtime/optionsFetch.js';
+import {isSegmentedToolbarItem} from '../tableToolbarLayout.js';
 import {useTableActionDrawer} from '../TableActionDrawer.jsx';
 import AnchoredSubmenu from '../../AnchoredSubmenu.jsx';
 import {validateWidgetControlValue} from '../../../core/ui/controlActions.js';
@@ -680,9 +681,13 @@ const Toolbar = ({
             return <ToolbarStatus key={`status-${item.id}-${align}`} item={item} context={context} align={align}/>;
         }
         const isSelect = item.type === 'select' || item.widget === 'select' || Array.isArray(item.options);
-        if (isSelectWithOptionsSource(item)) {
-            const field = {...item, type: 'select', wrapper: item.wrapper || 'default', hideLabel: item.hideLabel ?? true,
-                disabledWhen: disabled || item.disabled === true || item.enabled === false ? {all: []} : item.disabledWhen,
+        const segmented = isSegmentedToolbarItem(item);
+        if (segmented || isSelectWithOptionsSource(item)) {
+            const fieldDisabled = segmented
+                ? queryDisabled || disabled || toolbarItemShouldDisable(item, context, isReadonly)
+                : disabled || item.disabled === true || item.enabled === false;
+            const field = {...item, type: segmented ? 'radio' : 'select', wrapper: item.wrapper || 'default',
+                hideLabel: item.hideLabel ?? true, disabledWhen: fieldDisabled ? {all: []} : item.disabledWhen,
             };
             const fieldEvents = useControlEvents(guardContext, [field])[field.id];
             return <div key={item.id} className="forge-toolbar-source-select">
@@ -823,7 +828,7 @@ const Toolbar = ({
             .map((item) => {
                 const control = renderToolbarItem(item, align);
                 if (!sharedDesignSystem || !control || control.type === DisabledActionShell) return collect(item, control);
-                const isField = ['quickSearch','dateRangePreset','checkbox','switch','pagination','status','label','collectionCount'].includes(item.type || item.widget)
+                const isField = isSegmentedToolbarItem(item) || ['quickSearch','dateRangePreset','checkbox','switch','pagination','status','label','collectionCount'].includes(item.type || item.widget)
                     || ['quickFilter','quickFilterInputs','quickFilterToggle','pagination','refresh'].includes(item.id);
                 const ghostIcon = item.appearance === 'starred-toggle'
                     || (actionIconOnly(item) && (item.variant === 'ghost' || item.appearance === 'minimal'));

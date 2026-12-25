@@ -5,7 +5,7 @@ import {useSetting} from '../../core/context/Setting.jsx';
 import {applyTableColumnPreferences,sanitizeTablePreferences} from '../../core/preferences/tablePreferences.js';
 import {useTablePreferences} from './useTablePreferences.js';
 import {useTableViews} from './useTableViews.js';
-import {isTablePaginationItem, tablePrimaryToolbarItems} from './tableToolbarLayout.js';
+import {isSegmentedToolbarItem, isTablePaginationItem, tablePrimaryToolbarItems} from './tableToolbarLayout.js';
 import { getViewSignal } from '../../core/store/signals.js';
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Spinner, Tag } from "@blueprintjs/core";
@@ -924,7 +924,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         if (['settings','filterList'].includes(item.id)) return {...item, align: 'right', appearance: 'minimal', tooltip: item.id === 'filterList' ? 'Filter view' : item.tooltip, icon: item.id === 'settings' ? 'lucide:sliders-horizontal' : 'lucide:funnel'};
         return item;
     }).sort((left,right)=>{
-        const order=item=>item.appearance==='starred-toggle'?1:item.id==='settings'?2:item.id==='filterList'?3:item.type==='quickSearch'?4:0;
+        const order=item=>item.appearance==='starred-toggle'||isSegmentedToolbarItem(item)?1:item.id==='settings'?2:item.id==='filterList'?3:item.type==='quickSearch'?4:0;
         return order(left)-order(right);
     });
     const headerItems = toolbarItems.filter(item => item.placement === 'header');
