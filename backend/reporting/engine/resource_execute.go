@@ -29,8 +29,8 @@ type admittedReportDefinition struct {
 }
 
 type ExecuteResourceRequest struct {
-	// FillOnly projects interactive preview output; it does not change dataset
-	// planning, authority, or business-source dispatch. Default output is full.
+	// FillOnly projects interactive preview output. Explicit interactive sections
+	// can omit datasets owned exclusively by filter-hidden blocks.
 	FillOnly bool `json:"fillOnly,omitempty"`
 	// PrioritySectionID is an advisory presentation hint, never a datasource
 	// selector. Only the admitted server definition determines section closure.
@@ -374,7 +374,15 @@ func (s *Service) executeResourceDefinition(ctx context.Context, request *Execut
 				return nil, err
 			}
 		}
-		plan, err := exactSectionPlan(executionSpec, sectionID)
+		var plan *materializer.SectionPlan
+		if request.FillOnly && !restricted && request.DatasetIDs == nil && request.TableBlockID == nil && request.DatasetFetchMode == "" && len(request.DatasetPageOffsets) == 0 {
+			plan, err = materializer.PlanInteractiveSection(ctx, executionSpec, sectionID)
+			if err == nil && (plan == nil || plan.SectionID != sectionID) {
+				return nil, fmt.Errorf("report section is unavailable")
+			}
+		} else {
+			plan, err = exactSectionPlan(executionSpec, sectionID)
+		}
 		if err != nil {
 			return nil, err
 		}

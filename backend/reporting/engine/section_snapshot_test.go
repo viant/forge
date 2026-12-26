@@ -24,6 +24,10 @@ func sectionExecutionFixture(t *testing.T, execute func(context.Context, string)
 
 func sectionExecutionWithMetadata(t *testing.T, metadata json.RawMessage, execute func(context.Context, string) error, unlisted ...bool) (*Service, *ExecuteResourceRequest) {
 	t.Helper()
+	return sectionExecutionWithControls(t, metadata, execute, nil, unlisted...)
+}
+func sectionExecutionWithControls(t *testing.T, metadata json.RawMessage, execute func(context.Context, string) error, edit func(*registry.ReportEnvelope), unlisted ...bool) (*Service, *ExecuteResourceRequest) {
+	t.Helper()
 	raw, err := os.ReadFile("testdata/authored_report.json")
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +49,13 @@ func sectionExecutionWithMetadata(t *testing.T, metadata json.RawMessage, execut
 			t.Fatal(err)
 		}
 	}
+	if edit != nil {
+		edit(&envelope)
+	}
 	for i := range envelope.Dependencies {
+		if edit != nil && envelope.Dependencies[i].Kind == "builder" {
+			envelope.Dependencies[i].ContentFingerprint = identity.ContentFingerprint(envelope.BuilderDefinition)
+		}
 		if envelope.Dependencies[i].Kind == "report" {
 			envelope.Dependencies[i].ContentFingerprint = identity.ContentFingerprint(envelope.ReportDocument)
 		}
@@ -347,5 +357,60 @@ func TestPreparedInteractiveSectionExecutesOnlyItsDatasets(t *testing.T) {
 	out, err = svc.ExecutePreparedReport(ctx, prepared, req)
 	if err != nil || len(out.Datasets) != 3 || len(out.ReportPrint) == 0 || len(out.Sections) != 0 {
 		t.Fatalf("full output after section: %v", err)
+	}
+}
+
+func TestFilterSwitchReplansInteractiveSectionOnly(t *testing.T) {
+	var calls atomic.Int32
+	svc, req := sectionExecutionWithControls(t, nil, func(context.Context, string) error { calls.Add(1); return nil }, func(envelope *registry.ReportEnvelope) {
+		var builder, doc map[string]any
+		if err := json.Unmarshal(envelope.BuilderDefinition, &builder); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(envelope.ReportDocument, &doc); err != nil {
+			t.Fatal(err)
+		}
+		b := builder["reportBuilder"].(map[string]any)
+		b["predicates"] = append(b["predicates"].([]any), map[string]any{"id": "mode", "kind": "value", "paramPath": "options.mode", "label": "Mode", "pinned": true, "options": []any{map[string]any{"value": "current", "label": "Current"}, map[string]any{"value": "prior", "label": "Prior"}}, "default": "current"})
+		for _, raw := range doc["blocks"].([]any) {
+			block := raw.(map[string]any)
+			if mode := map[any]string{"currentMetric": "current", "priorMetric": "prior"}[block["id"]]; mode != "" {
+				block["runtime"] = map[string]any{"visibleWhen": map[string]any{"source": "filters", "field": "mode", "equals": mode}}
+			}
+		}
+		envelope.BuilderDefinition, _ = json.Marshal(builder)
+		envelope.ReportDocument, _ = json.Marshal(doc)
+	})
+	ctx := t.Context()
+	prepared, err := svc.PrepareReport(ctx, &CompileRequest{Resource: req.Resource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SectionID = "overview"
+	for _, tc := range []struct{ mode, expected string }{{"current", "primary"}, {"prior", "comparison"}, {"current", "primary"}} {
+		calls.Store(0)
+		req.Parameters = map[string]any{"mode": tc.mode}
+		result, err := svc.ExecutePreparedReport(ctx, prepared, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if calls.Load() != 1 || len(result.Datasets) != 1 || result.Datasets[tc.expected] == nil {
+			t.Fatalf("mode=%s calls=%d wanted=%s", tc.mode, calls.Load(), tc.expected)
+		}
+	}
+	req.DatasetIDs = []string{"primary"}
+	if _, err = svc.ExecutePreparedReport(ctx, prepared, req); err == nil || calls.Load() != 1 {
+		t.Fatal("incomplete caller selection dispatched")
+	}
+	req.DatasetIDs = nil
+	req.FillOnly = false
+	req.SectionID = ""
+	calls.Store(0)
+	result, err := svc.ExecutePreparedReport(ctx, prepared, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 3 || len(result.Datasets) != 3 || len(result.ReportPrint) == 0 {
+		t.Fatal("full output lost datasets")
 	}
 }

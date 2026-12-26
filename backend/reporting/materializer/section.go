@@ -24,24 +24,35 @@ type SectionPlan struct {
 // PlanInitialSection is deliberately conservative. Ambiguous or incomplete
 // section ownership retains ordinary complete execution.
 func PlanInitialSection(raw json.RawMessage, requested string) *SectionPlan {
-	return planSection(raw, requested, false)
+	plan, _ := planSection(context.Background(), raw, requested, false, false)
+	return plan
 }
 
 // PlanExplicitSection projects a declared tab even if it uses every dataset.
 // The requested presentation can still differ from the complete report layout.
 func PlanExplicitSection(raw json.RawMessage, requested string) *SectionPlan {
-	return planSection(raw, requested, true)
+	plan, _ := planSection(context.Background(), raw, requested, true, false)
+	return plan
 }
 
-func planSection(raw json.RawMessage, requested string, explicit bool) *SectionPlan {
+// PlanInteractiveSection uses only the admitted, applied scope. The complete
+// graph is validated before excluding any invisible subtrees from dispatch.
+func PlanInteractiveSection(ctx context.Context, raw json.RawMessage, requested string) (*SectionPlan, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return planSection(ctx, raw, requested, true, true)
+}
+
+func planSection(ctx context.Context, raw json.RawMessage, requested string, explicit, interactive bool) (*SectionPlan, error) {
 	var root map[string]json.RawMessage
 	if json.Unmarshal(raw, &root) != nil {
-		return nil
+		return nil, nil
 	}
 	var blocks []map[string]interface{}
 	var datasets []map[string]interface{}
 	if json.Unmarshal(root["blocks"], &blocks) != nil || json.Unmarshal(root["datasets"], &datasets) != nil || len(datasets) < 2 {
-		return nil
+		return nil, nil
 	}
 	name := func(value interface{}) string { v, _ := value.(string); return strings.TrimSpace(v) }
 	list := func(value interface{}) []string {
@@ -61,28 +72,28 @@ func planSection(raw json.RawMessage, requested string, explicit bool) *SectionP
 	for _, b := range blocks {
 		id := name(b["id"])
 		if id == "" || indexed[id] != nil {
-			return nil
+			return nil, nil
 		}
 		indexed[id] = b
 		if name(b["kind"]) == "tabGroupBlock" {
 			if tabs != nil {
-				return nil
+				return nil, nil
 			}
 			tabs = b
 		}
 	}
 	if tabs == nil || tabs["includeUnlistedSections"] != false {
-		return nil
+		return nil, nil
 	}
 	sectionIDs := list(tabs["sectionIds"])
 	if len(sectionIDs) < 2 {
-		return nil
+		return nil, nil
 	}
 	known := map[string]bool{}
 	for _, d := range datasets {
 		id := name(d["id"])
 		if id == "" || known[id] {
-			return nil
+			return nil, nil
 		}
 		known[id] = true
 	}
@@ -91,7 +102,7 @@ func planSection(raw json.RawMessage, requested string, explicit bool) *SectionP
 	for _, id := range sectionIDs {
 		b := indexed[id]
 		if b == nil || name(b["kind"]) != "sectionBlock" || seenSections[id] || len(list(b["blockIds"])) == 0 {
-			return nil
+			return nil, nil
 		}
 		seenSections[id] = true
 		label := name(b["navigationLabel"])
@@ -106,7 +117,7 @@ func planSection(raw json.RawMessage, requested string, explicit bool) *SectionP
 	selected := requested
 	if !seenSections[selected] {
 		if explicit {
-			return nil
+			return nil, nil
 		}
 		selected = name(tabs["defaultSectionId"])
 		if !seenSections[selected] {
@@ -116,9 +127,10 @@ func planSection(raw json.RawMessage, requested string, explicit bool) *SectionP
 	children := func(b map[string]interface{}) []string {
 		return append(list(b["blockIds"]), list(b["childBlockIds"])...)
 	}
+	var hidden map[string]bool
 	var mark func(string, map[string]bool) bool
 	mark = func(id string, out map[string]bool) bool {
-		if out[id] {
+		if out[id] || hidden[id] {
 			return true
 		}
 		b := indexed[id]
@@ -141,12 +153,12 @@ func planSection(raw json.RawMessage, requested string, explicit bool) *SectionP
 			continue
 		}
 		if !mark(name(b["id"]), ownedBlocks) {
-			return nil
+			return nil, nil
 		}
 	}
 	selectedBlocks := map[string]bool{}
 	if !mark(selected, selectedBlocks) {
-		return nil
+		return nil, nil
 	}
 	commonBlocks := map[string]bool{}
 	for _, b := range blocks {
@@ -155,7 +167,7 @@ func planSection(raw json.RawMessage, requested string, explicit bool) *SectionP
 		// Unowned filter bars retain their global toolbar placement.
 		if name(b["kind"]) == "filterBarBlock" && !ownedBlocks[id] {
 			if !mark(id, commonBlocks) {
-				return nil
+				return nil, nil
 			}
 		}
 	}
@@ -200,7 +212,7 @@ func planSection(raw json.RawMessage, requested string, explicit bool) *SectionP
 	commonRefs := map[string]bool{}
 	for id := range commonBlocks {
 		if !collect(indexed[id], commonRefs) {
-			return nil
+			return nil, nil
 		}
 	}
 	// Root scope controls are global. Drill/other presentation metadata is not
@@ -208,7 +220,7 @@ func planSection(raw json.RawMessage, requested string, explicit bool) *SectionP
 	if value, ok := root["scope"]; ok {
 		var scope interface{}
 		if json.Unmarshal(value, &scope) != nil || !collect(scope, commonRefs) {
-			return nil
+			return nil, nil
 		}
 	}
 	// Validate every section's closure before choosing a narrower first wave.
@@ -219,12 +231,12 @@ func planSection(raw json.RawMessage, requested string, explicit bool) *SectionP
 	for _, section := range sectionIDs {
 		members := map[string]bool{}
 		if !mark(section, members) {
-			return nil
+			return nil, nil
 		}
 		refs := map[string]bool{}
 		for id := range members {
 			if !collect(indexed[id], refs) {
-				return nil
+				return nil, nil
 			}
 		}
 		if section == selected {
@@ -233,10 +245,46 @@ func planSection(raw json.RawMessage, requested string, explicit bool) *SectionP
 			}
 		}
 	}
+	if interactive {
+		var err error
+		hidden, err = hiddenFilterBlocks(ctx, root["scope"], indexed, selectedBlocks, commonBlocks)
+		if err != nil {
+			return nil, err
+		}
+		if len(hidden) > 0 {
+			// Walk from the section again, so a child also reachable via a
+			// visible parent is kept along with its comparison and trend inputs.
+			visible := map[string]bool{}
+			if !mark(selected, visible) {
+				return nil, nil
+			}
+			if len(visible) > 1 {
+				selectedBlocks = visible
+				selectedRefs = commonRefs
+				for id := range visible {
+					b := indexed[id]
+					for _, key := range []string{"blockIds", "childBlockIds"} {
+						if items, ok := b[key].([]any); ok {
+							kept := items[:0]
+							for _, item := range items {
+								if !hidden[name(item)] {
+									kept = append(kept, item)
+								}
+							}
+							b[key] = kept
+						}
+					}
+					if !collect(b, selectedRefs) {
+						return nil, nil
+					}
+				}
+			}
+		}
+	}
 	// A static section can be opened explicitly without reading any data.
 	// It cannot serve as the initial dataset snapshot of a complete run.
 	if (!explicit && len(selectedRefs) == len(known)) || (len(selectedRefs) == 0 && !seenSections[requested]) {
-		return nil
+		return nil, nil
 	}
 	projectedBlocks := []map[string]interface{}{}
 	projectedIDs := map[string]bool{}
@@ -246,7 +294,7 @@ func planSection(raw json.RawMessage, requested string, explicit bool) *SectionP
 			projectedBlocks = append(projectedBlocks, b)
 			projectedIDs[id] = true
 		} else if b == nil {
-			return nil
+			return nil, nil
 		}
 	}
 	// Retain a valid one-section tab group; the UI receives the full navigation
@@ -292,9 +340,9 @@ func planSection(raw json.RawMessage, requested string, explicit bool) *SectionP
 	}
 	projected, err := json.Marshal(root)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	return &SectionPlan{SectionID: selected, DatasetIDs: datasetIDs, Sections: sections, Spec: projected}
+	return &SectionPlan{SectionID: selected, DatasetIDs: datasetIDs, Sections: sections, Spec: projected}, nil
 }
 
 func MaterializeSection(ctx context.Context, plan *SectionPlan, payloads map[string]json.RawMessage, presentations TablePresentations) (*Artifacts, error) {

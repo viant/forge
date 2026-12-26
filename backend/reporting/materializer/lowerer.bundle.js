@@ -35,7 +35,7 @@ var ForgeAuthoredLowerer = (() => {
   var require_fast_deep_equal = __commonJS({
     "node_modules/fast-deep-equal/index.js"(exports, module) {
       "use strict";
-      module.exports = function equal2(a4, b3) {
+      module.exports = function equal4(a4, b3) {
         if (a4 === b3) return true;
         if (a4 && b3 && typeof a4 == "object" && typeof b3 == "object") {
           if (a4.constructor !== b3.constructor) return false;
@@ -44,7 +44,7 @@ var ForgeAuthoredLowerer = (() => {
             length = a4.length;
             if (length != b3.length) return false;
             for (i3 = length; i3-- !== 0; )
-              if (!equal2(a4[i3], b3[i3])) return false;
+              if (!equal4(a4[i3], b3[i3])) return false;
             return true;
           }
           if (a4.constructor === RegExp) return a4.source === b3.source && a4.flags === b3.flags;
@@ -57,7 +57,7 @@ var ForgeAuthoredLowerer = (() => {
             if (!Object.prototype.hasOwnProperty.call(b3, keys3[i3])) return false;
           for (i3 = length; i3-- !== 0; ) {
             var key2 = keys3[i3];
-            if (!equal2(a4[key2], b3[key2])) return false;
+            if (!equal4(a4[key2], b3[key2])) return false;
           }
           return true;
         }
@@ -69,6 +69,7 @@ var ForgeAuthoredLowerer = (() => {
   // backend/reporting/materializer/js/entry.js
   var entry_exports = {};
   __export(entry_exports, {
+    hiddenFilterBlocks: () => hiddenFilterBlocks,
     lower: () => lower,
     lowerForValidation: () => lowerForValidation,
     lowerWithRequestBase: () => lowerWithRequestBase,
@@ -41378,14 +41379,14 @@ Please __addLocaleData before adding additional unit data`);
     let rangePattern;
     for (let index = 0; index <= lastField; index++) {
       const field2 = TABLE_2_FIELDS[index];
-      let equal2;
-      if (field2 === "ampm") equal2 = tm1.hour < 12 === tm2.hour < 12;
-      else if (field2 === "dayPeriod") equal2 = getDayPeriodName(dataLocaleData, tm1, internalSlots.dayPeriod) === getDayPeriodName(dataLocaleData, tm2, internalSlots.dayPeriod);
+      let equal4;
+      if (field2 === "ampm") equal4 = tm1.hour < 12 === tm2.hour < 12;
+      else if (field2 === "dayPeriod") equal4 = getDayPeriodName(dataLocaleData, tm1, internalSlots.dayPeriod) === getDayPeriodName(dataLocaleData, tm2, internalSlots.dayPeriod);
       else if (field2 === "fractionalSecondDigits") {
         const digits = (_c = internalSlots.fractionalSecondDigits) != null ? _c : 3;
-        equal2 = Math.floor(tm1.millisecond * 10 ** (digits - 3)) === Math.floor(tm2.millisecond * 10 ** (digits - 3));
-      } else equal2 = SameValue2(tm1[field2], tm2[field2]);
-      if (!equal2) {
+        equal4 = Math.floor(tm1.millisecond * 10 ** (digits - 3)) === Math.floor(tm2.millisecond * 10 ** (digits - 3));
+      } else equal4 = SameValue2(tm1[field2], tm2[field2]);
+      if (!equal4) {
         rangePattern = rangePatterns[field2] || (field2 === "ampm" ? rangePatterns.hour : void 0) || fallback;
         break;
       }
@@ -43613,6 +43614,7 @@ Please __addLocaleData before adding additional unit data`);
         text: text5,
         title: normalizeString(linkConfig.title),
         windowKey,
+        ...normalizeString(linkConfig.closeDialogOnOpen) ? { closeDialogOnOpen: normalizeString(linkConfig.closeDialogOnOpen) } : {},
         ...normalizeString(linkConfig.revision) ? { revision: normalizeString(linkConfig.revision) } : {},
         ...Array.isArray(linkConfig.identityParameters) && linkConfig.identityParameters.length > 0 ? { identityParameters: [...linkConfig.identityParameters] } : {},
         windowTitle,
@@ -48045,6 +48047,13 @@ ${indent}${end}`;
   // src/components/primitives/resourceModel.js
   var OMIT = Symbol("forge-resource-model-omit");
 
+  // src/components/primitives/commandExecutor.js
+  var import_fast_deep_equal2 = __toESM(require_fast_deep_equal());
+
+  // src/components/primitives/reviewedScope.js
+  var import_fast_deep_equal = __toESM(require_fast_deep_equal());
+  var reviewKey = Symbol("dialog reviewed scope");
+
   // src/core/store/signals.js
   var inputSignals = d({});
   var dataSignals = d({});
@@ -51373,7 +51382,7 @@ ${indent}${end}`;
   function interactiveTableColumns(columns, hierarchy) {
     return hierarchy ? columns.filter((column) => (typeof column === "string" ? column : column.key) !== HIERARCHY_PATH_FIELD) : columns;
   }
-  var clone = (value) => JSON.parse(JSON.stringify(value));
+  var clone2 = (value) => JSON.parse(JSON.stringify(value));
   var object2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
   var key = (value) => typeof value === "string" && value.trim().length > 0;
   function exact(value, fields2, name) {
@@ -51439,7 +51448,7 @@ ${indent}${end}`;
         }
       }
     }
-    return { ...hierarchy ? { hierarchy: clone(hierarchy) } : {}, ...pivot ? { pivot: clone(pivot) } : {}, ...columnGroups ? { columnGroups: clone(columnGroups) } : {} };
+    return { ...hierarchy ? { hierarchy: clone2(hierarchy) } : {}, ...pivot ? { pivot: clone2(pivot) } : {}, ...columnGroups ? { columnGroups: clone2(columnGroups) } : {} };
   }
   function tableAnalyticsFields(block) {
     var _a5;
@@ -52315,12 +52324,13 @@ ${indent}${end}`;
   // src/components/chartAppearance.js
   var appearanceKeys = ["font", "fontSize", "fontFamily", "fontWeight", "lineHeight", "letterSpacing", "background", "border", "borderRadius", "strokeWidth", "strokeDasharray", "barSize"];
   function validateChartAppearance(chart = {}) {
-    var _a5;
+    var _a5, _b;
     if (chart.appearance != null && chart.appearance !== "document") throw new Error(`Unknown chart appearance: ${chart.appearance}`);
-    if (chart.layout != null && chart.layout !== "small-multiples") throw new Error(`Unknown chart layout: ${chart.layout}`);
-    if (chart.layout && !["line", "area"].includes(chart.type)) throw new Error("Small multiples require line or area charts.");
+    if (chart.layout != null && !["small-multiples", "summary-trend"].includes(chart.layout)) throw new Error(`Unknown chart layout: ${chart.layout}`);
+    if (chart.layout === "small-multiples" && !["line", "area"].includes(chart.type)) throw new Error("Small multiples require line or area charts.");
+    if (chart.layout === "summary-trend" && !["line", "area"].includes((_a5 = chart.type) != null ? _a5 : "line")) throw new Error("A summary trend requires a line or area chart.");
     if (chart.appearance !== "document") return;
-    for (const source of [chart, chart.style || {}, chart.cartesianGrid || {}, ...((_a5 = chart.series) == null ? void 0 : _a5.values) || [], ...Object.values(chart.seriesOptions || {})]) {
+    for (const source of [chart, chart.style || {}, chart.cartesianGrid || {}, ...((_b = chart.series) == null ? void 0 : _b.values) || [], ...Object.values(chart.seriesOptions || {})]) {
       if (appearanceKeys.some((key2) => Object.hasOwn(source, key2) && source[key2] !== "" && source[key2] != null)) throw new Error("Document charts use the shared appearance and tokens instead of inline styling.");
     }
   }
@@ -53012,8 +53022,8 @@ ${indent}${end}`;
   function normalizeString10(value = "") {
     return String(value || "").trim();
   }
-  function resolveReportBuilderBlock(document = null) {
-    const blocks = Array.isArray(document == null ? void 0 : document.blocks) ? document.blocks : [];
+  function resolveReportBuilderBlock(document2 = null) {
+    const blocks = Array.isArray(document2 == null ? void 0 : document2.blocks) ? document2.blocks : [];
     return blocks.find((block) => normalizeString10(block == null ? void 0 : block.kind) === "reportBuilderBlock") || null;
   }
 
@@ -53330,14 +53340,14 @@ ${indent}${end}`;
   }
 
   // src/components/dashboard/reportBuilderDynamicRows.js
-  function clone2(value) {
+  function clone3(value) {
     if (Array.isArray(value)) {
-      return value.map((item) => clone2(item));
+      return value.map((item) => clone3(item));
     }
     if (value && typeof value === "object") {
       const result = {};
       Object.entries(value).forEach(([key2, item]) => {
-        result[key2] = clone2(item);
+        result[key2] = clone3(item);
       });
       return result;
     }
@@ -53359,7 +53369,7 @@ ${indent}${end}`;
       id: rowId || `row_${index + 1}`,
       filterId: String(row.filterId || firstFilterId).trim(),
       enabled: (row == null ? void 0 : row.enabled) !== false,
-      selections: normalizeArray(row.selections).map((entry) => clone2(entry))
+      selections: normalizeArray(row.selections).map((entry) => clone3(entry))
     };
   }
   function filterDefinitionForRow(group = {}, row = {}) {
@@ -53452,6 +53462,9 @@ ${indent}${end}`;
     }
     return Array.from(new Set(selectors.filter(Boolean)));
   }
+  function lookupUsesInteger(filterDef) {
+    return ["int", "integer"].includes(String((filterDef == null ? void 0 : filterDef.manualValueType) || "").trim().toLowerCase());
+  }
   function coerceManualSelectionValue(filterDef = {}, rawValue = "") {
     if (rawValue === void 0 || rawValue === null || rawValue === "") {
       return { ok: false };
@@ -53460,21 +53473,15 @@ ${indent}${end}`;
     if (!normalized) {
       return { ok: false };
     }
-    const valueType = String((filterDef == null ? void 0 : filterDef.manualValueType) || "string").trim().toLowerCase();
-    switch (valueType) {
-      case "int":
-      case "integer":
-        if (!/^-?\d+$/.test(normalized)) {
-          return { ok: false };
-        }
-        return { ok: true, value: Number(normalized), label: normalized };
-      case "string":
-      default:
-        if (typeof rawValue === "number" && Number.isFinite(rawValue)) {
-          return { ok: true, value: rawValue, label: normalized };
-        }
-        return { ok: true, value: normalized, label: normalized };
+    if (lookupUsesInteger(filterDef)) {
+      if (!/^-?\d+$/.test(normalized)) return { ok: false };
+      return { ok: true, value: Number(normalized), label: normalized };
     }
+    return {
+      ok: true,
+      value: typeof rawValue === "number" && Number.isFinite(rawValue) ? rawValue : normalized,
+      label: normalized
+    };
   }
 
   // src/components/dashboard/reportBuilderPredicates.js
@@ -53496,7 +53503,7 @@ ${indent}${end}`;
     "requestMapping",
     "handledByHook"
   ];
-  function clone3(value) {
+  function clone4(value) {
     return value == null ? value : JSON.parse(JSON.stringify(value));
   }
   function isPlainObject3(value) {
@@ -53553,7 +53560,7 @@ ${indent}${end}`;
     DIRECTION_FILTER_FIELDS.forEach((field2) => {
       const value = overrides[field2] !== void 0 ? overrides[field2] : entry == null ? void 0 : entry[field2];
       if (value !== void 0) {
-        filter[field2] = clone3(value);
+        filter[field2] = clone4(value);
       }
     });
     if (filter.multiple === void 0) {
@@ -53593,12 +53600,12 @@ ${indent}${end}`;
         multiple: entry.multiple,
         presentation: String(entry.presentation || "").trim(),
         semanticRef: String(entry.semanticRef || "").trim(),
-        options: Array.isArray(entry.options) ? clone3(entry.options) : void 0,
+        options: Array.isArray(entry.options) ? clone4(entry.options) : void 0,
         optionsDataSourceRef: String(entry.optionsDataSourceRef || "").trim(),
         optionsFetchMode: String(entry.optionsFetchMode || "").trim(),
         optionValueField: String(entry.optionValueField || "").trim(),
         optionLabelField: String(entry.optionLabelField || "").trim(),
-        default: entry.default !== void 0 ? clone3(entry.default) : void 0,
+        default: entry.default !== void 0 ? clone4(entry.default) : void 0,
         paramPath: String(entry.paramPath || "").trim(),
         startParamPath: String(entry.startParamPath || "").trim(),
         endParamPath: String(entry.endParamPath || "").trim(),
@@ -53606,7 +53613,13 @@ ${indent}${end}`;
         prefill: normalizePredicatePrefill(entry),
         directions: []
       };
-      if (!pinned) {
+      if (pinned) {
+        for (const field2 of DIRECTION_FILTER_FIELDS) {
+          if (entry[field2] !== void 0 && predicate[field2] === void 0) {
+            predicate[field2] = clone4(entry[field2]);
+          }
+        }
+      } else {
         const hasInclude = entry.include !== void 0 && entry.include !== false;
         const hasExclude = entry.exclude !== void 0 && entry.exclude !== false;
         if (hasInclude) {
@@ -53692,18 +53705,23 @@ ${indent}${end}`;
       filter.presentation = predicate.presentation;
     }
     if (predicate.options !== void 0) {
-      filter.options = clone3(predicate.options);
+      filter.options = clone4(predicate.options);
     }
     for (const field2 of ["optionsDataSourceRef", "optionsFetchMode", "optionValueField", "optionLabelField"]) {
       if (predicate[field2]) filter[field2] = predicate[field2];
     }
+    for (const field2 of DIRECTION_FILTER_FIELDS) {
+      if (predicate[field2] !== void 0 && filter[field2] === void 0) {
+        filter[field2] = predicate[field2];
+      }
+    }
     if (predicate.default !== void 0) {
-      filter.default = clone3(predicate.default);
+      filter.default = clone4(predicate.default);
     }
     return filter;
   }
   function resolveReportBuilderScopeParamFilters(config = {}) {
-    const staticFilters = normalizeArray2(config == null ? void 0 : config.staticFilters).map((entry) => clone3(entry));
+    const staticFilters = normalizeArray2(config == null ? void 0 : config.staticFilters).map((entry) => clone4(entry));
     const pinnedPredicates = listReportBuilderPinnedPredicates(config);
     if (pinnedPredicates.length === 0) {
       return staticFilters;
@@ -53747,8 +53765,8 @@ ${indent}${end}`;
   }
   function buildEffectiveDynamicFilters(config = {}, predicates = []) {
     const dynamicFilterGroups = normalizeArray2(config.dynamicFilterGroups).map((entry) => ({
-      ...clone3(entry),
-      filters: normalizeArray2(entry == null ? void 0 : entry.filters).map((filter) => clone3(filter))
+      ...clone4(entry),
+      filters: normalizeArray2(entry == null ? void 0 : entry.filters).map((filter) => clone4(filter))
     }));
     const groupById = new Map(dynamicFilterGroups.map((entry) => [String((entry == null ? void 0 : entry.id) || "").trim(), entry]));
     const declaredBuckets = normalizeReportBuilderPredicateBuckets(config);
@@ -53789,12 +53807,12 @@ ${indent}${end}`;
         }
         const exists = group.filters.some((entry) => String((entry == null ? void 0 : entry.id) || "").trim() === direction.filter.id);
         if (!exists) {
-          group.filters.push(clone3(direction.filter));
+          group.filters.push(clone4(direction.filter));
         }
         registerFamilyMember(predicate, direction);
       });
     });
-    const dynamicFilterFamilies = normalizeArray2(config.dynamicFilterFamilies).map((entry) => clone3(entry));
+    const dynamicFilterFamilies = normalizeArray2(config.dynamicFilterFamilies).map((entry) => clone4(entry));
     const familyIds = new Set(dynamicFilterFamilies.map((entry) => String((entry == null ? void 0 : entry.id) || "").trim()).filter(Boolean));
     const declaredGroups = normalizeReportBuilderPredicateGroups(config);
     const declaredGroupIds = new Set(declaredGroups.map((entry) => entry.id));
@@ -54802,14 +54820,14 @@ ${indent}${end}`;
   }
 
   // src/components/dashboard/reportBuilderUtils.js
-  function clone4(value) {
+  function clone5(value) {
     if (Array.isArray(value)) {
-      return value.map((item) => clone4(item));
+      return value.map((item) => clone5(item));
     }
     if (value && typeof value === "object") {
       const result = {};
       Object.entries(value).forEach(([key2, item]) => {
-        result[key2] = clone4(item);
+        result[key2] = clone5(item);
       });
       return result;
     }
@@ -54880,7 +54898,7 @@ ${indent}${end}`;
       };
     }
     if (filter.default !== void 0) {
-      return clone4(filter.default);
+      return clone5(filter.default);
     }
     const defaults = normalizeArray3(filter.options).filter((option) => option == null ? void 0 : option.default).map((option) => option.value);
     if (filter.multiple) {
@@ -55828,7 +55846,7 @@ ${indent}${end}`;
     const next = {
       ...mergeScopeParamValues({
         ...defaults,
-        ...clone4(persisted || {})
+        ...clone5(persisted || {})
       }, {
         ...listScopeParamValues(defaults),
         ...listScopeParamValues(persisted)
@@ -55885,7 +55903,7 @@ ${indent}${end}`;
   }
   function sanitizeReportBuilderState(config = {}, state = {}) {
     var _a5;
-    const next = clone4(state || {});
+    const next = clone5(state || {});
     const dynamicGroups = Array.isArray(next.dynamicGroups) ? {} : { ...next.dynamicGroups || {} };
     resolveReportBuilderDynamicFilterGroups(config).forEach((group) => {
       var _a6;
@@ -55968,7 +55986,7 @@ ${indent}${end}`;
         }
       });
     });
-    let request = clone4(requestConfig.baseParameters || {});
+    let request = clone5(requestConfig.baseParameters || {});
     const effectiveReportOptions = resolveEffectiveReportBuilderOptions(config == null ? void 0 : config.reportOptions, state == null ? void 0 : state.reportOptions);
     if (Object.keys(effectiveReportOptions).length > 0) {
       request.options = effectiveReportOptions;
@@ -56062,7 +56080,7 @@ ${indent}${end}`;
         return;
       }
       const paramPath = filter.paramPath || `filters.${filterId}`;
-      setNestedValue(request, paramPath, clone4(value));
+      setNestedValue(request, paramPath, clone5(value));
     });
     const dynamicAggregates = {};
     dynamicFilterGroups.forEach((group) => {
@@ -56122,7 +56140,7 @@ ${indent}${end}`;
     if (selectedOrder) {
       const dir = String(state.orderDir || selectedOrder.defaultDirection || "desc").trim().toLowerCase() || "desc";
       if (Array.isArray(selectedOrder.orderBy) && selectedOrder.orderBy.length > 0) {
-        request.orderBy = clone4(selectedOrder.orderBy).map((entry) => String(entry).replace(/\$\{dir\}/g, dir));
+        request.orderBy = clone5(selectedOrder.orderBy).map((entry) => String(entry).replace(/\$\{dir\}/g, dir));
       } else if (selectedOrder.orderByDesc && dir === "desc") {
         request.orderBy = [selectedOrder.orderByDesc];
       } else if (selectedOrder.orderByAsc && dir === "asc") {
@@ -56134,7 +56152,7 @@ ${indent}${end}`;
         }
       }
     } else if (requestConfig.orderBy) {
-      request.orderBy = clone4(requestConfig.orderBy);
+      request.orderBy = clone5(requestConfig.orderBy);
     }
     return request;
   }
@@ -56155,7 +56173,7 @@ ${indent}${end}`;
         ...override.label ? { label: override.label } : {},
         ...override.format ? { format: override.format } : {},
         ...override.align ? { align: override.align } : {},
-        ...override.cellVisual ? { cellVisual: clone4(override.cellVisual) } : {},
+        ...override.cellVisual ? { cellVisual: clone5(override.cellVisual) } : {},
         ...override.rowIdentity === true ? { rowIdentity: true } : {}
       };
     };
@@ -56168,7 +56186,7 @@ ${indent}${end}`;
       kind: "dimension",
       format: entry.format,
       ...(entry == null ? void 0 : entry.rowIdentity) === true ? { rowIdentity: true } : {},
-      ...(entry == null ? void 0 : entry.displayValueMap) && typeof entry.displayValueMap === "object" && !Array.isArray(entry.displayValueMap) ? { displayValueMap: clone4(entry.displayValueMap) } : {},
+      ...(entry == null ? void 0 : entry.displayValueMap) && typeof entry.displayValueMap === "object" && !Array.isArray(entry.displayValueMap) ? { displayValueMap: clone5(entry.displayValueMap) } : {},
       ...(entry == null ? void 0 : entry.runtimeFilter) && typeof entry.runtimeFilter === "object" && !Array.isArray(entry.runtimeFilter) ? { runtimeFilterable: true } : {}
     }));
     const selectedMeasures = normalizeArray3(state.selectedMeasures).map((id) => measures.find((entry) => String((entry == null ? void 0 : entry.id) || "").trim() === String(id).trim())).filter(Boolean).map((entry) => applyPresetColumn({
@@ -56177,7 +56195,7 @@ ${indent}${end}`;
       kind: "measure",
       format: entry.format,
       ...(entry == null ? void 0 : entry.rowIdentity) === true ? { rowIdentity: true } : {},
-      ...(entry == null ? void 0 : entry.displayValueMap) && typeof entry.displayValueMap === "object" && !Array.isArray(entry.displayValueMap) ? { displayValueMap: clone4(entry.displayValueMap) } : {},
+      ...(entry == null ? void 0 : entry.displayValueMap) && typeof entry.displayValueMap === "object" && !Array.isArray(entry.displayValueMap) ? { displayValueMap: clone5(entry.displayValueMap) } : {},
       align: entry.align || "right"
     }));
     return [...selectedDimensions, ...selectedMeasures];
@@ -56222,7 +56240,7 @@ ${indent}${end}`;
           series: {
             nameKey: xDisplayKey || normalized.xField,
             ...xSourceKey2 && (xDisplayKey && xDisplayKey !== xSourceKey2 || hasXDisplayValueMap2) ? { sourceNameKey: xSourceKey2 } : {},
-            ...hasXDisplayValueMap2 ? { displayValueMap: clone4(xField.displayValueMap) } : {},
+            ...hasXDisplayValueMap2 ? { displayValueMap: clone5(xField.displayValueMap) } : {},
             valueKey: String((yMeasure == null ? void 0 : yMeasure.key) || (yMeasure == null ? void 0 : yMeasure.id) || "").trim(),
             values: [{
               value: String((yMeasure == null ? void 0 : yMeasure.key) || (yMeasure == null ? void 0 : yMeasure.id) || "").trim(),
@@ -56252,10 +56270,10 @@ ${indent}${end}`;
         dataKey: xDisplayKey || xSourceKey,
         label: ((_b = normalized.xAxis) == null ? void 0 : _b.label) || (xField == null ? void 0 : xField.label) || (xField == null ? void 0 : xField.id) || xSourceKey,
         ...xSourceKey && (xDisplayKey && xDisplayKey !== xSourceKey || hasXDisplayValueMap) ? { sourceDataKey: xSourceKey } : {},
-        ...hasXDisplayValueMap ? { displayValueMap: clone4(xField.displayValueMap) } : {},
+        ...hasXDisplayValueMap ? { displayValueMap: clone5(xField.displayValueMap) } : {},
         tickFormat: xField == null ? void 0 : xField.tickFormat,
         ...["civil", "instant"].includes(String((xField == null ? void 0 : xField.valueMode) || "").trim()) ? { valueMode: String(xField.valueMode).trim() } : {},
-        ...normalized.categoryLabel ? { categoryLabel: clone4(normalized.categoryLabel) } : {}
+        ...normalized.categoryLabel ? { categoryLabel: clone5(normalized.categoryLabel) } : {}
       },
       yAxis: {
         format: (_c = yMeasures[0]) == null ? void 0 : _c.format,
@@ -56278,7 +56296,7 @@ ${indent}${end}`;
           series: {
             nameKey: seriesDisplayKey,
             ...seriesSourceKey && (seriesDisplayKey && seriesDisplayKey !== seriesSourceKey || hasSeriesDisplayValueMap) ? { sourceNameKey: seriesSourceKey } : {},
-            ...hasSeriesDisplayValueMap ? { displayValueMap: clone4(seriesDimension.displayValueMap) } : {},
+            ...hasSeriesDisplayValueMap ? { displayValueMap: clone5(seriesDimension.displayValueMap) } : {},
             valueKey: String((yMeasure == null ? void 0 : yMeasure.key) || (yMeasure == null ? void 0 : yMeasure.id) || "").trim(),
             values: [{
               value: String((yMeasure == null ? void 0 : yMeasure.key) || (yMeasure == null ? void 0 : yMeasure.id) || "").trim(),
@@ -58714,8 +58732,8 @@ ${indent}${end}`;
       ...defaultChartSpecs.length > 0 ? { defaultChartSpecs } : {}
     };
   }
-  function resolveReportDocumentPresentation(document = null, fallbackConfig = {}, fallbackState = {}) {
-    const explicitPresentation = document && typeof document === "object" && !Array.isArray(document) && document.presentation && typeof document.presentation === "object" && !Array.isArray(document.presentation) ? cloneValue20(document.presentation) : null;
+  function resolveReportDocumentPresentation(document2 = null, fallbackConfig = {}, fallbackState = {}) {
+    const explicitPresentation = document2 && typeof document2 === "object" && !Array.isArray(document2) && document2.presentation && typeof document2.presentation === "object" && !Array.isArray(document2.presentation) ? cloneValue20(document2.presentation) : null;
     const fallbackPresentation = buildReportBuilderReportDocumentPresentation(fallbackConfig, fallbackState);
     if (explicitPresentation && !fallbackPresentation) {
       return explicitPresentation;
@@ -58728,8 +58746,8 @@ ${indent}${end}`;
       ...cloneValue20(explicitPresentation)
     };
   }
-  function resolveReportDocumentBinding(document = null, fallbackConfig = null, fallbackState = null) {
-    const documentBinding = isPlainObject8(document == null ? void 0 : document.binding) ? document.binding : null;
+  function resolveReportDocumentBinding(document2 = null, fallbackConfig = null, fallbackState = null) {
+    const documentBinding = isPlainObject8(document2 == null ? void 0 : document2.binding) ? document2.binding : null;
     if (documentBinding) {
       return cloneValue20(documentBinding);
     }
@@ -58740,8 +58758,8 @@ ${indent}${end}`;
     const configBinding = isPlainObject8(fallbackConfig == null ? void 0 : fallbackConfig.binding) ? fallbackConfig.binding : null;
     return configBinding ? cloneValue20(configBinding) : null;
   }
-  function resolveReportDocumentStaticDatasets(document = null, fallbackState = null) {
-    const explicitDocumentDatasets = Array.isArray(document == null ? void 0 : document.datasets) ? document.datasets : [];
+  function resolveReportDocumentStaticDatasets(document2 = null, fallbackState = null) {
+    const explicitDocumentDatasets = Array.isArray(document2 == null ? void 0 : document2.datasets) ? document2.datasets : [];
     const explicitStaticDatasets = explicitDocumentDatasets.some((dataset) => Array.isArray(dataset == null ? void 0 : dataset.rows)) ? normalizeReportBuilderStaticDatasets(
       explicitDocumentDatasets.filter((dataset) => Array.isArray(dataset == null ? void 0 : dataset.rows))
     ) : [];
@@ -58750,8 +58768,8 @@ ${indent}${end}`;
     }
     return normalizeReportBuilderStaticDatasets(fallbackState == null ? void 0 : fallbackState.reportStaticDatasets);
   }
-  function resolveReportDocumentPublishedDatasets(document = null, fallbackConfig = null) {
-    const explicitDocumentDatasets = Array.isArray(document == null ? void 0 : document.datasets) ? document.datasets : [];
+  function resolveReportDocumentPublishedDatasets(document2 = null, fallbackConfig = null) {
+    const explicitDocumentDatasets = Array.isArray(document2 == null ? void 0 : document2.datasets) ? document2.datasets : [];
     const explicitPublishedDatasets = explicitDocumentDatasets.some((dataset) => !Array.isArray(dataset == null ? void 0 : dataset.rows)) ? normalizeReportBuilderPublishedDataSources({
       datasets: explicitDocumentDatasets.filter((dataset) => !Array.isArray(dataset == null ? void 0 : dataset.rows) && normalizeString32(dataset == null ? void 0 : dataset.id) !== "primary")
     }) : [];
@@ -58760,8 +58778,8 @@ ${indent}${end}`;
     }
     return normalizeReportBuilderPublishedDataSources(fallbackConfig);
   }
-  function applyReportDocumentDatasetCatalogToConfig(config = {}, document = null) {
-    const publishedDatasets = resolveReportDocumentPublishedDatasets(document, config);
+  function applyReportDocumentDatasetCatalogToConfig(config = {}, document2 = null) {
+    const publishedDatasets = resolveReportDocumentPublishedDatasets(document2, config);
     if (publishedDatasets.length === 0) {
       return isPlainObject8(config) ? cloneValue20(config) : {};
     }
@@ -58805,8 +58823,8 @@ ${indent}${end}`;
     }
     return false;
   }
-  function resolveReportDocumentPrimaryDataset(document = null) {
-    return (Array.isArray(document == null ? void 0 : document.datasets) ? document.datasets : []).find((dataset) => normalizeString32(dataset == null ? void 0 : dataset.id) === "primary" && !Array.isArray(dataset == null ? void 0 : dataset.rows)) || null;
+  function resolveReportDocumentPrimaryDataset(document2 = null) {
+    return (Array.isArray(document2 == null ? void 0 : document2.datasets) ? document2.datasets : []).find((dataset) => normalizeString32(dataset == null ? void 0 : dataset.id) === "primary" && !Array.isArray(dataset == null ? void 0 : dataset.rows)) || null;
   }
   function buildPrimaryDatasetCatalogEntries(primaryDataset = {}, kind = "") {
     const explicitEntries = kind === "dimension" ? primaryDataset == null ? void 0 : primaryDataset.dimensions : primaryDataset == null ? void 0 : primaryDataset.measures;
@@ -58839,8 +58857,8 @@ ${indent}${end}`;
       return persisted ? { ...cloneValue20(persisted), ...entry } : entry;
     });
   }
-  function applyPrimaryDatasetFallbackConfig(document = null, baseConfig = {}) {
-    const primaryDataset = resolveReportDocumentPrimaryDataset(document);
+  function applyPrimaryDatasetFallbackConfig(document2 = null, baseConfig = {}) {
+    const primaryDataset = resolveReportDocumentPrimaryDataset(document2);
     const normalizedBaseConfig = isPlainObject8(baseConfig) ? cloneValue20(baseConfig) : {};
     if (!primaryDataset || !isPlainObject8(primaryDataset)) {
       return normalizedBaseConfig;
@@ -58907,7 +58925,7 @@ ${indent}${end}`;
     }).filter(Boolean);
     return {
       ...normalizedBaseConfig,
-      ...isPlainObject8(document == null ? void 0 : document.binding) && !isPlainObject8(normalizedBaseConfig == null ? void 0 : normalizedBaseConfig.binding) ? { binding: cloneValue20(document.binding) } : {},
+      ...isPlainObject8(document2 == null ? void 0 : document2.binding) && !isPlainObject8(normalizedBaseConfig == null ? void 0 : normalizedBaseConfig.binding) ? { binding: cloneValue20(document2.binding) } : {},
       ...normalizeReportDatasetScope(primaryDataset == null ? void 0 : primaryDataset.scope) && !isPlainObject8(normalizedBaseConfig == null ? void 0 : normalizedBaseConfig.scope) ? { scope: normalizeReportDatasetScope(primaryDataset.scope) } : {},
       ...isPlainObject8(primaryDataset == null ? void 0 : primaryDataset.source) && !isPlainObject8(normalizedBaseConfig == null ? void 0 : normalizedBaseConfig.source) ? { source: cloneValue20(primaryDataset.source) } : {},
       ...isPlainObject8(primaryDataset == null ? void 0 : primaryDataset.resultContract) && !isPlainObject8(normalizedBaseConfig == null ? void 0 : normalizedBaseConfig.resultContract) ? { resultContract: cloneValue20(primaryDataset.resultContract) } : {},
@@ -58920,8 +58938,8 @@ ${indent}${end}`;
       ...staticFilters.length > 0 ? { staticFilters } : {}
     };
   }
-  function applyReportDocumentPresentationFallbackConfig(document = null, baseConfig = {}) {
-    const presentation = resolveReportDocumentPresentation(document);
+  function applyReportDocumentPresentationFallbackConfig(document2 = null, baseConfig = {}) {
+    const presentation = resolveReportDocumentPresentation(document2);
     const normalizedBaseConfig = isPlainObject8(baseConfig) ? cloneValue20(baseConfig) : {};
     if (!presentation) {
       return normalizedBaseConfig;
@@ -58965,24 +58983,24 @@ ${indent}${end}`;
     }
     return next;
   }
-  function normalizeReportDocumentBuilderConfig(document = null, baseConfig = {}, fallbackState = null) {
-    const catalogConfig = applyReportDocumentDatasetCatalogToConfig(baseConfig, document);
-    const resolvedBinding = resolveReportDocumentBinding(document, catalogConfig, fallbackState);
+  function normalizeReportDocumentBuilderConfig(document2 = null, baseConfig = {}, fallbackState = null) {
+    const catalogConfig = applyReportDocumentDatasetCatalogToConfig(baseConfig, document2);
+    const resolvedBinding = resolveReportDocumentBinding(document2, catalogConfig, fallbackState);
     const configWithBinding = resolvedBinding ? { ...catalogConfig, binding: cloneValue20(resolvedBinding) } : catalogConfig;
     return applyReportDocumentPresentationFallbackConfig(
-      document,
-      applyPrimaryDatasetFallbackConfig(document, configWithBinding)
+      document2,
+      applyPrimaryDatasetFallbackConfig(document2, configWithBinding)
     );
   }
-  function resolveReportDocumentBuilderContext(document = null, baseConfig = null, baseState = null) {
+  function resolveReportDocumentBuilderContext(document2 = null, baseConfig = null, baseState = null) {
     const normalizedState = isPlainObject8(baseState) ? cloneValue20(baseState) : {};
-    const resolvedStaticDatasets = resolveReportDocumentStaticDatasets(document, normalizedState);
+    const resolvedStaticDatasets = resolveReportDocumentStaticDatasets(document2, normalizedState);
     if (resolvedStaticDatasets.length > 0) {
       normalizedState.reportStaticDatasets = cloneValue20(resolvedStaticDatasets);
     }
-    const normalizedConfig = normalizeReportDocumentBuilderConfig(document, baseConfig, normalizedState);
+    const normalizedConfig = normalizeReportDocumentBuilderConfig(document2, baseConfig, normalizedState);
     const hasConfig = isPlainObject8(normalizedConfig) && Object.keys(normalizedConfig).length > 0;
-    const resolvedBinding = resolveReportDocumentBinding(document, hasConfig ? normalizedConfig : baseConfig, normalizedState);
+    const resolvedBinding = resolveReportDocumentBinding(document2, hasConfig ? normalizedConfig : baseConfig, normalizedState);
     if (resolvedBinding) {
       normalizedState.binding = cloneValue20(resolvedBinding);
     }
@@ -58993,8 +59011,8 @@ ${indent}${end}`;
       ...resolvedStaticDatasets.length > 0 ? { staticDatasets: cloneValue20(resolvedStaticDatasets) } : {}
     };
   }
-  function resolveLoweredPrimaryDataset(document = null, generatedDataset = null, loweredContainer = {}, config = {}, state = {}) {
-    const documentPrimaryDataset = resolveReportDocumentPrimaryDataset(document);
+  function resolveLoweredPrimaryDataset(document2 = null, generatedDataset = null, loweredContainer = {}, config = {}, state = {}) {
+    const documentPrimaryDataset = resolveReportDocumentPrimaryDataset(document2);
     if (!documentPrimaryDataset) {
       return generatedDataset;
     }
@@ -59764,10 +59782,10 @@ ${indent}${end}`;
       ]
     };
   }
-  function applyReportBuilderBlockScope(document = {}, block = {}) {
+  function applyReportBuilderBlockScope(document2 = {}, block = {}) {
     var _a5;
     const scopeParams = new Map(
-      (Array.isArray((_a5 = document == null ? void 0 : document.scope) == null ? void 0 : _a5.params) ? document.scope.params : []).map((param) => [normalizeString32(param == null ? void 0 : param.id), param]).filter(([id]) => !!id)
+      (Array.isArray((_a5 = document2 == null ? void 0 : document2.scope) == null ? void 0 : _a5.params) ? document2.scope.params : []).map((param) => [normalizeString32(param == null ? void 0 : param.id), param]).filter(([id]) => !!id)
     );
     const boundScopeValues = {};
     (Array.isArray(block == null ? void 0 : block.scopeBindings) ? block.scopeBindings : []).forEach((binding) => {
@@ -59808,7 +59826,7 @@ ${indent}${end}`;
     });
     return enriched;
   }
-  function orderLoweredBlocksByDocumentLayout(document = {}, baseSpec = {}, allBlocks = []) {
+  function orderLoweredBlocksByDocumentLayout(document2 = {}, baseSpec = {}, allBlocks = []) {
     var _a5, _b;
     const blockIndex = new Map(
       (Array.isArray(allBlocks) ? allBlocks : []).map((block) => [normalizeString32(block == null ? void 0 : block.id), block]).filter(([id]) => !!id)
@@ -59827,7 +59845,7 @@ ${indent}${end}`;
       ordered.push(block);
       layoutItems.push(buildLayoutItem(normalizedBlockId, layoutItem) || { blockId: normalizedBlockId });
     };
-    (Array.isArray((_b = document == null ? void 0 : document.layout) == null ? void 0 : _b.items) ? document.layout.items : []).forEach((item) => {
+    (Array.isArray((_b = document2 == null ? void 0 : document2.layout) == null ? void 0 : _b.items) ? document2.layout.items : []).forEach((item) => {
       const blockId = normalizeString32(item == null ? void 0 : item.blockId);
       if (!blockId) {
         return;
@@ -59897,22 +59915,22 @@ ${indent}${end}`;
     });
     return (Array.isArray(runtimeBlocks) ? runtimeBlocks : []).filter((block) => allowedBlockIds.has(normalizeString32(block == null ? void 0 : block.id)));
   }
-  function lowerReportDocumentToReportSpec(document = {}, {
+  function lowerReportDocumentToReportSpec(document2 = {}, {
     includePrimaryBlocks = true,
     runtimeDatasetScopeParams = null,
     onChartValidation = null
   } = {}) {
     var _a5, _b, _c, _d, _e, _f;
-    const blocks = Array.isArray(document == null ? void 0 : document.blocks) ? document.blocks : [];
+    const blocks = Array.isArray(document2 == null ? void 0 : document2.blocks) ? document2.blocks : [];
     const exclusiveSectionOwnership = buildExclusiveReportSectionOwnership(blocks);
-    const reportBuilderBlock = resolveReportBuilderBlock(document);
+    const reportBuilderBlock = resolveReportBuilderBlock(document2);
     if (!reportBuilderBlock) {
       throw new Error("ReportDocument must contain at least one reportBuilderBlock.");
     }
-    const scopedReportBuilderBlock = applyReportBuilderBlockScope(document, reportBuilderBlock);
+    const scopedReportBuilderBlock = applyReportBuilderBlockScope(document2, reportBuilderBlock);
     const source = (reportBuilderBlock == null ? void 0 : reportBuilderBlock.source) && typeof reportBuilderBlock.source === "object" ? reportBuilderBlock.source : {};
     const builderContext = resolveReportDocumentBuilderContext(
-      document,
+      document2,
       (scopedReportBuilderBlock == null ? void 0 : scopedReportBuilderBlock.config) || {},
       (scopedReportBuilderBlock == null ? void 0 : scopedReportBuilderBlock.state) || {}
     );
@@ -59926,20 +59944,20 @@ ${indent}${end}`;
     const staticDatasetIndex = new Map(
       staticDatasets.map((dataset) => [normalizeString32(dataset == null ? void 0 : dataset.id), dataset]).filter(([datasetId]) => !!datasetId)
     );
-    const publishedDatasetSources = resolveReportDocumentPublishedDatasets(document, effectiveScopedConfig);
+    const publishedDatasetSources = resolveReportDocumentPublishedDatasets(document2, effectiveScopedConfig);
     const publishedDatasetIndex = buildReportBuilderPublishedDatasetRefIndex(publishedDatasetSources);
     const loweredContainer = {
-      id: normalizeString32(source.containerId || (document == null ? void 0 : document.id)),
-      stateKey: normalizeString32(source.stateKey || source.containerId || (document == null ? void 0 : document.id)),
-      title: normalizeString32((document == null ? void 0 : document.title) || (reportBuilderBlock == null ? void 0 : reportBuilderBlock.title)),
-      dataSourceRef: normalizeString32(source.dataSourceRef || ((_a5 = document == null ? void 0 : document.scope) == null ? void 0 : _a5.dataSourceRef))
+      id: normalizeString32(source.containerId || (document2 == null ? void 0 : document2.id)),
+      stateKey: normalizeString32(source.stateKey || source.containerId || (document2 == null ? void 0 : document2.id)),
+      title: normalizeString32((document2 == null ? void 0 : document2.title) || (reportBuilderBlock == null ? void 0 : reportBuilderBlock.title)),
+      dataSourceRef: normalizeString32(source.dataSourceRef || ((_a5 = document2 == null ? void 0 : document2.scope) == null ? void 0 : _a5.dataSourceRef))
     };
     const baseSpec = buildReportBuilderReportSpec({
       container: loweredContainer,
       config: effectiveScopedConfig,
       state: loweringState,
-      refinements: normalizeReportRefinements(document == null ? void 0 : document.refinements),
-      semanticSummary: (document == null ? void 0 : document.semanticSummary) || null,
+      refinements: normalizeReportRefinements(document2 == null ? void 0 : document2.refinements),
+      semanticSummary: (document2 == null ? void 0 : document2.semanticSummary) || null,
       includePrimaryBlocks,
       onChartValidation
     });
@@ -60054,7 +60072,7 @@ ${indent}${end}`;
       return normalizedBlock;
     }).filter(Boolean);
     const loweredLayout = orderLoweredBlocksByDocumentLayout(
-      document,
+      document2,
       baseSpec,
       [...Array.isArray(baseSpec == null ? void 0 : baseSpec.blocks) ? baseSpec.blocks : [], ...additionalBlocks]
     );
@@ -60082,7 +60100,7 @@ ${indent}${end}`;
       ...additionalPublishedDatasets.filter((dataset) => !baseDatasets.some((entry) => normalizeString32(entry == null ? void 0 : entry.id) === normalizeString32(dataset == null ? void 0 : dataset.id)))
     ];
     const resolvedPrimaryDataset = shouldOmitPrimaryDataset ? null : resolveLoweredPrimaryDataset(
-      document,
+      document2,
       mergedDatasets.find((dataset) => normalizeString32(dataset == null ? void 0 : dataset.id) === "primary") || null,
       loweredContainer,
       effectiveScopedConfig,
@@ -60098,20 +60116,20 @@ ${indent}${end}`;
       return nextDatasetIds.has(datasetRef);
     });
     const loweredScopeParams = enrichLoweredScopeParams(
-      (_c = document == null ? void 0 : document.scope) == null ? void 0 : _c.params,
+      (_c = document2 == null ? void 0 : document2.scope) == null ? void 0 : _c.params,
       buildReportDocumentScopeParams(effectiveScopedConfig, effectiveScopedState, runtimeDatasetScopeParams)
     );
-    const loweredContextPreset = normalizeReportScopeContextPreset((_d = document == null ? void 0 : document.scope) == null ? void 0 : _d.contextPreset, {
+    const loweredContextPreset = normalizeReportScopeContextPreset((_d = document2 == null ? void 0 : document2.scope) == null ? void 0 : _d.contextPreset, {
       availableParamIds: listMeaningfulReportScopeParamIds(loweredScopeParams)
     });
     const nextSpec = {
       ...baseSpec,
-      ...normalizeReportViewerSettings(document == null ? void 0 : document.viewer) ? { viewer: normalizeReportViewerSettings(document.viewer) } : {},
-      ...normalizeReportDocumentTheme(document == null ? void 0 : document.theme) ? { theme: normalizeReportDocumentTheme(document.theme) } : {},
+      ...normalizeReportViewerSettings(document2 == null ? void 0 : document2.viewer) ? { viewer: normalizeReportViewerSettings(document2.viewer) } : {},
+      ...normalizeReportDocumentTheme(document2 == null ? void 0 : document2.theme) ? { theme: normalizeReportDocumentTheme(document2.theme) } : {},
       scope: {
         ...loweredContextPreset ? { contextPreset: loweredContextPreset } : {},
         params: loweredScopeParams,
-        dataSourceRef: normalizeString32(((_e = document == null ? void 0 : document.scope) == null ? void 0 : _e.dataSourceRef) || source.dataSourceRef || ((_f = baseSpec == null ? void 0 : baseSpec.source) == null ? void 0 : _f.dataSourceRef))
+        dataSourceRef: normalizeString32(((_e = document2 == null ? void 0 : document2.scope) == null ? void 0 : _e.dataSourceRef) || source.dataSourceRef || ((_f = baseSpec == null ? void 0 : baseSpec.source) == null ? void 0 : _f.dataSourceRef))
       },
       layoutIntent: {
         ...(baseSpec == null ? void 0 : baseSpec.layoutIntent) || {},
@@ -60144,9 +60162,9 @@ ${indent}${end}`;
     const index = /^yFields\.([0-9]+)$/.exec(field2);
     return index ? bounded((_g = chartSpec == null ? void 0 : chartSpec.yFields) == null ? void 0 : _g[Number(index[1])]) : "";
   }
-  function lowerValidatedReportDocument(document, options = {}) {
+  function lowerValidatedReportDocument(document2, options = {}) {
     const diagnostics = [];
-    const reportSpec = lowerReportDocumentToReportSpec(document, {
+    const reportSpec = lowerReportDocumentToReportSpec(document2, {
       ...options,
       onChartValidation: ({ blockId, datasetRef, chartSpec, validation }) => {
         if (validation == null ? void 0 : validation.valid) return;
@@ -60409,6 +60427,7 @@ ${indent}${end}`;
     const key2 = String(value != null ? value : "").trim().toUpperCase();
     return aliases.get(key2) || aliases.get(/^\d+$/.test(key2) ? key2.padStart(3, "0") : key2) || key2;
   }
+  var countryNames = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames("en", { type: "region", fallback: "none" }) : null;
   function countryRegionsByKey(regions2 = []) {
     return new Map(regions2.map((region) => [normalizeCountryKey(region.key), region]));
   }
@@ -61107,7 +61126,7 @@ ${indent}${end}`;
   }
 
   // src/reporting/reportFillModel.js
-  var import_fast_deep_equal = __toESM(require_fast_deep_equal());
+  var import_fast_deep_equal3 = __toESM(require_fast_deep_equal());
   function normalizeString37(value = "") {
     return String(value || "").trim();
   }
@@ -61854,7 +61873,7 @@ ${indent}${end}`;
       const rawValue = resolvedValue != null ? resolvedValue : item == null ? void 0 : item.value;
       const value = normalizeString37(rawValue);
       const rules = Array.isArray(item == null ? void 0 : item.rules) ? item.rules : [];
-      const matchedRule = rules.find((rule) => (0, import_fast_deep_equal.default)(rule == null ? void 0 : rule.value, rawValue)) || null;
+      const matchedRule = rules.find((rule) => (0, import_fast_deep_equal3.default)(rule == null ? void 0 : rule.value, rawValue)) || null;
       const tone = normalizeString37((matchedRule == null ? void 0 : matchedRule.tone) || (item == null ? void 0 : item.tone));
       if (!label && !value && !valueField) {
         return null;
@@ -72410,7 +72429,7 @@ ${indent}${end}`;
   // src/reporting/reportRequestEnvelope.js
   var forbidden2 = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor", "backend", "credentials", "secretRef", "service", "method", "source", "rows", "reportSpec", "reportFill", "reportPrint"]);
   var object4 = (value) => !!value && typeof value === "object" && !Array.isArray(value);
-  var clone5 = (value) => JSON.parse(JSON.stringify(value));
+  var clone6 = (value) => JSON.parse(JSON.stringify(value));
   function pathParts(path2) {
     const parts = typeof path2 === "string" ? path2.split(".") : [];
     if (!parts.length || parts.length > 8 || parts.some((part) => !/^[A-Za-z][A-Za-z0-9_]*$/.test(part) || forbidden2.has(part))) throw new Error("Invalid report request binding path.");
@@ -72431,7 +72450,7 @@ ${indent}${end}`;
     }
     const last = parts.at(-1);
     if (Object.hasOwn(target, last)) throw new Error("Conflicting report request binding paths.");
-    target[last] = clone5(value);
+    target[last] = clone6(value);
   }
   function names(value) {
     let result;
@@ -72479,7 +72498,7 @@ ${indent}${end}`;
       case "orderBy":
         if (Array.isArray(value) && value.length <= 32 && value.every((item) => typeof item === "string" && /^[A-Za-z][A-Za-z0-9_]*(?: (?:asc|desc))?$/i.test(item))) {
           const allowed = new Set((((_a5 = config.result) == null ? void 0 : _a5.orderFields) || []).flatMap((item) => [item.field, item.value]).filter(Boolean));
-          if (value.every((item) => allowed.has(item.split(" ")[0]))) return clone5(value);
+          if (value.every((item) => allowed.has(item.split(" ")[0]))) return clone6(value);
         }
         break;
       case "declaredOptions": {
@@ -72494,7 +72513,7 @@ ${indent}${end}`;
           const valid = optionType === "number" ? typeof item === "number" && Number.isFinite(item) : definition.type === "integer" ? Number.isSafeInteger(item) : optionType === "boolean" ? typeof item === "boolean" : optionType === "string" && typeof item === "string";
           if (!valid || ((_b = definition.values) == null ? void 0 : _b.length) && !definition.values.some((entry) => Object.is(entry.value, item))) throw new Error("The report request option has an invalid type or value.");
         }
-        return clone5(value);
+        return clone6(value);
       }
       default:
         throw new Error("Unknown report request binding type.");
@@ -72523,8 +72542,8 @@ ${indent}${end}`;
   }
   function hydrateReportRequestEnvelope(config = {}, windowParameters = {}, definition = {}) {
     var _a5;
-    if (!((_a5 = config.request) == null ? void 0 : _a5.envelope)) return clone5(config);
-    const next = clone5(config), identity = reportRequestWindowIdentity(config, windowParameters);
+    if (!((_a5 = config.request) == null ? void 0 : _a5.envelope)) return clone6(config);
+    const next = clone6(config), identity = reportRequestWindowIdentity(config, windowParameters);
     for (const [name, field2] of Object.entries(config.request.definitionIdentity.fields)) {
       const returned = typed(read2(definition, field2.path), field2.type, config);
       if (Object.hasOwn(identity, name) && identity[name] !== returned) throw new Error("The current report definition identity does not match the selected scope.");
@@ -72542,7 +72561,7 @@ ${indent}${end}`;
       if (!object4(profiles) || Object.keys(profiles).some((key2) => !["path", "values"].includes(key2)) || !object4(profiles.values) || Object.keys(profiles.values).length > 32) throw new Error("Invalid report profile query defaults.");
       const profile = read2(definition, profiles.path);
       if (profile !== void 0 && typeof profile !== "string") throw new Error("The current report profile is unavailable.");
-      if (Object.hasOwn(profiles.values, profile)) defaults.global = clone5(profiles.values[profile]);
+      if (Object.hasOwn(profiles.values, profile)) defaults.global = clone6(profiles.values[profile]);
     }
     const seenSources = /* @__PURE__ */ new Set();
     for (const source of next.dataSources || []) {
@@ -72571,17 +72590,17 @@ ${indent}${end}`;
   function mapReportRequestEnvelope(config = {}, query = {}, datasetId = "primary") {
     var _a5, _b;
     const declaration = (_a5 = config.request) == null ? void 0 : _a5.envelope;
-    if (!declaration) return clone5(query);
+    if (!declaration) return clone6(query);
     if (!object4(declaration) || Object.keys(declaration).some((key2) => !["version", "fields"].includes(key2)) || declaration.version !== 1 || !object4(declaration.fields) || Object.keys(declaration.fields).length === 0 || Object.keys(declaration.fields).length > 32 || !object4(query)) throw new Error("Invalid report request envelope declaration.");
     const context = config.request.envelopeContext;
     if (!object4(context == null ? void 0 : context.identity) || !object4(context == null ? void 0 : context.defaults)) throw new Error("The report request identity has not been verified.");
     if (datasetId !== "primary" && !(config.dataSources || []).some((source) => source.id === datasetId)) throw new Error("The report request references an undeclared dataset.");
-    const effective = clone5(query);
+    const effective = clone6(query);
     for (const defaults of [context.defaults.global, (_b = context.defaults.datasets) == null ? void 0 : _b[datasetId]]) {
       if (!defaults) continue;
       for (const [name, value] of Object.entries(defaults)) {
         if (pathParts(name).length !== 1) throw new Error("Query defaults must name a top-level query field.");
-        if (empty(effective[name])) effective[name] = clone5(value);
+        if (empty(effective[name])) effective[name] = clone6(value);
       }
     }
     if (Number.isSafeInteger(config.request.maxRows) && config.request.maxRows > 0 && Number.isSafeInteger(effective.limit) && effective.limit > config.request.maxRows) effective.limit = config.request.maxRows;
@@ -72600,7 +72619,7 @@ ${indent}${end}`;
   }
 
   // src/components/dashboard/reportBuilderRuntimeFieldCatalog.js
-  function clone6(value) {
+  function clone7(value) {
     return value == null ? value : JSON.parse(JSON.stringify(value));
   }
   function normalizeString42(value = "") {
@@ -72639,7 +72658,7 @@ ${indent}${end}`;
   }
   function applyReportBuilderRuntimeFieldCatalog(config = {}, windowForm = {}) {
     var _a5, _b, _c, _d, _e;
-    const next = clone6(config) || {};
+    const next = clone7(config) || {};
     if ((_a5 = next.request) == null ? void 0 : _a5.envelope) delete next.request.envelopeContext;
     const definition = (windowForm == null ? void 0 : windowForm.reportDefinition) || {};
     const finish = () => {
@@ -72715,7 +72734,7 @@ ${indent}${end}`;
       }))
     };
     const allowedFilters = new Set(normalizeList(catalog == null ? void 0 : catalog.allowedFilters));
-    const predicates = Array.isArray(next.predicates) ? clone6(next.predicates) : [];
+    const predicates = Array.isArray(next.predicates) ? clone7(next.predicates) : [];
     if (!predicates.some((predicate) => (predicate == null ? void 0 : predicate.id) === "dateRange") && (allowedFilters.has("from") || allowedFilters.has("to") || allowedFilters.has("dateRange"))) {
       predicates.push({
         id: "dateRange",
@@ -72893,17 +72912,17 @@ ${indent}${end}`;
   function isObject(value) {
     return !!value && typeof value === "object" && !Array.isArray(value);
   }
-  function clone7(value) {
+  function clone8(value) {
     return value == null ? value : JSON.parse(JSON.stringify(value));
   }
   function mergeObject(base, patch) {
-    const result = isObject(base) ? clone7(base) : {};
+    const result = isObject(base) ? clone8(base) : {};
     if (!isObject(patch)) return result;
     Object.keys(patch).forEach((key2) => {
       if (isObject(result[key2]) && isObject(patch[key2])) {
         result[key2] = mergeObject(result[key2], patch[key2]);
       } else {
-        result[key2] = clone7(patch[key2]);
+        result[key2] = clone8(patch[key2]);
       }
     });
     return result;
@@ -72922,19 +72941,19 @@ ${indent}${end}`;
       if (predicate.kind === "dateRange") {
         const start = read3(predicate.startParamPath), end = read3(predicate.endParamPath);
         if (start !== void 0 || end !== void 0) {
-          let range = isObject(params[predicate.id]) ? clone7(params[predicate.id]) : {};
+          let range = isObject(params[predicate.id]) ? clone8(params[predicate.id]) : {};
           if (start !== void 0) range = updateReportDateRangeValue(range, "start", start);
           if (end !== void 0) range = updateReportDateRangeValue(range, "end", end);
           params[predicate.id] = range;
         }
       } else {
         const value = read3(predicate.paramPath);
-        if (value !== void 0) params[predicate.id] = clone7(value);
+        if (value !== void 0) params[predicate.id] = clone8(value);
       }
     }
     for (const [id, edges] of Object.entries(isObject(invocation == null ? void 0 : invocation.dateRanges) ? invocation.dateRanges : {})) {
       if (!safe(id) || !isObject(edges)) continue;
-      let value = isObject(params[id]) ? clone7(params[id]) : {};
+      let value = isObject(params[id]) ? clone8(params[id]) : {};
       for (const edge of ["start", "end"]) {
         if (Object.prototype.hasOwnProperty.call(edges, edge)) value = updateReportDateRangeValue(value, edge, edges[edge]);
       }
@@ -72948,7 +72967,7 @@ ${indent}${end}`;
     return Object.keys(dataSources).sort().map((id) => {
       const descriptor = dataSources[id];
       if (!isObject(descriptor)) throw new Error(`Report datasource '${id}' must be a trusted descriptor object.`);
-      return Object.assign({}, clone7(descriptor), {
+      return Object.assign({}, clone8(descriptor), {
         id,
         dataSourceRef: String(descriptor.dataSourceRef || descriptor.value || id)
       });
@@ -72965,8 +72984,8 @@ ${indent}${end}`;
     if (!isObject(sourceDocument) || !isObject(builder)) {
       throw new Error("Authored reports require a report document and complete reportBuilder definition.");
     }
-    const config = clone7(builder);
-    if (requestBaseParameters) config.request = { ...config.request, baseParameters: clone7(requestBaseParameters) };
+    const config = clone8(builder);
+    if (requestBaseParameters) config.request = { ...config.request, baseParameters: clone8(requestBaseParameters) };
     delete config.document;
     delete config.reportDocument;
     delete config.state;
@@ -72981,8 +73000,8 @@ ${indent}${end}`;
       title: String(sourceDocument.title || (sourceBlock == null ? void 0 : sourceBlock.title) || config.title || "Report"),
       dataSourceRef: String(source.dataSourceRef || ((_a5 = sourceDocument.scope) == null ? void 0 : _a5.dataSourceRef) || config.dataSourceRef || builderDefinition.dataSourceRef || "")
     };
-    const authoredBlocks = (Array.isArray(sourceDocument.blocks) ? sourceDocument.blocks : []).filter((block) => (block == null ? void 0 : block.kind) !== "reportBuilderBlock").map((block) => clone7(block));
-    const savedState = isObject(envelope.state) ? clone7(envelope.state) : {};
+    const authoredBlocks = (Array.isArray(sourceDocument.blocks) ? sourceDocument.blocks : []).filter((block) => (block == null ? void 0 : block.kind) !== "reportBuilderBlock").map((block) => clone8(block));
+    const savedState = isObject(envelope.state) ? clone8(envelope.state) : {};
     const state = mergeScopeParamValues(savedState, {
       ...listScopeParamValues(buildReportBuilderDefaultState(config)),
       ...listScopeParamValues(savedState)
@@ -73012,29 +73031,29 @@ ${indent}${end}`;
     const sourceBlocks = Array.isArray(sourceDocument.blocks) ? sourceDocument.blocks : [];
     let inserted = false;
     finalDocument.blocks = sourceBlocks.map((block) => {
-      if ((block == null ? void 0 : block.kind) !== "reportBuilderBlock") return clone7(block);
+      if ((block == null ? void 0 : block.kind) !== "reportBuilderBlock") return clone8(block);
       inserted = true;
-      return clone7(generatedBlock);
+      return clone8(generatedBlock);
     });
-    if (!inserted) finalDocument.blocks.push(clone7(generatedBlock));
+    if (!inserted) finalDocument.blocks.push(clone8(generatedBlock));
     return finalDocument;
   }
   function lower(envelopeJSON) {
     if (typeof envelopeJSON !== "string") throw new Error("Authored report input must be JSON text.");
     const envelope = JSON.parse(envelopeJSON);
-    const document = authoredReportDocument(envelope);
-    return JSON.stringify(lowerValidatedReportDocument(document));
+    const document2 = authoredReportDocument(envelope);
+    return JSON.stringify(lowerValidatedReportDocument(document2));
   }
   function lowerForValidation(envelopeJSON) {
     if (typeof envelopeJSON !== "string") throw new Error("Authored report input must be JSON text.");
     const envelope = JSON.parse(envelopeJSON);
-    const document = authoredReportDocument(envelope, null, true);
-    return JSON.stringify(lowerValidatedReportDocument(document));
+    const document2 = authoredReportDocument(envelope, null, true);
+    return JSON.stringify(lowerValidatedReportDocument(document2));
   }
   function lowerWithRequestBase(inputJSON) {
     const input = JSON.parse(inputJSON);
-    const document = authoredReportDocument(input.envelope, input.requestBaseParameters, false, input.scopeParameters);
-    return JSON.stringify(lowerValidatedReportDocument(document));
+    const document2 = authoredReportDocument(input.envelope, input.requestBaseParameters, false, input.scopeParameters);
+    return JSON.stringify(lowerValidatedReportDocument(document2));
   }
   function materialize(inputJSON, stage) {
     stage == null ? void 0 : stage("parse");
@@ -73076,6 +73095,27 @@ ${indent}${end}`;
     const input = JSON.parse(inputJSON);
     return JSON.stringify(mapReportRequestEnvelope(input.config, input.query, input.datasetId));
   }
-  globalThis.ForgeAuthoredLowerer = { lower, materialize, materializeFill, present, prepareWindowBuilder, reportWindowIdentity, mapReportRequest };
+  function hiddenFilterBlocks(inputJSON) {
+    const { scope, conditions } = JSON.parse(inputJSON);
+    const filters = resolveReportRuntimeFilterValues(scope == null ? void 0 : scope.params);
+    const scalar = (value) => ["number", "string", "boolean"].includes(typeof value);
+    function known(condition, budget) {
+      if (!isObject(condition) || --budget.left < 0) return false;
+      if (Object.keys(condition).some((key2) => !["field", "selector", "key", "source", "equals", "notEquals", "all"].includes(key2))) return false;
+      const all = condition.all;
+      if (all !== void 0 && (!Array.isArray(all) || !all.length || !all.every((c3) => known(c3, budget)))) return false;
+      const field2 = condition.field || condition.selector || condition.key;
+      if (!field2) return all !== void 0 && Object.keys(condition).length === 1;
+      if (condition.source !== "filters" && condition.source !== "filter") return false;
+      if (typeof field2 !== "string" || !Object.prototype.hasOwnProperty.call(filters, field2) || !scalar(filters[field2])) return false;
+      const tests = ["equals", "notEquals"].filter((key2) => condition[key2] !== void 0);
+      return tests.length > 0 && tests.every((key2) => scalar(condition[key2]) && typeof condition[key2] === typeof filters[field2]);
+    }
+    return JSON.stringify(Object.keys(conditions).filter((id) => {
+      const visibleWhen = conditions[id];
+      return known(normalizeReportRuntimeCondition(visibleWhen), { left: 128 }) && !isReportRuntimeBlockVisible({ runtime: { visibleWhen } }, { filters });
+    }));
+  }
+  globalThis.ForgeAuthoredLowerer = { hiddenFilterBlocks, lower, materialize, materializeFill, present, prepareWindowBuilder, reportWindowIdentity, mapReportRequest };
   return __toCommonJS(entry_exports);
 })();

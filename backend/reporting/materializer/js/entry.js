@@ -22,6 +22,7 @@ import {normalizeReportBuilderPredicates} from "../../../../src/components/dashb
 import {normalizeReportDatasetScope} from "../../../../src/reporting/reportDatasetScopeModel.js";
 import {prepareWindowBuilderExport} from "../../../../src/reporting/windowBuilderExportState.js";
 import {mapReportRequestEnvelope, reportRequestWindowIdentity} from "../../../../src/reporting/reportRequestEnvelope.js";
+import {isReportRuntimeBlockVisible, normalizeReportRuntimeCondition, resolveReportRuntimeFilterValues} from "../../../../src/reporting/reportBlockRuntimeModel.js";
   function isObject(value) {
     return !!value && typeof value === "object" && !Array.isArray(value);
   }
@@ -221,4 +222,28 @@ export function mapReportRequest(inputJSON) {
  const input = JSON.parse(inputJSON);
  return JSON.stringify(mapReportRequestEnvelope(input.config, input.query, input.datasetId));
 }
-globalThis.ForgeAuthoredLowerer = {lower, materialize, materializeFill, present, prepareWindowBuilder, reportWindowIdentity, mapReportRequest};
+// Resolve only comparisons against known scalar filters. Missing, dynamic,
+// malformed and mixed-source conditions stay in the ordinary execution plan.
+export function hiddenFilterBlocks(inputJSON) {
+  const {scope, conditions} = JSON.parse(inputJSON);
+  const filters = resolveReportRuntimeFilterValues(scope?.params);
+  const scalar = value => ["number", "string", "boolean"].includes(typeof value);
+  function known(condition, budget) {
+    if (!isObject(condition) || --budget.left < 0) return false;
+    if (Object.keys(condition).some(key => !["field","selector","key","source","equals","notEquals","all"].includes(key))) return false;
+    const all = condition.all;
+    if (all !== undefined && (!Array.isArray(all) || !all.length || !all.every(c => known(c, budget)))) return false;
+    const field = condition.field || condition.selector || condition.key;
+    if (!field) return all !== undefined && Object.keys(condition).length === 1;
+    if (condition.source !== "filters" && condition.source !== "filter") return false;
+    if (typeof field !== "string" || !Object.prototype.hasOwnProperty.call(filters, field) || !scalar(filters[field])) return false;
+    const tests = ["equals","notEquals"].filter(key => condition[key] !== undefined);
+    return tests.length > 0 && tests.every(key => scalar(condition[key]) && typeof condition[key] === typeof filters[field]);
+  }
+  return JSON.stringify(Object.keys(conditions).filter(id => {
+    const visibleWhen = conditions[id];
+    return known(normalizeReportRuntimeCondition(visibleWhen), {left:128}) &&
+      !isReportRuntimeBlockVisible({runtime:{visibleWhen}}, {filters});
+  }));
+}
+globalThis.ForgeAuthoredLowerer = {hiddenFilterBlocks, lower, materialize, materializeFill, present, prepareWindowBuilder, reportWindowIdentity, mapReportRequest};
