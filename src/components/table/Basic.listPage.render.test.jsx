@@ -83,6 +83,46 @@ it.each([
     }
 });
 
+// Synthetic sibling data changes independently of the records displayed in the grid.
+it.each([['baseline', 'light'], ['design-system-2', 'dark'], ['partner-review', 'light']])(
+    'updates selection in place when its visibility source changes (%s, %s)', async (theme, mode) => {
+        const metadata = {actions: {import: () => ({})}, dataSource: {
+            records: {autoFetch: false, cardinality: 'collection', selectionMode: 'multi', uniqueKey: [{field:'id'}]},
+            options: {autoFetch: false, cardinality: 'collection'},
+        }};
+        const owner = Context('selection-visibility-'+theme, metadata, 'records', {});
+        owner.init();
+        const context = owner.Context('records');
+        const options = owner.Context('options').handlers.dataSource;
+        context.handlers.dataSource.setCollection([{id: 1, name: 'Example record'}]);
+        context.signals.control.value = {loaded: true};
+        options.setCollection([{enabled: true}]);
+        const container = {id: 'records', fetchData: false, table: {presentation: 'list-page',
+            selectionVisibleWhen: {source:'collection', dataSourceRef:'options', field:'0.enabled', equals:true}}};
+        const columns = [{id:'__select__', type:'checkbox', multiSelect:true}, {id:'name',name:'Name'}];
+        const checkbox = () => host.querySelector('tbody input[type=checkbox]');
+        host = document.body.appendChild(document.createElement('div'));
+        root = createRoot(host);
+        try {
+            await act(async () => root.render(
+                <ForgeThemeProvider themeId={theme} componentSystem="shared" mode={mode}><ForgeThemeBoundary>
+                    <BasicTable container={container} context={context} columns={columns}/>
+                </ForgeThemeBoundary></ForgeThemeProvider>
+            ));
+            expect(checkbox()).toBeTruthy();
+            await act(async () => options.setCollection([{enabled:false}]));
+            expect(checkbox()).toBeNull();
+            expect(host.textContent).toContain('Example record');
+            await act(async () => options.setCollection([{enabled:true}]));
+            expect(checkbox()).toBeTruthy();
+        } finally {
+            await act(async () => root.unmount());
+            root = null;
+            owner.dispose();
+        }
+    }
+);
+
 // Independently authored synthetic records exercise the native datasource path.
 it('applies the declared list-page presentation across brands and retains its existing select binding',async()=>{
  const metadata={actions:{import:()=>({})},dataSource:{records:{autoFetch:false,cardinality:'collection',selectionMode:'multi',uniqueKey:[{field:'id'}]}}};

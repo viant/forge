@@ -204,6 +204,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
     // loading & error come from useDataSourceState hook
 
     const { dataSource, handlers } = context;
+    if (container.table?.selectionEnabled !== false) trackVisibleWhen(container.table?.selectionVisibleWhen, context);
     const selectionEnabled = container?.table?.selectionEnabled !== false
         && evaluatePlainVisibleWhen(container?.table?.selectionVisibleWhen, context);
     const resolvedColumns = useMemo(

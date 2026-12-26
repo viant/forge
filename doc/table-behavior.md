@@ -38,6 +38,15 @@ actions across Basic, dashboard, and editable collection tables. Multiline text
 wraps as one centered block. Responsive card layouts keep their own grid
 alignment, and report-designer canvases are not affected.
 
+Web tables track the signals referenced by `selectionVisibleWhen`, including
+conditions on another datasource. For example, a table with the following
+condition shows or hides its selection column when the options record changes.
+The displayed rows need no refresh. The producer still authorizes each write.
+
+```yaml
+selectionVisibleWhen: {source: collection, dataSourceRef: options, field: '0.enabled', equals: true}
+```
+
 Editable collections can opt into authored phone cards with `mobileCards`.
 `titleField` identifies each card, optional `metaField` adds compact context,
 and `fields` preserves the intended display and editing order. Frequency and
