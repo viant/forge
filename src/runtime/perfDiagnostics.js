@@ -25,6 +25,7 @@ export function installForgePerfDiagnostics({env=globalThis,panelId='forge-timin
   let armed = false;
   let open = null;
   let openEpoch=0;
+  let pendingData=0;
   let stopRows=()=>{};
   let panel;
   let output;
@@ -78,6 +79,30 @@ export function installForgePerfDiagnostics({env=globalThis,panelId='forge-timin
       })};
     });
   };
+  // fetch resolves at headers. Use Resource Timing for body completion, including
+  // streamed responses. Never read or clone the body to measure it.
+  const responseEnds = (scoped,resources) => {
+    if (!window.PerformanceResourceTiming) return event=>event.end;
+    const byPath=new Map();
+    for (const resource of resources) {
+      if (resource.initiatorType!=='fetch') continue;
+      if (!byPath.has(resource.path)) byPath.set(resource.path,{entries:[],next:0});
+      byPath.get(resource.path).entries.push(resource);
+    }
+    const ends=new Map();
+    for (const event of scoped.filter(e=>e.kind==='fetch' && e.category).sort((a,b)=>a.start-b.start)) {
+      if (event.error) { ends.set(event,event.end); continue; }
+      const group=byPath.get(event.path);
+      if (!group) continue;
+      // Resource Timing entries are ordered by start, even if bodies finish out of order.
+      while (group.entries[group.next]?.start<event.start) group.next++;
+      const entry=group.entries[group.next];
+      if (!entry || entry.start>event.end) continue;
+      group.next++;
+      ends.set(event,+(entry.start+entry.duration).toFixed(1));
+    }
+    return event=>ends.get(event)??null;
+  };
   const snapshot = () => {
     const since = open?.start ?? 0;
     const scoped = events.filter(event => event.start >= since);
@@ -101,13 +126,17 @@ export function installForgePerfDiagnostics({env=globalThis,panelId='forge-timin
           clickToFirstDatasourceMountMs:open&&mounted!==undefined?+(mounted-open.start).toFixed(1):null,
           clickToFirstDatasourceFetchStartMs:open&&fetchStarted!==undefined?+(fetchStarted-open.start).toFixed(1):null};
       });
-    const latestDataEnd=data.length?Math.max(...data.map(entry=>entry.end)):null;
+    const resources=relevantResources();
+    const endOf=responseEnds(scoped,resources);
+    const metadataEnd=metadata ? endOf(metadata) : null;
+    const dataEnds=data.map(endOf);
+    const latestDataEnd=!pendingData && dataEnds.length && !dataEnds.includes(null) ? Math.max(...dataEnds) : null;
     return {label:open?.label || '',armed,serverTiming,modelCache:{...(window.__forgeWindowModelCacheStats || {})},
       frameMeasure:'two requestAnimationFrame callbacks after the first visible row DOM commit; proxy, not GPU paint',
       clickToMetadataNetworkStartMs:metadata&&open?+(metadata.start-open.start).toFixed(1):null,
-      openToMetadataEndMs:metadata && open ? +(metadata.end-open.start).toFixed(1) : null,
-      openToDataEndMs:data.length && open ? +(Math.max(...data.map(entry=>entry.end))-open.start).toFixed(1) : null,
-      metadataEndToDataNetworkStartMs:metadata&&data.length===1&&data[0].start>=metadata.end?+(data[0].start-metadata.end).toFixed(1):null,
+      openToMetadataEndMs:metadataEnd!==null && open ? +(metadataEnd-open.start).toFixed(1) : null,
+      openToDataEndMs:latestDataEnd!==null && open ? +(latestDataEnd-open.start).toFixed(1) : null,
+      metadataEndToDataNetworkStartMs:metadataEnd!==null&&data.length===1&&data[0].start>=metadataEnd?+(data[0].start-metadataEnd).toFixed(1):null,
       openToRowsDOMMs:rows && open ? +(rows.start-open.start).toFixed(1) : null,
       openToRowsFrameMs:frame && open ? +(frame.start-open.start).toFixed(1) : null,
       openToContentDOMMs:content && open ? +(content.start-open.start).toFixed(1) : null,
@@ -122,7 +151,7 @@ export function installForgePerfDiagnostics({env=globalThis,panelId='forge-timin
           clickToContentDOMMs:dom?+(dom.start-click.start).toFixed(1):null,
           clickToContentFrameMs:frame?+(frame.start-click.start).toFixed(1):null};
       }),
-      phaseScopes:phases,events:scoped,resources:relevantResources(),extra:extraSnapshot({events:scoped,open,performance})};
+      phaseScopes:phases,events:scoped,resources,extra:extraSnapshot({events:scoped,open,performance})};
   };
   const render = () => { if (output) output.textContent = JSON.stringify(snapshot(),null,2); };
   let renderScheduled=false;
@@ -135,6 +164,13 @@ export function installForgePerfDiagnostics({env=globalThis,panelId='forge-timin
     schedule(()=>{renderScheduled=false;render();});
   };
 
+  // A stream can end long after the last UI event or fetch callback.
+  if (window.PerformanceObserver?.supportedEntryTypes?.includes('resource')) {
+    const observer=new window.PerformanceObserver(list=>{
+      if (open && list.getEntries().some(entry=>entry.startTime>=open.start && resourcePath(safePath(entry.name)))) scheduleRender();
+    });
+    observer.observe({type:'resource'});
+  }
   const originalFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     let request = input;
@@ -148,6 +184,8 @@ export function installForgePerfDiagnostics({env=globalThis,panelId='forge-timin
     const category=classifyFetch(path,input,init);
     const routing=safeRoutingFlags(input);
     const method = String(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    const epoch=openEpoch;
+    if (category==='data') pendingData++;
     try {
       const response = await originalFetch(request,init);
       add({kind:'fetch',path,method,category,...routing,start,end:now(),status:response.status});
@@ -155,6 +193,8 @@ export function installForgePerfDiagnostics({env=globalThis,panelId='forge-timin
     } catch (error) {
       add({kind:'fetch',path,method,category,...routing,start,end:now(),error:String(error?.name || 'Error')});
       throw error;
+    } finally {
+      if (category==='data' && epoch===openEpoch) pendingData--;
     }
   };
 
@@ -218,6 +258,7 @@ export function installForgePerfDiagnostics({env=globalThis,panelId='forge-timin
   };
   const beginOpen = label => {
     openEpoch++;
+    pendingData=0;
     stopRows();
     performance.clearResourceTimings?.();
     scopes.clear();nextScope=0;

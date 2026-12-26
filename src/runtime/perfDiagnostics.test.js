@@ -183,3 +183,37 @@ it('does not count old report table rows while the report commit token is unchan
   await new Promise(resolve=>setTimeout(resolve,0));
   expect(trace.snapshot().events.filter(event=>event.kind==='content-dom')).toHaveLength(1);
 });
+
+it('waits for response bodies and scopes parallel reads to the armed click', async () => {
+  let time = 10;
+  const entries = [];
+  const clock = {now:()=>time, getEntriesByType:()=>entries};
+  const host = {location:{href:'http://fixture/?diagnostics=timing'}, fetch:async()=>{time+=1;return {status:200};},
+    PerformanceResourceTiming:class {}, getComputedStyle:window.getComputedStyle};
+  const trace = installForgePerfDiagnostics({env:{window:host,document,performance:clock},
+    classifyFetch:path=>path==='/metadata'?'metadata':'data'});
+  document.dispatchEvent(new Event('DOMContentLoaded'));
+  const button=document.createElement('button');button.textContent='Open';document.body.append(button);
+  document.querySelector('#forge-timing-arm').click();button.click();
+  const entry = (path,startTime,duration) => ({name:'http://fixture'+path,initiatorType:'fetch',startTime,duration,
+    responseEnd:startTime+duration,requestStart:startTime,responseStart:startTime+1,domainLookupStart:0,
+    domainLookupEnd:0,connectStart:0,connectEnd:0,secureConnectionStart:0});
+  entries.push(entry('/rows',4,200));
+  time=11; await host.fetch('/metadata');
+  expect(trace.snapshot().openToMetadataEndMs).toBeNull();
+  entries.push(entry('/metadata',11.1,50));
+  time=75; await host.fetch('/rows?filter=alpha');
+  expect(trace.snapshot()).toMatchObject({openToMetadataEndMs:51.1,metadataEndToDataNetworkStartMs:13.9,openToDataEndMs:null});
+  time=76; await host.fetch('/rows?filter=beta');
+  entries.push(entry('/rows?filter=beta',76.1,10));
+  expect(trace.snapshot().openToDataEndMs).toBeNull();
+  entries.splice(2,0,entry('/rows?filter=alpha',75.2,100));
+  expect(trace.snapshot().openToDataEndMs).toBe(165.2);
+  time=200;
+  const pending=host.fetch('/rows?filter=gamma');
+  expect(trace.snapshot().openToDataEndMs).toBeNull();
+  await pending;
+  entries.push(entry('/rows?filter=gamma',200.2,25));
+  expect(trace.snapshot().openToDataEndMs).toBe(215.2);
+  expect(JSON.stringify(trace.snapshot())).not.toMatch(/alpha|beta|gamma/);
+});
