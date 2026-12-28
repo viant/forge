@@ -3,6 +3,8 @@ import React, {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {Context} from '../../core/context/Context.jsx';
+import {injectActions} from '../../actions/action.js';
+import sharedHooks from '../../../testdata/table-source-binding/hooks.json';
 import {SettingProvider} from '../../core/context/Setting.jsx';
 import {ForgeThemeProvider, ForgeThemeBoundary} from '../ThemeBoundary.jsx';
 import Basic from './Basic.jsx';
@@ -247,3 +249,37 @@ it.each([['light', 'design-system-2'], ['dark', 'synthetic']])(
         expect(options.every(option => option.disabled)).toBe(true);
     },
 );
+
+it('projects the shared native hook fixture with the declared alias and a single batched read', async () => {
+    const metadata = structuredClone(sharedHooks);
+    injectActions(metadata);
+    const container = metadata.view.content.containers[0];
+    const source = metadata.view.content.dataSourceRef;
+    owner = Context(`table-hook-test-${++fixtureSequence}`, metadata, source);
+    owner.init();
+    const context = owner.Context(source);
+    const reader = context.Context('soundings');
+    const get = vi.spyOn(reader.connector, 'get').mockResolvedValue({
+        rows: [{code: 'b', level: 9}, {code: 'a', level: 0}],
+    });
+    const rows = [{code: 'a'}, {code: 'b'}];
+    context.handlers.dataSource.setCollection(rows);
+    context.signals.control.value = {loaded: true};
+    context.signals.windowForm.value = {unit: 'm'};
+    const event = metadata.dataSource[source].on.find(item => item.event === 'onSuccess');
+    await act(async () => {
+        expect(context.lookupHandler(event.handler)({context, collection: rows})).toBe(true);
+    });
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls[0][0].inputParameters).toEqual({Codes: ['a', 'b']});
+    expect(context.signals.collection.peek()).toEqual([{code: 'a', level: 0}, {code: 'b', level: 9}]);
+    await act(async () => root.render(
+        <SettingProvider endpoints={{}} connectorConfig={{}}>
+            <Basic context={context} container={container} columns={container.table.columns}/>
+        </SettingProvider>
+    ));
+    expect(host.textContent).toContain('tideBoard/stations/0/m');
+    expect(host.textContent).toContain('tideBoard/stations/9/m');
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(rows).toEqual([{code: 'a'}, {code: 'b'}]);
+});

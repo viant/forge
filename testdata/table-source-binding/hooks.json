@@ -1,0 +1,23 @@
+{
+  "windowKey": "tideBoard",
+  "namespace": "Tides",
+  "actionAliases": ["Depth"],
+  "dataSource": {
+    "stations": {"on": [{"event": "onSuccess", "handler": "Tides.loaded"}]},
+    "soundings": {"autoFetch": false}
+  },
+  "actions": {
+    "code": "({display:({context,row,col})=>context.lookupHandler('Depth.label')({context,row,col}),label:({context,row,col})=>[context.metadata.windowKey,context.identity.dataSourceRef,row[col.id],context.signals.windowForm.peek().unit].join('/'),loaded:({context})=>{void context.lookupHandler('Depth.update')({context});return true},update:async({context})=>{const s=context.signals.collection;const rows=s.peek();if(!rows.length)return;const result=await context.Context('soundings').handlers.dataSource.fetchRecords({parameters:{Codes:rows.map(r=>r.code)}});if(result.error)throw result.error;const levels=new Map(result.rows.map(r=>[r.code,r.level]));s.value=rows.map(r=>({...r,level:levels.get(r.code)}))}})"
+  },
+  "view": {
+    "content": {
+      "dataSourceRef": "stations",
+      "containers": [{
+        "id": "levels",
+        "dataSourceRef": "stations",
+        "fetchData": true,
+        "table": {"columns": [{"id": "level", "name": "Level", "on": [{"event": "onValue", "handler": "Tides.display"}]}]}
+      }]
+    }
+  }
+}
