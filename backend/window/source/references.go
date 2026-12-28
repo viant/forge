@@ -16,7 +16,7 @@ import (
 // AssetReferences are the workspace asset identities a Forge definition points
 // at. They are collected generically from the YAML shape so every reference
 // vocabulary (dataSourceRef, lookup.dataSource, link.dialogId, on[].handler
-// window.openDialog args, modelRef/resourceModelRef, schemaRef/$ref) is covered
+// dialog-opening args, modelRef/resourceModelRef, schemaRef/$ref) is covered
 // without enumerating Forge container kinds.
 type AssetReferences struct {
 	DataSources    map[string]bool
@@ -130,7 +130,7 @@ var dialogHandlerPattern = regexp.MustCompile(`(?i)(^|\.)(open|close|show|hide|t
 func walkAssetReferences(node interface{}, parentKey string, refs *AssetReferences) {
 	switch actual := node.(type) {
 	case map[string]interface{}:
-		if handler, ok := actual["handler"].(string); ok && dialogHandlerPattern.MatchString(strings.TrimSpace(handler)) {
+		if handler, ok := actual["handler"].(string); ok && (handler == "window.openPreparedDialog" || dialogHandlerPattern.MatchString(strings.TrimSpace(handler))) {
 			if args, ok := actual["args"].([]interface{}); ok && len(args) > 0 {
 				if id, ok := args[0].(string); ok && strings.TrimSpace(id) != "" {
 					refs.Dialogs[strings.TrimSpace(id)] = true

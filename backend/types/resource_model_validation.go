@@ -111,7 +111,13 @@ func validateResourceModels(window *Window, validateDataSources bool) error {
 			}
 		}
 	}
+	if hasPreparedDialog(window.On) || hasPreparedDialog(window.View.On) || (window.Window != nil && hasPreparedDialog(window.Window.On)) {
+		return fmt.Errorf("window.openPreparedDialog requires a button or toolbar item")
+	}
 	for name, dataSource := range window.DataSource {
+		if hasPreparedDialog(dataSource.On) {
+			return fmt.Errorf("datasource %s cannot use window.openPreparedDialog", name)
+		}
 		if dataSource.ResourceModelRef == "" {
 			continue
 		}
@@ -125,13 +131,20 @@ func validateResourceModels(window *Window, validateDataSources bool) error {
 			}
 		}
 	}
-	validateSelection := selectionPreparationValidator(window, validateDataSources)
-	if err := validateContainerResourceModels(window, window.View.Content, false, validateDataSources, validateSelection); err != nil {
+	validation := &resourceModelValidation{window: window, bound: validateDataSources}
+	if err := validation.validateContainerResourceModels(window.View.Content, false); err != nil {
 		return err
 	}
 	for index := range window.Dialogs {
 		dialog := &window.Dialogs[index]
-		for _, action := range dialog.Actions {
+		if hasPreparedDialog(dialog.On) {
+			return fmt.Errorf("dialog %s cannot use window.openPreparedDialog on lifecycle or footer actions", dialog.Id)
+		}
+		for i := range dialog.Actions {
+			action := &dialog.Actions[i]
+			if action.hasPreparedDialog() {
+				return fmt.Errorf("dialog %s cannot use window.openPreparedDialog on footer actions", dialog.Id)
+			}
 			if command := action.MutationCommand; command != nil && command.ReviewedScope != nil {
 				if err := validateReviewedScope(window, command.ReviewedScope, validateDataSources); err != nil {
 					return fmt.Errorf("dialog %s action %s: %w", window.Dialogs[index].Id, action.ID, err)
@@ -161,7 +174,7 @@ func validateResourceModels(window *Window, validateDataSources bool) error {
 				return fmt.Errorf("dialog %s action %s: %w", window.Dialogs[index].Id, action.ID, err)
 			}
 		}
-		if err := validateContainerResourceModels(window, dialog.Content, true, validateDataSources, validateSelection); err != nil {
+		if err := validation.validateContainerResourceModels(dialog.Content, true); err != nil {
 			return fmt.Errorf("dialog %s: %w", window.Dialogs[index].Id, err)
 		}
 	}
@@ -426,13 +439,58 @@ func validateAssociationDestinations(name string, schema ResourceSchema, model R
 	return nil
 }
 
-func validateContainerResourceModels(window *Window, container *Container, inDialog, validateDataSources bool, validateSelection func(string, *EditableCollectionOperation) error) error {
+// Index effective dialogs once, only when a prepared selection or action
+// needs them after source libraries have been merged.
+type resourceModelValidation struct {
+	window  *Window
+	bound   bool
+	dialogs map[string]*Dialog
+}
+
+func (v *resourceModelValidation) dialogDraft(owner, id string, allowContentSource bool) (*Dialog, string, error) {
+	if v.dialogs == nil {
+		v.dialogs = make(map[string]*Dialog, len(v.window.Dialogs))
+		for i := range v.window.Dialogs {
+			d := &v.window.Dialogs[i]
+			v.dialogs[d.Id] = d
+		}
+	}
+	dialog := v.dialogs[id]
+	if dialog == nil {
+		return nil, "", fmt.Errorf("%s references unknown dialog %q", owner, id)
+	}
+	draft := dialog.DataSourceRef
+	if dialog.Content != nil && dialog.Content.DataSourceRef != "" {
+		if draft != "" && draft != dialog.Content.DataSourceRef {
+			return nil, "", fmt.Errorf("%s dialog %q declares conflicting draft datasources", owner, id)
+		}
+		if allowContentSource {
+			draft = dialog.Content.DataSourceRef
+		}
+	}
+	if draft == "" {
+		return nil, "", fmt.Errorf("%s dialog %q requires a draft datasource", owner, id)
+	}
+	if _, ok := v.window.DataSource[draft]; !ok {
+		return nil, "", fmt.Errorf("%s dialog %q references unknown draft datasource %q", owner, id, draft)
+	}
+	return dialog, draft, nil
+}
+
+func (v *resourceModelValidation) validateContainerResourceModels(container *Container, inDialog bool) error {
 	if container == nil {
 		return nil
+	}
+	window, validateDataSources := v.window, v.bound
+	if err := v.validateDialogActions(container); err != nil {
+		return fmt.Errorf("container %s: %w", container.ID, err)
 	}
 	commands := []*MutationCommand{container.MutationCommand}
 	if container.Table != nil {
 		for index := range container.Table.Columns {
+			if hasPreparedDialog(container.Table.Columns[index].On) {
+				return fmt.Errorf("container %s: window.openPreparedDialog requires a button or toolbar item", container.ID)
+			}
 			commands = append(commands, container.Table.Columns[index].MutationCommand)
 			for _, variant := range container.Table.Columns[index].MutationCommands {
 				commands = append(commands, variant.Command)
@@ -444,7 +502,7 @@ func validateContainerResourceModels(window *Window, container *Container, inDia
 		for index := range container.EditableCollection.Operations {
 			op := &container.EditableCollection.Operations[index]
 			if op.PrepareSelection != nil {
-				if err := validateSelection("container "+container.ID+" operation "+op.ID, op); err != nil {
+				if err := v.validateSelection("container "+container.ID+" operation "+op.ID, op); err != nil {
 					return err
 				}
 			}
@@ -538,11 +596,11 @@ func validateContainerResourceModels(window *Window, container *Container, inDia
 		}
 	}
 	for index := range container.Containers {
-		if err := validateContainerResourceModels(window, &container.Containers[index], inDialog, validateDataSources, validateSelection); err != nil {
+		if err := v.validateContainerResourceModels(&container.Containers[index], inDialog); err != nil {
 			return err
 		}
 	}
-	if err := validateContainerResourceModels(window, container.Footer, false, validateDataSources, validateSelection); err != nil {
+	if err := v.validateContainerResourceModels(container.Footer, false); err != nil {
 		return err
 	}
 	return nil

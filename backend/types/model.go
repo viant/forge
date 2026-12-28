@@ -1815,6 +1815,8 @@ type LookupFooterAction struct {
 }
 
 type Execute struct {
+	// PrepareRead is required only by window.openPreparedDialog with one dialog ID argument.
+	PrepareRead     *DialogPrepareRead                `json:"prepareRead,omitempty" yaml:"prepareRead,omitempty"`
 	Event           string                            `json:"event" yaml:"event"`
 	Async           bool                              `json:"async,omitempty" yaml:"async,omitempty"`
 	Arguments       []interface{}                     `json:"args,omitempty" yaml:"args,omitempty"`
