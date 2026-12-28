@@ -1,7 +1,7 @@
 # Media preview primitives
 
 `mediaPreview` renders a media value supplied by a form or row. Supported kinds
-are `image`, `audio`, `video`, `imageCard` and `frame`. An image card uses neutral fields:
+are `image`, `audio`, `video`, `imageCard`, `frame` and `vast`. An image card uses neutral fields:
 `title`, `description`, `caption`, `url`, optional `href`, `alt` and `identity`.
 No field implies an advertiser, campaign or other business entity.
 
@@ -29,6 +29,27 @@ no producer calls, business permissions, persistence, entity IDs or feature
 flags. Appearance uses `forge-media-preview*` CSS classes and `--forge-*` tokens;
 the host can supply additional classes. The Go `MediaPreviewOptions` and
 `MediaPreviewValue` types preserve the same neutral metadata/value contract.
+
+On the web, a VAST preview plays inline `xml` or a wrapper `url`. The optional
+`href` adds a Source link to the header. It opens in a separate tab only on
+click. Omitted, malformed or credential-bearing links and non-HTTP(S) links
+are hidden. The Source tab still displays the playback input.
+
+For a VAST wrapper URL, an optional plain-text `playbackWarning` opens an OK
+dialog when preview starts. Acknowledgement lasts for that open preview and
+source. Retry and replay do not reopen it. Opening another preview or changing
+the URL starts a new acknowledgement. Inline XML ignores the option. This
+notice does not gate fetching the wrapper or change its URL.
+
+```json
+{
+  "kind": "vast",
+  "identity": "sample-42",
+  "mediaType": "video",
+  "url": "https://example.test/wrapper.xml",
+  "href": "https://example.test/source/42"
+}
+```
 
 A frame value embeds an authored URL and may offer named source choices:
 

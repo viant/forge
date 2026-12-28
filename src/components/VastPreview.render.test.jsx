@@ -25,6 +25,77 @@ const resolve = (value, controller = new AbortController()) =>
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('acknowledges a wrapper warning once per preview, including retry, replay and a source change', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const fetch = vi.fn().mockRejectedValueOnce(new TypeError('unavailable'))
+        .mockImplementation(async () => new Response(xml));
+    vi.stubGlobal('fetch', fetch);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const warning = 'Check the corrected URL before use.';
+    const render = (url, identity = 'one') => act(async () => root.render(
+        <MediaPreview value={{ kind: 'vast', identity, mediaType: 'video', url, playbackWarning: warning }} />
+    ));
+    const alert = () => document.querySelector('[role="alertdialog"]');
+    const confirm = async () => {
+        expect(alert()?.textContent).toContain(warning);
+        const ok = [...alert().querySelectorAll('button')].find(button => button.textContent.trim() === 'OK');
+        await act(async () => ok.click());
+        await vi.waitFor(() => expect(alert()).toBeNull());
+    };
+    const url = 'https://example.test/one.xml';
+    try {
+        await render(url);
+        await confirm();
+        await act(async () => host.querySelector('[role="alert"] button').click());
+        expect(fetch).toHaveBeenCalledTimes(2);
+        const player = host.querySelector('video');
+        await act(async () => player.dispatchEvent(new Event('ended', { bubbles: true })));
+        await render(url);
+        expect(alert()).toBeNull();
+        expect(fetch).toHaveBeenCalledTimes(2);
+        await render('https://example.test/two.xml');
+        await confirm();
+        await render('https://example.test/two.xml', 'two');
+        await confirm();
+        expect(fetch).toHaveBeenCalledTimes(4);
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
+it('keeps Source navigation separate from playback and clears it on identity changes', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const fetch = vi.fn().mockResolvedValue(new Response(xml));
+    vi.stubGlobal('fetch', fetch);
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const source = () => host.querySelector('header a');
+    const render = (value) => act(async () => root.render(<MediaPreview value={{ kind: 'vast', mediaType: 'video', ...value }} />));
+    try {
+        const href = 'https://example.test/item?ref=one';
+        await render({ identity: 'one', xml, href });
+        expect(source().textContent.trim()).toBe('Source');
+        expect(source().href).toBe(href);
+        expect(source().target).toBe('_blank');
+        expect(source().rel).toBe('noopener noreferrer');
+        await act(async () => host.querySelector('[data-section-id="source"]').click());
+        expect(host.querySelector('pre').textContent).toBe(xml.trim());
+        expect(fetch).not.toHaveBeenCalled();
+        const url = 'https://example.test/wrapper.xml';
+        await render({ identity: 'two', url, href: 'https://example.test/item?ref=two' });
+        expect(source().href).toBe('https://example.test/item?ref=two');
+        await render({ identity: 'two', url, href: 'javascript:ignored' });
+        expect(source()).toBeNull();
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(fetch.mock.calls[0][0]).toBe(url);
+    } finally {
+        await act(async () => root.unmount());
+    }
+});
+
 it('reads inline media without contacting a service and isolates companion frames', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const fetch = vi.fn();

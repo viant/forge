@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useState } from 'react';
 import SectionTabRail from './SectionTabRail.jsx';
+import { Alert } from './Dialog.jsx';
 import { resolveVastPreview } from './vastPreview.js';
 
 function Companion({ item, number }) {
@@ -19,8 +20,15 @@ function Companion({ item, number }) {
     );
 }
 
+// MediaPreview keys each player by identity. Keep acknowledgement scoped to
+// that player and source, independent of fetch retries and playback state.
+function PlaybackWarning({ message, title }) {
+    const [open, setOpen] = useState(true);
+    return <Alert isOpen={open} title={title} onConfirm={() => setOpen(false)}>{message}</Alert>;
+}
+
 export default function VastPreview({ preview, className, onClose }) {
-    const { title, details, xml, url, mediaType } = preview;
+    const { title, details, xml, url, mediaType, href } = preview;
     const panelId = useId();
     const [tab, setTab] = useState('playback');
     const [result, setResult] = useState(null);
@@ -60,8 +68,17 @@ export default function VastPreview({ preview, className, onClose }) {
     const Player = mediaType;
     return (
         <section className={['forge-vast-preview', className].filter(Boolean).join(' ')} aria-label={title}>
+            {preview.playbackWarning && (
+                <PlaybackWarning key={url} title={title} message={preview.playbackWarning} />
+            )}
             <header>
                 <strong>{title}</strong>
+                {href && (
+                    <a className="forge-frame-preview__button forge-frame-preview__button--primary"
+                       href={href} target="_blank" rel="noopener noreferrer">
+                        Source
+                    </a>
+                )}
                 {onClose && (
                     <button className="forge-frame-preview__button" type="button" onClick={onClose}>
                         Close

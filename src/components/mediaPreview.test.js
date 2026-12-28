@@ -9,6 +9,16 @@ assert.equal(normalizeMediaPreview({kind: 'vast', url: 'https://example.com/vast
 assert.equal(normalizeMediaPreview({kind:'vast',mediaType:'video',url:'https://example.test/media.xml'}).kind,'vast');
 assert.equal(normalizeMediaPreview({kind:'vast',mediaType:'video',url:'https://user:password@example.test/media.xml'}).kind,'unsupported');
 assert.equal(normalizeMediaPreview({kind:'vast',mediaType:'audio',url:'javascript:ignored'}).kind,'unsupported');
+const vast = {kind:'vast',mediaType:'audio',url:'https://example.test/wrapper.xml'};
+assert.equal(normalizeMediaPreview({...vast,playbackWarning:' Check source '}).playbackWarning,'Check source');
+for(const playbackWarning of ['', '  ', null, {}, true]){
+    assert.deepEqual(normalizeMediaPreview({...vast,playbackWarning}),normalizeMediaPreview(vast));
+}
+assert.equal(normalizeMediaPreview({...vast,xml:'<VAST/>',playbackWarning:'unused'}).playbackWarning,undefined);
+for (const href of [undefined, '', 'data:text/html,ignored', 'javascript:ignored', 'view-source:https://example.test', 'https://', 'https://user:password@example.test/']) {
+    assert.deepEqual(normalizeMediaPreview({...vast,href}),normalizeMediaPreview(vast));
+}
+assert.equal(normalizeMediaPreview({...vast,href:'http://example.test/item?a=1&b=2'}).href,'http://example.test/item?a=1&b=2');
 assert.equal(normalizeMediaPreview(null).message, 'No preview asset is available.');
 
 assert.equal(normalizeMediaPreview({kind:'image',url:'javascript:alert(1)'}).kind,'unsupported');

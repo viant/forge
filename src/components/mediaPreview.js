@@ -55,7 +55,10 @@ export const normalizeMediaPreview = (value = {}, {trustedBlob = false} = {}) =>
         if (!xml && !url) return {kind:'unsupported',message:'No preview source is available.'};
         const details = Array.isArray(candidate.details) ? candidate.details.filter(entry =>
             typeof entry?.label === 'string' && ['string','number'].includes(typeof entry.value)) : [];
-        return {kind, xml, url, details, identity:String(candidate.identity || ''), title:String(candidate.title || 'Media preview'),
+        const href = frameUrl(safeUrl(candidate.href));
+        const playbackWarning = url && typeof candidate.playbackWarning === 'string' && candidate.playbackWarning.trim();
+        return {kind, xml, url, details, ...(href ? {href} : {}), ...(playbackWarning ? {playbackWarning} : {}),
+            identity:String(candidate.identity || ''), title:String(candidate.title || 'Media preview'),
             mediaType:candidate.mediaType};
     }
     if (kind === 'frame') {
