@@ -65,3 +65,13 @@ Manual refresh and retry use the selected reader.
 Legacy window lifecycle handlers, header actions and branches without tables
 retain the first child context when available. Table bindings never use
 that sibling lookup. Existing chart and item selectors keep their own rules.
+
+## UUIDs in authored hooks
+
+The JavaScript host preserves the engine's native `crypto.randomUUID()` when available.
+The aliases `window.crypto.randomUUID()` and `globalThis.crypto.randomUUID()` work
+across dependent reads as well. AndroidX has no synchronous host callback, so
+an engine without that API receives 64 independent UUIDs from
+`java.util.UUID.randomUUID()` per invocation. This includes all rows in a display
+batch and any resumed steps. A 65th request throws. Unused UUIDs are discarded
+on completion, error, or cancellation. The native generator has no such limit.

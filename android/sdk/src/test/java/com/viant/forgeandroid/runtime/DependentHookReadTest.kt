@@ -82,17 +82,18 @@ class DependentHookReadTest {
     }
 
     @Test fun uiCallbackKeepsOneClosureAcrossTwoReadsAndNeverPublishesReaderState() = runBlocking {
+        js.evaluate<String>("globalThis.probe={calls:0};'ready'")
         val src = ui("""
-            globalThis.calls=(globalThis.calls||0)+1;
+            globalThis.probe.calls++;
             const a=await api.fetchRecords({parameters:{n:1},filter:{enabled:true},page:2,pageSize:9});
             const b=await api.fetchRecords({parameters:{n:a.rows[0].level},cache:{bypassCache:true}});
             context.signals.collection.value=b.rows;
-            return globalThis.calls;
+            return globalThis.probe.calls;
         """)
         val job = assertNotNull(runtime.execute(event, src))
         withTimeout(3000) { job.join() }
         assertFalse(job.isCancelled)
-        assertEquals("1", js.evaluate<String>("String(globalThis.calls)"))
+        assertEquals("1", js.evaluate<String>("String(globalThis.probe.calls)"))
         assertEquals(8L, src.collection.peek().first()["level"])
         assertEquals(2,calls.size)
         assertEquals(mapOf<String,Any?>("n" to 1L),calls[0].resolvedInputs)

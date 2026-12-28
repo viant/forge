@@ -30,6 +30,7 @@ object ActionHookRuntime {
 
     private var sandbox: JavaScriptSandbox? = null
     private var isolate: JavaScriptIsolate? = null
+    private var nativeUuid = false
     private var idleCloseJob: Job? = null
     private var leasedIsolates = 0
 
@@ -54,18 +55,25 @@ object ActionHookRuntime {
         val fnNameJson = json.encodeToString(functionName)
         val fallback = fallbackName?.let { " || lookup(" + json.encodeToString(it) + ")" }.orEmpty()
         val slot = if (reads == null) null else json.encodeToString(java.util.UUID.randomUUID().toString())
-        val script = """
+        fun script(nativeUuid: Boolean) = """
           (() => {
-            const __forge_module = ($code);
+            const uuid = ($uuidHost)(globalThis, ${uuidReserve(nativeUuid)});
+            let suspended = false;
+            try {
+            const __forge_module = ((crypto,globalThis,window) => ($code))(uuid.api,uuid.root,uuid.window);
             const __forge_props = $propsJson;
             const __forge_fn_name = $fnNameJson;
             const lookup = name => String(name || "").split(".").filter(Boolean)
               .reduce((current, key) => current == null ? undefined : current[key], __forge_module);
             const __forge_fn = lookup(__forge_fn_name)$fallback;
-            const records = ${if (slot != null) "($recordsBridge)($slot)" else "null"};
+            const records = ${if (slot != null) "($recordsBridge)($slot,uuid.revoke)" else "null"};
             const result = typeof __forge_fn === "function"
               ? (records ? __forge_fn(__forge_props,records) : __forge_fn(__forge_props)) : null;
-            return records ? records.finish(result) : JSON.stringify(result === undefined ? null : result);
+            const waiting = records?.started;
+            const encoded = records ? records.finish(result) : JSON.stringify(result === undefined ? null : result);
+            suspended = waiting;
+            return encoded;
+            } finally { if (!suspended) uuid.revoke(); }
           })()
         """.trimIndent()
 
@@ -76,7 +84,7 @@ object ActionHookRuntime {
         var lease: JavaScriptIsolate? = null
         var suspended = false
         try {
-            var frame = if (test != null) decode(test(script)) else evaluateWithSandbox(script) { active, text ->
+            var frame = if (test != null) decode(test(script(false))) else evaluateWithSandbox(::script) { active, text ->
                 val parsed = decode(text)
                 // Relinquish the shared slot before releasing the lock. No other operation
                 // can enter an isolate that holds an unfinished callback.
@@ -135,7 +143,7 @@ object ActionHookRuntime {
         } finally {
             reads?.close()
             if (suspended && test != null) withContext(NonCancellable) {
-                runCatching { test("delete globalThis[$slot]; 'closed'") }
+                runCatching { test("globalThis[$slot]?.(null); delete globalThis[$slot]; 'closed'") }
             }
             lease?.let { active ->
                 withContext(NonCancellable + Dispatchers.IO) {
@@ -150,7 +158,7 @@ object ActionHookRuntime {
     }
 
     private suspend fun evaluateWithSandbox(
-        script: String, consume: (JavaScriptIsolate, String) -> JsonElement?
+        script: (Boolean) -> String, consume: (JavaScriptIsolate, String) -> JsonElement?
     ): JsonElement? = sandboxMutex.withLock {
         withContext(Dispatchers.Default) {
             idleCloseJob?.cancel()
@@ -159,7 +167,8 @@ object ActionHookRuntime {
             val context = checkNotNull(applicationContext) { "ActionHookRuntime is not initialized." }
             try {
                 val active = isolate ?: runInterruptible(Dispatchers.IO) { createIsolate(context) }
-                val result = runInterruptible(Dispatchers.IO) { active.evaluateJavaScriptAsync(script).get() }
+                val program = script(nativeUuid)
+                val result = runInterruptible(Dispatchers.IO) { active.evaluateJavaScriptAsync(program).get() }
                 consume(active, result).also { if (leasedIsolates == 0) scheduleIdleClose() }
             } catch (error: Throwable) {
                 if (leasedIsolates == 0) closeSandbox() else {
@@ -184,7 +193,10 @@ object ActionHookRuntime {
 
     private fun createIsolate(context: Context): JavaScriptIsolate {
         val connected = sandbox ?: JavaScriptSandbox.createConnectedInstanceAsync(context).get().also { sandbox = it }
-        return connected.createIsolate().also { isolate = it }
+        return connected.createIsolate().also {
+            isolate = it
+            nativeUuid = it.evaluateJavaScriptAsync("typeof globalThis.crypto?.randomUUID").get() == "function"
+        }
     }
 
     private fun closeSandbox() {
@@ -197,10 +209,39 @@ object ActionHookRuntime {
 
 private const val SANDBOX_IDLE_TIMEOUT_MILLIS = 10_000L
 
+// AndroidX exposes no synchronous host callback. Reserve OS-generated values only
+// on engines without Web Crypto. No response can return an unused ID for reuse.
+internal const val UUIDS_PER_HOOK = 64
+
+internal fun uuidReserve(nativeUuid: Boolean): String = if (nativeUuid) "null" else buildString(UUIDS_PER_HOOK * 39 + 1) {
+    append('[')
+    repeat(UUIDS_PER_HOOK) { index ->
+        if (index != 0) append(',')
+        append('"').append(java.util.UUID.randomUUID()).append('"')
+    }
+    append(']')
+}
+
+private const val uuidHost = """
+  (host,ids) => {
+    let next=0;
+    const revoke=()=>{ids=null;};
+    const native=typeof host.crypto?.randomUUID==='function';
+    const api=native ? host.crypto : Object.freeze({
+      randomUUID() {
+        if (!ids || next>=ids.length) throw new Error('UUID reservation exhausted or expired.');
+        return ids[next++];
+      }
+    });
+    const root=native ? host : Object.create(host,{crypto:{value:api}});
+    return Object.freeze({api,root,window:host.window||root,revoke});
+  }
+"""
+
 /** The bridge is lexical to one hook. Only a suspended operation installs a
  * continuation, and its isolate is disposed instead of returning to the pool. */
 private const val recordsBridge = """
-  slot => {
+  (slot,revoke) => {
     const queue = [];
     const failures = new WeakMap();
     let pending = 0, rejected = null;
@@ -231,6 +272,7 @@ private const val recordsBridge = """
           return JSON.stringify({requests:outstanding.map(entry=>entry.request)});
         };
         globalThis[slot] = replies => {
+          if (replies === null) { revoke(); delete globalThis[slot]; return 'closed'; }
           if (replies) {
             replies.forEach((reply,i) => {
               const entry = outstanding[i];
@@ -245,6 +287,7 @@ private const val recordsBridge = """
           }
           if (queue.length) return take();
           delete globalThis[slot];
+          revoke();
           if (pending || rejected !== null) return JSON.stringify({rejected:rejected ?? -1});
           return JSON.stringify(result);
         };

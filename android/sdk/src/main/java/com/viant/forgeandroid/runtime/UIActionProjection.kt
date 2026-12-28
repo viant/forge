@@ -123,7 +123,7 @@ object UIActionProjection {
                 timers.push(fn); return timers.length;
               };
               let activeEffects = null;
-              const window = {open: href => {if(activeEffects)activeEffects.push({kind:'openURL',ref:null,value:{href}});return true;}};
+              const window = {crypto, open: href => {if(activeEffects)activeEffects.push({kind:'openURL',ref:null,value:{href}});return true;}};
               const module = (
             $code
               );
