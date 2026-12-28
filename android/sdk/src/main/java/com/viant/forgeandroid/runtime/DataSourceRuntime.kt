@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -1257,24 +1258,47 @@ class DataSourceContext(
         input.update { current -> current.copy(fetch = true, refresh = !current.refresh, refreshOwner = null, refreshBypassCache = false,
             preparedDispatchId = if (current.refreshOwner == null) current.preparedDispatchId else null) }
     }
+    // A selected table needs the same ownership and cancellation as a refresh, but no
+    // materialized command receipt. Its LaunchedEffect lives only for the selected reader.
+    internal suspend fun fetchSelectedCollection() {
+        if (dataSource.autoFetch == false) return
+        val owner = currentCoroutineContext()
+        owner.ensureActive()
+        val id = java.util.UUID.randomUUID().toString()
+        withOwnedRefresh(id, false, false, { owner.isActive }) {
+            input.flow.first { it.preparedDispatchId != id || !it.fetch }
+        }
+    }
+
     /** Use the refresh's own completion even if the reader enters and leaves loading in the same turn. */
     internal suspend fun refreshAndAwait(bypassCache: Boolean = false, checkRefreshDependencies: Boolean = false, currentOwner: () -> Boolean): PreparedReportFetchResult = coroutineScope {
         check(currentOwner()) { "The refresh is no longer current." }
         val id = java.util.UUID.randomUUID().toString()
         preparedRegister(id)
         val completion = async(start = CoroutineStart.UNDISPATCHED) { preparedAwait(id) }
-        input.update { original -> original.copy(fetch = true, refresh = !original.refresh,
-            preparedDispatchId = id, requireCommandRecords = false, rawCommandReceipt = false, refreshOwner = currentOwner, refreshBypassCache = bypassCache, checkRefreshDependencies = checkRefreshDependencies) }
-        // A second input can replace this one before collectLatest even observes it.
-        val superseded = async(start = CoroutineStart.UNDISPATCHED) { input.flow.first { it.preparedDispatchId != id } }
-        try {
-            select {
-                completion.onAwait { it }
-                superseded.onAwait { error("The requested refresh was superseded.") }
+        withOwnedRefresh(id, bypassCache, checkRefreshDependencies, currentOwner) {
+            // A second input can replace this one before collectLatest even observes it.
+            val superseded = async(start = CoroutineStart.UNDISPATCHED) { input.flow.first { it.preparedDispatchId != id } }
+            try {
+                select {
+                    completion.onAwait { it }
+                    superseded.onAwait { error("The requested refresh was superseded.") }
+                }
+            } finally {
+                completion.cancel()
+                superseded.cancel()
             }
+        }
+    }
+
+    private suspend fun <T> withOwnedRefresh(
+        id: String, bypassCache: Boolean, checkDependencies: Boolean, currentOwner: () -> Boolean, awaitResult: suspend () -> T
+    ): T {
+        input.update { original -> original.copy(fetch = true, refresh = !original.refresh,
+            preparedDispatchId = id, requireCommandRecords = false, rawCommandReceipt = false, refreshOwner = currentOwner, refreshBypassCache = bypassCache, checkRefreshDependencies = checkDependencies) }
+        try {
+            return awaitResult()
         } finally {
-            completion.cancel()
-            superseded.cancel()
             input.update { latest -> if (latest.preparedDispatchId != id) latest else
                 latest.copy(fetch = false, refresh = false, preparedDispatchId = null, refreshOwner = null, refreshBypassCache = false, checkRefreshDependencies = false) }
             control.update { status -> if (status.requestId == id && status.loading)

@@ -33,9 +33,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.viant.forgeandroid.runtime.ContainerDef
 import com.viant.forgeandroid.runtime.ForgeRuntime
 import com.viant.forgeandroid.runtime.WindowMetadata
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+internal fun windowDefaultDataSourceRef(metadata: WindowMetadata): String? {
+    val title = metadata.window?.titleBinding as? JsonObject
+    return metadata.view?.dataSourceRef?.trim()?.takeIf { it.isNotEmpty() }
+        ?: metadata.view?.content?.dataSourceRef?.trim()?.takeIf { it.isNotEmpty() }
+        ?: (title?.get("dataSourceRef") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: (title?.get("ref") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+internal fun windowContainerDataSourceRef(container: ContainerDef, declared: String?, legacy: String?): String? =
+    container.dataSourceRef?.takeIf { it.isNotBlank() } ?: if (container.containsTable) declared else legacy
 
 @Composable
 fun WindowContentView(
@@ -101,10 +116,15 @@ private fun WindowContentBody(
         val lease = runtime.registerVisibleWindowDependency(windowId)
         onDispose { runtime.removeVisibleWindowDependency(lease) }
     }
-    val defaultDataSourceContext = remember(windowId, metadata) {
-        val dataSourceRef = containers.firstOrNull { !it.dataSourceRef.isNullOrBlank() }?.dataSourceRef
+    val declared = windowDefaultDataSourceRef(metadata)
+    // Existing window lifecycle handlers, header actions and non-table branches still
+    // depend on the legacy context. Table branches only inherit declared references.
+    val legacy = remember(metadata) {
+        containers.firstOrNull { !it.dataSourceRef.isNullOrBlank() }?.dataSourceRef
             ?: metadata.dataSources.keys.singleOrNull()
-        dataSourceRef?.takeIf { it.isNotBlank() }?.let(context::contextOrNull)
+    }
+    val defaultDataSourceContext = remember(windowId, metadata) {
+        legacy?.takeIf { it.isNotBlank() }?.let(context::contextOrNull)
     }
     val inheritedDataSourceRef = defaultDataSourceContext?.dataSourceRef
     val headerToolbarContainer = remember(metadata) { findWindowHeaderToolbar(containers) }
@@ -196,7 +216,7 @@ private fun WindowContentBody(
                                         context,
                                         container,
                                         selectionModeOverride = null,
-                                        inheritedDataSourceRef = container.dataSourceRef?.takeIf { it.isNotBlank() } ?: inheritedDataSourceRef,
+                                        inheritedDataSourceRef = windowContainerDataSourceRef(container, declared, legacy),
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -214,7 +234,7 @@ private fun WindowContentBody(
                                         context,
                                         container,
                                         selectionModeOverride = null,
-                                        inheritedDataSourceRef = container.dataSourceRef?.takeIf { it.isNotBlank() } ?: inheritedDataSourceRef,
+                                        inheritedDataSourceRef = windowContainerDataSourceRef(container, declared, legacy),
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -236,7 +256,7 @@ private fun WindowContentBody(
                                     runtime,
                                     context,
                                     container,
-                                    inheritedDataSourceRef = container.dataSourceRef?.takeIf { it.isNotBlank() } ?: inheritedDataSourceRef,
+                                    inheritedDataSourceRef = windowContainerDataSourceRef(container, declared, legacy),
                                     modifier = childModifier
                                 )
                             }
@@ -252,7 +272,7 @@ private fun WindowContentBody(
                                     runtime,
                                     context,
                                     container,
-                                    inheritedDataSourceRef = container.dataSourceRef?.takeIf { it.isNotBlank() } ?: inheritedDataSourceRef
+                                    inheritedDataSourceRef = windowContainerDataSourceRef(container, declared, legacy)
                                 )
                             }
                         }
@@ -271,7 +291,7 @@ private fun WindowContentBody(
                         runtime,
                         context,
                         container,
-                        inheritedDataSourceRef = container.dataSourceRef?.takeIf { it.isNotBlank() } ?: inheritedDataSourceRef
+                        inheritedDataSourceRef = windowContainerDataSourceRef(container, declared, legacy)
                     )
                 }
             }

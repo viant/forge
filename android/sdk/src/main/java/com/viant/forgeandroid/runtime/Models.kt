@@ -117,7 +117,8 @@ data class WindowDef(
     val on: List<ExecutionDef> = emptyList(),
     val footer: FooterDef? = null,
     val target: JsonElement? = null,
-    val targetOverrides: Map<String, JsonElement> = emptyMap()
+    val targetOverrides: Map<String, JsonElement> = emptyMap(),
+    val titleBinding: JsonElement? = null
 )
 
 @Serializable
@@ -129,7 +130,8 @@ data class FooterDef(
 data class ViewDef(
     val content: ContentDef? = null,
     val target: JsonElement? = null,
-    val targetOverrides: Map<String, JsonElement> = emptyMap()
+    val targetOverrides: Map<String, JsonElement> = emptyMap(),
+    val dataSourceRef: String? = null
 )
 
 @Serializable
@@ -138,7 +140,8 @@ data class ContentDef(
     val layout: LayoutDef? = null,
     val containers: List<ContainerDef> = emptyList(),
     val target: JsonElement? = null,
-    val targetOverrides: Map<String, JsonElement> = emptyMap()
+    val targetOverrides: Map<String, JsonElement> = emptyMap(),
+    val dataSourceRef: String? = null
 )
 
 @Serializable
@@ -232,8 +235,21 @@ data class ContainerDef(
     val fetchData: Boolean? = null,
     val target: JsonElement? = null,
     val targetOverrides: Map<String, JsonElement> = emptyMap(),
-    val allowRemove: Boolean? = null
-)
+    val allowRemove: Boolean? = null,
+    val dataSourceRefSource: String? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @JsonNames("dataSourceSelector")
+    val dataSourceRefSelector: String? = null,
+    // Other container kinds can use an array here. Only a table selector consumes a map.
+    val dataSourceRefs: JsonElement? = null
+) {
+    @kotlinx.serialization.Transient
+    internal val tableSelector: String? = dataSourceRefSelector?.trim()?.takeIf {
+        it.isNotEmpty() && table != null && chart == null
+    }
+    @kotlinx.serialization.Transient
+    internal val containsTable: Boolean = (table != null && chart == null) || containers.any { it.containsTable }
+}
 
 @Serializable
 data class CardDef(

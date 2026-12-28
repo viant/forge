@@ -17,6 +17,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,9 +41,11 @@ import com.viant.forgeandroid.runtime.evaluateDashboardCondition
 import com.viant.forgeandroid.runtime.ForgeRuntime
 import com.viant.forgeandroid.runtime.ItemDef
 import com.viant.forgeandroid.runtime.LayoutDef
+import com.viant.forgeandroid.runtime.ParameterResolver
 import com.viant.forgeandroid.runtime.SelectorUtil
 import com.viant.forgeandroid.runtime.SelectionState
 import com.viant.forgeandroid.runtime.WindowContext
+import com.viant.forgeandroid.runtime.bindingValues
 import com.viant.forgeandroid.runtime.DataStateBoundaryKind
 import com.viant.forgeandroid.runtime.WorkflowPrimitiveRuntime
 import com.viant.forgeandroid.runtime.JsonUtil
@@ -68,9 +71,16 @@ fun ContainerRenderer(
     val liveMetadata by window.metadata.flow.collectAsState(initial = window.metadata.peek())
     val windowFormSignal = window.windowFormSignal()
     val windowForm by windowFormSignal.flow.collectAsState(initial = windowFormSignal.peek())
-    val effectiveDataSourceRef = container.dataSourceRef?.trim().orEmpty().ifBlank { inheritedDataSourceRef.orEmpty() }
+    val fallback = container.dataSourceRef?.trim().orEmpty().ifBlank { inheritedDataSourceRef.orEmpty().trim() }
+    val isTable = container.table != null && container.chart == null
+    val mappedTable = container.tableSelector != null
+    val effectiveDataSourceRef = if (isTable) {
+        resolveTableDataSourceRef(container, fallback,
+            if (mappedTable) tableSelectorScope(window, container, fallback, windowForm) else emptyMap(),
+            liveMetadata?.dataSources?.keys.orEmpty()) ?: return
+    } else fallback
     val chartDataSourceRef = resolveChartDataSourceRef(windowForm, container, effectiveDataSourceRef.ifBlank { null })
-    val visibilityContext = resolveContainerVisibilityContext(window, container, chartDataSourceRef)
+    val visibilityContext = resolveContainerVisibilityContext(window, container, chartDataSourceRef, effectiveDataSourceRef.takeIf { isTable })
     val visibilityMetrics by if (visibilityContext != null) {
         visibilityContext.metrics.flow.collectAsState(initial = visibilityContext.metrics.peek())
     } else {
@@ -155,7 +165,8 @@ fun ContainerRenderer(
             container.metricSummary != null ||
             container.detailView != null ||
             container.mutationCommand != null
-        if (observesPrimitiveState && container.dataStateBoundary == null && visibilityContext != null && visibilityContext.dataSource.autoFetch != false) {
+        val tableOwnsRead = isTable && visibilityContext?.dataSourceRef == effectiveDataSourceRef
+        if (!tableOwnsRead && observesPrimitiveState && container.dataStateBoundary == null && visibilityContext != null && visibilityContext.dataSource.autoFetch != false) {
             visibilityContext.fetchCollection()
         }
     }
@@ -403,7 +414,8 @@ fun ContainerRenderer(
         ) {
             WithContainerDataSource(
                 window = window,
-                dataSourceRef = effectiveDataSourceRef
+                dataSourceRef = effectiveDataSourceRef,
+                fetchData = !isTable
             ) { toolbarContext ->
                 TableToolbar(runtime, toolbarContext, container.toolbar)
             }
@@ -448,23 +460,30 @@ fun ContainerRenderer(
             }
         }
         if (container.table != null && container.chart == null && effectiveDataSourceRef.isNotBlank()) {
-            WithContainerDataSource(
-                window = window,
-                dataSourceRef = effectiveDataSourceRef,
-                fetchData = container.fetchData,
-                selectFirst = container.selectFirst
-            ) { dsContext ->
-                val ownsScroll = (container.scrollMode ?: "").trim().lowercase() in setOf("self", "content")
-                if (ownsScroll) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = true)
-                    ) {
-                        TableRenderer(runtime, dsContext, responsiveTable(container.table, container, runtime.targetContext.formFactor.orEmpty()), selectionModeOverride = selectionModeOverride)
+            // Rebinding replaces all row, error, selection and toolbar subscriptions together.
+            key(effectiveDataSourceRef) {
+                WithContainerDataSource(
+                    window = window,
+                    dataSourceRef = effectiveDataSourceRef,
+                    fetchData = container.fetchData,
+                    selectFirst = container.selectFirst,
+                    mappedReader = runtime.parameterResolver.takeIf { mappedTable }
+                ) { dsContext ->
+                    val table = remember(container, runtime.targetContext.formFactor) {
+                        responsiveTable(container.table, container, runtime.targetContext.formFactor.orEmpty())
                     }
-                } else {
-                    TableRenderer(runtime, dsContext, responsiveTable(container.table, container, runtime.targetContext.formFactor.orEmpty()), selectionModeOverride = selectionModeOverride)
+                    val ownsScroll = (container.scrollMode ?: "").trim().lowercase() in setOf("self", "content")
+                    if (ownsScroll) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = true)
+                        ) {
+                            BoundTableRenderer(runtime, dsContext, table, selectionModeOverride = selectionModeOverride)
+                        }
+                    } else {
+                        BoundTableRenderer(runtime, dsContext, table, selectionModeOverride = selectionModeOverride)
+                    }
                 }
             }
         }
@@ -728,7 +747,8 @@ internal fun schemaFormSubmitArgs(payload: Map<String, Any?>): Map<String, Any?>
 private fun resolveContainerVisibilityContext(
     window: WindowContext,
     container: ContainerDef,
-    chartDataSourceRef: String?
+    chartDataSourceRef: String?,
+    tableDataSourceRef: String?
 ): DataSourceContext? {
     container.dataStateBoundary?.dataSourceRefs?.firstOrNull { it.isNotBlank() }?.let {
         return window.contextOrNull(it)
@@ -744,6 +764,7 @@ private fun resolveContainerVisibilityContext(
     }
     val explicit = container.visibleWhen?.dataSourceRef?.trim().orEmpty().takeIf { it.isNotEmpty() }
     explicit?.let { return window.contextOrNull(it) }
+    tableDataSourceRef?.let { return window.contextOrNull(it) }
 
     container.dataSourceRef?.trim().orEmpty().takeIf { it.isNotEmpty() }?.let {
         return window.contextOrNull(it)
@@ -798,6 +819,7 @@ private fun WithContainerDataSource(
     dataSourceRef: String?,
     fetchData: Boolean? = null,
     selectFirst: Boolean? = null,
+    mappedReader: ParameterResolver? = null,
     content: @Composable (DataSourceContext) -> Unit
 ) {
     val dsContext = dataSourceRef?.let(window::contextOrNull) ?: return
@@ -805,17 +827,24 @@ private fun WithContainerDataSource(
     val windowFormSignal = window.windowFormSignal()
     val windowForm by windowFormSignal.flow.collectAsState(initial = windowFormSignal.peek())
     val shouldFetch = fetchData != false && dsContext.dataSource.autoFetch != false
-    val windowFormKey = remember(windowForm, dsContext.dataSourceRef) {
-        if (dependsOnWindowForm(dsContext.dataSource)) {
-            windowFormSignature(windowForm)
-        } else {
-            ""
+    val formBindings = remember(dsContext.dataSource.parameters) {
+        dsContext.dataSource.parameters.filter { parameter ->
+            parameter.from.orEmpty().ifBlank { parameter.input.orEmpty() }.trim().equals("windowForm", true)
+        }
+    }
+    // A mode change already rekeys the selected reader. Unrelated window state must
+    // not refresh that reader a second time after the mode handler finishes.
+    val windowFormKey = remember(windowForm, dsContext.dataSourceRef, formBindings, mappedReader) {
+        when {
+            formBindings.isEmpty() -> null
+            mappedReader != null -> mappedReader.resolveFlat(formBindings, dsContext)
+            else -> windowFormSignature(windowForm)
         }
     }
 
-    LaunchedEffect(shouldFetch, dsContext.dataSourceRef, windowFormKey) {
+    LaunchedEffect(shouldFetch, dsContext.dataSourceRef, windowFormKey, mappedReader) {
         if (shouldFetch) {
-            dsContext.fetchCollection()
+            if (mappedReader != null) dsContext.fetchSelectedCollection() else dsContext.fetchCollection()
         }
     }
     LaunchedEffect(selectFirst, rows, dsContext) {
@@ -824,6 +853,39 @@ private fun WithContainerDataSource(
         }
     }
     content(dsContext)
+}
+
+@Composable
+private fun tableSelectorScope(
+    window: WindowContext, container: ContainerDef, fallback: String, windowForm: Map<String, Any?>
+): Map<String, Any?> {
+    val source = container.dataSourceRefSource?.trim()?.lowercase()
+    return when (source) {
+        "form", "filter", "filters", "input" -> {
+            if (fallback.isEmpty() || window.metadata.peek()?.dataSources?.containsKey(fallback) != true) return emptyMap()
+            val id = window.identity.dataSourceId(fallback)
+            key(id) {
+                if (source == "form") window.signals.form(id).flow.collectAsState().value
+                else {
+                    val input = window.signals.input(id).flow.collectAsState().value
+                    if (source == "input") input.bindingValues() else input.filter
+                }
+            }
+        }
+        else -> windowForm
+    }
+}
+
+internal fun resolveTableDataSourceRef(
+    container: ContainerDef, fallback: String, scope: Map<String, Any?>, declared: Set<String>
+): String? {
+    val selector = container.tableSelector
+    val key = selector?.let { SelectorUtil.resolve(scope, it) }?.toString()
+    val mapped = key?.let { (container.dataSourceRefs as? JsonObject)?.get(it) as? JsonPrimitive }
+    val selected = mapped?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: fallback.takeIf { it.isNotBlank() }
+        ?: if (selector == null) declared.singleOrNull() else null
+    return selected?.takeIf { it in declared }
 }
 
 internal fun resolveChartDataSourceRef(
@@ -1027,13 +1089,6 @@ private fun resolveSpacing(raw: String?, fallback: Dp): Dp {
 
 private fun JsonElement?.asString(): String? {
     return (this as? JsonPrimitive)?.contentOrNull
-}
-
-private fun dependsOnWindowForm(dataSource: com.viant.forgeandroid.runtime.DataSourceDef): Boolean {
-    return dataSource.parameters.any { parameter ->
-        val source = ((parameter.from ?: "").ifBlank { parameter.input ?: "" }).trim().lowercase()
-        source == "windowform"
-    }
 }
 
 private fun windowFormSignature(values: Map<String, Any?>): String {

@@ -42,3 +42,26 @@ options:
 The ordinary form picker reads the named datasource from the window's existing
 collection state. Configure fetches through the datasource binding. Specialized
 lookup and link-decorated controls have their own selection paths.
+
+## Selecting a table reader
+
+A table container can use `dataSourceRefSelector` and `dataSourceRefs` to switch
+between declared readers. In the [weather station fixture](../testdata/table-source-binding/window.json),
+the nested window form field `display.interval` selects `measurements` for
+`observed` and `outlook` for `predicted`.
+
+`dataSourceRefSource` defaults to `windowForm`. The `form`, `filter` (or
+`filters`) and `input` scopes read the fallback datasource's existing signals.
+An absent or unmapped value uses the explicit table or nearest inherited
+reference, then the view, content or title-binding reference. A mapped
+reference missing from the current metadata leaves the table unbound.
+Only a static table may use the window's sole datasource implicitly.
+
+Changing readers replaces the table's row, selection, error and toolbar
+subscriptions. The container owns the initial fetch. A window-form select
+stores its value before dispatching `onChange` with `event.target.value`.
+Manual refresh and retry use the selected reader.
+
+Legacy window lifecycle handlers, header actions and branches without tables
+retain the first child context when available. Table bindings never use
+that sibling lookup. Existing chart and item selectors keep their own rules.

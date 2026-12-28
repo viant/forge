@@ -514,28 +514,37 @@ private fun ToolbarSelect(runtime: ForgeRuntime, context: DataSourceContext, ite
                     enabled = !externallyDisabled,
                     onClick = {
                         expanded = false
-                        if (item.scope.equals("windowForm", ignoreCase = true)) {
-                            runtime.setWindowFormValues(
-                                context.window.windowId,
-                                mapOf(field to raw),
-                                bumpPrefillRevision = false
-                            )
-                        } else {
-                            context.setFormField(field, raw)
-                        }
-                        item.on.filter { it.event in setOf("onChange", "onSelection") }.forEach { execution ->
-                            runtime.execute(execution, context, mapOf("item" to item, "field" to field, "value" to raw))
-                        }
-                        // Window-scoped inputs are observed by the container's datasource
-                        // dependency effect. Fetching here as well races an identical request.
-                        if (shouldFetchAfterToolbarSelection(item.scope)) {
-                            context.fetchCollection()
-                        }
+                        commitToolbarSelect(runtime, context, item, field, raw)
                       }
                 )
             }
         }
     }
+}
+
+internal fun commitToolbarSelect(
+    runtime: ForgeRuntime, context: DataSourceContext, item: ToolbarItemDef, field: String, value: Any?
+) {
+    val windowScoped = item.scope.equals("windowForm", ignoreCase = true)
+    if (windowScoped) {
+        runtime.setWindowFormValues(context.window.windowId, mapOf(field to value), bumpPrefillRevision = false)
+    } else {
+        context.setFormField(field, value)
+    }
+    for (execution in item.on) {
+        if (execution.event != "onChange" && execution.event != "onSelection") continue
+        val args = if (windowScoped && execution.event == "onChange") toolbarChangeArgs(item, field, value)
+            else mapOf("item" to item, "field" to field, "value" to value)
+        runtime.execute(execution, context, args)
+    }
+    // Window-scoped inputs are observed by the container's datasource dependency effect.
+    if (shouldFetchAfterToolbarSelection(item.scope)) context.fetchCollection()
+}
+
+private fun toolbarChangeArgs(item: ToolbarItemDef, field: String, value: Any?): Map<String, Any?> {
+    val target = mapOf("value" to value)
+    return mapOf("item" to item, "field" to field, "value" to value,
+        "target" to target, "event" to mapOf("target" to target))
 }
 
 internal fun shouldFetchAfterToolbarSelection(scope: String?): Boolean =
@@ -703,11 +712,7 @@ internal suspend fun commitToolbarQuickSearch(
     }
     val executions = item.on.filter { it.event == "onChange" }
     if (executions.isNotEmpty()) {
-        val target = mapOf("value" to value)
-        val args = mapOf(
-            "item" to item, "field" to field, "value" to value,
-            "target" to target, "event" to mapOf("target" to target)
-        )
+        val args = toolbarChangeArgs(item, field, value)
         val jobs = executions.mapNotNull { execution -> runtime.execute(execution, context, args) }
         try {
             jobs.joinAll()

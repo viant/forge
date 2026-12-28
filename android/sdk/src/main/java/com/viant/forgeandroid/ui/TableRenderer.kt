@@ -88,6 +88,21 @@ fun TableRenderer(
     rowsOverride: List<Map<String, Any?>>? = null,
     selectionModeOverride: String? = null
 ) {
+    // Standalone tables own their initial load. Container-bound tables already have a load owner.
+    LaunchedEffect(context.input, rowsOverride == null) {
+        if (rowsOverride == null) context.fetchCollectionAutomatically()
+    }
+    BoundTableRenderer(runtime, context, table, rowsOverride, selectionModeOverride)
+}
+
+@Composable
+internal fun BoundTableRenderer(
+    runtime: ForgeRuntime,
+    context: DataSourceContext,
+    table: TableDef,
+    rowsOverride: List<Map<String, Any?>>? = null,
+    selectionModeOverride: String? = null
+) {
     val datasourceRows by context.collection.flow.collectAsState(initial = emptyList())
     val rows = rowsOverride ?: datasourceRows
     val form by context.form.flow.collectAsState(initial = context.form.peek())
@@ -169,12 +184,6 @@ fun TableRenderer(
     val refreshFeedback = tableRefreshFeedback(control.loading, control.error)
     val showMetadataEmptyState = table.emptyState != null && sortedRows.isEmpty() &&
         !control.loading && control.error.isNullOrBlank()
-
-    LaunchedEffect(rowsOverride) {
-        if (rowsOverride == null) {
-            context.fetchCollectionAutomatically()
-        }
-    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         if (tableToolbarVisible(showMetadataEmptyState, authoredRemoteSearch)) table.toolbar?.let { tb ->
