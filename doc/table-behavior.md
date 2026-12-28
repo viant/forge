@@ -1,8 +1,66 @@
 # Table layout, navigation, and preferences
 
-This guide describes the web `table` renderer. Native support is documented
-separately; a shared metadata field is not evidence of identical platform behavior.
+The shared bindings below apply to Web, Swift and Android. The remaining
+layout examples describe the Web table renderer.
 For cell and row formatting, see [Table formatting](table-formatting.md).
+
+## Shared table bindings on Web, iOS and Android
+
+Put the selector and its lookup table on the container. The same
+[weather station window](../testdata/table-source-binding/window.json)
+runs in all three client tests.
+
+```yaml
+view:
+  content:
+    dataSourceRef: measurements
+    containers:
+      - id: readings
+        dataSourceRefSource: windowForm
+        dataSourceRefSelector: display.interval
+        dataSourceRefs:
+          observed: measurements
+          predicted: outlook
+        fetchData: true
+        table:
+          columns: [{id: temperature, name: Temperature}]
+```
+
+Declare both readers in the window. Changing `display.interval` to
+`predicted` selects `outlook`. An absent or unmapped value uses the
+declared fallback, here `measurements`. A mapped name must identify a
+registered datasource. Native mapped tables stay unbound if that name
+is missing. A sibling control can own a writer and never supplies a
+fallback for this table. Set the fallback explicitly when initial data
+should load before the user makes a selection.
+
+The scope defaults to `windowForm`. For `form`, `input` and `filter`,
+declare the base datasource that owns those signals. Keep producer
+arguments, grants and field mappings in their existing declarations.
+The selected reader owns its paging, status, selection and refresh.
+
+### Display callbacks
+
+Use a synchronous `onValue` for presentation. The [shared hook fixture](../testdata/table-source-binding/hooks.json)
+formats a measurement through a named alias and reads a unit from the
+window form. The following handler also preserves a numeric zero.
+
+```js
+function display({row, col, context}) {
+    const value = row[col.id];
+    if (value == null) return undefined;
+    const unit = context.signals.windowForm.peek().unit;
+    return unit ? String(value) + ' ' + unit : value;
+}
+```
+
+Native renderers evaluate the page in a batch. They expose the source
+identity, window key, published authorization, column and row, and
+read-only signal snapshots. Handler lookup uses the window's declared
+namespace and aliases. There is no per-cell network request. Keep
+sorting, selection and writes on the original rows. Put dependent reads
+in the owner of the collection. Avoid relying on an independent sibling
+change alone to invalidate an already rendered page.
 
 ## Stable row slots and column widths
 
