@@ -50,7 +50,7 @@ public enum UIActionProjection {
           const runtimeError=message=>{const error=new Error(message);frameworkErrors?.add(error);return error;};
           const setTimeout=(fn,delay=0)=>{if(delay!==0)throw runtimeError('Delayed UI action timers are unsupported');timers.push(fn);return timers.length;};
           let activeEffects=null;
-          const window={open:href=>{if(activeEffects)activeEffects.push({kind:'openURL',ref:null,value:{href}});return true;}};
+          const window={crypto:globalThis.crypto,open:href=>{if(activeEffects)activeEffects.push({kind:'openURL',ref:null,value:{href}});return true;}};
           const module=(
         """# + code + #"""
           );

@@ -1,0 +1,27 @@
+{
+  "windowKey": "noteBoard",
+  "namespace": "Notes",
+  "dataSource": {
+    "notes": {"autoFetch": false},
+    "details": {"autoFetch": false}
+  },
+  "actions": {
+    "code": "({generate:()=>[crypto.randomUUID(),crypto.randomUUID()],copy:async({context})=>{await navigator.clipboard.writeText(context.signals.windowForm.peek().label);return true},copyDetail:async({context})=>{const id=crypto.randomUUID();const detail=await context.Context('details').handlers.dataSource.fetchRecords({parameters:{key:context.signals.windowForm.peek().key}});if(detail.error)throw detail.error;if(detail.rows.length!==1)return false;await navigator.clipboard.writeText(detail.rows[0].label);return [id,crypto.randomUUID()]}})"
+  },
+  "view": {
+    "content": {
+      "dataSourceRef": "notes",
+      "containers": [
+        {
+          "id": "summary",
+          "dataSourceRef": "notes",
+          "fetchData": false,
+          "items": [
+            {"id": "copyLabel", "type": "button", "label": "Copy label", "on": [{"event": "onClick", "handler": "Notes.copy"}]},
+            {"id": "copyDetail", "type": "button", "label": "Copy detail", "on": [{"event": "onClick", "handler": "Notes.copyDetail"}]}
+          ]
+        }
+      ]
+    }
+  }
+}

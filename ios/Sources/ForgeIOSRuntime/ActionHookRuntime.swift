@@ -43,21 +43,36 @@ public enum ActionHookRuntime {
         return try jsonValue(from: result)
     }
 
+    static func installUUID(in context: JSContext) {
+        let crypto: JSValue
+        if let existing = context.objectForKeyedSubscript("crypto"), !existing.isUndefined, !existing.isNull {
+            crypto = existing
+        } else {
+            guard let object = JSValue(newObjectIn: context) else { return }
+            context.setObject(object, forKeyedSubscript: "crypto" as NSString)
+            crypto = object
+        }
+        guard !crypto.hasProperty("randomUUID") else { return }
+        let randomUUID: @convention(block) () -> String = { UUID().uuidString.lowercased() }
+        crypto.setObject(randomUUID, forKeyedSubscript: "randomUUID" as NSString)
+    }
+
     private static func evaluate(code: String, functionName: String, props: JSONValue,
                                  snapshot: (@Sendable (String) -> JSONValue?)?) throws -> JSValue? {
-        let context = JSContext()
+        guard let context = JSContext() else { throw ActionHookRuntimeError.invalidModule }
+        installUUID(in: context)
         if let snapshot {
             let lookup: @convention(block) (String) -> Any = { ref in
                 snapshot(ref).map(foundationValue(from:)) ?? NSNull()
             }
-            context?.setObject(lookup, forKeyedSubscript: "__forgeSnapshot" as NSString)
+            context.setObject(lookup, forKeyedSubscript: "__forgeSnapshot" as NSString)
         }
         var capturedError: ActionHookRuntimeError?
-        context?.exceptionHandler = { _, exception in
+        context.exceptionHandler = { _, exception in
             let message = exception?.toString() ?? "Unknown JavaScript error"
             capturedError = .exception(message)
         }
-        guard let module = context?.evaluateScript(code) else {
+        guard let module = context.evaluateScript(code) else {
             throw capturedError ?? .invalidModule
         }
         if let capturedError {
