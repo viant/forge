@@ -447,3 +447,176 @@ extension ForgeRuntime {
         return result
     }
 }
+
+/// A scoped object read for a dialog. Check the bound owner identity before and after the read.
+public struct DialogPrepareReadDef: Codable, Sendable {
+    public struct Owner: Codable, Sendable {
+        public let dataSourceRef: String
+        public let identityField: String
+        public let parameter: String
+
+        public init(dataSourceRef: String, identityField: String, parameter: String) {
+            self.dataSourceRef = dataSourceRef
+            self.identityField = identityField
+            self.parameter = parameter
+        }
+    }
+
+    public let dataSourceRef: String
+    public let owner: Owner
+    public let prepare: String
+    public let pendingField: String?
+    public let errorField: String?
+
+    public init(dataSourceRef: String, owner: Owner, prepare: String, pendingField: String? = nil, errorField: String? = nil) {
+        self.dataSourceRef = dataSourceRef
+        self.owner = owner
+        self.prepare = prepare
+        self.pendingField = pendingField
+        self.errorField = errorField
+    }
+
+    private func boundKey(_ value: JSONValue?) throws -> String {
+        try selectionKey(value?.arrayValue?.count == 1 ? value?.arrayValue?.first : value)
+    }
+
+    fileprivate func arguments(_ scope: MutationScope) throws -> DialogReadArguments? {
+        guard let source = scope.snapshot(owner.dataSourceRef), !source.stale, !source.control.loading,
+              !source.input.fetch, !source.input.refresh,
+              !source.control.inactive, source.control.error == nil, let rows = source.collection, rows.count == 1 else { return nil }
+        let row = JSONValue.object(rows[0])
+        let key = try selectionKey(resourceResolveValue(row, path: owner.identityField))
+        guard try boundKey(scope.windowForm[owner.parameter]) == key else { return nil }
+        let value = try scope.invoke(prepare, props: ["owner": row], selectionPreparation: true)
+        if value == .null || value == .bool(false) { return nil }
+        guard let output = value?.objectValue, let inputs = output["inputs"]?.objectValue,
+              let parameters = output["parameters"]?.objectValue, try boundKey(parameters[owner.parameter]) == key,
+              ForgeRuntime.safeAssignmentKeys(.object(inputs), topLevel: false),
+              ForgeRuntime.safeAssignmentKeys(.object(parameters), topLevel: false) else {
+            throw SelectionPreparationError("Dialog preparation must return inputs and parameters for the current owner.")
+        }
+        return DialogReadArguments(inputs: inputs, parameters: parameters)
+    }
+}
+
+private struct DialogReadArguments: Equatable, Sendable {
+    let inputs: SelectionRecord
+    let parameters: SelectionRecord
+}
+
+extension ForgeRuntime {
+    func openPreparedDialog(_ execution: ExecutionDef, context: ExecutionContext) async -> Bool {
+        let windowID = context.windowID
+        guard let spec = execution.prepareRead, execution.args.count == 1, let dialogID = execution.args.first,
+              execution.parameters.isEmpty, !dialogID.isEmpty, !spec.prepare.isEmpty,
+              MutationCommandDef.isPlainID(spec.owner.parameter),
+              spec.owner.identityField.components(separatedBy: ".").allSatisfy(MutationCommandDef.isPlainID) else { return false }
+        let fields = [spec.pendingField, spec.errorField].compactMap { $0 }
+        let key = "\(windowID)Dialog\(dialogID)"
+        guard fields.allSatisfy(MutationCommandDef.isPlainID), fields.count == Set(fields).count,
+              !fields.contains(spec.owner.parameter), selectionPreparationOwners[key] == nil else { return false }
+        let invocation = UUID()
+        selectionPreparationOwners[key] = invocation
+        defer { selectionPreparationOwners.removeValue(forKey: key) }
+
+        let signal = await signals.dialog(dialogID: key)
+        let original = await signal.peek()
+        let reader = spec.dataSourceRef, owner = spec.owner.dataSourceRef
+        guard !original.open, !Task.isCancelled,
+              let first = await mutationScope(windowID: windowID, source: context.dataSourceRef),
+              let dialog = first.metadata.dialogs.first(where: { $0.id == dialogID }),
+              let draft = dialog.content?.dataSourceRef ?? dialog.dataSourceRef,
+              dialog.dataSourceRef == nil || dialog.dataSourceRef == draft,
+              Set([reader, owner, draft]).count == 3, first.metadata.dataSources[draft] != nil,
+              let descriptor = first.metadata.dataSources[reader], ["", "object"].contains(descriptor.cardinality ?? ""),
+              let previous = first.snapshot(reader), !previous.control.loading, !previous.control.inactive,
+              !previous.input.fetch, !previous.input.refresh,
+              let revision = first.metadata.parentReaders?.revision else { return false }
+        let transport = dataSourceTransportRevision
+        let readerID = first.identity.dataSourceID(ref: reader)
+        let ownerID = first.identity.dataSourceID(ref: owner)
+        let generation = dataSourceFetchGenerations[readerID]
+        let ownerGeneration = dataSourceFetchGenerations[ownerID]
+        let initialOwner = first.snapshot(owner)
+        @Sendable func currentScope(beforePublishing: Bool = true) async -> MutationScope? {
+            guard !Task.isCancelled, await signal.peek() == original,
+                  var scope = await self.mutationScope(windowID: windowID, source: context.dataSourceRef),
+                  scope.metadata.parentReaders?.revision == revision,
+                  scope.metadata.authorizationSnapshot == first.metadata.authorizationSnapshot,
+                  scope.windowForm[spec.owner.parameter] == first.windowForm[spec.owner.parameter],
+                  let live = scope.snapshot(owner), live.input == initialOwner?.input, live.collection == initialOwner?.collection,
+                  !live.stale, !live.control.loading, !live.control.inactive, live.control.error == nil,
+                  await self.dialogReadCurrent(windowID, transport: transport, readerID: readerID, generation: generation,
+                                               ownerID: ownerID, ownerGeneration: ownerGeneration) else { return nil }
+            if beforePublishing {
+                guard let target = scope.snapshot(reader), target.input == previous.input, target.control == previous.control,
+                      target.collection == previous.collection else { return nil }
+            }
+            for field in fields { scope.windowForm[field] = first.windowForm[field] }
+            return scope
+        }
+        var submitted: DialogReadArguments?
+        var opened = false
+        do {
+            guard let plan = try spec.arguments(first) else { return false }
+            submitted = plan
+            var patch: SelectionRecord = [:]
+            if let field = spec.pendingField { patch[field] = .bool(true) }
+            if let field = spec.errorField { patch[field] = .string("") }
+            if !patch.isEmpty { await setWindowFormValue(windowID: windowID, values: patch, bumpPrefillRevision: false) }
+            let rows = try await readPreparedSelection(windowID: windowID, metadata: first.metadata, ref: reader,
+                parameters: plan.inputs, invocationId: invocation.uuidString, useExactParameters: true, allowObjectResult: true,
+                mutationPreparation: true, current: { await currentScope() != nil })
+            guard rows.count == 1 else { throw SelectionPreparationError("The dialog reader must return one object.") }
+            guard let live = await currentScope(), try spec.arguments(live) == plan else { throw SupersededSelection() }
+            let input = InputState(parameters: plan.inputs)
+            guard let prior = await dataSourceRuntime.installDialogRead(readerID, previous: previous, input: input,
+                rows: rows, scope: live, owner: owner) else {
+                throw SupersededSelection()
+            }
+            let inputSignal = await signals.input(dataSourceID: readerID)
+            let collectionSignal = await signals.collection(dataSourceID: readerID)
+            let controlSignal = await signals.control(dataSourceID: readerID)
+            let metricsSignal: Signal<SelectionRecord>? = previous.metrics.isEmpty ? nil : await signals.metrics(dataSourceID: readerID)
+            await inputSignal.replace(previous.input, with: input)
+            await collectionSignal.replace(previous.collection ?? [], with: rows)
+            await controlSignal.replace(previous.control, with: ControlState())
+            await metricsSignal?.replace(previous.metrics, with: [:])
+            let admit: @Sendable () async -> Bool = {
+                guard let scope = await currentScope(beforePublishing: false), let read = scope.snapshot(reader), read.input == input,
+                      read.collection == rows, !read.stale, !read.control.loading, read.control.error == nil else { return false }
+                if scope.windowForm != live.windowForm || scope.snapshot(scope.source)?.form != live.snapshot(scope.source)?.form ||
+                    scope.snapshot(scope.source)?.input != live.snapshot(scope.source)?.input ||
+                    scope.snapshot(scope.source)?.selection != live.snapshot(scope.source)?.selection {
+                    return (try? spec.arguments(scope)) == plan
+                }
+                return true
+            }
+            opened = await openDialog(windowID: windowID, dialogID: dialogID, parameters: plan.parameters,
+                                      expected: original, admit: admit) != nil
+            if !opened, dataSourceFetchGenerations[readerID] == generation,
+               await dataSourceRuntime.restoreDialogRead(readerID, previous: previous, prior: prior, input: input, rows: rows) {
+                await inputSignal.replace(input, with: previous.input)
+                await collectionSignal.replace(rows, with: previous.collection ?? [])
+                await controlSignal.replace(ControlState(), with: previous.control)
+                await metricsSignal?.replace([:], with: previous.metrics)
+            }
+        } catch {
+            if !(error is SupersededSelection), !isForgeCancellationError(error), let field = spec.errorField,
+               let scope = await currentScope(), submitted == nil || (try? spec.arguments(scope)) == submitted {
+                await setWindowFormValue(windowID: windowID, values: [field: .string(error.localizedDescription)], bumpPrefillRevision: false)
+            }
+        }
+        if submitted != nil, let field = spec.pendingField, windowState(id: windowID) != nil,
+           await windowFormJSONValue(windowID: windowID)[field] == .bool(true) {
+            await setWindowFormValue(windowID: windowID, values: [field: .bool(false)], bumpPrefillRevision: false)
+        }
+        return opened
+    }
+
+    private func dialogReadCurrent(_ id: String, transport: UUID, readerID: String, generation: UInt64?,
+                                   ownerID: String, ownerGeneration: UInt64?) -> Bool {
+        windowState(id: id) != nil && dataSourceTransportRevision == transport &&
+            dataSourceFetchGenerations[readerID] == generation && dataSourceFetchGenerations[ownerID] == ownerGeneration
+    }
+}

@@ -117,6 +117,38 @@ public actor DataSourceRuntime {
         collectionValues[dataSourceID] = rows
     }
 
+    // The returned input preserves the old collection's provenance if signal
+    // observers invalidate the presentation during publication.
+    func installDialogRead(_ id: String, previous: RegisteredDataSourceSnapshot, input: InputState,
+                           rows: [[String: JSONValue]], scope: MutationScope, owner: String) -> InputState? {
+        let ownerID = scope.identity.dataSourceID(ref: owner)
+        guard !Task.isCancelled, self.input(dataSourceID: id) == previous.input,
+              control(dataSourceID: id) == previous.control, collectionValues[id] == previous.collection,
+              let expected = scope.snapshot(owner), self.input(dataSourceID: ownerID) == expected.input,
+              control(dataSourceID: ownerID) == expected.control, collectionValues[ownerID] == expected.collection
+        else { return nil }
+        let prior = collectionInputs[id]?.input ?? previous.input
+        setInput(dataSourceID: id, input: input)
+        setCollection(dataSourceID: id, rows: rows, forInput: input)
+        setControl(dataSourceID: id, control: ControlState())
+        setCollectionInfo(dataSourceID: id, values: [:])
+        setMetrics(dataSourceID: id, values: [:])
+        return prior
+    }
+
+    func restoreDialogRead(_ id: String, previous: RegisteredDataSourceSnapshot, prior: InputState,
+                           input: InputState, rows: [[String: JSONValue]]) -> Bool {
+        guard self.input(dataSourceID: id) == input, collectionValues[id] == rows,
+              control(dataSourceID: id) == ControlState() else { return false }
+        setInput(dataSourceID: id, input: previous.input)
+        collectionValues[id] = previous.collection
+        collectionInputs[id] = previous.collection == nil ? nil : CollectionInput(input: prior, parentRead: previous.parentRead)
+        setControl(dataSourceID: id, control: previous.control)
+        setCollectionInfo(dataSourceID: id, values: previous.dataInfo)
+        setMetrics(dataSourceID: id, values: previous.metrics)
+        return true
+    }
+
     public func form(dataSourceID: String) -> [String: JSONValue] {
         formValues[dataSourceID] ?? [:]
     }

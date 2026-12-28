@@ -528,6 +528,7 @@ public struct EventExecutionDef: Codable, Sendable {
     public let handler: String?
     public let args: [String]
     public let parameters: [ParameterDef]
+    public let prepareRead: DialogPrepareReadDef?
 
     enum CodingKeys: String, CodingKey {
         case event
@@ -535,18 +536,21 @@ public struct EventExecutionDef: Codable, Sendable {
         case action
         case args
         case parameters
+        case prepareRead
     }
 
     public init(
         event: String? = nil,
         handler: String? = nil,
         args: [String] = [],
-        parameters: [ParameterDef] = []
+        parameters: [ParameterDef] = [],
+        prepareRead: DialogPrepareReadDef? = nil
     ) {
         self.event = event
         self.handler = handler
         self.args = args
         self.parameters = parameters
+        self.prepareRead = prepareRead
     }
 
     public init(from decoder: Decoder) throws {
@@ -556,6 +560,7 @@ public struct EventExecutionDef: Codable, Sendable {
             ?? container.decodeIfPresent(String.self, forKey: .action)
         args = try container.decodeIfPresent([String].self, forKey: .args) ?? []
         parameters = try container.decodeIfPresent([ParameterDef].self, forKey: .parameters) ?? []
+        self.prepareRead = try container.decodeIfPresent(DialogPrepareReadDef.self, forKey: .prepareRead)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -564,13 +569,14 @@ public struct EventExecutionDef: Codable, Sendable {
         try container.encodeIfPresent(handler, forKey: .handler)
         try container.encode(args, forKey: .args)
         try container.encode(parameters, forKey: .parameters)
+        try container.encodeIfPresent(prepareRead, forKey: .prepareRead)
     }
 
     public var executionDef: ExecutionDef? {
         guard let handler, !handler.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return nil
         }
-        return ExecutionDef(action: handler, args: args, parameters: parameters)
+        return ExecutionDef(action: handler, args: args, parameters: parameters, prepareRead: prepareRead)
     }
 }
 
@@ -1353,6 +1359,7 @@ public struct DataSourceDef: Codable, Sendable {
     public var filterMode: String? = nil
     public var paginationMode: String? = nil
     public let service: DataSourceServiceDef?
+    public let cardinality: String?
     public let selectionMode: String?
     public let autoSelect: Bool?
     public let autoFetch: Bool?
@@ -1373,6 +1380,7 @@ public struct DataSourceDef: Codable, Sendable {
         case paginationMode
         case filterMode
         case filterSet, quickFilterSet
+        case cardinality
         case selectionMode
         case autoSelect
         case autoFetch
@@ -1391,6 +1399,7 @@ public struct DataSourceDef: Codable, Sendable {
 
     public init(
         service: DataSourceServiceDef? = nil,
+        cardinality: String? = nil,
         selectionMode: String? = nil,
         autoSelect: Bool? = nil,
         autoFetch: Bool? = nil,
@@ -1407,6 +1416,7 @@ public struct DataSourceDef: Codable, Sendable {
         resourceModelRef: String? = nil
     ) {
         self.service = service
+        self.cardinality = cardinality
         self.selectionMode = selectionMode
         self.autoSelect = autoSelect
         self.autoFetch = autoFetch
@@ -1430,6 +1440,7 @@ public struct DataSourceDef: Codable, Sendable {
         filterMode = try container.decodeIfPresent(String.self, forKey: .filterMode)
         filterSet = try container.decodeIfPresent([JSONValue].self, forKey: .filterSet) ?? []
         quickFilterSet = try container.decodeIfPresent(String.self, forKey: .quickFilterSet)
+        cardinality = try container.decodeIfPresent(String.self, forKey: .cardinality)
         selectionMode = try container.decodeIfPresent(String.self, forKey: .selectionMode)
         autoSelect = try container.decodeIfPresent(Bool.self, forKey: .autoSelect)
         autoFetch = try container.decodeIfPresent(Bool.self, forKey: .autoFetch)
@@ -5174,6 +5185,7 @@ public struct ExecutionDef: Codable, Sendable {
     public let event: String?
     public let args: [String]
     public let parameters: [ParameterDef]
+    public let prepareRead: DialogPrepareReadDef?
     public let initAction: String?
     public let onError: String?
     public let onDone: String?
@@ -5188,6 +5200,7 @@ public struct ExecutionDef: Codable, Sendable {
         case event
         case args
         case parameters
+        case prepareRead
         case initAction = "init"
         case onError
         case onDone
@@ -5202,6 +5215,7 @@ public struct ExecutionDef: Codable, Sendable {
         event: String? = nil,
         args: [String] = [],
         parameters: [ParameterDef] = [],
+        prepareRead: DialogPrepareReadDef? = nil,
         initAction: String? = nil,
         onError: String? = nil,
         onDone: String? = nil,
@@ -5214,6 +5228,7 @@ public struct ExecutionDef: Codable, Sendable {
         self.event = event
         self.args = args
         self.parameters = parameters
+        self.prepareRead = prepareRead
         self.initAction = initAction
         self.onError = onError
         self.onDone = onDone
@@ -5231,6 +5246,7 @@ public struct ExecutionDef: Codable, Sendable {
         self.event = try container.decodeIfPresent(String.self, forKey: .event)
         self.args = try container.decodeIfPresent([String].self, forKey: .args) ?? []
         self.parameters = try container.decodeIfPresent([ParameterDef].self, forKey: .parameters) ?? []
+        self.prepareRead = try container.decodeIfPresent(DialogPrepareReadDef.self, forKey: .prepareRead)
         self.initAction = try container.decodeIfPresent(String.self, forKey: .initAction)
         self.onError = try container.decodeIfPresent(String.self, forKey: .onError)
         self.onDone = try container.decodeIfPresent(String.self, forKey: .onDone)
@@ -5248,6 +5264,7 @@ public struct ExecutionDef: Codable, Sendable {
         try container.encodeIfPresent(event, forKey: .event)
         try container.encode(args, forKey: .args)
         try container.encode(parameters, forKey: .parameters)
+        try container.encodeIfPresent(prepareRead, forKey: .prepareRead)
         try container.encodeIfPresent(initAction, forKey: .initAction)
         try container.encodeIfPresent(onError, forKey: .onError)
         try container.encodeIfPresent(onDone, forKey: .onDone)

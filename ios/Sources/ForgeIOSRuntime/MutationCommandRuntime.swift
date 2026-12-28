@@ -1345,7 +1345,7 @@ extension ForgeRuntime {
             let value = try scope.invoke(hook, props: ["result": .object(result), "form": .object(form)],
                 selectionPreparation: true, requirePlainPatch: true, readOnlyResult: fromReceipt)
             guard let value, value != .null else { return ([], nil) }
-            guard let patch = value.objectValue, Self.safeSettledPatch(value),
+            guard let patch = value.objectValue, Self.safeAssignmentKeys(value),
                   !operation.root.clearFormFields.contains(where: { patch[$0] != nil }) else {
                 throw MutationRuntimeError.message("The settlement action returned an invalid form patch.")
             }
@@ -1387,17 +1387,17 @@ extension ForgeRuntime {
         return operation.receiptFields.allSatisfy { form[$0] == operation.receiptValues[$0] && choices[$0] == operation.submittedFiles[$0] }
     }
 
-    private static func safeSettledPatch(_ value: JSONValue, topLevel: Bool = true) -> Bool {
+    static func safeAssignmentKeys(_ value: JSONValue, topLevel: Bool = true) -> Bool {
         if let object = value.objectValue {
             return object.allSatisfy { key, value in
                 (topLevel ? MutationCommandDef.isPlainID(key) : key.split(whereSeparator: { ".:/".contains($0) }).allSatisfy {
                     let part = $0.hasPrefix("[]") ? $0.dropFirst(2) : $0
                     return !["__proto__", "prototype", "constructor"].contains(part)
                 })
-                    && safeSettledPatch(value, topLevel: false)
+                    && safeAssignmentKeys(value, topLevel: false)
             }
         }
-        return value.arrayValue?.allSatisfy { safeSettledPatch($0, topLevel: false) } ?? true
+        return value.arrayValue?.allSatisfy { safeAssignmentKeys($0, topLevel: false) } ?? true
     }
 
     private func applySuccessFormState(

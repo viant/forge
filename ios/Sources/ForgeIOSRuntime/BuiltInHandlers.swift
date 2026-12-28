@@ -16,6 +16,10 @@ extension ForgeRuntime {
                 await runtime?.executeFieldVerification(operation, args: args)
             }
         }
+        handlers["window.openPreparedDialog"] = { [weak runtime] args in
+            guard let runtime, let context = args.context else { return .bool(false) }
+            return .bool(await runtime.openPreparedDialog(args.execution, context: context))
+        }
         // 1. window.openDialog
         handlers["window.openDialog"] = { [weak runtime] args in
             guard let runtime else { return nil }

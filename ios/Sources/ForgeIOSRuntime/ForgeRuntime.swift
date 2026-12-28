@@ -123,7 +123,7 @@ public actor ForgeRuntime {
     public nonisolated let targetContext: ForgeTargetContext
     let signals: SignalRegistry
     let dataSourceRuntime: DataSourceRuntime
-    private var dataSourceFetchGenerations: [String: UInt64] = [:]
+    private(set) var dataSourceFetchGenerations: [String: UInt64] = [:]
     private var windowMetadataEndpoint: URL?
     private var defaultDataSourceBaseURL: URL?
     private let session: URLSession
@@ -1516,18 +1516,21 @@ public actor ForgeRuntime {
         multipleLookup: Bool = false,
         selectionFence: DialogSelectionFence? = nil,
         expected: DialogState? = nil,
-        reviewArguments: [String: JSONValue]? = nil
+        reviewArguments: [String: JSONValue]? = nil,
+        admit: (@Sendable () async -> Bool)? = nil
     ) async -> UUID? {
         let key = "\(windowID)Dialog\(dialogID)"
         let sig = await signals.dialog(dialogID: key)
         let metadata = await windowMetadata(id: windowID)
         let dialog = metadata?.dialogs.first { $0.id == dialogID }
+        if let admit, await !admit() { return nil }
         if !parameters.isEmpty, let dialog,
            let ref = dialog.content?.dataSourceRef ?? dialog.dataSourceRef, !ref.isEmpty {
             let scoped = parameters[ref]?.objectValue
             await setDataSourceInputParameters(windowID: windowID, dataSourceRef: ref,
                 parameters: scoped?.isEmpty == false ? scoped! : parameters, preservePendingFetch: false)
         }
+        if let admit, await !admit() { return nil }
         if let selectionFence, await !dataSourceRuntime.dialogSelectionIsCurrent(selectionFence) { return nil }
         if let expected, await sig.peek() != expected || pendingDialogs[key]?.id != nil { return nil }
         if let previous = pendingDialogs[key], let previousID = previous.id,
