@@ -18,6 +18,7 @@ export function updateReportDateRangeValue(previous = {}, edge, input = '', now 
     const value = String(input || '').trim();
     const next = {...previous};
     delete next.preset;
+    delete next.appliedPreset;
     if (!value || /^\d{4}-\d{2}-\d{2}$/.test(value)) {
         next[edge] = value;
         delete next[`${edge}Expression`];

@@ -307,6 +307,7 @@ import {
     shouldMarkReportBuilderPrefillApplied,
     shouldDeferReportBuilderRequestForPrefill,
     resolveReportBuilderHookHandler,
+    resolveReportBuilderDatePreset,
     resolveReportBuilderLookupDescriptor,
     resolveReportBuilderNotices,
 } from "./reportBuilderHooks.js";
@@ -1947,7 +1948,13 @@ const exportSubmenuPopover = {
 exportSubmenuPopover.modifiers.flip.options = {...exportSubmenuPopover.modifiers.flip.options,
     altAxis: false, fallbackPlacements: ["left-start", "bottom-start", "top-start"]};
 
-export default function ReportBuilder({ container: sourceContainer, context, hostAdapter = DEFAULT_REPORT_BUILDER_HOST_ADAPTER }) {
+export default function ReportBuilder({ container, context, hostAdapter = DEFAULT_REPORT_BUILDER_HOST_ADAPTER }) {
+    const launch = getBuilderConfig(container ?? {}).inheritHostedParameters === true ? context?.windowState?.parameters : null;
+    const sourceContainer = useMemo(() => (
+        launch && typeof launch === "object" && !Array.isArray(launch)
+            ? {...container, parameters: {...container?.parameters, ...launch}}
+            : container
+    ), [container, launch]);
     if (hostedReportResource(sourceContainer)) {
         return sourceContainer?.parameters?.mode === "design"
             ? <ReportResourceEditor container={sourceContainer} context={context}/>
@@ -7931,10 +7938,12 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         const id = resolveScopeParamId(listPagePeriod);
         const range = getScopeParamValue(state, id) || {};
         return <DateRangePresetInput item={{id, label: listPagePeriod.label || "Date range"}}
-            context={builderContext} value={range.preset || ""} range={range} options={reportDateRangeOptions}
+            context={builderContext} value={range.appliedPreset || range.preset || ""} range={range} options={reportDateRangeOptions}
             customApplyEnabled onPresetRequest={({value}) => setDateRangeValue(listPagePeriod, "preset", value)}
-            onRangeChange={({start, end}) => updateStaticFilterValue(listPagePeriod, previous =>
-                updateReportDateRangeValue(updateReportDateRangeValue(previous || {}, "start", start), "end", end))} />;
+            onRangeChange={({start, end}) => updateStaticFilterValue(listPagePeriod, previous => ({
+                ...updateReportDateRangeValue(updateReportDateRangeValue(previous || {}, "start", start), "end", end),
+                ...(config.hooks?.resolveDateRangePreset ? {preset: "custom"} : {}),
+            }))} />;
     };
 
     const renderListPageFilters = () => {
@@ -12630,8 +12639,11 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         const currentState = currentBuilderStateRef.current || state;
         const current = getScopeParamValue(currentState, key);
         const previous = current && typeof current === "object" ? current : {};
+        const resolved = edge === "preset" && filter === listPagePeriod
+            ? resolveReportBuilderDatePreset(builderContext, config, currentState, filter, value)
+            : undefined;
         persistExplorationMutation({
-            ...setScopeParamValue(currentState, key, updateReportDateRangeValue(previous, edge, value)),
+            ...setScopeParamValue(currentState, key, resolved ?? updateReportDateRangeValue(previous, edge, value)),
             page: 1,
         });
     };

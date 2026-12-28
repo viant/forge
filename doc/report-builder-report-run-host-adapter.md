@@ -33,3 +33,18 @@ Return a new array in the same order and with the same length. For example,
 adds one display field. Forward the signal to any authorized lookup, verify
 that its scope still matches and leave unavailable values absent. The preview
 keeps its original rows if enrichment fails. Server exports do not run Web hooks.
+
+## Web date presets and nested report launches
+
+A List Page report with an inline date range may declare
+`reportBuilder.hooks.resolveDateRangePreset`. The synchronous action receives
+`preset`, `filter`, `state`, `config` and the window `context`. Return
+`{start, end}` using ISO civil dates. Forge uses those exact dates for
+the label and requests. It retains `appliedPreset` so a save action can
+persist the selected period. Editing either date clears the preset label.
+Without the hook the picker uses the existing browser-relative presets.
+
+A nested report builder may declare `reportBuilder.inheritHostedParameters`
+when it owns its window's saved report or inline report launch. It receives
+the same launch parameters as a root report builder. The usual report
+store, resource pin and permission checks still apply.

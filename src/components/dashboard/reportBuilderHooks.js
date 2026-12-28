@@ -125,6 +125,24 @@ export function prefillSignature(windowForm = {}) {
     });
 }
 
+export function resolveReportBuilderDatePreset(context, config, state, filter, preset) {
+    const name = String(config?.hooks?.resolveDateRangePreset || "").trim();
+    if (!name) return undefined;
+    const handler = resolveReportBuilderHookHandler(context, name);
+    const range = handler?.({context, config, state, filter, preset});
+    const valid = value => {
+        if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+        const date = new Date(value + "T00:00:00.000Z");
+        return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    };
+    if (!valid(range?.start) || !valid(range?.end) || range.start > range.end) {
+        throw new Error("The configured date preset did not resolve to a valid range.");
+    }
+    // Keep the selected label without asking the generic browser-calendar
+    // resolver to reinterpret the dates supplied by the application.
+    return {appliedPreset: preset, start: range.start, end: range.end};
+}
+
 export function reportDefinitionSignature(windowForm = {}) {
     const reportDefinition = windowForm?.reportDefinition;
     const hasReportDefinition = !!reportDefinition && typeof reportDefinition === "object" && !Array.isArray(reportDefinition);

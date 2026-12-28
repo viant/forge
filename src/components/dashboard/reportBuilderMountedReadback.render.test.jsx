@@ -256,6 +256,46 @@ async function requestSectionWorkbook() {
     await act(async () => xlsx.click());
 }
 
+it('commits the configured calendar bounds when picking a report date preset', async () => {
+    const {container, context} = sectionReport(vi.fn().mockResolvedValue({rows: []}));
+    container.reportBuilder.staticFilters = container.reportBuilder.staticFilters.map(filter =>
+        filter.id === 'period' ? {...filter, label: 'Date range', presentation: 'inlineToolbar'} : filter);
+    const resolve = vi.fn(() => ({start: '2026-01-30', end: '2026-01-30'}));
+    container.reportBuilder.hooks = {resolveDateRangePreset: 'example.resolve'};
+    context.lookupHandler = name => name === 'example.resolve' ? resolve : undefined;
+    await act(async () => root.render(<ReportBuilder container={container} context={context}/>));
+    await act(async () => host.querySelector('button[title^="Date range:"]').click());
+    const yesterday = [...document.querySelectorAll('button,[role="option"]')].find(node => node.textContent.trim() === 'Yesterday');
+    expect(yesterday).toBeTruthy();
+    await act(async () => yesterday.click());
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(resolve.mock.calls[0][0]).toMatchObject({preset: 'yesterday', filter: {id: 'period'}});
+    expect(context.signals.windowForm.peek().sectionFilters.scopeParams.period).toEqual({
+        appliedPreset: 'yesterday', start: '2026-01-30', end: '2026-01-30',
+    });
+    expect(host.querySelector('button[title^="Yesterday:"]').title).toMatch(/Jan 30, 2026/);
+    await act(async () => host.querySelector('button[title^="Yesterday:"]').click());
+    const apply = [...document.querySelectorAll('button')].find(node => node.textContent.trim() === 'Apply dates');
+    expect(apply).toBeTruthy();
+    await act(async () => apply.click());
+    expect(context.signals.windowForm.peek().sectionFilters.scopeParams.period).toEqual({
+        preset: 'custom', start: '2026-01-30', end: '2026-01-30',
+    });
+});
+
+it('opens a saved report from the window launch when the nested builder opts in', async () => {
+    const {container, context} = sectionReport(vi.fn().mockResolvedValue({rows: []}));
+    delete container.parameters;
+    container.reportBuilder.inheritHostedParameters = true;
+    const reportId = 'report://workspace/saved-example';
+    context.windowState = {parameters: {sourceKind: 'report', sourceId: reportId}};
+    const getReport = vi.fn(() => new Promise(() => {}));
+    context.handlers.reportStore = {getReport};
+    await act(async () => root.render(<ReportBuilder container={container} context={context}/>));
+    expect(getReport).toHaveBeenCalledExactlyOnceWith({reportId});
+    expect(context.handlers.dataSource.fetchRecords).not.toHaveBeenCalled();
+});
+
 it.each(['explicit retry', 'changed scope', 'late failure'])('retains a workbook read error only for the requesting view (%s)', async scenario => {
     const detail = Promise.withResolvers();
     const readDetail = vi.fn().mockReturnValueOnce(detail.promise).mockResolvedValue({rows: [{amount: 24}]});

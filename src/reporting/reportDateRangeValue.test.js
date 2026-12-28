@@ -6,6 +6,10 @@ const preset = updateReportDateRangeValue({}, 'preset', 'last7Days', now);
 assert.deepEqual(preset, {preset:'last7Days'});
 assert.equal(resolveReportDateRangeValue(preset, now).start, '2026-09-22');
 assert.equal(resolveReportDateRangeValue(preset, new Date(2026,8,29,12)).start, '2026-09-23');
+const resolved = {appliedPreset:'last7Days',start:'2026-09-20',end:'2026-09-26'};
+assert.deepEqual(resolveReportDateRangeValue(resolved, now),resolved);
+assert.deepEqual(updateReportDateRangeValue(resolved,'end','2026-09-27',now),
+    {start:'2026-09-20',end:'2026-09-27'});
 let range = updateReportDateRangeValue({start:'2026-09-01',end:'2026-09-28'}, 'start', '7 days ago', now);
 range = updateReportDateRangeValue(range, 'end', 'today', now);
 assert.equal(range.startExpression, '7 days ago');
