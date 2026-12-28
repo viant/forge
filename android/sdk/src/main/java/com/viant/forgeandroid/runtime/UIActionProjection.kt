@@ -123,7 +123,7 @@ object UIActionProjection {
                 timers.push(fn); return timers.length;
               };
               let activeEffects = null;
-              const window = {crypto, open: href => {if(activeEffects)activeEffects.push({kind:'openURL',ref:null,value:{href}});return true;}};
+              const window = {crypto, navigator, open: href => {if(activeEffects)activeEffects.push({kind:'openURL',ref:null,value:{href}});return true;}};
               const module = (
             $code
               );
@@ -312,7 +312,7 @@ object UIActionProjection {
                 if(readOnlyResult) freeze(props.result);
                 const args={...props,context:draftSnapshot?draftContext():contextFor(source)};
                 let result;
-                try { result=fn(args); }
+                try { result=records ? records.invoke(fn,args) : fn(args); }
                 catch (error) {
                   if (readOnlyResult && error instanceof Error && Object.getPrototypeOf(error)===Error.prototype && typeof error.message==='string') {
                     const message=error.message.split(/\r?\n/,1)[0].trim();

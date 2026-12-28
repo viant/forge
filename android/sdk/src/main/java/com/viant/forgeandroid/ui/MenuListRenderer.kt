@@ -38,6 +38,9 @@ import com.viant.forgeandroid.runtime.ContainerDef
 import com.viant.forgeandroid.runtime.DataSourceContext
 import com.viant.forgeandroid.runtime.ForgeRuntime
 import com.viant.forgeandroid.runtime.ItemDef
+import com.viant.forgeandroid.runtime.JsonUtil
+import com.viant.forgeandroid.runtime.NativeWidgetContract
+import com.viant.forgeandroid.runtime.bindingValues
 import com.viant.forgeandroid.runtime.LinkDef
 import com.viant.forgeandroid.runtime.SelectorUtil
 import com.viant.forgeandroid.runtime.WindowContext
@@ -378,17 +381,29 @@ private fun PlainList(
             val value = if (key.isNotBlank()) resolveItemDisplayValue(item, key, form, metrics, windowForm, rows) else ""
             val rawValue = if (key.isNotBlank()) resolveItemRawValue(item, key, form, metrics, windowForm, rows) else null
 
+            val button = NativeWidgetContract.kind(item) == "button"
+            val disabled = if (button && dataContext != null) {
+                val input by dataContext.input.flow.collectAsState()
+                val selection by dataContext.selection.flow.collectAsState()
+                val metadata by window.metadata.flow.collectAsState()
+                NativeWidgetContract.disabled(item) || itemConditionDisables(
+                    item, metrics, input.filter, form, windowForm, rows, selection,
+                    metadata?.authorizationSnapshot.orEmpty().mapValues { JsonUtil.elementToAny(it.value) },
+                    input.bindingValues()
+                )
+            } else button && NativeWidgetContract.disabled(item)
+            val clipboard = if (button) clipboardForClick(runtime, dataContext, !disabled) else null
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
+                    .clickable(enabled = !disabled) {
                         if (item.type?.trim()?.lowercase() == "link" && item.link != null) {
                             openLinkedWindow(runtime, window, item, form, metrics, windowForm, rawValue)
                         } else if (item.on.isNotEmpty()) {
                             val args = mapOf("windowId" to window.windowId)
-                            item.on.forEach { exec ->
-                                runtime.execute(exec, dataContext, args)
-                            }
+                            if (button && dataContext != null) {
+                                runtime.activateItemButton(item, dataContext, clipboard?.invoke(), args)
+                            } else item.on.forEach { exec -> runtime.execute(exec, dataContext, args) }
                         }
                     }
                     .padding(horizontal = 12.dp, vertical = 12.dp)

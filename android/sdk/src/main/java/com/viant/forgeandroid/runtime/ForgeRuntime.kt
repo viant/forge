@@ -415,13 +415,31 @@ class ForgeRuntime(
         return execEngine.execute(execution, context, args)
     }
 
-    internal suspend fun activatePlainFooter(window: WindowContext, dialogId: String, action: ActionDef, source: DataSourceContext?) {
+    internal fun activateItemButton(
+        item: ItemDef, source: DataSourceContext, clipboard: UserClipboardWrite?,
+        args: Map<String, Any?> = mapOf("item" to item)
+    ) {
+        if (NativeWidgetContract.disabled(item)) return
+        var grant = clipboard?.takeIf { NativeWidgetContract.kind(item) == "button" }
+        for (event in item.on) {
+            if (event.event == "onClick" || event.event == "onPress") {
+                execEngine.dispatch(event, source, args, null, grant)
+                grant = null
+            }
+        }
+    }
+
+    internal suspend fun activatePlainFooter(
+        window: WindowContext, dialogId: String, action: ActionDef, source: DataSourceContext?,
+        clipboard: UserClipboardWrite? = null
+    ) {
         require(action.mutationCommand == null) { "Command footers must use the mutation executor." }
         val presentation = window.dialogSignal(dialogId).peek()
         val args = mapOf("dialogId" to dialogId, "windowId" to window.windowId)
         var completed = true
-        for (event in action.on) {
-            val result = execEngine.evaluate(event, source, args, applyEffects = true)
+        for ((index, event) in action.on.withIndex()) {
+            val result = execEngine.evaluateAction(event, source, args, applyEffects = true,
+                clipboard = clipboard?.takeIf { index == 0 && !action.disabled && presentation.open && window.dialogSignal(dialogId).peek() === presentation })
             if (result == false || result == null) completed = false
         }
         if (action.close && completed) closeDialog(window.windowId, dialogId, expected = presentation, footerAction = action.id)
@@ -498,7 +516,8 @@ class ForgeRuntime(
         applyEffects: Boolean,
         current: () -> Boolean = { true },
         checkVerificationEdits: Boolean = true,
-        sourceSnapshotOnly: Boolean = false
+        sourceSnapshotOnly: Boolean = false,
+        clipboard: UserClipboardWrite? = null
     ): Any? {
         val metadata = context.window.metadata.peek() ?: return null
         val code = metadata.actions?.code?.trim().orEmpty()
@@ -513,20 +532,26 @@ class ForgeRuntime(
             "args" to execution.args,
             "parameters" to execution.parameters
         )
-        val projection = UIActionProjection.project(
-            reads = if (applyEffects && !sourceSnapshotOnly) dataSourceRuntime.HookReads(context, metadata, current) else null,
-            code = code,
-            functionName = handler,
-            namespace = metadata.actionNamespace(handler),
-            source = context.dataSourceRef,
-            snapshots = snapshots,
-            windowForm = JsonUtil.anyToElement(context.window.peekWindowForm()) as JsonObject,
-            props = JsonUtil.anyToElement(args + ("execution" to executionValue)) as JsonObject,
-            authorization = JsonObject(metadata.authorizationSnapshot), windowKey = metadata.windowKey,
-            actionNamespaces = metadata.actionNamespaces,
-            verification = context.window.verificationProjection(checkVerificationEdits),
-            hookMetadata = metadata.verificationHookMetadata
-        )
+        val projection = try {
+            UIActionProjection.project(
+                reads = if (applyEffects && !sourceSnapshotOnly) dataSourceRuntime.HookReads(context, metadata, current,
+                    clipboard?.takeIf { execution.event == "onClick" && execution.async != true && it.liveSurface() }) else null,
+                code = code,
+                functionName = handler,
+                namespace = metadata.actionNamespace(handler),
+                source = context.dataSourceRef,
+                snapshots = snapshots,
+                windowForm = JsonUtil.anyToElement(context.window.peekWindowForm()) as JsonObject,
+                props = JsonUtil.anyToElement(args + ("execution" to executionValue)) as JsonObject,
+                authorization = JsonObject(metadata.authorizationSnapshot), windowKey = metadata.windowKey,
+                actionNamespaces = metadata.actionNamespaces,
+                verification = context.window.verificationProjection(checkVerificationEdits),
+                hookMetadata = metadata.verificationHookMetadata
+            )
+        } catch (stale: DataSourceRuntime.HookSuperseded) {
+            if (clipboard == null) throw stale
+            return false
+        }
         if (applyEffects && current()) applyUIActionEffects(context, projection.effects, metadata)
         return projection.result?.let(JsonUtil::elementToAny)
     }
@@ -959,7 +984,10 @@ class ExecutionEngine(
     private val scope: CoroutineScope
 ) {
     fun execute(execution: ExecutionDef, context: DataSourceContext?, args: Map<String, Any?> = emptyMap(),
-        current: (() -> Boolean)? = null): Job? {
+        current: (() -> Boolean)? = null): Job? = dispatch(execution, context, args, current, null)
+
+    internal fun dispatch(execution: ExecutionDef, context: DataSourceContext?, args: Map<String, Any?>,
+        current: (() -> Boolean)?, clipboard: UserClipboardWrite?): Job? {
         val handlerName = execution.handler ?: return null
         val handler = handlers.resolve(handlerName) ?: builtIn(handlerName)
         if (handler != null) {
@@ -969,7 +997,9 @@ class ExecutionEngine(
             }
         }
         if (context != null && runtime.canProjectMetadataExecution(execution, context)) {
-            return scope.launch { runtime.evaluateMetadataExecution(execution, context, args, applyEffects = true, current = current ?: { true }) }
+            return scope.launch {
+                projectAction(execution, context, args, true, current ?: { true }, clipboard)
+            }
         }
         return null
     }
@@ -981,15 +1011,32 @@ class ExecutionEngine(
         applyEffects: Boolean = false,
         current: () -> Boolean = { true },
         required: Boolean = false
+    ): Any? = evaluateAction(execution, context, args, applyEffects, current, required, null)
+
+    internal suspend fun evaluateAction(
+        execution: ExecutionDef, context: DataSourceContext?, args: Map<String, Any?>,
+        applyEffects: Boolean, current: () -> Boolean = { true }, required: Boolean = false,
+        clipboard: UserClipboardWrite?
     ): Any? {
         val handlerName = execution.handler ?: return null
         val handler = handlers.resolve(handlerName) ?: builtIn(handlerName)
         if (handler != null) return invokeHandler(execution, context, args, handler, applyState = applyEffects)
         if (context != null && runtime.canProjectMetadataExecution(execution, context)) {
-            return runtime.evaluateMetadataExecution(execution, context, args, applyEffects = applyEffects, current = current)
+            return projectAction(execution, context, args, applyEffects, current, clipboard)
         }
         check(!required) { "Dialog lifecycle handler is unavailable: $handlerName" }
         return null
+    }
+
+    private suspend fun projectAction(
+        execution: ExecutionDef, context: DataSourceContext, args: Map<String, Any?>, applyEffects: Boolean,
+        current: () -> Boolean, clipboard: UserClipboardWrite?
+    ): Any? = try {
+        runtime.evaluateMetadataExecution(execution, context, args, applyEffects = applyEffects, current = current, clipboard = clipboard)
+    } catch (failure: ClipboardWriteFailure) {
+        // A platform exception can include the submitted text. Keep the cause inside the runtime.
+        println("Forge clipboard write failed: ${failure.cause?.javaClass?.simpleName}")
+        false
     }
 
     private suspend fun invokeHandler(

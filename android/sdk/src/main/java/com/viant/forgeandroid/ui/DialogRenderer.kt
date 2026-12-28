@@ -233,12 +233,15 @@ private fun DialogFooterAction(runtime: ForgeRuntime, window: WindowContext, sou
     }
     val scope = rememberCoroutineScope()
     var invoking by remember(action) { mutableStateOf(false) }
+    val signal = window.dialogSignal(dialogId)
+    val clipboard = clipboardForClick(runtime, source, !disabled && !unavailable, DialogPresentation(signal, signal.peek(), dialogId))
     TextButton(enabled = !disabled && !invoking, onClick = {
-        if (!invoking) {
+        if (!disabled && !invoking) {
+            val grant = clipboard()
             invoking = true
             scope.launch {
                 try {
-                    runtime.activatePlainFooter(window, dialogId, action, source)
+                    runtime.activatePlainFooter(window, dialogId, action, source, grant)
                 } finally { invoking = false }
             }
         }

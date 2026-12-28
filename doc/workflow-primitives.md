@@ -912,6 +912,16 @@ Metadata, predicates, state transitions, mutation inputs, validation rules, iden
 
 These contracts are intentionally domain-neutral. Host callbacks may translate selected rows into an existing business-specific dialog or datasource payload, while generic Forge code must not know the consuming application, resource type, or backend tool name.
 
+### Portable user actions
+
+The [shared user-action window](../testdata/table-source-binding/user-actions.json) exercises two UUID calls, a copy button and a second button that reads the current record before copying. These actions use the browser API names directly. The host supplies the platform operations. A window definition contains no native service credentials or clipboard handles.
+
+**Request IDs.** Call `crypto.randomUUID()` for a fresh version 4 UUID. Preserve that value for the lifetime of the operation when the producer uses it for idempotency. The native hosts preserve an available system implementation. Swift otherwise calls Foundation for each ID. On Android engines without native UUID support the [bounded fallback](../android/README.md#uuids-in-authored-hooks) reserves 64 OS-generated IDs for one invocation, including resumed steps. Exceeding the reserve fails explicitly. Avoid generating an ID for every display cell.
+
+**Copy buttons.** Await `navigator.clipboard.writeText(text)` inside a direct button action and show success only after it resolves. A read of the declared detail source may precede the write. Check the current record and operation result before copying. Keep sensitive text out of window state, diagnostics, event arguments and operation receipts.
+
+The native capability is write-only and single-use. It belongs to the actual foreground user interaction. A window opening, a lifecycle notification, a timer, an action name or an invocation constructed in script cannot grant it. A disabled control or expired dialog cannot complete a pending copy. The platform may still decline a write. Handle the rejection in the original action.
+
 ## Proof gate
 
 Broad host-application adoption is gated by four checks:

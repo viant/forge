@@ -60,13 +60,14 @@ object ActionHookRuntime {
             const uuid = ($uuidHost)(globalThis, ${uuidReserve(nativeUuid)});
             let suspended = false;
             try {
-            const __forge_module = ((crypto,globalThis,window) => ($code))(uuid.api,uuid.root,uuid.window);
+            const records = ${if (slot != null) "($recordsBridge)($slot,uuid.revoke,${reads?.canWriteText == true})" else "null"};
+            const __forge_module = ((crypto,globalThis,window,navigator) => ($code))(
+                uuid.api,uuid.root,uuid.window,records?.navigator);
             const __forge_props = $propsJson;
             const __forge_fn_name = $fnNameJson;
             const lookup = name => String(name || "").split(".").filter(Boolean)
               .reduce((current, key) => current == null ? undefined : current[key], __forge_module);
             const __forge_fn = lookup(__forge_fn_name)$fallback;
-            const records = ${if (slot != null) "($recordsBridge)($slot,uuid.revoke)" else "null"};
             const result = typeof __forge_fn === "function"
               ? (records ? __forge_fn(__forge_props,records) : __forge_fn(__forge_props)) : null;
             const waiting = records?.started;
@@ -109,14 +110,16 @@ object ActionHookRuntime {
                 val replies = buildJsonArray {
                     for (request in requests) {
                         try {
-                            add(buildJsonObject { put("value", reads.fetch(request.jsonObject)) })
+                            add(buildJsonObject { put("value", reads.fulfill(request.jsonObject)) })
                         } catch (cancelled: CancellationException) {
                             throw cancelled
+                        } catch (stale: DataSourceRuntime.HookSuperseded) {
+                            throw stale
                         } catch (failure: Exception) {
                             reads.requireCurrent()
                             failures += failure
                             add(buildJsonObject {
-                                put("error", "The requested records could not be loaded.")
+                                put("error", if ("writeText" in request.jsonObject) "Clipboard write failed." else "The requested records could not be loaded.")
                                 put("failure", failures.lastIndex)
                                 if (failure is HttpResponseException) {
                                     put("status", failure.status)
@@ -241,8 +244,18 @@ private const val uuidHost = """
 /** The bridge is lexical to one hook. Only a suspended operation installs a
  * continuation, and its isolate is disposed instead of returning to the pool. */
 private const val recordsBridge = """
-  (slot,revoke) => {
+  (slot,revoke,canWrite) => {
     const queue = [];
+    let invoked=false, direct=false, awaiting=false, resuming=false, written=false;
+    const navigator = canWrite ? Object.freeze({clipboard:Object.freeze({
+      writeText(text) {
+        if (written || typeof text !== 'string' || !(direct || (resuming && awaiting)))
+          throw Error('A clipboard write requires an active click.');
+        written = true;
+        return new Promise((resolve,reject) =>
+          queue.push({request:{writeText:text},afterRead:!direct,resolve,reject}));
+      }
+    })}) : undefined;
     const failures = new WeakMap();
     let pending = 0, rejected = null;
     const track = value => {
@@ -253,7 +266,22 @@ private const val recordsBridge = """
       return value;
     };
     return {
-      track,
+      track, navigator,
+      invoke(fn,args) {
+        if (!canWrite) return fn(args);
+        if (invoked) throw Error('The click was already handled.');
+        invoked=true;
+        direct=true;
+        try {
+          const result=fn(args);
+          if (result && typeof result.then==='function' && queue.some(item=>item.request.ref)) {
+            awaiting=true;
+            const ended=()=>{awaiting=false;};
+            result.then(ended,ended);
+          }
+          return result;
+        } finally { direct=false; }
+      },
       get started() { return pending > 0 || queue.length > 0; },
       fetch(ref, options = {}) {
         if (options.signal?.aborted) return Promise.reject(new Error('Read cancelled.'));
@@ -268,11 +296,19 @@ private const val recordsBridge = """
         }
         let outstanding;
         const take = () => {
+          // A detached microtask may have queued a write while the click was
+          // completing. Require its original returned promise to still own it.
+          if (!awaiting && queue.some(item=>item.afterRead)) {
+            delete globalThis[slot];
+            revoke();
+            return JSON.stringify({rejected:-1});
+          }
           outstanding = queue.splice(0);
           return JSON.stringify({requests:outstanding.map(entry=>entry.request)});
         };
         globalThis[slot] = replies => {
           if (replies === null) { revoke(); delete globalThis[slot]; return 'closed'; }
+          resuming = !!replies && awaiting && outstanding.some(item=>item.request.ref);
           if (replies) {
             replies.forEach((reply,i) => {
               const entry = outstanding[i];
@@ -280,7 +316,7 @@ private const val recordsBridge = """
                 const failure = Object.assign(new Error(reply.error),{status:reply.status,code:reply.code,scope:reply.scope});
                 failures.set(failure, reply.failure);
                 entry.reject(failure);
-              } else entry.resolve(reply.value);
+              } else entry.resolve(Object.hasOwn(entry.request,'writeText') ? undefined : reply.value);
             });
             outstanding = null;
             return 'settled';

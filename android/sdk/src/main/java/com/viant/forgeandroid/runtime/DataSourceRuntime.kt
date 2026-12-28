@@ -234,7 +234,8 @@ class DataSourceRuntime(
     /** One hook, one live owner. Observers exist only while a declared read is outstanding. */
     internal inner class HookReads(
         private val source: DataSourceContext, val metadata: WindowMetadata,
-        private val admitted: () -> Boolean = { true }
+        private val admitted: () -> Boolean = { true },
+        private val clipboard: UserClipboardWrite? = null
     ) {
         private val transport = readTransport
         private val form = source.window.windowFormSignal().peek()
@@ -261,7 +262,15 @@ class DataSourceRuntime(
 
         fun close() = observers.forEach { it() }
 
-        suspend fun fetch(request: JsonObject): JsonObject {
+        val canWriteText get() = clipboard != null
+
+        suspend fun fulfill(request: JsonObject): JsonElement {
+            if ("writeText" in request) {
+                val text = (request["writeText"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                requireNotNull(text) { "A clipboard write requires text." }
+                checkNotNull(clipboard) { "Clipboard access requires a native click." }.consume(live, text, ::requireCurrent)
+                return kotlinx.serialization.json.JsonNull
+            }
             currentCoroutineContext().ensureActive()
             requireCurrent()
             if (observers.isEmpty()) {
@@ -269,6 +278,10 @@ class DataSourceRuntime(
                 watch(live.window.windowFormSignal(), form)
                 watch(live.collection, rows)
                 watch(live.input, input)
+                if (clipboard != null) {
+                    watch(live.form, live.form.peek())
+                    watch(live.selection, live.selection.peek())
+                }
             }
             val ref = (request["ref"] as? JsonPrimitive)?.contentOrNull ?: error("Missing datasource reference.")
             require(ref in metadata.dataSources) { "The requested datasource is unavailable." }

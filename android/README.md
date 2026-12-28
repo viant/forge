@@ -75,3 +75,17 @@ an engine without that API receives 64 independent UUIDs from
 `java.util.UUID.randomUUID()` per invocation. This includes all rows in a display
 batch and any resumed steps. A 65th request throws. Unused UUIDs are discarded
 on completion, error, or cancellation. The native generator has no such limit.
+
+## Copying text from a native button
+
+An enabled form button, plain-list button or plain dialog footer can call
+`await navigator.clipboard.writeText(text)` from its first directly activated
+`onClick` handler. The same action may await declared `fetchRecords` work before
+copying. Keep the write in the returned promise chain. See the shared
+[user-action fixture](../testdata/table-source-binding/user-actions.json).
+
+Each click allows one write. Preview surfaces, programmatic dispatch, ordinary
+menu actions, lifecycle callbacks, timers and detached work receive no grant.
+Changing the actor, owner, draft or dialog, losing foreground focus, or cancelling
+the operation prevents a pending write. Hooks have no clipboard read capability.
+The SDK tests use a fake receiver only.
