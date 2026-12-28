@@ -9,6 +9,13 @@ struct ToolbarActionMenu: View {
     let state: [JSONValue]
     let matches: (DashboardConditionDef?) -> Bool
     let symbol: (String?) -> String
+    var selection: SelectionState = .init()
+    var operations: [Operation] = []
+
+    struct Operation {
+        let label: String
+        let button: AnyView
+    }
 
     @State private var visibility: [String: Bool] = [:]
     @State private var readOnly: [String: Bool] = [:]
@@ -29,29 +36,28 @@ struct ToolbarActionMenu: View {
         guard isVisible(item, path: path) else { return AnyView(EmptyView()) }
         let children = item.resolvedMenuItems(windowForm: windowForm)
         let disabled = isDisabled(item, path: path)
-        if item.hasMenuItems {
+        let extra = ancestors.isEmpty ? operations : []
+        if item.hasMenuItems || !extra.isEmpty {
             return AnyView(Menu {
-                ForEach(children) { child in
-                    menu(child, path: "\(path)/\(child.id ?? "")", ancestors: ancestors + [item])
+                if extra.isEmpty {
+                    ForEach(children) { child in
+                        menu(child, path: "\(path)/\(child.id ?? "")", ancestors: ancestors + [item])
+                    }
+                } else {
+                    let entries = extra + children.map { child in
+                        Operation(label: child.label ?? child.id ?? "",
+                                  button: menu(child, path: "\(path)/\(child.id ?? "")", ancestors: ancestors + [item]))
+                    }
+                    let sorted = entries.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+                    ForEach(sorted.indices, id: \.self) { sorted[$0].button }
                 }
             } label: { label(item) }
                 .disabled(disabled)
                 .accessibilityLabel(item.ariaLabel ?? item.label ?? item.id ?? "Actions"))
         }
         return AnyView(Button {
-            Task {
-                for ancestor in ancestors + [item] {
-                    guard matches(ancestor.visibleWhen), ancestor.hiddenWhen.map({ !matches($0) }) ?? true,
-                          !declaredDisabled(ancestor) else { return }
-                    for event in ancestor.on where event.event == "onVisible" || event.event == "onReadonly" {
-                        let result = await runtime?.execute(event, context: context)?.boolValue
-                        if result == (event.event == "onReadonly") { return }
-                    }
-                }
-                for event in item.on where event.event == "onClick" {
-                    _ = await runtime?.execute(event, context: context)
-                }
-            }
+            guard let runtime, let context else { return }
+            Task { await runtime.activateToolbarMenuItem(ancestors + [item], context: context) }
         } label: { label(item) }
             .disabled(disabled)
             .accessibilityHint(item.tooltip ?? ""))
@@ -72,9 +78,7 @@ struct ToolbarActionMenu: View {
     }
 
     private func declaredDisabled(_ item: ToolbarItemDef) -> Bool {
-        item.disabled == true || item.enabled == false ||
-            (item.disabledWhen.map { matches($0) } ?? false) ||
-            (item.readOnlyWhen.map { matches($0) } ?? false)
+        item.menuDisabled(hasSelection: !selection.selection.isEmpty || selection.selected != nil, matches: matches)
     }
 
     private func isDisabled(_ item: ToolbarItemDef, path: String) -> Bool {

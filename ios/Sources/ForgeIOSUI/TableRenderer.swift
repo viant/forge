@@ -1377,7 +1377,7 @@ public struct TableRenderer: View {
                             ExecutionContext(windowID: $0.windowID, dataSourceRef: resolvedDataSourceRef)
                         }, windowForm: toolbarWindowForm, state: [.object(toolbarForm), .object(authorizationSnapshot),
                             .number(Double(selectedRowIndex ?? -1)),
-                            .array(toolbarSelection.selection.map(JSONValue.object))], matches: toolbarMenuCondition, symbol: tableToolbarSymbol)
+                            .array(toolbarSelection.selection.map(JSONValue.object))], matches: toolbarMenuCondition, symbol: tableToolbarSymbol, selection: toolbarSelection)
                     } else {
                         TableToolbarActionButton(
                             item: item,
@@ -2024,7 +2024,7 @@ private func tableSelectionConditionValues(_ selection: SelectionState) -> [Stri
     return values
 }
 
-private func tableToolbarSymbol(_ icon: String?) -> String {
+func tableToolbarSymbol(_ icon: String?) -> String {
     switch icon?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
     case "floppy-disk", "save": return "tray.and.arrow.down.fill"
     case "arrow-left", "back": return "chevron.left"

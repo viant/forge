@@ -40,18 +40,34 @@ extension ForgeRuntime {
         })
     }
 
-    /// Opens an ordinary collection dialog with the same parameter envelope
-    /// used by collection commands. The dialog owns input binding and onOpen.
-    package func openEditableOperationDialog(windowID: String, source: String, collection: EditableCollectionSpec, operation: EditableCollectionOperationSpec) async {
-        guard let dialogID = operation.dialogId, !dialogID.isEmpty,
-              let scope = await mutationScope(windowID: windowID, source: source) else { return }
+    /// Resolve the operation from live selection and permissions at activation.
+    /// Inline buttons and grouped entries share the same dialog/handler payload.
+    package func activateEditableOperation(windowID: String, source: String, collection: EditableCollectionSpec,
+                                            operation: EditableCollectionOperationSpec, boundary: PermissionBoundarySpec? = nil) async {
+        if operation.prepareSelection != nil {
+            _ = await prepareEditableSelection(windowID: windowID, sourceDataSourceRef: source,
+                                               collection: collection, operation: operation, boundary: boundary)
+            return
+        }
+        guard let scope = await mutationScope(windowID: windowID, source: source), !Task.isCancelled else { return }
         let selectedRows = scope.editableSelectedRows
-        let state = scope.editablePresentation(operation:operation, collection:collection, rows:selectedRows)
-        guard state.visible, !state.disabled else { return }
+        let state = scope.editablePresentation(operation: operation, collection: collection, rows: selectedRows)
+        guard state.visible, !state.disabled, scope.editableBoundaryAllows(boundary, rows: selectedRows) else { return }
         var seed = scope.resolvedParameters(operation.parameters ?? [], target: source, operationBindings: true)
+        let rows = JSONValue.array(selectedRows.map(JSONValue.object))
         seed["operationId"] = .string(operation.id)
-        seed["selectedRows"] = .array(selectedRows.map(JSONValue.object))
-        await openDialog(windowID: windowID, dialogID: dialogID, parameters: seed)
+        seed["selectedRows"] = rows
+        if let handler = operation.handler {
+            guard let encoded = try? JSONEncoder().encode(operation),
+                  let spec = try? JSONDecoder().decode(JSONValue.self, from: encoded) else { return }
+            let context = ExecutionContext(windowID: windowID, dataSourceRef: source)
+            await execute(ExecutionDef(action: handler), context: context, args: [
+                "operation": spec, "parameters": .object(seed),
+                "operationId": .string(operation.id), "selectedRows": rows
+            ])
+        } else if let dialogID = operation.dialogId, !dialogID.isEmpty {
+            await openDialog(windowID: windowID, dialogID: dialogID, parameters: seed)
+        }
     }
 
     public func presentDialog(
@@ -105,6 +121,18 @@ extension MutationScope {
     var editableSelectedRows: [[String:JSONValue]] {
         let selection = snapshot(source)?.selection ?? SelectionState()
         return selection.selection.isEmpty ? selection.selected.map { [$0] } ?? [] : selection.selection
+    }
+
+    func editableBoundaryAllows(_ boundary: PermissionBoundarySpec?, rows: [[String: JSONValue]]) -> Bool {
+        guard let boundary else { return true }
+        guard allows(boundary.visibleWhen) else { return false }
+        var grants: [[String: JSONValue]] = []
+        if let ref = boundary.dataSourceRef, !ref.isEmpty {
+            guard let state = snapshot(ref) else { return false }
+            grants = state.collection ?? []
+        }
+        return WorkflowPrimitiveRuntime.permissionAllows(spec: boundary, authorization: metadata.authorizationSnapshot,
+                                                         rows: rows, grants: grants)
     }
 
     func editablePresentation(operation: EditableCollectionOperationSpec, collection: EditableCollectionSpec,

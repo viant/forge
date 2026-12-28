@@ -1,6 +1,20 @@
 import SwiftUI
 import ForgeIOSRuntime
 
+extension TableOperationToolbarDef {
+    func group(_ operations: [EditableCollectionOperationSpec]) -> (
+        primary: EditableCollectionOperationSpec?, menu: [EditableCollectionOperationSpec], inline: [EditableCollectionOperationSpec]
+    ) {
+        let first = operations.first { $0.id == primary && ($0.handler != nil || $0.dialogId != nil) }
+        let grouped = Set(menu?.operations ?? [])
+        var items: [EditableCollectionOperationSpec] = [], inline: [EditableCollectionOperationSpec] = []
+        for operation in operations where operation.id != first?.id {
+            if grouped.contains(operation.id) { items.append(operation) } else { inline.append(operation) }
+        }
+        return (first, items, inline)
+    }
+}
+
 struct WorkflowPresentationPrimitives: View {
     let runtime: ForgeRuntime?
     let window: WindowContext?
@@ -198,29 +212,22 @@ struct WorkflowPresentationPrimitives: View {
 
     @ViewBuilder
     private var editableCollectionActions: some View {
-        if let spec = container.editableCollection, !(spec.operations ?? []).isEmpty {
+        if let spec = container.editableCollection {
+            let toolbar = container.table?.operationToolbar
+            let operations = (spec.operations ?? []).filter { operation in
+                runtime != nil && window != nil ? operationPresentation[operation.id]?.visible == true : operationVisible(operation)
+            }
+            let grouped = toolbar?.group(operations)
             HStack(spacing: 8) {
-                ForEach((spec.operations ?? []).filter { runtime != nil && window != nil ? operationPresentation[$0.id]?.visible == true : operationVisible($0) }) { operation in
-                    let disabled = operationPresentation[operation.id]?.disabled ?? operationDisabled(operation)
-                    if let mutation = operation.mutation ?? spec.mutation, let runtime, let window {
-                        MutationCommandButton(
-                            runtime: runtime,
-                            window: window,
-                            sourceDataSourceRef: spec.dataSourceRef ?? container.dataSourceRef ?? mutation.dataSourceRef,
-                            command: mutation,
-                            labelOverride: operation.label,
-                            extras: [
-                                "operationId": .string(operation.id),
-                                "selectedRows": .array(selectedRows.map(JSONValue.object))
-                            ],
-                            externallyDisabled: disabled
-                        )
-                        .accessibilityHint(operation.tooltip ?? "")
-                    } else {
-                        Button(operation.label) { invokeEditableOperation(operation, spec: spec) }
-                            .disabled(disabled)
-                            .accessibilityHint(operation.tooltip ?? "")
-                    }
+                if let primary = grouped?.primary {
+                    editableButton(primary, spec: spec, label: primary.label)
+                }
+                if let menu = toolbar?.menu, let group = grouped,
+                   !(menu.menuItems ?? []).isEmpty || !group.menu.isEmpty {
+                    operationMenu(menu, spec: spec, operations: group.menu)
+                }
+                ForEach(grouped?.inline ?? operations) { operation in
+                    editableButton(operation, spec: spec, label: operation.label)
                 }
             }
 
@@ -230,6 +237,45 @@ struct WorkflowPresentationPrimitives: View {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("forge-editable-selection-status")
             }
+        }
+    }
+
+    private func operationMenu(_ menu: TableOperationToolbarDef.Menu, spec: EditableCollectionSpec,
+                               operations: [EditableCollectionOperationSpec]) -> some View {
+        var root = ToolbarItemDef(id: "operations", label: menu.label ?? "Actions")
+        root.menuItems = menu.menuItems ?? []
+        let buttons = operations.map { operation in
+            let label = menu.labels?[operation.id] ?? operation.label
+            return ToolbarActionMenu.Operation(label: label, button: AnyView(editableButton(operation, spec: spec, label: label)))
+        }
+        return ToolbarActionMenu(item: root, runtime: runtime, context: window.map {
+            ExecutionContext(windowID: $0.windowID, dataSourceRef: spec.dataSourceRef ?? container.dataSourceRef ?? "")
+        }, windowForm: windowForm, state: [.object(form), .object(authorization), .array(selectedRows.map(JSONValue.object))],
+           matches: { conditionAllows($0) }, symbol: tableToolbarSymbol, selection: selection, operations: buttons)
+    }
+
+    @ViewBuilder
+    private func editableButton(_ operation: EditableCollectionOperationSpec, spec: EditableCollectionSpec, label: String) -> some View {
+        let disabled = operationPresentation[operation.id]?.disabled ?? operationDisabled(operation)
+        if let mutation = operation.mutation ?? spec.mutation, let runtime, let window {
+            MutationCommandButton(
+                runtime: runtime, window: window,
+                sourceDataSourceRef: spec.dataSourceRef ?? container.dataSourceRef ?? mutation.dataSourceRef,
+                command: mutation, labelOverride: label,
+                extras: ["operationId": .string(operation.id), "selectedRows": .array(selectedRows.map(JSONValue.object))],
+                externallyDisabled: disabled
+            )
+            .accessibilityHint(operation.tooltip ?? "")
+        } else {
+            Button(label) {
+                guard let runtime, let window else { return }
+                Task {
+                    await runtime.activateEditableOperation(windowID: window.windowID, source: spec.dataSourceRef ?? container.dataSourceRef ?? "",
+                                                              collection: spec, operation: operation, boundary: container.permissionBoundary)
+                }
+            }
+            .disabled(disabled)
+            .accessibilityHint(operation.tooltip ?? "")
         }
     }
 
@@ -438,24 +484,6 @@ struct WorkflowPresentationPrimitives: View {
         if let predicate = selectionSpec?.any, (selectedRows.isEmpty || !selectedRows.contains(where: { conditionAllows(predicate, row: $0) })) { return true }
         if let predicate = selectionSpec?.none, selectedRows.contains(where: { conditionAllows(predicate, row: $0) }) { return true }
         return false
-    }
-
-    private func invokeEditableOperation(_ operation: EditableCollectionOperationSpec, spec: EditableCollectionSpec) {
-        guard let runtime, let window else { return }
-        let args: [String: JSONValue] = [
-            "operationId": .string(operation.id),
-            "selectedRows": .array(selectedRows.map(JSONValue.object))
-        ]
-        let dataSourceRef = spec.dataSourceRef ?? container.dataSourceRef ?? ""
-        Task {
-            if operation.prepareSelection != nil {
-                _ = await runtime.prepareEditableSelection(windowID: window.windowID, sourceDataSourceRef: dataSourceRef, collection: spec, operation: operation, boundary: container.permissionBoundary)
-            } else if let handler = operation.handler {
-                _ = await runtime.execute(ExecutionDef(action: handler), context: ExecutionContext(windowID: window.windowID, dataSourceRef: dataSourceRef), args: args)
-            } else if operation.dialogId != nil {
-                await runtime.openEditableOperationDialog(windowID: window.windowID, source: dataSourceRef, collection: spec, operation: operation)
-            }
-        }
     }
 
     private func open(_ link: LinkDef?, value: JSONValue?) {

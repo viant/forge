@@ -41,3 +41,35 @@ extension ToolbarItemDef {
         }
     }
 }
+
+extension ToolbarItemDef {
+    package func menuDisabled(hasSelection: Bool, matches: (DashboardConditionDef?) -> Bool) -> Bool {
+        disabled == true || enabled == false ||
+            ((enableWhenSelection == true || requiresSelection == true) && !hasSelection) ||
+            (disabledWhen.map { matches($0) } ?? false) || (readOnlyWhen.map { matches($0) } ?? false)
+    }
+}
+
+extension ForgeRuntime {
+    /// Recheck ancestors as well as the leaf. A menu can stay open across a
+    /// selection, account or window-form change.
+    package func activateToolbarMenuItem(_ path: [ToolbarItemDef], context: ExecutionContext) async {
+        guard let item = path.last, !item.hasMenuItems else { return }
+        for node in path {
+            for event in node.on where event.event == "onVisible" || event.event == "onReadonly" {
+                let result = await execute(event, context: context)?.boolValue
+                guard result == (event.event == "onVisible") else { return }
+            }
+        }
+        guard let scope = await mutationScope(windowID: context.windowID, source: context.dataSourceRef),
+              !Task.isCancelled else { return }
+        let selected = !scope.editableSelectedRows.isEmpty
+        for node in path {
+            guard scope.allows(node.visibleWhen), node.hiddenWhen.map({ !scope.allows($0) }) ?? true,
+                  !node.menuDisabled(hasSelection: selected, matches: { scope.allows($0) }) else { return }
+        }
+        for event in item.on where event.event == "onClick" {
+            await execute(event, context: context)
+        }
+    }
+}

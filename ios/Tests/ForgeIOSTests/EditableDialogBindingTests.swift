@@ -50,7 +50,7 @@ final class EditableDialogBindingTests: XCTestCase {
                 values: ["id": .string(String(number)), "nullable": .null, "ids": .array([.string("8"), .number(9)])])
             await runtime.setDataSourceForm(
                 windowID: id, dataSourceRef: "draft", values: ["stale": .bool(true), "note": .string("previous edit")])
-            await runtime.openEditableOperationDialog(
+            await runtime.activateEditableOperation(
                 windowID: id, source: "records", collection: EditableCollectionSpec(operations: [operation]), operation: operation)
             let opened = await runtime.dialogState(windowID: id, dialogID: "edit")
             XCTAssertTrue(opened.open)
@@ -101,7 +101,7 @@ extension EditableDialogBindingTests {
             let state = await runtime.editableOperationPresentation(windowID: id, source: "records", collection: spec)
             XCTAssertEqual(state["create"]?.visible, true)
             XCTAssertEqual(state["create"]?.disabled, !eligible)
-            await runtime.openEditableOperationDialog(windowID: id, source: "records", collection: spec, operation: op)
+            await runtime.activateEditableOperation(windowID: id, source: "records", collection: spec, operation: op)
             let dialog = await runtime.dialogState(windowID: id, dialogID: "edit")
             XCTAssertEqual(dialog.open, eligible)
             if eligible {

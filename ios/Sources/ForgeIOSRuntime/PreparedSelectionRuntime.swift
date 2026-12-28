@@ -274,17 +274,7 @@ extension ForgeRuntime {
             let rows = state.editableSelectedRows
             let presentation = live.editablePresentation(operation:operation, collection:collection, rows:rows)
             guard spec.parentParameter != nil || !rows.isEmpty, presentation.visible, !presentation.disabled else { return nil }
-            if let boundary {
-                guard live.allows(boundary.visibleWhen) else { return nil }
-                var grants: [SelectionRecord] = []
-                if let ref = boundary.dataSourceRef, !ref.isEmpty {
-                    guard metadata.dataSources[ref] != nil else { return nil }
-                    grants = state.snapshot(ref)?.collection ?? []
-                }
-                guard WorkflowPrimitiveRuntime.permissionAllows(spec: boundary, authorization: actor, rows: rows, grants: grants) else {
-                    return nil
-                }
-            }
+            guard live.editableBoundaryAllows(boundary, rows: rows) else { return nil }
             let parameters: SelectionRecord
             if bindsDraft {
                 var resolved = ParameterResolver.resolve(parameters: bindings, context: state.parameterContext(source: source))

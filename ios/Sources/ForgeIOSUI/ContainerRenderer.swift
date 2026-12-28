@@ -217,7 +217,7 @@ private struct BoundContainerRenderer: View {
                     ToolbarActionMenu(item: item, runtime: runtime, context: window.map {
                         ExecutionContext(windowID: $0.windowID, dataSourceRef: container.dataSourceRef ?? inheritedDataSourceRef ?? "")
                     }, windowForm: visibilityWindowForm, state: [.object(visibilityForm), .object(authorizationSnapshot)],
-                       matches: toolbarCondition, symbol: containerToolbarSymbol)
+                       matches: toolbarCondition, symbol: containerToolbarSymbol, selection: visibilitySelection)
                 } else {
                 Button {
                     guard let runtime, let window else { return }

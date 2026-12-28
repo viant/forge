@@ -4277,12 +4277,24 @@ public struct ChartValueOption: Codable, Sendable, Equatable {
     }
 }
 
+public struct TableOperationToolbarDef: Codable, Sendable {
+    public let primary: String?
+    public let menu: Menu?
+    public struct Menu: Codable, Sendable {
+        public let label: String?
+        public let operations: [String]?
+        public let labels: [String: String]?
+        public let menuItems: [ToolbarItemDef]?
+    }
+}
+
 public struct TableDef: Codable, Sendable {
     public var fillRemainingWidth: Bool? = nil
     public let title: String?
     public let presentation: String?
     public let columns: [ColumnDef]
     public let toolbar: ToolbarDef?
+    public var operationToolbar: TableOperationToolbarDef? = nil
     public let on: [ExecutionDef]
     public let selectionEnabled: Bool?
     public let selectionVisibleWhen: DashboardConditionDef?
@@ -4299,6 +4311,7 @@ public struct TableDef: Codable, Sendable {
         case presentation
         case columns
         case toolbar
+        case operationToolbar
         case on
         case selectionEnabled
         case selectionVisibleWhen
@@ -4377,6 +4390,7 @@ public struct TableDef: Codable, Sendable {
         presentation = try container.decodeIfPresent(String.self, forKey: .presentation)
         columns = try container.decodeIfPresent([ColumnDef].self, forKey: .columns) ?? []
         toolbar = try container.decodeIfPresent(ToolbarDef.self, forKey: .toolbar)
+        operationToolbar = try container.decodeIfPresent(TableOperationToolbarDef.self, forKey: .operationToolbar)
         on = try container.decodeIfPresent([ExecutionDef].self, forKey: .on) ?? []
         selectionEnabled = try container.decodeIfPresent(Bool.self, forKey: .selectionEnabled)
         selectionVisibleWhen = try container.decodeIfPresent(DashboardConditionDef.self, forKey: .selectionVisibleWhen)
@@ -4568,6 +4582,8 @@ public struct ToolbarItemDef: Codable, Sendable, Identifiable {
     public var menuItems: [ToolbarItemDef] = []
     public var menuItemsFrom: ToolbarMenuItemsSource? = nil
     public var menuPriority: Int? = nil
+    public var requiresSelection: Bool? = nil
+    public var enableWhenSelection: Bool? = nil
     public let id: String?
     public let label: String?
     public let icon: String?
@@ -4585,7 +4601,7 @@ public struct ToolbarItemDef: Codable, Sendable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case field, value, options
         case visibleWhen, hiddenWhen, readOnlyWhen, disabledWhen, disabled
-        case menuItems, menuItemsFrom, menuPriority
+        case menuItems, menuItemsFrom, menuPriority, requiresSelection, enableWhenSelection
         case type, scope, dataField, properties
         case id
         case label
@@ -4644,6 +4660,8 @@ public struct ToolbarItemDef: Codable, Sendable, Identifiable {
         menuItems = try container.decodeIfPresent([ToolbarItemDef].self, forKey: .menuItems) ?? []
         menuItemsFrom = try container.decodeIfPresent(ToolbarMenuItemsSource.self, forKey: .menuItemsFrom)
         menuPriority = try container.decodeIfPresent(Int.self, forKey: .menuPriority)
+        requiresSelection = try container.decodeIfPresent(Bool.self, forKey: .requiresSelection)
+        enableWhenSelection = try container.decodeIfPresent(Bool.self, forKey: .enableWhenSelection)
         type = try container.decodeIfPresent(String.self, forKey: .type)
         scope = try container.decodeIfPresent(String.self, forKey: .scope)
         dataField = try container.decodeIfPresent(String.self, forKey: .dataField)
