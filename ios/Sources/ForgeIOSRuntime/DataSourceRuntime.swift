@@ -420,12 +420,16 @@ public actor DataSourceRuntime {
     }
 
     public func setPage(dataSourceID: String, page: Int?) {
+        setPage(dataSourceID: dataSourceID, page: page, fetch: true)
+    }
+
+    func setPage(dataSourceID: String, page: Int?, fetch: Bool) {
         let input = inputValues[dataSourceID] ?? InputState()
         inputValues[dataSourceID] = InputState(
             filter: input.filter,
             parameters: input.parameters,
             page: page,
-            fetch: true,
+            fetch: fetch,
             refresh: input.refresh
         )
     }
@@ -588,30 +592,27 @@ public actor DataSourceRuntime {
         for (key, value) in inputParameters {
             values[key] = value
         }
-        if paging?.enabled != false, let page = input.page {
-            let pageParameters = paging?.parameters ?? [:]
-            let pageParamName = pageParameters["page"] ?? "page"
-            values[pageParamName] = .number(Double(resolvedPageValue(
-                pageParamName: pageParamName,
-                pageValue: page,
-                pageSize: paging?.size
-            )))
-            if let size = paging?.size, size > 0 {
-                values[pageParameters["size"] ?? "size"] = .number(Double(size))
-            }
-        }
+        Self.applyPaging(to: &values, page: input.page, paging: paging)
         for (key, value) in input.filter {
             values[key] = value
         }
         return values
     }
 
-    private func resolvedPageValue(pageParamName: String, pageValue: Int, pageSize: Int?) -> Int {
-        if pageParamName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "offset" {
-            let size = max(pageSize ?? 0, 0)
-            return (max(pageValue, 1) - 1) * size
+    static func applyPaging(to values: inout [String: JSONValue], page: Int?, paging: DataSourcePagingDef?) {
+        guard paging?.enabled != false, page != nil || paging?.enabled == true else { return }
+        let parameters = paging?.parameters ?? [:]
+        let name = parameters["page"] ?? "page"
+        let mode = paging?.mode?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let offset = mode == "offset" || (mode.isEmpty && name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "offset")
+        if page != nil || values[name] == nil {
+            let number = page ?? 1
+            values[name] = .number(offset ? Double(max(number, 1) - 1) * Double(max(0, paging?.size ?? 0)) : Double(number))
         }
-        return pageValue
+        let sizeName = parameters["size"] ?? "size"
+        if let size = paging?.size, size > 0, page != nil || values[sizeName] == nil {
+            values[sizeName] = .number(Double(size))
+        }
     }
 
     private func requestString(_ value: JSONValue) -> String? {

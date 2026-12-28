@@ -32,6 +32,22 @@ internal func tableShouldAutoFetch(
     fetchData != false && !usesProvidedRows && rowsAreEmpty
 }
 
+extension ToolbarItemDef {
+    func commitTableSearch(_ text: String, field: String, runtime: ForgeRuntime, context: ExecutionContext) async {
+        let value = JSONValue.string(text)
+        let target = JSONValue.object(["value": value])
+        if scope?.lowercased() == "windowform" {
+            await runtime.setWindowFormValue(windowID: context.windowID, values: [field: value])
+        }
+        for execution in on where execution.event == "onChange" {
+            guard !Task.isCancelled else { return }
+            await runtime.execute(execution, context: context, args: [
+                "target": target, "event": .object(["target": target]), "value": value
+            ])
+        }
+    }
+}
+
 public struct TableRenderer: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.forgeEmbeddedNonScrolling) private var forgeEmbeddedNonScrolling
@@ -1383,15 +1399,17 @@ public struct TableRenderer: View {
     }
 
     private func authoredSearchField(_ item: ToolbarItemDef) -> String? {
-        guard runtime != nil, window != nil, !resolvedDataSourceRef.isEmpty,
-              filterDefinition != nil, !clientFiltering, item.type?.lowercased() == "quicksearch",
-              item.scope?.lowercased() != "windowform", item.on.contains(where: { $0.event == "onChange" }) else { return nil }
+        guard runtime != nil, window != nil, !resolvedDataSourceRef.isEmpty, !clientFiltering,
+              item.type?.lowercased() == "quicksearch", toolbarItemIsVisible(item),
+              item.scope?.lowercased() == "windowform" || filterDefinition != nil,
+              item.on.contains(where: { $0.event == "onChange" }) else { return nil }
         let field = (item.dataField ?? item.properties["field"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return field.isEmpty ? nil : field
     }
 
     private func authoredQuickSearch(_ item: ToolbarItemDef, field: String) -> some View {
-        let committed = input.filter[field]?.stringValue ?? ""
+        let values = item.scope?.lowercased() == "windowform" ? toolbarWindowForm : input.filter
+        let committed = values[field]?.stringValue ?? ""
         let label = item.properties["label"]?.stringValue ?? "Search"
         return TextField(item.properties["placeholder"]?.stringValue ?? label, text: $authoredSearchDraft)
             .modifier(ForgeThemeInputModifier())
@@ -1419,14 +1437,11 @@ public struct TableRenderer: View {
     private func submitAuthoredSearch(_ item: ToolbarItemDef, committed: String) {
         let next = authoredSearchDraft
         guard next != (authoredSearchSubmission ?? committed), !controlState.inactive,
-              toolbarItemIsVisible(item), !toolbarItemIsDisabled(item), let runtime, let window else { return }
+              let field = authoredSearchField(item), !toolbarItemIsDisabled(item), let runtime, let window else { return }
         authoredSearchSubmission = next
         let context = ExecutionContext(windowID: window.windowID, dataSourceRef: resolvedDataSourceRef)
-        let value = JSONValue.string(next)
         Task {
-            for execution in item.on where execution.event == "onChange" {
-                await runtime.execute(execution, context: context, args: ["target": .object(["value": value]), "value": value])
-            }
+            await item.commitTableSearch(next, field: field, runtime: runtime, context: context)
             if authoredSearchSubmission == next { authoredSearchSubmission = nil }
         }
     }

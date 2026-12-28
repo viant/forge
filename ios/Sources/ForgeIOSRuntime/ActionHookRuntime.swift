@@ -33,6 +33,36 @@ public enum ActionHookRuntime {
             };
         """#
 
+    // Page changes and an explicit fetch in one action share the same
+    // datasource input signal on Web. Only implicit page reads can be folded.
+    static let collectionActionScript = #"""
+            const pendingPages = new Map();
+            const collectionActions = (ref, state) => ({
+              peekInput: () => state.input || {},
+              getInputParameters: () => state.input?.parameters || {},
+              getPage: () => state.input?.page ?? 1,
+              getPageSize: () => state.pageSize,
+              setInputParameters: parameters => {
+                const value = parameters && typeof parameters === 'object' ? parameters : {};
+                state.input = {...state.input, parameters:value};
+                effects.push({kind:'input', ref, value});
+                return true;
+              },
+              setPage: (page, options) => {
+                if (!Number.isSafeInteger(page) || page < 1) throw runtimeError('A positive page number is required.');
+                state.input = {...state.input, page};
+                pendingPages.set(ref, {kind:'fetch', ref, page, implicitPage:true, value:{cache:options?.cache}});
+              },
+              fetchCollection: options => {
+                const page = pendingPages.get(ref)?.page;
+                pendingPages.delete(ref);
+                effects.push({kind:'fetch', ref, page, value:options || {}});
+                return true;
+              }
+            });
+            const collectionEffects = () => pendingPages.size ? [...effects, ...pendingPages.values()] : effects;
+        """#
+
     public static func invoke(
         code: String,
         functionName: String,

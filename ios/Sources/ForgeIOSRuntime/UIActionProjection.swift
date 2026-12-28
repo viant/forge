@@ -60,7 +60,7 @@ public enum UIActionProjection {
             const effects=[],contexts=Object.create(null);activeEffects=effects;
             const signal=(state,key,kind,ref)=>{const holder={peek:()=>state[key]};Object.defineProperty(holder,'value',{get:()=>state[key],set:value=>{state[key]=value;effects.push({kind,ref,value});}});return holder;};
             const windowState={value:windowForm},windowFormSignal=signal(windowState,'value','windowForm',null);
-        """# + ActionHookRuntime.readScript + ActionHookRuntime.lookupHandlerScript + #"""
+        """# + ActionHookRuntime.readScript + ActionHookRuntime.lookupHandlerScript + ActionHookRuntime.collectionActionScript + #"""
             const preparationContext=()=>{
               const signals={};
               for(const key of ['form','input','selection','authorization','windowForm']){
@@ -150,8 +150,8 @@ public enum UIActionProjection {
                 selection:{peek:()=>state.selection||{},get value(){return state.selection||{};}},input:{peek:()=>state.input||{},get value(){return state.input||{};}},
                 metrics:{peek:()=>state.metrics||{},get value(){return state.metrics||{};}},windowForm:windowFormSignal
               },handlers:{dataSource:{
-                peekFormData:()=>state.form||{},getFormData:()=>state.form||{},getPage:()=>state.input?.page??1,getPageSize:()=>state.pageSize,getCollection:()=>state.collection||[],peekFullCollection:()=>state.collection||[],getCollectionInfo:()=>state.dataInfo||state.metrics||{},
-                getSelection:()=>state.selection||{},peekSelection:()=>state.selection||{},peekInput:()=>state.input||{},getInputParameters:()=>state.input?.parameters||{},peekFilter:()=>state.input?.filter||{},peekWindowFormData:()=>windowFormSignal.peek(),
+                peekFormData:()=>state.form||{},getFormData:()=>state.form||{},getCollection:()=>state.collection||[],peekFullCollection:()=>state.collection||[],getCollectionInfo:()=>state.dataInfo||state.metrics||{},
+                getSelection:()=>state.selection||{},peekSelection:()=>state.selection||{},peekFilter:()=>state.input?.filter||{},peekWindowFormData:()=>windowFormSignal.peek(),
                 setFormData:payload=>{const value=payload&&payload.values!==undefined?payload.values:payload;state.form=value||{};effects.push({kind:'form',ref,value:state.form});return true;},
                 setEditedFormData:payload=>{const value=payload&&payload.values!==undefined?payload.values:payload;state.form=value||{};effects.push({kind:'form',ref,value:state.form});return true;},
                 setCollection:payload=>{const value=Array.isArray(payload)?payload:(payload?.rows||[]);state.collection=value;effects.push({kind:'collection',ref,value});return true;},
@@ -159,14 +159,14 @@ public enum UIActionProjection {
                 setSelected:payload=>{const value=payload||{};state.selection=value;effects.push({kind:'selection',ref,value});return true;},
                 clearSelection:()=>{effects.push({kind:'resetSelection',ref,value:{}});return true;},
                 setWindowFormField:payload=>{const field=payload?.item?.dataField||payload?.item?.field||payload?.field;if(!field)return false;windowState.value={...windowState.value,[field]:payload?.value};effects.push({kind:'windowFormPatch',ref:null,value:{[field]:payload?.value}});return true;},
-                setInputParameters:value=>{state.input=value||{};effects.push({kind:'input',ref,value:state.input});return true;},setFilter:payload=>{
+                ...collectionActions(ref,state),setFilter:payload=>{
                   const explicit=payload?.filter;
                   const wrapped=explicit&&typeof explicit==='object'&&!Array.isArray(explicit);
                   const filter=wrapped?explicit:(payload||{});
                   if(wrapped)state.input={...state.input,filter,page:1};
                   effects.push({kind:'filter',ref,value:filter,resetPage:!!wrapped});return true;
                 },
-                fetchCollection:options=>{effects.push({kind:'fetch',ref,value:options||{}});return true;},resetSelection:()=>{effects.push({kind:'resetSelection',ref,value:{}});return true;}
+                resetSelection:()=>{effects.push({kind:'resetSelection',ref,value:{}});return true;}
               },window:{...verificationActions,openDialog:value=>{effects.push({kind:'openDialog',ref:null,value:value||{}});return true;},closeDialog:value=>{effects.push({kind:'closeDialog',ref:null,value:value||{}});return true;},openWindow:value=>{effects.push({kind:'openWindow',ref:null,value:value||{}});return true;},openTarget:value=>{effects.push({kind:'openTarget',ref:null,value:value||{}});return true;}}}};
               if(reads){
                 ctx.handlers.dataSource.fetchRecords=options=>reads.fetchRecords(ref,options);
@@ -201,7 +201,7 @@ public enum UIActionProjection {
               throw new Error('The settlement action must return a plain form patch.');
             }
             let count=0;while(timers.length){if(++count>100)throw new Error('UI action timer limit exceeded');timers.shift()();}
-            const output=value=>({effects,result:value===undefined?null:value,returnedValue:value!==undefined});
+            const output=value=>({effects:collectionEffects(),result:value===undefined?null:value,returnedValue:value!==undefined});
             return reads ? reads.finish(result,output) : output(result);
           }};
         })()

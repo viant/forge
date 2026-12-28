@@ -56,7 +56,7 @@ public enum DataSourceHookProjection {
           );
           return { run: ({name, source, snapshots, collection, windowForm, authorization, windowKey, aliases, readable}) => {
             const runtimeError=message=>new Error(message);
-        """# + ActionHookRuntime.readScript + ActionHookRuntime.lookupHandlerScript + #"""
+        """# + ActionHookRuntime.readScript + ActionHookRuntime.lookupHandlerScript + ActionHookRuntime.collectionActionScript + #"""
             const effects = [];
             const windowFormSignal = {
               peek: () => windowForm,
@@ -94,8 +94,7 @@ public enum DataSourceHookProjection {
                   getCollection: () => state.collection || [],
                   peekSelection: () => state.selection || {},
                   setSelected: value => { state.selection = value || {}; effects.push({kind:'selection', ref, value:state.selection}); return true; },
-                  setInputParameters: value => { state.input = value; effects.push({kind:'input', ref, value}); },
-                  fetchCollection: options => { effects.push({kind:'fetch', ref, value: options || {}}); }
+                  ...collectionActions(ref, state)
                 }}
               };
               if(reads){
@@ -118,7 +117,7 @@ public enum DataSourceHookProjection {
               if (++count > 100) throw new Error('Lifecycle timer limit exceeded');
               timers.shift()();
             }
-            const output=value=>({effects,result:value===undefined?null:value});
+            const output=value=>({effects:collectionEffects(),result:value===undefined?null:value});
             return reads ? reads.finish(result,output) : output(result);
           }};
         })()

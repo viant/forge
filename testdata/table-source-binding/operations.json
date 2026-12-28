@@ -1,0 +1,45 @@
+{
+  "windowKey": "shelf",
+  "namespace": "Shelf",
+  "dataSource": {
+    "books": {
+      "id": "books",
+      "autoFetch": false,
+      "selectionMode": "multi",
+      "uniqueKey": [{"field":"id"}],
+      "parameters": [
+        {"name":"branch","in":"windowForm","location":"branchId","required":true},
+        {"name":"query","in":"input","location":"books.parameters.query","required":false}
+      ],
+      "paginationMode": "server",
+      "paging": {"enabled":true,"mode":"offset","size":25,"parameters":{"page":"offset","size":"limit"}}
+    }
+  },
+  "actions": {
+    "code": "({search:({context})=>{const state=context.signals.windowForm.peek();if(!state.branchId)return false;const source=context.handlers.dataSource;source.setInputParameters({branch:state.branchId,query:(state.phrase||'').trim()});source.setPage(1);source.fetchCollection({cache:{bypassCache:true}});return true},mark:({context,parameters})=>{const form=context.signals.windowForm;form.value={...form.peek(),marked:parameters.selectedRows.map(row=>row.id)};return true},inspect:({context})=>{const form=context.signals.windowForm;form.value={...form.peek(),inspected:true};return true}})"
+  },
+  "view": {"content":{"dataSourceRef":"books","containers":[{
+    "id":"shelfTable","dataSourceRef":"books","fetchData":false,
+    "editableCollection":{
+      "dataSourceRef":"books","identityFields":["id"],"selection":{"mode":"multi"},
+      "operations":[
+        {"id":"inspect","label":"Inspect","handler":"Shelf.inspect"},
+        {"id":"mark","label":"Mark books","handler":"Shelf.mark","requiresSelection":true,"selection":{"min":1,"max":2},"visibleWhen":{"source":"authorization","field":"principal.roles","contains":"librarian"}}
+      ]
+    },
+    "table":{
+      "title":"Books","columns":[{"id":"name","name":"Title"}],
+      "operationToolbar":{
+        "primary":"inspect",
+        "menu":{"label":"Tools","operations":["mark"],"menuItems":[
+          {"id":"browse","label":"Browse","menuItems":[
+            {"id":"again","label":"Search again","disabledWhen":{"source":"windowForm","field":"locked","equals":true},"on":[{"event":"onClick","handler":"Shelf.search"}]}
+          ]}
+        ]}
+      },
+      "toolbar":{"items":[
+        {"id":"find","type":"quickSearch","scope":"windowForm","dataField":"phrase","properties":{"label":"Find books","placeholder":"Find books"},"on":[{"event":"onChange","handler":"Shelf.search"}]}
+      ]}
+    }
+  }]}}
+}

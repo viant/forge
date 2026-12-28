@@ -1527,17 +1527,20 @@ public struct DataSourceSelectorDef: Codable, Sendable {
 }
 
 public struct DataSourcePagingDef: Codable, Sendable {
+    public let mode: String?
     public let size: Int?
     public let enabled: Bool?
     public let parameters: [String: String]
     public let dataInfoSelectors: [String: String]
 
     public init(
+        mode: String? = nil,
         size: Int? = nil,
         enabled: Bool? = nil,
         parameters: [String: String] = [:],
         dataInfoSelectors: [String: String] = [:]
     ) {
+        self.mode = mode
         self.size = size
         self.enabled = enabled
         self.parameters = parameters
@@ -1545,6 +1548,7 @@ public struct DataSourcePagingDef: Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case mode
         case size
         case enabled
         case parameters
@@ -1553,6 +1557,7 @@ public struct DataSourcePagingDef: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        mode = try container.decodeIfPresent(String.self, forKey: .mode)
         size = try container.decodeIfPresent(Int.self, forKey: .size)
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled)
         parameters = try container.decodeIfPresent([String: String].self, forKey: .parameters) ?? [:]

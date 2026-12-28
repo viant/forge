@@ -25,7 +25,11 @@ public actor ForgeRuntime {
             self.dataSourceRef = dataSourceRef
             self.dataSource = dataSource
             self.input = input
-            self.resolvedInputs = resolvedInputs
+            var values = resolvedInputs
+            if let paging = dataSource.paging {
+                DataSourceRuntime.applyPaging(to: &values, page: input.page, paging: paging)
+            }
+            self.resolvedInputs = values
             self.conversationID = conversationID
             self.bypassCache = bypassCache
             self.invocationId = invocationId
@@ -671,7 +675,7 @@ public actor ForgeRuntime {
         guard var source = metadata.dataSources[ref] else { throw SelectionPreparationError("Selection reader is unavailable.") }
         if let pageSize, pageSize != source.paging?.size {
             let paging = source.paging
-            source.paging = DataSourcePagingDef(size: pageSize, enabled: paging?.enabled,
+            source.paging = DataSourcePagingDef(mode: paging?.mode, size: pageSize, enabled: paging?.enabled,
                 parameters: paging?.parameters ?? [:], dataInfoSelectors: paging?.dataInfoSelectors ?? [:])
         }
         let method = source.service?.method ?? source.method ?? "GET"
@@ -765,8 +769,12 @@ public actor ForgeRuntime {
     }
 
     public func setDataSourcePage(windowID: String, dataSourceRef: String, page: Int?) async {
+        await setDataSourcePage(windowID: windowID, dataSourceRef: dataSourceRef, page: page, fetch: true)
+    }
+
+    private func setDataSourcePage(windowID: String, dataSourceRef: String, page: Int?, fetch: Bool) async {
         let dataSourceID = WindowIdentity(windowID: windowID).dataSourceID(ref: dataSourceRef)
-        await dataSourceRuntime.setPage(dataSourceID: dataSourceID, page: page)
+        await dataSourceRuntime.setPage(dataSourceID: dataSourceID, page: page, fetch: fetch)
         let signal = await signals.input(dataSourceID: dataSourceID)
         let next = await dataSourceRuntime.input(dataSourceID: dataSourceID)
         await signal.set(next)
@@ -782,7 +790,7 @@ public actor ForgeRuntime {
         additionalHeaders: [String: String] = [:],
         lifecyclePath: [String] = []
     ) async {
-        _ = await refreshDataSourceRows(windowID: windowID, dataSourceRef: dataSourceRef, baseURL: baseURL, additionalHeaders: additionalHeaders, lifecyclePath: lifecyclePath)
+        _ = await refreshDataSourceRows(windowID: windowID, dataSourceRef: dataSourceRef, baseURL: baseURL, additionalHeaders: additionalHeaders, lifecyclePath: lifecyclePath, checkRefreshDependencies: true)
     }
 
     func refreshDataSourceRows(
@@ -797,7 +805,8 @@ public actor ForgeRuntime {
         current: (@Sendable () async -> Bool)? = nil,
         admitTransport: (@Sendable () async -> Bool)? = nil,
         submittedInput: InputState? = nil,
-        checkRefreshDependencies: Bool = false
+        checkRefreshDependencies: Bool = false,
+        projectedFormRevision: UInt64? = nil
     ) async -> DataSourceRowReceipt? {
         if let current, await !current() { return nil }
         let signal = await signals.metadata(windowID: windowID)
@@ -844,9 +853,25 @@ public actor ForgeRuntime {
             if dataSourceFetchGenerations[dataSourceID] == fetchGeneration { await signal.set(originalControl) }
         }
 
-        func stillCurrent() async -> Bool {
-            guard let current else { return true }
-            if await current() { return true }
+        // The incoming request owns the form until its response is admitted.
+        // Its own onFetch hook may then publish a new form value.
+        let requestCurrent: (@Sendable () async -> Bool)?
+        if let projectedFormRevision {
+            let formID = WindowIdentity(windowID: windowID).windowFormID()
+            requestCurrent = { [weak self] in
+                guard let self, await current?() != false,
+                      await self.dataSourceFetchGenerations[dataSourceID] == fetchGeneration else { return false }
+                let read = await self.dataSourceRuntime.snapshotReader()
+                return (read(formID)?.formRevision ?? 0) == projectedFormRevision &&
+                    (read(dataSourceID)?.input ?? InputState()) == input
+            }
+        } else {
+            requestCurrent = current
+        }
+
+        func stillCurrent(afterHook: Bool = false) async -> Bool {
+            guard let check = afterHook ? current : requestCurrent else { return true }
+            if await check() { return true }
             await restoreOriginalControl()
             return false
         }
@@ -883,7 +908,7 @@ public actor ForgeRuntime {
                         windowID: windowID, dataSourceRef: dataSourceRef, metadata: metadata,
                         rows: baseRows, generation: fetchGeneration, path: lifecyclePath + [dataSourceRef], current: current
                     )
-                    guard await stillCurrent(), dataSourceFetchGenerations[dataSourceID] == fetchGeneration, await reportFetchFenceIsCurrent(preparationFence, windowID: windowID) else { return nil }
+                    guard await stillCurrent(afterHook: true), dataSourceFetchGenerations[dataSourceID] == fetchGeneration, await reportFetchFenceIsCurrent(preparationFence, windowID: windowID) else { return nil }
                     await dataSourceRuntime.setCollection(dataSourceID: dataSourceID, rows: hookedRows, forInput: input,
                         parentRead: parentRead(hookedRows, raw: result.rows, resolvedInputs))
                     await dataSourceRuntime.setCollectionInfo(dataSourceID: dataSourceID, values: result.dataInfo)
@@ -991,7 +1016,7 @@ public actor ForgeRuntime {
             session: session,
             bypassCache: bypassCache,
             invocationId: invocationId,
-            current: current, admitTransport: admitTransport, submittedInput: submittedInput
+            current: requestCurrent, admitTransport: admitTransport, submittedInput: submittedInput
         )
         if case .failure(let error) = receipt, error is ReviewedScopeChanged {
             await restoreOriginalControl()
@@ -1005,7 +1030,7 @@ public actor ForgeRuntime {
             windowID: windowID, dataSourceRef: dataSourceRef, metadata: metadata,
             rows: fetchedRows, generation: fetchGeneration, path: lifecyclePath + [dataSourceRef], current: current
         )
-        guard await stillCurrent(), dataSourceFetchGenerations[dataSourceID] == fetchGeneration, await reportFetchFenceIsCurrent(preparationFence, windowID: windowID) else { return nil }
+        guard await stillCurrent(afterHook: true), dataSourceFetchGenerations[dataSourceID] == fetchGeneration, await reportFetchFenceIsCurrent(preparationFence, windowID: windowID) else { return nil }
         if case .success = receipt, baseURL.isEmpty, additionalHeaders.isEmpty, let proof = parentRead(hookedRows, raw: fetchedRows, resolvedInputs) {
             await dataSourceRuntime.setCollection(dataSourceID: dataSourceID, rows: hookedRows, forInput: input, parentRead: proof)
         } else {
@@ -1214,17 +1239,46 @@ public actor ForgeRuntime {
                 }
             case "input":
                 if let value = object["value"]?.objectValue {
-                    await setDataSourceInputParameters(windowID: windowID, dataSourceRef: ref, parameters: value)
+                    await setDataSourceInputParameters(windowID: windowID, dataSourceRef: ref, parameters: value, preservePendingFetch: false)
                 }
             case "fetch":
                 guard !path.contains(ref), path.count < 16 else {
                     print("Forge datasource hook cycle rejected: \(path) -> \(ref)")
                     continue
                 }
-                _ = await refreshDataSourceRows(windowID: windowID, dataSourceRef: ref, lifecyclePath: path, current: current)
+                await fetchProjectedCollection(object, windowID: windowID, ref: ref, metadata: metadata, path: path) { [weak self] in
+                    guard let self, await current?() != false else { return false }
+                    return await self.ownsLifecycleWindowForm(windowID: windowID, sourceID: sourceID,
+                                                              generation: generation, authorization: metadata.authorizationSnapshot)
+                }
             default: break
             }
         }
+    }
+
+    private func fetchProjectedCollection(
+        _ effect: [String: JSONValue], windowID: String, ref: String, metadata: WindowMetadata,
+        path: [String] = [], current: (@Sendable () async -> Bool)?
+    ) async {
+        guard let source = metadata.dataSources[ref], !Task.isCancelled else { return }
+        if case .number(let page) = effect["page"], let number = Int(exactly: page) {
+            await setDataSourcePage(windowID: windowID, dataSourceRef: ref, page: number, fetch: false)
+            if effect["implicitPage"] == .bool(true), source.paginationMode?.lowercased() == "client" { return }
+        }
+        let bypass = effect["value"]?.objectValue?["cache"]?.objectValue?["bypassCache"] == .bool(true)
+        let formID = WindowIdentity(windowID: windowID).windowFormID()
+        let revision = await dataSourceRuntime.registeredSnapshot(dataSourceID: formID)?.formRevision
+        let transport = dataSourceTransportRevision
+        _ = await refreshDataSourceRows(windowID: windowID, dataSourceRef: ref, lifecyclePath: path, bypassCache: bypass,
+            current: { [weak self] in
+                guard let self, !Task.isCancelled, await current?() != false,
+                      let live = await self.windowMetadata(id: windowID),
+                      live.authorizationSnapshot == metadata.authorizationSnapshot,
+                      live.parentReaders?.revision == metadata.parentReaders?.revision,
+                      await self.dataSourceTransportRevision == transport,
+                      await self.windowState(id: windowID) != nil else { return false }
+                return true
+            }, checkRefreshDependencies: true, projectedFormRevision: revision ?? 0)
     }
 
     private func ownsLifecycleWindowForm(windowID: String, sourceID: String, generation: UInt64,
@@ -1475,7 +1529,10 @@ public actor ForgeRuntime {
                 }
             case "windowForm": if let values = value?.objectValue { await setWindowFormValue(windowID: context.windowID, values: values, bumpPrefillRevision: false) }
             case "windowFormPatch": if let values = value?.objectValue { await setWindowFormValue(windowID: context.windowID, values: values, bumpPrefillRevision: false) }
-            case "input": if let ref, let values = value?.objectValue { await setDataSourceInputParameters(windowID: context.windowID, dataSourceRef: ref, parameters: values) }
+            case "input":
+                if let ref, metadata.dataSources[ref] != nil, let values = value?.objectValue {
+                    await setDataSourceInputParameters(windowID: context.windowID, dataSourceRef: ref, parameters: values, preservePendingFetch: false)
+                }
             case "filter":
                 if let ref, let values = value?.objectValue {
                     let resetPage = object["resetPage"] == .bool(true)
@@ -1483,13 +1540,8 @@ public actor ForgeRuntime {
                     await replaceDataSourceFilter(windowID: context.windowID, dataSourceRef: ref, filter: values, resetPage: resetPage, fetch: fetch)
                 }
             case "fetch":
-                if let ref, metadata.dataSources[ref] != nil {
-                    if let current {
-                        let bypassCache = value?.objectValue?["cache"]?.objectValue?["bypassCache"] == .bool(true)
-                        _ = await refreshDataSourceRows(windowID: context.windowID, dataSourceRef: ref, bypassCache: bypassCache, current: current)
-                    } else {
-                        await refreshDataSourceCollection(windowID: context.windowID, dataSourceRef: ref)
-                    }
+                if let ref {
+                    await fetchProjectedCollection(object, windowID: context.windowID, ref: ref, metadata: metadata, current: current)
                 }
             case "resetSelection":
                 if let ref, metadata.dataSources[ref] != nil {
