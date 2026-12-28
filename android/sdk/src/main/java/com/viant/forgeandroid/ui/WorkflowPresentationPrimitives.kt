@@ -70,7 +70,7 @@ internal fun WorkflowPresentationPrimitives(
     scoped: Boolean = false
 ) {
     if (!scoped) {
-        com.viant.forgeandroid.runtime.PrimitivePairing.scopedContainers(container).forEach { part ->
+        remember(container) { com.viant.forgeandroid.runtime.PrimitivePairing.scopedContainers(container) }.forEach { part ->
             androidx.compose.runtime.key(part.id) {
                 WorkflowPresentationPrimitives(runtime, window, part, part.dataSourceRef?.let(window::contextOrNull) ?: context ?: part.mutationCommand?.dataSourceRef?.let(window::contextOrNull), windowForm, scoped = true)
             }
@@ -171,41 +171,30 @@ internal fun WorkflowPresentationPrimitives(
                 }
             }
 
-        container.editableCollection?.takeIf { it.operations.isNotEmpty() }?.let { spec ->
+        container.editableCollection?.takeIf { it.operations.isNotEmpty() || container.table?.operationToolbar != null }?.let { spec ->
             val input = context?.input?.flow?.collectAsState()?.value ?: InputState()
-            val references = remember(spec, window, context?.dataSourceRef, metadata) { spec.predicateSignals(window, context?.dataSourceRef) }
+            val boundary = container.permissionBoundary
+            val toolbar = container.table?.operationToolbar
+            val layout = remember(spec, toolbar, boundary) { OperationToolbarLayout(spec, toolbar, boundary) }
+            val references = remember(layout, window, context?.dataSourceRef, metadata) {
+                layout.stores.predicateSignals(window, context?.dataSourceRef)
+            }
             val externalValues = references.mapValues { (_, signal) -> signal.collectAsState().value }
             val facts = EditableOperationInputs(metrics, form, windowForm, collection, authorization, input, selection,
                 context?.dataSourceRef, externalValues)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                spec.operations.filter { facts.allows(it.visibleWhen) }.forEach { operation ->
-                    val disabled = facts.disabled(operation, spec, selectedRows)
-                    val mutation = operation.mutation ?: spec.mutation
-                    if (mutation != null && context != null) {
-                        MutationCommandButton(
-                            runtime, window, context, mutation,
-                            labelOverride = operation.label,
-                            extras = mapOf("operationId" to operation.id, "selectedRows" to selectedRows),
-                            externallyDisabled = disabled,
-                            accessibilityDescriptionOverride = listOfNotNull(operation.label, operation.tooltip).joinToString(". ")
-                        )
-                    } else androidx.compose.runtime.key(operation.id) {
-                        val operationScope = rememberCoroutineScope()
-                        var failure by remember { mutableStateOf<String?>(null) }
-                        Button(enabled = !disabled, modifier = Modifier.semantics { contentDescription = listOfNotNull(operation.label, operation.tooltip).joinToString(". ") }, onClick = {
-                            if (operation.prepareSelection != null && context != null) {
-                                operationScope.launch {
-                                    failure = null
-                                    val result = runtime.preparedSelections.activate(runtime, context, spec, operation, container.permissionBoundary) {
-                                        operationScope.coroutineContext[Job]?.isActive == true
-                                    }
-                                    if (operation.prepareSelection.errorField == null) failure = result.exceptionOrNull()?.message
-                                }
-                            } else if (context != null) invokeEditableOperation(runtime, context, operation, selectedRows)
-                        }) { Text(operation.label) }
-                        failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    }
-                }
+            val permitted = boundary == null || (facts.allows(boundary.visibleWhen) && WorkflowPrimitiveRuntime.permissionAllows(
+                boundary, authorization, selectedRows, boundary.dataSourceRef?.let { ref ->
+                    window.signals.collection(window.identity.dataSourceId(ref)).peek()
+                }.orEmpty()
+            ))
+            val actor = metadata
+            val currentSelection = selection
+            EditableActions(runtime, window, context, container, spec, layout, facts, windowForm, selectedRows, permitted) {
+                context != null && window.signals.ownsMetadata(window.windowId, window.metadata) &&
+                    window.metadata.peek() === actor && window.peekWindowForm() == windowForm &&
+                    context.selection.peek() == currentSelection && context.form.peek() == form && context.metrics.peek() == metrics &&
+                    context.input.peek() == input && context.collection.peek() == collection &&
+                    references.all { (key, signal) -> externalValues[key] == signal.value }
             }
             if (spec.selectionStatus) {
                 Text(
@@ -453,8 +442,9 @@ internal fun MutationCommandButton(
     accessibilityDescriptionOverride: String? = null,
     dialogId: String? = null,
     closeOnSuccess: Boolean = false,
-    draftForm: DraftFormSpec? = null
-) {
+    draftForm: DraftFormSpec? = null,
+    menuOnly: Boolean = false
+): OperationMenuControl? {
     val scope = rememberCoroutineScope()
     var standaloneState by remember(command.commandId, command.dataSourceRef) { mutableStateOf(MutationCommandState()) }
     var confirmation by remember(command.commandId, command.dataSourceRef) {
@@ -529,10 +519,11 @@ internal fun MutationCommandButton(
 
     val verificationFailed = state.phase == MutationCommandPhase.VerificationFailed
     val retryVerification = verificationFailed && state.retryAllowed
+    val enabled = if (checkOutcome) !state.pending && !externallyDisabled
+        else if (verificationFailed) retryVerification else !state.guarded && !externallyDisabled
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Button(
-            enabled = if (checkOutcome) !state.pending && !externallyDisabled
-                else if (verificationFailed) retryVerification else !state.guarded && !externallyDisabled,
+        if (!menuOnly) Button(
+            enabled = enabled,
             onClick = { execute() },
             colors = if (command.intent.isNullOrBlank()) androidx.compose.material3.ButtonDefaults.buttonColors()
                 else androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = notificationColor(command.intent)),
@@ -565,22 +556,32 @@ internal fun MutationCommandButton(
             dismissButton = { TextButton(onClick = { decision.complete(false) }) { Text("Cancel") } }
         )
     }
+    if (!menuOnly) return null
+    val label = if (checkOutcome) "Check outcome" else if (retryVerification) "Retry verification"
+        else labelOverride ?: command.label ?: "Save"
+    return OperationMenuControl(label, if (enabled && !externallyDisabled) ({ execute() }) else null)
 }
 
 internal fun invokeEditableOperation(
     runtime: ForgeRuntime,
     context: DataSourceContext,
     operation: EditableCollectionOperationSpec,
-    selectedRows: List<Map<String, Any?>>
+    selectedRows: List<Map<String, Any?>>,
+    toolbar: Boolean = false
 ): Job? {
     val args = mapOf("operationId" to operation.id, "selectedRows" to selectedRows)
-    if (!operation.handler.isNullOrBlank()) {
-        return runtime.execute(com.viant.forgeandroid.runtime.ExecutionDef(handler = operation.handler), context, args)
+    if (!toolbar && !operation.handler.isNullOrBlank()) {
+        return runtime.execute(ExecutionDef(handler = operation.handler), context, args)
     }
-    val dialogId = operation.dialogId?.takeIf(String::isNotBlank) ?: return null
     val bindings = runtime.parameterResolver.resolveOperation(operation.parameters, context).inbound
     val envelope = bindings[context.dataSourceRef] ?: bindings[""] ?: emptyMap()
     val parameters = com.viant.forgeandroid.runtime.mutationTargetParameters(envelope) + args
+    if (!operation.handler.isNullOrBlank()) {
+        val definition = JsonUtil.json.encodeToJsonElement(EditableCollectionOperationSpec.serializer(), operation)
+        return runtime.execute(ExecutionDef(handler = operation.handler), context,
+            args + mapOf("parameters" to parameters, "operation" to definition))
+    }
+    val dialogId = operation.dialogId?.takeIf(String::isNotBlank) ?: return null
     return runtime.execute(com.viant.forgeandroid.runtime.ExecutionDef(handler = "window.openDialog", args = listOf(dialogId)),
         context, args + ("parameters" to parameters))
 }

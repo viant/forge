@@ -923,6 +923,20 @@ data class DashboardDetailDef(
 )
 
 @Serializable
+data class OperationToolbarDef(
+    val primary: String? = null,
+    val menu: OperationMenuDef? = null
+)
+
+@Serializable
+data class OperationMenuDef(
+    val label: String? = null,
+    val operations: List<String> = emptyList(),
+    val labels: Map<String, String> = emptyMap(),
+    val menuItems: List<ToolbarItemDef> = emptyList()
+)
+
+@Serializable
 data class TableDef(
     val title: String? = null,
     val presentation: String? = null,
@@ -936,7 +950,8 @@ data class TableDef(
     val callback: JsonElement? = null,
     val emptyState: TableEmptyStateDef? = null,
     val target: JsonElement? = null,
-    val targetOverrides: Map<String, JsonElement> = emptyMap()
+    val targetOverrides: Map<String, JsonElement> = emptyMap(),
+    val operationToolbar: OperationToolbarDef? = null
 )
 
 @Serializable
@@ -1207,7 +1222,9 @@ data class ToolbarItemDef(
     val menuPriority: Int? = null,
     val on: List<ExecutionDef> = emptyList(),
     val target: JsonElement? = null,
-    val targetOverrides: Map<String, JsonElement> = emptyMap()
+    val targetOverrides: Map<String, JsonElement> = emptyMap(),
+    val requiresSelection: Boolean? = null,
+    val enableWhenSelection: Boolean? = null
 )
 
 @Serializable

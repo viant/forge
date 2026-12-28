@@ -269,11 +269,9 @@ private fun ToolbarGroup(
             authorization = authorization
         )
     }
-    fun itemVisible(item: ToolbarItemDef) = conditionMatches(item.visibleWhen) &&
-        (item.hiddenWhen == null || !conditionMatches(item.hiddenWhen))
-    fun itemDisabled(item: ToolbarItemDef) = item.disabled == true || item.enabled == false ||
-        (item.disabledWhen != null && conditionMatches(item.disabledWhen)) ||
-        (item.readOnlyWhen != null && conditionMatches(item.readOnlyWhen))
+    fun itemVisible(item: ToolbarItemDef) = item.toolbarVisible(::conditionMatches)
+    fun itemDisabled(item: ToolbarItemDef) =
+        item.toolbarDisabled(selection.selected != null || selection.selection.isNotEmpty(), ::conditionMatches)
     val visibleItems = items.filter(::itemVisible)
     if (compactPresentation) {
         FlowRow(
@@ -314,21 +312,42 @@ private fun ToolbarGroup(
     }
 }
 
+internal inline fun ToolbarItemDef.toolbarVisible(matches: (DashboardConditionDef?) -> Boolean) =
+    matches(visibleWhen) && (hiddenWhen == null || !matches(hiddenWhen))
+
+internal inline fun ToolbarItemDef.toolbarDisabled(hasSelection: Boolean, matches: (DashboardConditionDef?) -> Boolean) =
+    disabled == true || enabled == false || (!hasSelection && (requiresSelection == true || enableWhenSelection == true)) ||
+        (disabledWhen != null && matches(disabledWhen)) || (readOnlyWhen != null && matches(readOnlyWhen))
+
+internal fun activateToolbarEntry(
+    runtime: ForgeRuntime, context: DataSourceContext, item: ToolbarItemDef
+): List<kotlinx.coroutines.Job> {
+    val event = if (item.hasMenuItems) "onOpen" else "onClick"
+    return item.on.filter { it.event == event }.mapNotNull { runtime.execute(it, context, toolbarEventArgs(item)) }
+}
+
 @Composable
-private fun ToolbarActionMenu(
+internal fun ToolbarActionMenu(
     runtime: ForgeRuntime,
     context: DataSourceContext,
     item: ToolbarItemDef,
     windowForm: Map<String, Any?>,
     size: Dp?,
     isVisible: (ToolbarItemDef) -> Boolean,
-    isDisabled: (ToolbarItemDef) -> Boolean
+    isDisabled: (ToolbarItemDef) -> Boolean,
+    operations: List<OperationMenuControl> = emptyList(),
+    current: () -> Boolean = { true }
 ) {
-    var expanded by remember(item.id) { mutableStateOf(false) }
-    var path by remember(item.id) { mutableStateOf(emptyList<String>()) }
-    val branch = remember(item, path, windowForm) {
-        path.fold(item as ToolbarItemDef?) { parent, id ->
-            parent?.resolvedMenuItems(windowForm)?.firstOrNull { it.id == id && it.hasMenuItems }
+    var expanded by remember(context.collection, item.id) { mutableStateOf(false) }
+    var path by remember(context.collection, item.id) { mutableStateOf(emptyList<String>()) }
+    val branches = remember(item, path, windowForm) {
+        buildList {
+            var branch = item
+            add(branch)
+            for (id in path) {
+                branch = branch.resolvedMenuItems(windowForm).firstOrNull { it.id == id && it.hasMenuItems } ?: break
+                add(branch)
+            }
         }
     }
     Box {
@@ -338,48 +357,90 @@ private fun ToolbarActionMenu(
         })
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             if (path.isNotEmpty()) DropdownMenuItem(text = { Text("Back") }, onClick = { path = path.dropLast(1) })
-            if (branch != null && isVisible(branch) && !isDisabled(branch)) {
-                val entries = remember(branch, windowForm) { branch.resolvedMenuItems(windowForm) }
-                for (entry in entries.filter(isVisible)) {
-                    ToolbarActionMenuEntry(runtime, context, entry, isDisabled(entry)) {
-                        if (entry.hasMenuItems && entry.id != null) {
-                            entry.on.filter { it.event == "onOpen" }.forEach { runtime.execute(it, context, toolbarEventArgs(entry)) }
-                            path = path + entry.id
-                        } else {
-                            expanded = false
-                            entry.on.filter { it.event == "onClick" }.forEach { runtime.execute(it, context, toolbarEventArgs(entry)) }
+            val branch = branches.last()
+            val entries = remember(branch, windowForm) { branch.resolvedMenuItems(windowForm) }
+            val visibleEntries = entries.filter(isVisible)
+            val guards = menuEventGuards(runtime, context, branches.drop(1), visibleEntries, windowForm)
+            if (branches.size == path.size + 1 && branches.all {
+                    isVisible(it) && !isDisabled(it) && (guards[it] ?: MenuGuard.Enabled) == MenuGuard.Enabled
+                }) {
+                if (path.isEmpty()) for (operation in operations) {
+                    DropdownMenuItem(text = { Text(operation.label) }, enabled = operation.invoke != null, onClick = {
+                        if (current()) operation.invoke?.invoke()
+                        expanded = false
+                    })
+                }
+                for (entry in visibleEntries) {
+                    val guard = guards[entry] ?: MenuGuard.Enabled
+                    if (guard == MenuGuard.Hidden) continue
+                    DropdownMenuItem(
+                        text = { Text(entry.label ?: entry.id.orEmpty()) },
+                        leadingIcon = toolbarIcon(entry.icon)?.let { image -> { Icon(image, contentDescription = entry.tooltip) } },
+                        enabled = !isDisabled(entry) && guard == MenuGuard.Enabled,
+                        onClick = {
+                            if (current()) {
+                                activateToolbarEntry(runtime, context, entry)
+                                if (entry.hasMenuItems && entry.id != null) path = path + entry.id
+                                else expanded = false
+                            }
                         }
-                    }
+                    )
                 }
             }
         }
     }
 }
 
+internal enum class MenuGuard { Hidden, ReadOnly, Enabled }
+
+internal suspend fun evaluateMenuGuard(
+    runtime: ForgeRuntime, context: DataSourceContext, entry: ToolbarItemDef
+): MenuGuard {
+    val args = toolbarEventArgs(entry)
+    // A missing callback or non-boolean result cannot establish visibility or editability.
+    return try {
+        when {
+            entry.on.any { it.event == "onVisible" && runtime.evaluate(it, context, args) != true } -> MenuGuard.Hidden
+            entry.on.any { it.event == "onReadonly" &&
+                (runtime.isReadOnly(it, context) || runtime.evaluate(it, context, args) != false) } -> MenuGuard.ReadOnly
+            else -> MenuGuard.Enabled
+        }
+    } catch (cancel: kotlinx.coroutines.CancellationException) {
+        throw cancel
+    } catch (error: Exception) {
+        println("Forge toolbar condition failed: ${error.javaClass.simpleName}")
+        MenuGuard.Hidden
+    }
+}
+
+// Observe the active path once. Revoking a parent hides its children too, even while the
+// submenu stays open. A pending replacement evaluation never inherits the previous grant.
 @Composable
-private fun ToolbarActionMenuEntry(
-    runtime: ForgeRuntime,
-    context: DataSourceContext,
-    item: ToolbarItemDef,
-    disabled: Boolean,
-    onClick: () -> Unit
-) {
-    val visibleExecutions = item.on.filter { it.event == "onVisible" }
-    val readonlyExecutions = item.on.filter { it.event == "onReadonly" }
-    val windowForm by context.window.windowFormSignal().flow.collectAsState(initial = context.window.peekWindowForm())
-    val form by context.form.flow.collectAsState(initial = context.form.peek())
-    val visible by produceState(visibleExecutions.isEmpty(), item, windowForm, form) {
-        value = visibleExecutions.all { runtime.evaluate(it, context, toolbarEventArgs(item)) != false }
+private fun menuEventGuards(
+    runtime: ForgeRuntime, context: DataSourceContext, parents: List<ToolbarItemDef>,
+    entries: List<ToolbarItemDef>, windowForm: Map<String, Any?>
+): Map<ToolbarItemDef, MenuGuard> {
+    val guarded = remember(parents, entries) {
+        (parents + entries).filter { item -> item.on.any { it.event == "onVisible" || it.event == "onReadonly" } }
     }
-    val readonly by produceState(readonlyExecutions.isNotEmpty(), item, windowForm, form) {
-        value = readonlyExecutions.any { runtime.isReadOnly(it, context) || runtime.evaluate(it, context, toolbarEventArgs(item)) == true }
+    if (guarded.isEmpty()) return emptyMap()
+    val metadata by context.window.metadata.flow.collectAsState()
+    val selection by context.selection.flow.collectAsState()
+    val form by context.form.flow.collectAsState()
+    val input by context.input.flow.collectAsState()
+    val collection by context.collection.flow.collectAsState()
+    val metrics by context.metrics.flow.collectAsState()
+    val revision = remember(context.collection, metadata, windowForm, selection, form, input, collection, metrics) { Any() }
+    val result = mutableMapOf<ToolbarItemDef, MenuGuard>()
+    for (entry in guarded) {
+        result[entry] = androidx.compose.runtime.key(entry, revision) {
+            val state by produceState(MenuGuard.Hidden) {
+                value = evaluateMenuGuard(runtime, context, entry)
+            }
+            state
+        }
     }
-    if (visible) DropdownMenuItem(
-        text = { Text(item.label ?: item.id.orEmpty()) },
-        leadingIcon = toolbarIcon(item.icon)?.let { image -> { Icon(image, contentDescription = item.tooltip) } },
-        enabled = !disabled && !readonly,
-        onClick = onClick
-    )
+    return result
 }
 
 @Composable
