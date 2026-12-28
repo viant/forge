@@ -131,6 +131,48 @@ class TableDisplayBatchTest {
         assertNull(src.window.peekWindowForm()["count"])
     }
 
+    @Test fun columnHooksKeepOrderOriginalCellsAndIndependentlyBoundParameters() = runBlocking {
+        val src = source("""({
+            start:({context,row,col,parameters,execution})=>{
+                Object.defineProperty(context.signals.windowForm,'phase',{value:[row[col.id],parameters.unit,execution.args[0]]});
+                return 'not an input to the next handler';
+            },
+            final:({context,row,col,value,parameters})=>
+                [...context.signals.windowForm.phase,row[col.id],value,parameters.scale],
+            ignored:()=>99
+        })""")
+        src.setForm(mapOf("scale" to "3"))
+        runtime.setWindowFormValues(src.window.windowId, mapOf("unit" to "cm"))
+        val first = ExecutionDef("onValue", "Reading Board.start", args = listOf("begin"),
+            parameters = listOf(ParameterDef(name = "unit", input = "windowForm", location = "unit")))
+        val second = ExecutionDef("onValue", "Read Out.final",
+            parameters = listOf(ParameterDef(name = "scale", input = "form", location = "scale",
+                codec = buildJsonObject { put("name","int") })))
+        val chain = ColumnDef(id = "depth", on = listOf(first, second, ExecutionDef("onValue","ignored",async = true)))
+        val result = runtime.tableDisplayValues(src, tableDisplayColumns(listOf(chain)), listOf(mapOf("depth" to 0)))
+        assertEquals(listOf(0L, "cm", "begin", 0L, 0L, 3L), result.getValue(0)["depth"])
+        assertEquals(1, evaluations.get())
+    }
+
+    @Test fun invalidAliasesAndFailingCellsDoNotDropOtherColumnsOrRows() = runBlocking {
+        val src = source("""({
+            Unexpected:{show:()=>88}, 'Unexpected.show':()=>77,
+            pass:({row,col})=>row[col.id],
+            local:({context,row})=>context.lookupHandler('label')({row}),
+            label:({row})=>{if(row.id===1)throw Error('invalid value');return 'next';},
+            missing:()=>undefined
+        })""")
+        val absent = ColumnDef(id = "raw", on = listOf(ExecutionDef("onValue","pass"),ExecutionDef("onValue","missing")))
+        val columns = tableDisplayColumns(listOf(column("id","pass"), column("result","local"),
+            ColumnDef(id="invalid",on=listOf(ExecutionDef("onValue","Unexpected.show"))), absent))
+        val rows = listOf(mapOf("id" to 1,"raw" to false), mapOf("id" to 2,"raw" to false))
+        val failure = assertFailsWith<TableValueFailure> { runtime.tableDisplayValues(src, columns, rows) }
+        assertEquals(setOf("invalid","result"), failure.failedColumns)
+        assertEquals(mapOf<String,Any?>("id" to 1L), failure.values.getValue(0))
+        assertEquals(mapOf<String,Any?>("id" to 2L,"result" to "next"), failure.values.getValue(1))
+        assertEquals(false, rows.first()["raw"])
+    }
+
     @Test fun changingTheActorDuringEvaluationDiscardsThePreviousBatch() = runBlocking {
         val src = source("""({text:({context})=>context.signals.authorization.peek().principal.roles[0]})""")
         runtime.updatePreviewPrincipal(src.window.windowId, setOf("original"), emptySet())

@@ -37,7 +37,8 @@ object DataSourceHookProjection {
         collection: List<Map<String, Any?>>?,
         windowForm: Map<String, Any?> = emptyMap(),
         authorization: Map<String, JsonElement> = emptyMap(),
-        reads: DataSourceRuntime.HookReads? = null
+        reads: DataSourceRuntime.HookReads? = null,
+        metadata: WindowMetadata? = reads?.metadata
     ): DataSourceLifecycleProjection {
         val name = namespace?.takeIf { functionName.startsWith("$it.") }
             ?.let { functionName.removePrefix("$it.") } ?: functionName
@@ -120,10 +121,10 @@ object DataSourceHookProjection {
                     "snapshots" to snapshots,
                     "windowForm" to JsonUtil.anyToElement(windowForm),
                     "authorization" to JsonObject(authorization),
-                    "actionNamespaces" to JsonUtil.anyToElement(reads?.metadata?.actionNamespaces ?: listOfNotNull(namespace)),
-                    "declared" to (reads?.metadata?.declaredActionSources ?: JsonNull),
+                    "actionNamespaces" to JsonUtil.anyToElement(metadata?.actionNamespaces ?: listOfNotNull(namespace)),
+                    "declared" to (metadata?.declaredActionSources ?: JsonNull),
                     "windowId" to (reads?.windowId?.let(::JsonPrimitive) ?: JsonNull),
-                    "windowKey" to (reads?.metadata?.windowKey?.let(::JsonPrimitive) ?: JsonNull),
+                    "windowKey" to (metadata?.windowKey?.let(::JsonPrimitive) ?: JsonNull),
                     "collection" to (collection?.let(JsonUtil::anyToElement) ?: JsonNull)
                 )
             ),

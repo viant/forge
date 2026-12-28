@@ -8,6 +8,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 import kotlin.test.*
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.MockResponse
 
 /** Real engine turns against a synthetic window. No application or external service required. */
 class DependentHookReadTest {
@@ -35,16 +37,16 @@ class DependentHookReadTest {
         ActionHookRuntime.testScriptEvaluator = previous
         js.close()
     }
-    private fun source(meta: WindowMetadata = fixture): DataSourceContext {
-        val window = runtime.windowContext(runtime.openWindowInline("tideBoard",metadata = meta).windowId)
+    private fun source(meta: WindowMetadata = fixture, key: String = "tideBoard"): DataSourceContext {
+        val window = runtime.windowContext(runtime.openWindowInline(key, metadata = meta).windowId)
         return window.context("stations")
     }
-    private fun ui(body:String) = source(fixture.copy(actions = ActionsDef("""({
+    private fun ui(body:String, key: String = "tideBoard") = source(fixture.copy(actions = ActionsDef("""({
         run:async ({context})=>{
             const api=context.Context('soundings').handlers.dataSource;
             $body
         }
-    })""")))
+    })""")), key)
     private val event = ExecutionDef(handler="Tides.run", event="onChange")
 
     @Test fun synchronousSuccessTracksVoidedLookupAndMergesReversedRowsByIdentity() = runBlocking {
@@ -118,6 +120,98 @@ class DependentHookReadTest {
         assertTrue(generateSequence(thrown){it.cause}.any { it === failure })
         assertEquals(2,calls.size)
         assertTrue(src.collection.peek().isEmpty())
+    }
+
+    @Test fun realHttpConnectorPreservesRequestFieldsAndStructuredDenialOnly() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val host = ForgeRuntime(mapOf("test" to EndpointConfig(server.url("/").toString())), scope)
+            val code = """({run:async({context})=>{
+                try {
+                  const receipt=await context.Context('soundings').handlers.dataSource.fetchRecords({
+                     parameters:{ids:[3,4]},page:2,pageSize:7,filter:{active:false},cache:{bypassCache:true}});
+                  return receipt.rows[0].level;
+                } catch(error) {return [error.status,error.code||'',error.scope||''];}
+            }})"""
+            val definition = DataSourceDef(autoFetch = false, selectors = SelectorDef(data="rows"),
+                service=ServiceDef(endpoint="test",uri="/v1/api/datasources/soundings/fetch",method="POST"))
+            val metadata = fixture.copy(actions=ActionsDef(code),dataSources=fixture.dataSources + ("soundings" to definition))
+            val id = host.openWindowInline("sample",metadata=metadata).windowId
+            val src = host.windowContext(id).context("stations")
+            suspend fun read() = host.evaluateMetadataExecution(event,src,emptyMap(),applyEffects=true)
+            server.enqueue(MockResponse().setResponseCode(403).setBody("Denied"))
+            assertEquals(listOf(403L,"",""),read())
+            server.enqueue(MockResponse().setResponseCode(403).setBody("""{"code":"datasource_denied","scope":"dataset"}"""))
+            assertEquals(listOf(403L,"datasource_denied","dataset"),read())
+            server.enqueue(MockResponse().setBody("""{"rows":[{"level":0}]}"""))
+            assertEquals(0L,read())
+            assertEquals(3,server.requestCount)
+            val request = server.takeRequest()
+            assertEquals("no-cache",request.getHeader("Cache-Control"))
+            val body = JsonUtil.json.parseToJsonElement(request.body.readUtf8()).jsonObject
+            assertEquals(JsonUtil.json.parseToJsonElement("""{"ids":[3,4],"active":false,"page":2,"size":7}"""),body["inputs"])
+            assertNull(host.registeredSource(id,"soundings"))
+        }
+    }
+
+    @Test fun transformationsAndErrorHooksDoNotAcquireTheReadCapability() = runBlocking {
+        val code = """({
+            transform:({context,collection})=>collection.map(row=>({...row,canRead:
+                typeof context.Context('soundings').handlers.dataSource.fetchRecords==='function'})),
+            failed:({context})=>{context.signals.windowForm.value={canRead:
+                typeof context.Context('soundings').handlers.dataSource.fetchRecords==='function'};}
+        })"""
+        val definition = DataSourceDef(on=listOf(ExecutionDef("onFetch","Tides.transform"),ExecutionDef("onError","Tides.failed")))
+        val src = source(fixture.copy(actions=ActionsDef(code),dataSources=fixture.dataSources + ("stations" to definition)))
+        withTimeout(3000){src.fetchSelectedCollection()}
+        assertEquals(false,src.collection.peek().first()["canRead"])
+        runtime.registerDataSourceLoader { req->calls.add(req);error("Unavailable") }
+        withTimeout(3000){src.fetchSelectedCollection()}
+        assertEquals(false,src.window.peekWindowForm()["canRead"])
+        assertEquals(listOf("stations","stations"),calls.map{it.dataSourceRef})
+    }
+
+    @Test fun aSecondWindowCanReadDuringTheFirstAndAnAwayBackEditRetiresOnlyTheFirst() = runBlocking {
+        val body = """
+            const result=await api.fetchRecords({parameters:{key:context.signals.windowForm.value.key}});
+            context.signals.collection.value=result.rows;
+            return result.rows[0].level;
+        """
+        val first = ui(body)
+        val second = ui(body, "otherBoard")
+        assertNotEquals(first.window.windowId, second.window.windowId)
+        runtime.setWindowFormValues(first.window.windowId,mapOf("key" to "first"))
+        runtime.setWindowFormValues(second.window.windowId,mapOf("key" to "second"))
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        reader = { request ->
+            if (request.windowId == first.window.windowId) {
+                started.complete(Unit)
+                release.await()
+            }
+            ready
+        }
+        val pending = async { runCatching { runtime.evaluateMetadataExecution(event, first, emptyMap(), applyEffects = true) } }
+        withTimeout(3000) { started.await() }
+        val other = QuickJs.create(Dispatchers.Default)
+        val initial = ActionHookRuntime.testScriptEvaluator
+        try {
+            ActionHookRuntime.testScriptEvaluator = { script -> other.evaluate<String>(script) }
+            val result = withTimeout(3000) {
+                runtime.evaluateMetadataExecution(event, second, emptyMap(), applyEffects = true)
+            }
+            assertEquals(8L, result)
+            assertEquals(8L, second.collection.peek().first()["level"])
+            runtime.setWindowFormValues(first.window.windowId,mapOf("key" to "changed"))
+            runtime.setWindowFormValues(first.window.windowId,mapOf("key" to "first"))
+        } finally {
+            ActionHookRuntime.testScriptEvaluator = initial
+            other.close()
+            release.complete(Unit)
+        }
+        assertIs<DataSourceRuntime.HookSuperseded>(pending.await().exceptionOrNull())
+        assertTrue(first.collection.peek().isEmpty())
+        assertEquals(listOf("first", "second"), calls.map { it.resolvedInputs["key"] })
     }
 
     @Test fun cancellationAndActorReplacementDropTheContinuationAndItsEffects() = runBlocking {

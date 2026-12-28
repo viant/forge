@@ -1024,7 +1024,8 @@ class DataSourceRuntime(
         val handler = execution.handler ?: return
         try {
             val projection = DataSourceHookProjection.project(
-                reads = HookReads(source, metadata),
+                reads = if (execution.event == "onSuccess") HookReads(source, metadata) else null,
+                metadata = metadata,
                 code = code,
                 functionName = handler,
                 namespace = metadata.actionNamespace(handler),
@@ -1038,7 +1039,7 @@ class DataSourceRuntime(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            println("Forge datasource lifecycle hook failed [$handler]: ${error.message}")
+            println("Forge datasource hook failed [$handler] event=${execution.event} cause=${error.javaClass.simpleName}")
         }
     }
 
@@ -1059,7 +1060,7 @@ class DataSourceRuntime(
             }
             try {
                 val projection = DataSourceHookProjection.project(
-                    reads = HookReads(source, metadata),
+                    metadata = metadata,
                     code = code,
                     functionName = handler,
                     namespace = metadata.actionNamespace(handler),
@@ -1078,7 +1079,7 @@ class DataSourceRuntime(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                println("Forge datasource onFetch hook failed [$handler]: ${error.message}")
+                println("Forge datasource onFetch hook failed [$handler] cause=${error.javaClass.simpleName}")
             }
         }
         return current

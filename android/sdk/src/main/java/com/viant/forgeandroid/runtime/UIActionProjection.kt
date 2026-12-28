@@ -6,6 +6,15 @@ data class UIActionEffect(val kind: String, val ref: String?, val value: JsonEle
 data class UIActionProjectionResult(val effects: List<UIActionEffect>, val result: JsonElement?)
 internal class ReceiptSettlementActionError(message: String) : IllegalArgumentException(message)
 
+internal class TableValueColumn(
+    val descriptor: JsonObject, val events: List<ExecutionDef>
+) {
+    val executions = events.map { JsonUtil.json.encodeToJsonElement(ExecutionDef.serializer(), it) }
+}
+
+internal class TableValueFailure(val values: Map<Int, Map<String, Any?>>, val failedColumns: Set<String>) :
+    IllegalArgumentException("A table value handler failed.")
+
 /** Snapshot-only metadata UI execution. The wrapper can describe effects but cannot access host APIs. */
 object UIActionProjection {
     suspend fun invoke(
@@ -93,13 +102,17 @@ object UIActionProjection {
             put("authorization", JsonObject(metadata.authorizationSnapshot))
             put("windowKey", metadata.windowKey)
             put("actionNamespaces", JsonUtil.anyToElement(metadata.actionNamespaces))
-        }) as? JsonArray ?: error("Missing display values.")
-        check(result.size == rows.size) { "Incomplete display values." }
-        return buildMap {
-            result.forEachIndexed { index, row ->
+        }) as? JsonObject ?: error("Missing display values.")
+        val projected = result.getValue("values").jsonArray
+        check(projected.size == rows.size) { "Incomplete display values." }
+        val values = buildMap {
+            projected.forEachIndexed { index, row ->
                 if (row.jsonObject.isNotEmpty()) put(index, row.jsonObject.mapValues { JsonUtil.elementToAny(it.value) })
             }
         }
+        val failures = result.getValue("failures").jsonArray
+        if (failures.isNotEmpty()) throw TableValueFailure(values, failures.map { it.jsonPrimitive.content }.toSet())
+        return values
     }
 
     private fun wrapper(code: String) = """
@@ -269,22 +282,31 @@ object UIActionProjection {
                   // effects or change the inputs seen by a later cell.
                   freeze(snapshots);freeze(display);freeze(windowState);freeze(authorization);freeze(effects);
                   const context = contextFor(source);
-                  const columns = Object.entries(display.columns).map(([key,binding]) => {
-                    const handler = binding.execution.handler;
-                    const fn = actionNamespaces.some(ns=>handler.startsWith(ns+'.')) ? lookupHandler(handler) : exported(handler);
-                    if(typeof fn!=='function') throw Error('Missing display action: '+handler);
-                    return {key,fn,...binding};
-                  });
+                  const columns = [], failures = new Set();
+                  for (const [key,{col,colIndex,hooks}] of Object.entries(display.columns)) {
+                    try {
+                      const handlers = hooks.map(({execution,parameters}) =>
+                        ({execution,parameters,fn:lookupHandler(execution.handler)}));
+                      columns.push({key,col,colIndex,handlers});
+                    } catch { failures.add(key); }
+                  }
                   const rows = display.rows || snapshots[source].collection;
-                  return rows.map((row,rowIndex)=>{
-                    const values = Object.create(null);
-                    for(const {key,fn,col,execution,colIndex} of columns){
-                      const result = fn({context,row,rowIndex,col,colIndex,execution,value:display.values[key][rowIndex]});
-                      if(result && typeof result.then==='function')throw Error('Async display actions are unsupported');
-                      if(result !== undefined)values[key]=result;
+                  const values = rows.map((row,rowIndex)=>{
+                    const result = Object.create(null);
+                    for(const {key,col,colIndex,handlers} of columns){
+                      try {
+                        const value = display.values[key][rowIndex];
+                        let computed;
+                        for(const {fn,execution,parameters} of handlers) {
+                          computed = fn({context,row,rowIndex,col,colIndex,execution,parameters,value});
+                          if(computed && typeof computed.then==='function')throw Error('Async display actions are unsupported');
+                        }
+                        if(computed !== undefined)result[key]=computed;
+                      } catch { failures.add(key); }
                     }
-                    return values;
+                    return result;
                   });
+                  return {values,failures:[...failures]};
                 }
                 const fn=module[name];if(typeof fn!=='function'||(draftSnapshot&&!Object.hasOwn(module,name)))throw new Error('Missing UI action: '+name);
                 if(readOnlyResult) freeze(props.result);

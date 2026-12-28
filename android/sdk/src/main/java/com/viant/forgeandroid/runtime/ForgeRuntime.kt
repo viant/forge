@@ -449,7 +449,7 @@ class ForgeRuntime(
 
     /** Project the active page without attaching dormant readers or executing datasource effects. */
     internal suspend fun tableDisplayValues(
-        context: DataSourceContext, columns: JsonObject, rows: List<Map<String, Any?>>
+        context: DataSourceContext, columns: Map<String, TableValueColumn>, rows: List<Map<String, Any?>>
     ): Map<Int, Map<String, Any?>> {
         if (columns.isEmpty() || rows.isEmpty()) return emptyMap()
         val window = context.window
@@ -462,8 +462,24 @@ class ForgeRuntime(
             context.collection.peek() === collection && metadata.dataSources[context.dataSourceRef] === context.dataSource
         if (!current()) return emptyMap()
         val result = withContext(Dispatchers.Default) {
+            val bindings = JsonObject(columns.mapValues { (_, column) ->
+                val hooks = JsonArray(column.events.mapIndexed { index, event ->
+                    val parameters = if (event.parameters.isEmpty()) emptyMap() else {
+                        val inbound = parameterResolver.resolveOperation(event.parameters, context).inbound
+                        inbound[""].orEmpty() + (inbound - "")
+                    }
+                    JsonObject(mapOf(
+                        "execution" to column.executions[index],
+                        "parameters" to JsonUtil.anyToElement(parameters)))
+                })
+                JsonObject(column.descriptor + ("hooks" to hooks))
+            })
             val active = dataSourceRuntime.actionContexts(context, metadata)
-            UIActionProjection.displayValues(code, metadata, context, actionSnapshots(active), form, columns, rows)
+            try {
+                UIActionProjection.displayValues(code, metadata, context, actionSnapshots(active), form, bindings, rows)
+            } catch (failure: TableValueFailure) {
+                if (current()) throw failure else emptyMap()
+            }
         }
         currentCoroutineContext().ensureActive()
         return if (current()) result else emptyMap()

@@ -80,10 +80,10 @@ import com.viant.forgeandroid.runtime.TableEmptyStateDef
 import com.viant.forgeandroid.runtime.formatDashboardValue
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import com.viant.forgeandroid.runtime.ExecutionDef
+import com.viant.forgeandroid.runtime.TableValueColumn
+import com.viant.forgeandroid.runtime.TableValueFailure
 
 @Composable
 fun TableRenderer(
@@ -140,6 +140,9 @@ internal fun BoundTableRenderer(
                 projection.value = runtime.tableDisplayValues(context, displayColumns, rows)
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (failure: TableValueFailure) {
+                projection.value = failure.values
+                println("Forge table onValue failed in ${failure.failedColumns.size} column(s)")
             } catch (error: Exception) {
                 println("Forge table onValue failed: ${error.javaClass.simpleName}")
             }
@@ -1172,16 +1175,15 @@ internal fun tableRowAccessibilityLabel(
         .joinToString(", ")
 }
 
-internal fun tableDisplayColumns(columns: List<ColumnDef>): JsonObject = buildJsonObject {
+internal fun tableDisplayColumns(columns: List<ColumnDef>): Map<String, TableValueColumn> = buildMap {
     columns.forEachIndexed { index, column ->
         val key = tableColumnKey(column) ?: return@forEachIndexed
-        val event = column.on.firstOrNull { it.event.equals("onValue", true) } ?: return@forEachIndexed
-        if (event.handler.isNullOrBlank()) return@forEachIndexed
-        put(key, buildJsonObject {
+        val events = column.on.filter { it.event.equals("onValue", true) && it.async != true && !it.handler.isNullOrBlank() }
+        if (events.isEmpty()) return@forEachIndexed
+        put(key, TableValueColumn(buildJsonObject {
             put("col", JsonUtil.json.encodeToJsonElement(ColumnDef.serializer(), column))
             put("colIndex", index)
-            put("execution", JsonUtil.json.encodeToJsonElement(ExecutionDef.serializer(), event))
-        })
+        }, events))
     }
 }
 

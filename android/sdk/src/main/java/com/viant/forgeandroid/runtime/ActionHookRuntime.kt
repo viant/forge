@@ -262,7 +262,7 @@ internal const val hookLookup = """
                 };
                 const lookupHandler = key => {
                   const ns=actionNamespaces.find(alias=>typeof key==='string' && key.startsWith(alias+'.'));
-                  const method=ns && key.slice(ns.length+1);
+                  const method=ns ? key.slice(ns.length+1) : (typeof key==='string' && !key.includes('.') ? key : null);
                   const fn = method && (Object.hasOwn(module,method) ? module[method] : exported(method));
                   if(typeof fn!=='function')throw Error('Missing action: '+key);
                   return records ? (...args) => records.track(fn(...args)) : fn;
