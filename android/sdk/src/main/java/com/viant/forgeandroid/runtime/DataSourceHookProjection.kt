@@ -92,8 +92,11 @@ object DataSourceHookProjection {
                       getCollection: () => state.collection || [],
                       peekSelection: () => state.selection || {},
                       setSelected: value => { state.selection = value || {}; effects.push({kind:'selection', ref, value:state.selection}); return true; },
-                      setInputParameters: value => { state.input = value; effects.push({kind:'input', ref, value}); },
-                      fetchCollection: options => { effects.push({kind:'fetch', ref, value: options || {}}); }
+                      getPage: () => state.input?.page ?? 1,
+                      getInputParameters: () => state.input?.parameters || {},
+                      peekInput: () => state.input || {},
+                      peekFilter: () => state.input?.filter || {},
+                      ...($projectedInputHandlers)(state,ref,effects)
                     }}
                   };
                   contexts[ref] = ctx; return ctx;

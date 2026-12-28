@@ -587,17 +587,7 @@ class ForgeRuntime(
                 }
                 "windowForm" -> (value as? Map<*, *>)?.let { setWindowFormValues(source.window.windowId, it.entries.associate { entry -> entry.key.toString() to entry.value }, bumpPrefillRevision = false) }
                 "windowFormPatch" -> (value as? Map<*, *>)?.let { setWindowFormValues(source.window.windowId, it.entries.associate { entry -> entry.key.toString() to entry.value }, bumpPrefillRevision = false) }
-                "input" -> (value as? Map<*, *>)?.let { target?.setInputParameters(it.entries.associate { entry -> entry.key.toString() to entry.value }) }
-                "filter" -> if (target != null && value is Map<*, *>) {
-                    val filter = value["filter"]
-                    if (filter is Map<*, *>) {
-                        target.setFilter(JsonUtil.asStringMap(filter), resetPage = true,
-                            fetch = !target.dataSource.filterMode.equals("client", ignoreCase = true))
-                    } else {
-                        target.setFilter(JsonUtil.asStringMap(value))
-                    }
-                }
-                "fetch" -> target?.fetchCollection()
+                "request" -> if (target != null) dataSourceRuntime.applyProjectedRequest(target, JsonUtil.asStringMap(value))
                 "resetSelection" -> target?.resetSelection()
                 "configuredField" -> if (source.window.metadata.peek() === metadata) {
                     val request = JsonUtil.asStringMap(value)

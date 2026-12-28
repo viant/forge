@@ -227,9 +227,7 @@ object UIActionProjection {
                         setSelected:payload=>{const value=payload||{};state.selection=value;effects.push({kind:'selection',ref,value});return true;},
                         clearSelection:()=>{effects.push({kind:'resetSelection',ref,value:{}});return true;},
                         setWindowFormField:payload=>{const field=payload?.item?.dataField||payload?.item?.field||payload?.field;if(!field)return false;windowState.value={...windowState.value,[field]:payload?.value};effects.push({kind:'windowFormPatch',ref:null,value:{[field]:payload?.value}});return true;},
-                        setInputParameters:value=>{state.input=value||{};effects.push({kind:'input',ref,value:state.input});return true;},
-                        setFilter:value=>{effects.push({kind:'filter',ref,value:value||{}});return true;},
-                        fetchCollection:options=>{effects.push({kind:'fetch',ref,value:options||{}});return true;},
+                        ...($projectedInputHandlers)(state,ref,effects),
                         resetSelection:()=>{effects.push({kind:'resetSelection',ref,value:{}});return true;}
                       },
                       window:{

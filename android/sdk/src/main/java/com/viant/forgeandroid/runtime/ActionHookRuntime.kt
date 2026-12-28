@@ -347,3 +347,34 @@ internal const val hookLookup = """
                   return records ? (...args) => records.track(fn(...args)) : fn;
                 };
 """
+
+// Both native projections model the Web input signal. Keep intermediate values
+// observable to the handler, but publish one request per explicit fetch boundary.
+internal const val projectedInputHandlers = """
+    (state,ref,effects) => {
+      let pending;
+      const stage = (patch,request) => {
+        state.input = {...state.input,...patch};
+        const previous = pending===undefined ? {} : effects[pending].value;
+        if (pending!==undefined) effects[pending]=null;
+        const value = {...previous,...patch,...request};
+        pending = effects.push({kind:'request',ref,value})-1;
+        if (request.trigger==='fetch') pending=undefined;
+        return true;
+      };
+      return {
+        setInputParameters: parameters => stage({parameters: parameters||{}},{}),
+        setPage: (page,{cache}={}) => stage({page},{trigger:'page',cache}),
+        setFilter: value => {
+          const wrapped = value?.filter && typeof value.filter==='object';
+          return wrapped ? stage({filter:value.filter,page:1},{trigger:'filter'})
+                         : stage({filter:value||{}},{trigger:'rawFilter'});
+        },
+        fetchCollection: (options={}) => {
+          const patch = options?.replaceFilter || options?.filter
+            ? {filter:{...(options.replaceFilter ? {} : state.input?.filter),...options.filter}} : {};
+          return stage(patch,{trigger:'fetch',cache:options?.cache});
+        }
+      };
+    }
+"""

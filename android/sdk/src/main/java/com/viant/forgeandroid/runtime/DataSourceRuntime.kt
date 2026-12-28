@@ -413,7 +413,7 @@ class DataSourceRuntime(
         if (!receipt.belongsTo(window.metadata.peek()) || control !== receipt.settled || rows !== receipt.rows?.get() ||
             receipt.inputs != declared || JsonUtil.anyToElement(input.parameters) != receipt.bindings) return null
         if (input.parameters.any { (key, value) -> declared.jsonObject[key] != JsonUtil.anyToElement(value) }) return null
-        val current = if (receipt.fromLoader) parameterResolver.resolveFlat(source.dataSource.parameters, source) else buildDatasourceFetchInputs(source)
+        val current = if (receipt.fromLoader) resolveReaderInputs(source) else buildDatasourceFetchInputs(source)
         return rows.takeIf { receipt.inputs == JsonUtil.anyToElement(current) && synchronized(parentReads) { parentReads[source.collection] === receipt } }
     }
 
@@ -464,17 +464,28 @@ class DataSourceRuntime(
         }
         fun canPublishSuccess() = admitEffects() &&
             (requestedInput.preparedDispatchId != null || live.input.peek() === requestedInput)
-        if (!admitEffects()) return
+        fun skipRead() {
+            requestedInput.preparedDispatchId?.let { id ->
+                preparedCompletions[id]?.result?.complete(PreparedReportFetchResult(JsonArray(emptyList()), JsonObject(emptyMap()), null, recordsConfirmed = false))
+            }
+            if (requestedInput.fetch) live.input.update { current ->
+                if (current === requestedInput) current.copy(fetch = false) else current
+            }
+        }
+        if (!admitEffects()) {
+            if (refreshOwner != null) skipRead()
+            return
+        }
+        val ordinary = requestedInput.preparedDispatchId == null || refreshOwner != null
+        val parameters = ctx.dataSource.parameters
         var checkedRefreshInputs: Map<String, Any?>? = null
-        if (refreshOwner != null && requestedInput.checkRefreshDependencies &&
-            ctx.dataSource.parameters.any { it.required == true }) {
-            checkedRefreshInputs = parameterResolver.resolveFlat(ctx.dataSource.parameters, ctx)
-            if (!parameterResolver.requiredRefreshInputsReady(ctx.dataSource.parameters, checkedRefreshInputs)) {
-                requestedInput.preparedDispatchId?.let { id ->
-                    preparedCompletions[id]?.result?.complete(PreparedReportFetchResult(JsonArray(emptyList()), JsonObject(emptyMap()), null, recordsConfirmed = false))
-                }
+        if (ordinary && (requestedInput.checkRefreshDependencies || parameters.any { it.required == true } || ctx.dataSource.paging != null)) {
+            val resolved = resolveReaderInputs(ctx)
+            if (!parameterResolver.requiredRefreshInputsReady(parameters, resolved)) {
+                skipRead()
                 return
             }
+            checkedRefreshInputs = resolved
         }
         val parentRead = if (preparationDispatch) null else admitParentRead(live, ctx)
         if (!preparationDispatch) publishLoading()
@@ -550,7 +561,8 @@ class DataSourceRuntime(
 
             val requireRecords = requestedInput.requireCommandRecords && requestedInput.preparedDispatchId != null
             if (beginPreparation == null) reviewed?.begin()
-            val response = executeRequest(endpoint, request, requireRecords, admitTransport = beginPreparation)
+            val response = executeRequest(endpoint, request, requireRecords, bypassCache = requestedInput.refreshBypassCache,
+                admitTransport = beginPreparation)
             receivedResponse = true
             currentCoroutineContext().ensureActive()
             if (reviewed == null && !admitEffects()) return
@@ -759,19 +771,7 @@ class DataSourceRuntime(
             }
         }
 
-        val paging = ctx.dataSource.paging
-        if (paging?.enabled != false) {
-            val pageParameters = paging?.parameters.orEmpty()
-            val pageValue = ctx.input.peek().page
-            if (pageValue != null) {
-                val pageParamName = pageParameters["page"] ?: "page"
-                query[pageParamName] = resolvedPageValue(pageParamName, pageValue, paging?.size).toString()
-            }
-            val sizeValue = paging?.size
-            if (sizeValue != null && sizeValue > 0) {
-                query[pageParameters["size"] ?: "size"] = sizeValue.toString()
-            }
-        }
+        applyPaging(ctx) { name, value -> query[name] = value.toString() }
 
         return appendRequestQuery(baseUri, query)
     }
@@ -792,10 +792,8 @@ class DataSourceRuntime(
             captureInputs?.invoke(effective)
             buildMap<String, Any?> {
                 put("inputs", effective)
-                if (detachedReadId != null) {
-                    put("cache", mapOf("bypassCache" to true))
-                    put("invocationId", detachedReadId)
-                }
+                if (detachedReadId != null || ctx.input.peek().refreshBypassCache) put("cache", mapOf("bypassCache" to true))
+                if (detachedReadId != null) put("invocationId", detachedReadId)
             }
         } else {
             if (exactInputs) suppliedInputs else buildBodyParameters(ctx)
@@ -821,19 +819,7 @@ class DataSourceRuntime(
             inputs[name] = resolveParameterValue(ctx, parameter) ?: return@forEach
         }
         inputs.putAll(compactInputValues(ctx, "query"))
-        val paging = ctx.dataSource.paging
-        if (paging?.enabled != false) {
-            val pageParameters = paging?.parameters.orEmpty()
-            val pageValue = ctx.input.peek().page
-            if (pageValue != null) {
-                val pageParamName = pageParameters["page"] ?: "page"
-                val sizeValue = paging?.size
-                inputs[pageParamName] = resolvedPageValue(pageParamName, pageValue, sizeValue)
-                if (sizeValue != null && sizeValue > 0) {
-                    inputs[pageParameters["size"] ?: "size"] = sizeValue
-                }
-            }
-        }
+        applyPaging(ctx) { name, value -> inputs[name] = value }
         ctx.input.peek().filter.forEach { (key, value) ->
             if (value != null) {
                 inputs[key] = value
@@ -868,13 +854,34 @@ class DataSourceRuntime(
         return JsonUtil.asStringMap(JsonUtil.asStringMap(dataSourceValues["input"])[store])
     }
 
-    private fun resolvedPageValue(pageParamName: String, pageValue: Int, pageSize: Int?): Int =
-        if (pageParamName.lowercase() == "offset") {
-            val size = pageSize?.takeIf { it > 0 } ?: 0
-            ((pageValue.takeIf { it > 0 } ?: 1) - 1) * size
-        } else {
-            pageValue
+    private fun resolveReaderInputs(ctx: DataSourceContext): Map<String, Any?> {
+        val parameters = ctx.dataSource.parameters
+        val compact = parameters.any(::isCompactParameter)
+        val legacy = if (compact) parameters.filterNot(::isCompactParameter) else parameters
+        val values = parameterResolver.resolveFlat(legacy, ctx)
+        if (!compact && ctx.dataSource.paging == null) return values
+        return buildMap {
+            putAll(values)
+            if (compact) putAll(compactInputValues(ctx, "query"))
+            applyPaging(ctx) { key, value -> put(key, value) }
         }
+    }
+
+    private inline fun applyPaging(ctx: DataSourceContext, put: (String, Int) -> Unit) {
+        val paging = ctx.dataSource.paging ?: return
+        if (paging.enabled == false || ctx.dataSource.paginationMode.equals("client", true)) return
+        val page = ctx.input.peek().page ?: 1
+        val key = paging.parameters["page"]?.takeIf { it.isNotBlank() } ?: "page"
+        val size = paging.size?.takeIf { it > 0 }
+        val mode = paging.mode?.trim()
+        // Web retains the historical offset parameter convention only when mode is omitted.
+        if (mode.equals("offset", true) || (mode.isNullOrEmpty() && key.equals("offset", true))) {
+            put(key, (page.coerceAtLeast(1) - 1) * (size ?: 0))
+        } else if (!mode.equals("cursor", true)) {
+            put(key, page)
+        }
+        if (size != null) put(paging.parameters["size"]?.takeIf { it.isNotBlank() } ?: "size", size)
+    }
 
     private fun isDatasourceFetchRoute(uri: String): Boolean =
         Regex("""(^|/)v1/api/datasources/[^/]+/fetch(?:\?.*)?$""").containsMatchIn(uri)
@@ -1159,17 +1166,43 @@ class DataSourceRuntime(
                     "form" -> (JsonUtil.elementToAny(effect.value) as? Map<*, *>)?.let { value ->
                         target.setForm(value.entries.associate { it.key.toString() to it.value })
                     }
-                    "input" -> (JsonUtil.elementToAny(effect.value) as? Map<*, *>)?.let { value ->
-                        target.setInputParameters(value.entries.associate { it.key.toString() to it.value })
-                    }
-                    "fetch" -> {
-                        if (ref in lifecyclePath || lifecyclePath.size >= 16) {
-                            println("Forge datasource hook cycle rejected: $lifecyclePath -> $ref")
-                        } else {
-                            fetchCollection(target, lifecyclePath)
-                        }
-                    }
+                    "request" -> applyProjectedRequest(target, JsonUtil.asStringMap(JsonUtil.elementToAny(effect.value)), lifecyclePath)
                 }
+        }
+    }
+
+    /** Commit one projected input, page and filter snapshot, with at most one physical read. */
+    internal suspend fun applyProjectedRequest(
+        target: DataSourceContext, change: Map<String, Any?>, lifecyclePath: List<String>? = null
+    ) {
+        val previous = target.input.peek()
+        val parameters = change["parameters"]?.let { target.snapshotCommandParameters(JsonUtil.asStringMap(it)) }
+        val fetch = when (change["trigger"]) {
+            "page" -> !target.dataSource.paginationMode.equals("client", true)
+            "filter" -> !target.dataSource.filterMode.equals("client", true)
+            "fetch", "rawFilter" -> true
+            else -> {
+                if (parameters != null) target.setInputParameters(parameters)
+                return
+            }
+        }
+        val next = InputState(
+            parameters = parameters ?: previous.parameters,
+            filter = change["filter"]?.let(JsonUtil::asStringMap) ?: previous.filter,
+            page = if ("page" in change) (change["page"] as? Number)?.toInt() else previous.page,
+            refreshBypassCache = (change["cache"] as? Map<*, *>)?.get("bypassCache") == true
+        )
+        if (!fetch) {
+            target.input.set(next)
+        } else if (lifecyclePath != null) {
+            if (target.dataSourceRef in lifecyclePath || lifecyclePath.size >= 16) {
+                println("Forge datasource hook cycle rejected: $lifecyclePath -> ${target.dataSourceRef}")
+                return
+            }
+            target.input.set(next)
+            fetchCollection(target, lifecyclePath)
+        } else {
+            target.fetchBoundCollection(next)
         }
     }
 
@@ -1369,10 +1402,17 @@ class DataSourceContext(
     // materialized command receipt. Its LaunchedEffect lives only for the selected reader.
     internal suspend fun fetchSelectedCollection() {
         if (dataSource.autoFetch == false) return
+        fetchBoundCollection(input.peek())
+    }
+
+    internal suspend fun fetchBoundCollection(request: InputState) {
+        val metadata = window.metadata.peek()
         val owner = currentCoroutineContext()
         owner.ensureActive()
         val id = java.util.UUID.randomUUID().toString()
-        withOwnedRefresh(id, false, false, { owner.isActive }) {
+        withOwnedRefresh(id, request.refreshBypassCache, true, {
+            owner.isActive && window.signals.ownsMetadata(window.windowId, window.metadata) && window.metadata.peek() === metadata
+        }, request) {
             input.flow.first { it.preparedDispatchId != id || !it.fetch }
         }
     }
@@ -1399,9 +1439,10 @@ class DataSourceContext(
     }
 
     private suspend fun <T> withOwnedRefresh(
-        id: String, bypassCache: Boolean, checkDependencies: Boolean, currentOwner: () -> Boolean, awaitResult: suspend () -> T
+        id: String, bypassCache: Boolean, checkDependencies: Boolean, currentOwner: () -> Boolean,
+        request: InputState? = null, awaitResult: suspend () -> T
     ): T {
-        input.update { original -> original.copy(fetch = true, refresh = !original.refresh,
+        input.update { original -> (request ?: original).copy(fetch = true, refresh = !original.refresh,
             preparedDispatchId = id, requireCommandRecords = false, rawCommandReceipt = false, refreshOwner = currentOwner, refreshBypassCache = bypassCache, checkRefreshDependencies = checkDependencies) }
         try {
             return awaitResult()
@@ -1579,7 +1620,7 @@ class DataSourceContext(
     }
 
     fun setPage(page: Int?) {
-        input.set(input.peek().copy(page = page, fetch = true, preparedGuard = null, preparedWindowForm = null, preparedMetadata = null, preparedDispatchId = null, preparedReadPermit = null, refreshOwner = null, refreshBypassCache = false))
+        input.set(input.peek().copy(page = page, fetch = !dataSource.paginationMode.equals("client", true), preparedGuard = null, preparedWindowForm = null, preparedMetadata = null, preparedDispatchId = null, preparedReadPermit = null, refreshOwner = null, refreshBypassCache = false))
     }
 
     private fun trigger(event: String, args: Map<String, Any?> = emptyMap()) {

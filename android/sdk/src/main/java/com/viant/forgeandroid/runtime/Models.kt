@@ -1517,7 +1517,8 @@ data class PagingDef(
     val size: Int? = null,
     val enabled: Boolean? = null,
     val parameters: Map<String, String> = emptyMap(),
-    val dataInfoSelectors: Map<String, String> = emptyMap()
+    val dataInfoSelectors: Map<String, String> = emptyMap(),
+    val mode: String? = null
 )
 
 @Serializable
