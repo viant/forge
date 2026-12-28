@@ -1285,7 +1285,8 @@ public actor ForgeRuntime {
             return projection.result
         } catch {
             print("Forge UI action failed [\(execution.action)]: \(error.localizedDescription)")
-            return nil
+            // A void action may complete a footer. A thrown action must stop it.
+            return applyEffects ? .bool(false) : nil
         }
     }
 
