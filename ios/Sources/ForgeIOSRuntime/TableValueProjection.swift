@@ -36,7 +36,7 @@ public enum TableValueProjection {
               let scope = await runtime.mutationScope(windowID: windowID, source: source),
               let code = scope.metadata.actions?.code, !code.isEmpty else { return nil }
         let result = try batch(rows: rows, columns: columns, code: code, scope: scope,
-                               namespace: nil, actionNamespace: scope.metadata.actionNamespace(for:))
+                               namespace: nil, actionNamespace: nil)
         guard !Task.isCancelled, let live = await runtime.windowMetadata(id: windowID),
               live.parentReaders?.revision == scope.metadata.parentReaders?.revision,
               live.authorizationSnapshot == scope.metadata.authorizationSnapshot else { return nil }
@@ -47,7 +47,7 @@ public enum TableValueProjection {
                               namespace: String?, actionNamespace: ((String) -> String?)?) throws -> Batch {
         let descriptors: [JSONValue] = columns.enumerated().compactMap { index, column in
             let hooks: [JSONValue] = column.on.compactMap { event in
-                guard event.event?.lowercased() == "onvalue" else { return nil }
+                guard event.event?.lowercased() == "onvalue", scope == nil || event.async != true else { return nil }
                 var method = event.action
                 if let prefix = actionNamespace?(method) ?? namespace, method.hasPrefix(prefix + ".") {
                     method.removeFirst(prefix.count + 1)
@@ -72,7 +72,7 @@ public enum TableValueProjection {
           const module=(
         """# + code + #"""
           );
-          return {run:({source,windowKey,windowForm,authorization,aliases,rows,columns})=>{
+          return {run:({bound,source,windowKey,windowForm,authorization,aliases,rows,columns})=>{
             const runtimeError=message=>new Error(message);
         """# + ActionHookRuntime.lookupHandlerScript + #"""
             const freeze=value=>{
@@ -111,20 +111,29 @@ public enum TableValueProjection {
                 signals,handlers:Object.freeze({dataSource}),lookupHandler,Context:contextFor});
             };
             const context=contextFor(source), failures=new Set();
-            const prepared=columns.map(({col,index,key,hooks})=>({col:freeze(col),index,key,hooks:hooks.map(hook=>{
-              const fn=Object.hasOwn(module,hook.name)?module[hook.name]:null;
-              return {fn,parameters:freeze(hook.parameters),execution:freeze({handler:hook.handler,event:'onValue',args:hook.args})};
-            })}));
+            const prepared=[];
+            for(const {col,index,key,hooks} of columns){
+              try{
+                const handlers=hooks.map(hook=>{
+                  const fn=bound ? lookupHandler(hook.handler) : Object.hasOwn(module,hook.name)?module[hook.name]:null;
+                  return {fn,parameters:freeze(hook.parameters),execution:freeze({handler:hook.handler,event:'onValue',args:hook.args})};
+                });
+                prepared.push({col:freeze(col),index,key,hooks:handlers});
+              }catch{failures.add(key);}
+            }
             const values=rows.map((row,rowIndex)=>{
               const output=Object.create(null);
               for(const {col,index,key,hooks} of prepared){
                 try{
-                  let value=row[key];
+                  // Window handlers receive the same cell selection. Only the last
+                  // synchronous result overrides it. Standalone callers retain chaining.
+                  let value=row[key], result;
                   for(const {fn,execution,parameters} of hooks){
-                    const result=fn({context,row,rowIndex,col,colIndex:index,value,execution,parameters});
+                    result=fn({context,row,rowIndex,col,colIndex:index,value,execution,parameters});
                     if(typeof result?.then==='function')throw runtimeError('Display hooks must be synchronous.');
-                    if(result!==undefined)output[key]=value=result;
+                    if(!bound && result!==undefined)output[key]=value=result;
                   }
+                  if(bound && result!==undefined)output[key]=result;
                 }catch{delete output[key];failures.add(key);}
               }
               return output;
@@ -134,7 +143,7 @@ public enum TableValueProjection {
         })()
         """#
         let result = try ActionHookRuntime.invoke(code: wrapper, functionName: "run", props: .object([
-            "source": .string(scope?.source ?? ""), "windowKey": .string(scope?.windowKey ?? ""),
+            "bound": .bool(scope != nil), "source": .string(scope?.source ?? ""), "windowKey": .string(scope?.windowKey ?? ""),
             "windowForm": .object(scope?.windowForm ?? [:]), "authorization": .object(scope?.metadata.authorizationSnapshot ?? [:]),
             "aliases": .array((scope?.metadata.actionNamespaces ?? []).map(JSONValue.string)),
             "rows": .array(rows.map(JSONValue.object)), "columns": .array(descriptors)

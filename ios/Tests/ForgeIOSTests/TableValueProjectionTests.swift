@@ -206,3 +206,42 @@ extension TableValueProjectionTests {
         }
     }
 }
+
+extension TableValueProjectionTests {
+    func testWindowColumnsRejectForeignDottedExportsAndUseLastSynchronousResult() async throws {
+        let code = #"""
+        ({
+          'Other.label':()=> 'unassigned',
+          a:()=> 'first',
+          b:({row,col,value})=>[row[col.id],value],
+          absent:()=>undefined,
+          none:()=>null,
+          ignored:()=> 'async'
+        })
+        """#
+        let metadata = WindowMetadata(namespace: "Grid", dataSources: ["records": DataSourceDef()],
+                                      actions: ActionsDef(code: code), actionAliases: ["Shared"])
+        let runtime = ForgeRuntime()
+        let id = await runtime.openWindowInline(key: "grid", title: "Grid", metadata: metadata).id
+        func chain(_ id: String, _ second: String) -> ColumnDef {
+            ColumnDef(id: id, on: [
+                ExecutionDef(action: "Grid.a", event: "onValue"),
+                ExecutionDef(action: second, event: "onValue"),
+                ExecutionDef(action: "Grid.ignored", event: "onValue", async: true)
+            ])
+        }
+        let row: Row = ["number": .number(0), "untouched": .bool(false), "blank": .string("raw")]
+        let batch = try await TableValueProjection.project(
+            runtime: runtime, windowID: id, source: "records", rows: [row], columns: [
+                displayColumn("blocked", "Other.label"), chain("number", "Shared.b"),
+                chain("untouched", "absent"), chain("blank", "Grid.none")
+            ])
+        XCTAssertEqual(batch?.failures, ["blocked"])
+        XCTAssertEqual(batch?.values, [["number": .array([.number(0), .number(0)]), "blank": .null]])
+        XCTAssertEqual(row["untouched"], .bool(false))
+        let standalone = ColumnDef(id: "untouched", on: [
+            ExecutionDef(action: "Grid.a", event: "onValue"), ExecutionDef(action: "Grid.absent", event: "onValue")
+        ])
+        XCTAssertEqual(try TableValueProjection.value(row: row, column: standalone, code: code, namespace: "Grid"), .string("first"))
+    }
+}
