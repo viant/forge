@@ -25,6 +25,20 @@ object DataSourceHookProjection {
         windowForm: Map<String, Any?> = emptyMap(),
         authorization: Map<String, JsonElement> = emptyMap()
     ): DataSourceLifecycleProjection {
+        return project(code, functionName, namespace, source, snapshots, collection, windowForm, authorization)
+    }
+
+    internal suspend fun project(
+        code: String,
+        functionName: String,
+        namespace: String?,
+        source: String,
+        snapshots: JsonObject,
+        collection: List<Map<String, Any?>>?,
+        windowForm: Map<String, Any?> = emptyMap(),
+        authorization: Map<String, JsonElement> = emptyMap(),
+        reads: DataSourceRuntime.HookReads? = null
+    ): DataSourceLifecycleProjection {
         val name = namespace?.takeIf { functionName.startsWith("$it.") }
             ?.let { functionName.removePrefix("$it.") } ?: functionName
         val wrapper = """
@@ -37,8 +51,10 @@ object DataSourceHookProjection {
               const module = (
             $code
               );
-              return { run: ({name, source, snapshots, collection, windowForm, authorization}) => {
+              return { run: ({name, source, snapshots, collection, windowForm, authorization, declared, actionNamespaces, windowId, windowKey},records) => {
+                $hookLookup
                 const effects = [];
+                collection ??= snapshots[source]?.collection || [];
                 const windowFormSignal = {
                   peek: () => windowForm,
                   get value() { return windowForm; },
@@ -50,9 +66,9 @@ object DataSourceHookProjection {
                 };
                 const contexts = Object.create(null);
                 const contextFor = ref => {
-                  if (!Object.prototype.hasOwnProperty.call(snapshots, ref)) return undefined;
+                  if (!Object.hasOwn(snapshots,ref) && !(declared && Object.hasOwn(declared,ref))) return undefined;
                   if (contexts[ref]) return contexts[ref];
-                  const state = snapshots[ref];
+                  const state = Object.hasOwn(snapshots,ref) ? snapshots[ref] : declared[ref];
                   const read = key => ({get value() { return state[key] || {}; }, peek: () => state[key] || {}});
                   const form = { peek: () => state.form || {} };
                   Object.defineProperty(form, 'value', {
@@ -60,14 +76,16 @@ object DataSourceHookProjection {
                     set: value => { state.form = value; effects.push({kind:'form', ref, value}); }
                   });
                   const ctx = {
-                    identity: {dataSourceRef: ref},
-                    Context: contextFor,
+                    identity: {dataSourceRef: ref,windowId}, metadata:{windowKey},
+                    Context: contextFor, lookupHandler,
                     authorization,
                     signals: {form, windowForm:windowFormSignal,
                       authorization: {value: authorization, peek: () => authorization},
                       input: read('input'), control: read('control'), selection: read('selection'),
-                      collection: {get value() { return state.collection || []; }, peek: () => state.collection || []}},
+                      collection: {get value() { return state.collection || []; }, peek: () => state.collection || [],
+                        set value(rows){state.collection=rows;effects.push({kind:'collection',ref,value:rows});}}},
                     handlers: {dataSource: {
+                      ...(records ? {fetchRecords:options=>records.fetch(ref,options)} : {}),
                       getFormData: () => state.form || {},
                       setFormData: payload => { form.value = payload?.values ?? payload ?? {}; return true; },
                       getCollection: () => state.collection || [],
@@ -82,7 +100,7 @@ object DataSourceHookProjection {
                 const fn = module[name];
                 if (typeof fn !== 'function') throw new Error('Missing lifecycle hook: ' + name);
                 const result = fn({context:contextFor(source), collection});
-                if (result && typeof result.then === 'function') throw new Error('Async lifecycle hooks are unsupported');
+                if (result && typeof result.then === 'function' && !records?.started) throw new Error('Async lifecycle hooks are unsupported');
                 let count = 0;
                 while (timers.length) {
                   if (++count > 100) throw new Error('Lifecycle timer limit exceeded');
@@ -102,9 +120,14 @@ object DataSourceHookProjection {
                     "snapshots" to snapshots,
                     "windowForm" to JsonUtil.anyToElement(windowForm),
                     "authorization" to JsonObject(authorization),
-                    "collection" to JsonArray(collection.map(JsonUtil::anyToElement))
+                    "actionNamespaces" to JsonUtil.anyToElement(reads?.metadata?.actionNamespaces ?: listOfNotNull(namespace)),
+                    "declared" to (reads?.metadata?.declaredActionSources ?: JsonNull),
+                    "windowId" to (reads?.windowId?.let(::JsonPrimitive) ?: JsonNull),
+                    "windowKey" to (reads?.metadata?.windowKey?.let(::JsonPrimitive) ?: JsonNull),
+                    "collection" to (collection?.let(JsonUtil::anyToElement) ?: JsonNull)
                 )
-            )
+            ),
+            fallbackName = null, reads = reads
         ) as? JsonObject ?: return DataSourceLifecycleProjection(emptyList(), null)
         val effects = (result["effects"] as? JsonArray).orEmpty().mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null

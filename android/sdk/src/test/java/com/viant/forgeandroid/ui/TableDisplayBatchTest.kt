@@ -110,6 +110,27 @@ class TableDisplayBatchTest {
         assertNull(runtime.registeredSource(src.window.windowId,"unused"))
     }
 
+    @Test fun annotationsLastOnlyForOneBatchAndCannotReplaceSignalAccessors() = runBlocking {
+        val src = source("""({
+            annotate:({context})=>{
+                const signal=context.signals.windowForm;
+                if(!Object.hasOwn(signal,'count'))Object.defineProperty(signal,'count',{value:{n:0}});
+                return ++signal.count.n;
+            },
+            peek:({context})=>{context.signals.windowForm.peek=()=>({});},
+            value:({context})=>{Object.defineProperty(context.signals.windowForm,'value',{value:4});}
+        })""")
+        val rows = listOf(mapOf("n" to 3),mapOf("n" to 5))
+        repeat(2) {
+            val values = runtime.tableDisplayValues(src,tableDisplayColumns(listOf(column("n","annotate"))),rows)
+            assertEquals(listOf(1L,2L),values.values.map{it["n"]})
+        }
+        for (name in listOf("peek","value")) {
+            assertFails { runtime.tableDisplayValues(src,tableDisplayColumns(listOf(column("n",name))),rows) }
+        }
+        assertNull(src.window.peekWindowForm()["count"])
+    }
+
     @Test fun changingTheActorDuringEvaluationDiscardsThePreviousBatch() = runBlocking {
         val src = source("""({text:({context})=>context.signals.authorization.peek().principal.roles[0]})""")
         runtime.updatePreviewPrincipal(src.window.windowId, setOf("original"), emptySet())

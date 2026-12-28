@@ -22,6 +22,10 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.booleanOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 import java.lang.ref.WeakReference
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -227,14 +231,83 @@ class DataSourceRuntime(
         return loaded?.response ?: JsonUtil.anyToElement(response ?: mapOf("rows" to loaded?.rows.orEmpty()))
     }
 
+    /** One hook, one live owner. Observers exist only while a declared read is outstanding. */
+    internal inner class HookReads(
+        private val source: DataSourceContext, val metadata: WindowMetadata,
+        private val admitted: () -> Boolean = { true }
+    ) {
+        private val transport = readTransport
+        private val form = source.window.windowFormSignal().peek()
+        private val rows = source.collection.peek()
+        private val input = source.input.peek()
+        private val invalid = AtomicBoolean()
+        private val observers = mutableListOf<() -> Unit>()
+        private val live = registeredSource(source.window.windowId, source.instanceRef) ?: source
+        val windowId get() = live.window.windowId
+
+        private fun current(): Boolean = !invalid.get() && admitted() &&
+            live.window.signals.ownsMetadata(windowId, live.window.metadata) &&
+            live.window.metadata.peek() === metadata && readTransport === transport &&
+            live.window.windowFormSignal().peek() === form && live.collection.peek() === rows && live.input.peek() === input &&
+            input.refreshOwner?.invoke() != false && input.reviewedWriter?.current?.invoke() != false
+
+        fun requireCurrent() {
+            if (!current()) throw HookSuperseded()
+        }
+
+        private fun <T> watch(signal: Signal<T>, initial: T) {
+            observers += signal.observeChanges { if (it !== initial) invalid.set(true) }
+        }
+
+        fun close() = observers.forEach { it() }
+
+        suspend fun fetch(request: JsonObject): JsonObject {
+            currentCoroutineContext().ensureActive()
+            requireCurrent()
+            if (observers.isEmpty()) {
+                watch(live.window.metadata, metadata)
+                watch(live.window.windowFormSignal(), form)
+                watch(live.collection, rows)
+                watch(live.input, input)
+            }
+            val ref = (request["ref"] as? JsonPrimitive)?.contentOrNull ?: error("Missing datasource reference.")
+            require(ref in metadata.dataSources) { "The requested datasource is unavailable." }
+            val parameters = request.getValue("parameters").jsonObject.mapValues { JsonUtil.elementToAny(it.value) }
+            val filter = request.getValue("filter").jsonObject.mapValues { JsonUtil.elementToAny(it.value) }
+            requireSafeParameterKeys(parameters)
+            requireSafeParameterKeys(filter)
+            val invocation = (request["invocationId"] as? JsonPrimitive)?.contentOrNull
+            val query = InputState(parameters = parameters, filter = filter,
+                page = (request["page"] as? JsonPrimitive)?.intOrNull,
+                refreshBypassCache = ((request["cache"] as? JsonObject)?.get("bypassCache") as? JsonPrimitive)?.booleanOrNull == true)
+            val (context, loaded, response) = withContext(Dispatchers.IO) {
+                detachedRead(live.window, ref, parameters, invocation, false, ::current, recordsInput = query,
+                    pageSize = (request["pageSize"] as? JsonPrimitive)?.intOrNull)
+            }
+            requireCurrent()
+            if (loaded != null) return JsonObject(mapOf(
+                "rows" to JsonUtil.anyToElement(loaded.rows), "metrics" to JsonUtil.anyToElement(loaded.metrics)))
+            val body = checkNotNull(response)
+            val records = collectionValue(body, context.dataSource.selectors?.data, requireRecords = true)
+            require(records is Map<*,*> || records is List<*> && records.all { it is Map<*,*> }) {
+                "The requested datasource did not return records."
+            }
+            return JsonUtil.anyToElement(body + ("rows" to normalizeCollection(records))).jsonObject
+        }
+    }
+
+    internal class HookSuperseded : IllegalStateException("The datasource hook no longer owns its input.")
+
     private data class DetachedRead(val request: DataSourceContext, val loaded: LoaderResult?, val response: Map<String, Any?>?)
 
-    private suspend fun detachedRead(window: WindowContext, ref: String, parameters: Map<String, Any?>, invocationId: String,
-        exact: Boolean, current: (() -> Boolean)?, raw: Boolean = false, mutationPreparation: Boolean = false): DetachedRead {
+    private suspend fun detachedRead(window: WindowContext, ref: String, parameters: Map<String, Any?>, invocationId: String?,
+        exact: Boolean, current: (() -> Boolean)?, raw: Boolean = false, mutationPreparation: Boolean = false,
+        recordsInput: InputState? = null, pageSize: Int? = null): DetachedRead {
         val detachedContext = currentCoroutineContext()
         fun requireCurrent() {
             detachedContext.ensureActive()
             if (current?.invoke() == false) {
+                if (recordsInput != null) throw HookSuperseded()
                 if (mutationPreparation) throw MutationPrepareReadSuperseded()
                 if (raw) throw CancellationException("Verification scope was superseded.")
                 error("The scoped read is no longer authorized.")
@@ -242,24 +315,27 @@ class DataSourceRuntime(
         }
         requireCurrent()
         val metadata = window.metadata.peek() ?: error("Window metadata is unavailable.")
-        val definition = metadata.dataSources[ref] ?: error("Scoped reader is unavailable: $ref")
+        val declared = metadata.dataSources[ref] ?: error("Scoped reader is unavailable: $ref")
+        val definition = if (pageSize == null) declared else declared.copy(paging = (declared.paging ?: PagingDef()).copy(size = pageSize))
         require(ref !in reportOwnedDataSourceRefs(metadata)) { "This reader requires report admission." }
         if (mutationPreparation) {
             require(requestMethod(definition) in setOf("GET", "POST")) { "The command preparation datasource must be a reader." }
         }
         val request = DataSourceContext(window.captureRequest(window.peekWindowForm(), metadata), ref, definition,
-            Signal(emptyList()), Signal(emptyMap()), Signal(SelectionState()), Signal(InputState(parameters = parameters)),
+            Signal(emptyList()), Signal(emptyMap()), Signal(SelectionState()), Signal(recordsInput ?: InputState(parameters = parameters)),
             Signal(ControlState()), Signal(emptyMap()), { _, _ -> })
         val reader = collectionLoader
         val result = if (reader != null) {
             requireCurrent()
-            val receipt = reader(request, invocationId, exact || mutationPreparation, null) ?: error("The scoped reader did not acknowledge the request: $ref")
+            val receipt = reader(request, invocationId, exact || mutationPreparation || recordsInput != null, null) ?: error("The scoped reader did not acknowledge the request: $ref")
             DetachedRead(request, receipt, null)
         } else {
             val binding = buildRequest(request, suppliedInputs = parameters, detachedReadId = invocationId, exactInputs = exact,
                 mutationPreparation = mutationPreparation)
                 ?: error("No physical scoped reader is configured: $ref")
             val response = when {
+                recordsInput != null -> restClient.requestCancellable(definition.service?.endpoint, binding.method,
+                    binding.uri, binding.body, responseParser(requireRecords = true), ::requireCurrent, recordsInput.refreshBypassCache)
                 mutationPreparation -> restClient.requestCancellable(definition.service?.endpoint, binding.method,
                     binding.uri, binding.body, responseParser(requireRecords = true), ::requireCurrent)
                 exact || raw -> kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
@@ -947,14 +1023,15 @@ class DataSourceRuntime(
     ) {
         val handler = execution.handler ?: return
         try {
-            val projection = DataSourceHookProjection.invoke(
+            val projection = DataSourceHookProjection.project(
+                reads = HookReads(source, metadata),
                 code = code,
                 functionName = handler,
                 namespace = metadata.actionNamespace(handler),
                 source = source.dataSourceRef,
                 snapshots = lifecycleSnapshots(source, metadata),
                 windowForm = source.window.windowFormSignal().peek(),
-                collection = collection,
+                collection = collection.takeUnless { it === source.collection.peek() },
                 authorization = metadata.authorizationSnapshot
             )
             applyLifecycleEffects(source, projection.effects, lifecyclePath)
@@ -981,7 +1058,8 @@ class DataSourceRuntime(
                 return@forEach
             }
             try {
-                val projection = DataSourceHookProjection.invoke(
+                val projection = DataSourceHookProjection.project(
+                    reads = HookReads(source, metadata),
                     code = code,
                     functionName = handler,
                     namespace = metadata.actionNamespace(handler),
@@ -1006,16 +1084,23 @@ class DataSourceRuntime(
         return current
     }
 
+    internal fun actionContexts(source: DataSourceContext, metadata: WindowMetadata): Map<String, DataSourceContext> =
+        buildMap {
+            registeredContexts[source.window.windowId]?.forEach { (ref, context) ->
+                if (context.dataSourceRef == ref && metadata.dataSources[ref] === context.dataSource) put(ref, context)
+            }
+            put(source.dataSourceRef, source)
+        }
+
     private fun lifecycleSnapshots(source: DataSourceContext, metadata: WindowMetadata): JsonObject =
-        JsonObject(metadata.dataSources.keys.associateWith { ref ->
-            val context = if (ref == source.dataSourceRef) source else source.window.contextOrNull(ref)
-            val selection = context?.selection?.peek() ?: SelectionState()
+        JsonObject(actionContexts(source, metadata).mapValues { (_, context) ->
+            val selection = context.selection.peek()
             JsonObject(
                 mapOf(
-                    "form" to JsonUtil.anyToElement(context?.form?.peek().orEmpty()),
-                    "collection" to JsonUtil.anyToElement(context?.collection?.peek().orEmpty()),
-                    "input" to JsonUtil.anyToElement(context?.input?.peek()?.bindingValues().orEmpty()),
-                    "control" to JsonUtil.anyToElement(context?.control?.peek()?.bindingValues().orEmpty()),
+                    "form" to JsonUtil.anyToElement(context.form.peek()),
+                    "collection" to JsonUtil.anyToElement(context.collection.peek()),
+                    "input" to JsonUtil.anyToElement(context.input.peek().bindingValues()),
+                    "control" to JsonUtil.anyToElement(context.control.peek().bindingValues()),
                     "selection" to JsonUtil.anyToElement(mapOf(
                         "selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex))
                 )
@@ -1040,8 +1125,16 @@ class DataSourceRuntime(
                     return@forEach
                 }
                 val ref = effect.ref ?: return@forEach
-                val target = source.window.contextOrNull(ref) ?: return@forEach
+                val liveSource = registeredSource(source.window.windowId, source.instanceRef) ?: return
+                val target = if (ref == source.dataSourceRef) liveSource else liveSource.window.contextOrNull(ref) ?: return@forEach
                 when (effect.kind) {
+                    "collection" -> {
+                        if (liveSource.input.peek() !== source.input.peek() ||
+                            liveSource.window.metadata.peek() !== source.window.metadata.peek()) return
+                        target.collection.set(effect.value.jsonArray.map { row ->
+                            row.jsonObject.mapValues { JsonUtil.elementToAny(it.value) }
+                        })
+                    }
                     "selection" -> {
                         val live = registeredSource(source.window.windowId, source.instanceRef) ?: return
                         if (live.input.peek() !== source.input.peek() ||

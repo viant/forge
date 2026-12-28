@@ -25,13 +25,38 @@ object UIActionProjection {
         draftSnapshot: Boolean = false,
         readOnlyResult: Boolean = false
     ): UIActionProjectionResult {
+        return project(code, functionName, namespace, source, snapshots, windowForm, props,
+            authorization, readOnly, windowKey, actionNamespaces, verification, hookMetadata, draftSnapshot, readOnlyResult)
+    }
+
+    internal suspend fun project(
+        code: String,
+        functionName: String,
+        namespace: String?,
+        source: String,
+        snapshots: JsonObject,
+        windowForm: JsonObject,
+        props: JsonObject,
+        authorization: JsonObject = JsonObject(emptyMap()),
+        readOnly: Boolean = false,
+        windowKey: String? = null,
+        actionNamespaces: List<String> = emptyList(),
+        verification: JsonObject = JsonObject(emptyMap()),
+        hookMetadata: JsonObject = JsonObject(emptyMap()),
+        draftSnapshot: Boolean = false,
+        readOnlyResult: Boolean = false,
+        reads: DataSourceRuntime.HookReads? = null
+    ): UIActionProjectionResult {
         val name = namespace?.takeIf { functionName.startsWith("$it.") }
             ?.let { functionName.removePrefix("$it.") } ?: functionName
         val wrapper = wrapper(code)
         val envelope = ActionHookRuntime.invoke(
             wrapper,
             "run",
-            JsonObject(mapOf("name" to JsonPrimitive(name), "source" to JsonPrimitive(source), "snapshots" to snapshots, "windowForm" to windowForm, "props" to props, "authorization" to authorization, "readOnly" to JsonPrimitive(readOnly), "windowKey" to (windowKey?.let(::JsonPrimitive) ?: JsonNull), "actionNamespaces" to JsonUtil.anyToElement(actionNamespaces), "verification" to verification, "hookMetadata" to hookMetadata, "draftSnapshot" to JsonPrimitive(draftSnapshot), "readOnlyResult" to JsonPrimitive(readOnlyResult)))
+            JsonObject(mapOf("name" to JsonPrimitive(name), "source" to JsonPrimitive(source), "snapshots" to snapshots, "windowForm" to windowForm, "props" to props, "authorization" to authorization, "readOnly" to JsonPrimitive(readOnly), "windowKey" to (windowKey?.let(::JsonPrimitive) ?: JsonNull), "actionNamespaces" to JsonUtil.anyToElement(actionNamespaces), "verification" to verification, "hookMetadata" to hookMetadata, "draftSnapshot" to JsonPrimitive(draftSnapshot), "readOnlyResult" to JsonPrimitive(readOnlyResult),
+                "declared" to (reads?.metadata?.declaredActionSources ?: JsonNull),
+                "windowId" to (reads?.windowId?.let(::JsonPrimitive) ?: JsonNull))),
+            fallbackName = null, reads = reads
         ) as? JsonObject ?: return UIActionProjectionResult(emptyList(), null)
         if (readOnlyResult) (envelope["receiptActionError"] as? JsonPrimitive)?.contentOrNull?.let {
             throw ReceiptSettlementActionError(it)
@@ -89,26 +114,15 @@ object UIActionProjection {
               const module = (
             $code
               );
-              return { run: ({name, source, snapshots, windowForm, props, authorization, readOnly, windowKey, actionNamespaces, verification, hookMetadata, draftSnapshot, readOnlyResult, display}) => {
+              return { run: ({name, source, snapshots, windowForm, props, authorization, readOnly, windowKey, actionNamespaces, verification, hookMetadata, draftSnapshot, readOnlyResult, display, declared, windowId},records) => {
                 const effects = [], contexts = Object.create(null); activeEffects = effects;
                 const signal = (state, key, kind, ref) => {
                   const holder = {peek: () => state[key]};
-                  Object.defineProperty(holder, 'value', {get: () => state[key], set: value => {state[key]=value;effects.push({kind,ref,value});}});
+                  Object.defineProperty(holder, 'value', {configurable:!!display, get: () => state[key], set: value => {state[key]=value;effects.push({kind,ref,value});}});
                   return holder;
                 };
                 const windowState={value:windowForm}, windowFormSignal = signal(windowState, 'value', 'windowForm', null);
-                const exported = path => {
-                  if(!path) return undefined;
-                  return path.split('.').reduce((object,key) =>
-                    key && object && typeof object === 'object' && Object.hasOwn(object,key) ? object[key] : undefined, module);
-                };
-                const lookupHandler = key => {
-                  const ns=actionNamespaces.find(alias=>typeof key==='string' && key.startsWith(alias+'.'));
-                  const method=ns && key.slice(ns.length+1);
-                  const fn = method && (Object.hasOwn(module,method) ? module[method] : exported(method));
-                  if(typeof fn!=='function')throw Error('Missing action: '+key);
-                  return fn;
-                };
+                $hookLookup
                 const verificationJSONEqual=(left,right)=>{
                   if(left===right)return true;
                   if(!left||!right||typeof left!=='object'||typeof right!=='object'||Array.isArray(left)!==Array.isArray(right))return false;
@@ -171,23 +185,26 @@ object UIActionProjection {
                   }
                 };
                 const contextFor = ref => {
-                  if (!Object.hasOwn(snapshots,ref) && !(display && Object.hasOwn(display.declared,ref))) return undefined;
+                  const available = display?.declared || declared;
+                  if (!Object.hasOwn(snapshots,ref) && !(available && Object.hasOwn(available,ref))) return undefined;
                   if (contexts[ref]) return contexts[ref];
-                  const state = snapshots[ref] || display.declared[ref];
+                  const state = Object.hasOwn(snapshots,ref) ? snapshots[ref] : available[ref];
                   const identity = display ? {windowId:display.windowId, dataSourceRef:ref,
-                    dataSourceId:display.sourcePrefix+ref, ns:display.namespace} : {dataSourceRef:ref};
+                    dataSourceId:display.sourcePrefix+ref, ns:display.namespace} : {dataSourceRef:ref,windowId};
                   const ctx = {
                     identity, Context:contextFor, authorization, metadata:{...hookMetadata,windowKey},
                     ...(actionNamespaces.length ? {lookupHandler} : {}),
                     signals:{
                       authorization:{peek:()=>authorization,get value(){return authorization;}}, control:{peek:()=>state.control,get value(){return state.control;}},
-                      form:signal(state,'form','form',ref), collection:{peek:()=>state.collection||[],get value(){return state.collection||[];}},
+                      form:signal(state,'form','form',ref), collection:{peek:()=>state.collection||[],get value(){return state.collection||[];},
+                        set value(rows){state.collection=rows;effects.push({kind:'collection',ref,value:rows});}},
                       selection:{peek:()=>state.selection||{},get value(){return state.selection||{};}},
                       input:{peek:()=>state.input||{},get value(){return state.input||{};}},
                       metrics:{peek:()=>state.metrics||{},get value(){return state.metrics||{};}}, windowForm:windowFormSignal
                     },
                     handlers:{
                       dataSource:{
+                        ...(records ? {fetchRecords:options=>records.fetch(ref,options)} : {}),
                         getFormData:()=>state.form||{}, getCollection:()=>state.collection||[], peekFullCollection:()=>state.collection||[], getCollectionInfo:()=>state.metrics||{}, getPage:()=>state.input?.page ?? 1, getPageSize:()=>state.pageSize,
                         getSelection:()=>state.selection||{},peekSelection:()=>state.selection||{},peekInput:()=>state.input||{},getInputParameters:()=>state.input?.parameters||{},peekFilter:()=>state.input?.filter||{},peekWindowFormData:()=>windowFormSignal.peek(),
                         setFormData: payload=>{const value=payload&&payload.values!==undefined?payload.values:payload;state.form=value||{};effects.push({kind:'form',ref,value:state.form});return true;},
@@ -214,7 +231,21 @@ object UIActionProjection {
                       }
                     }
                   };
-                  if(display) freeze(ctx);
+                  if(display) {
+                    // Wrappers may carry invocation-local annotations. Protect the signal
+                    // accessors and the underlying data independently of those annotations.
+                    const reject = () => {throw Error('Display signals are read-only.');};
+                    for (const signal of Object.values(ctx.signals)) {
+                      if (!Object.getOwnPropertyDescriptor(signal,'peek')?.configurable) continue;
+                      const peek = signal.peek;
+                      Object.defineProperties(signal,{
+                        peek:{get:()=>peek,set:reject,configurable:false},
+                        value:{get:peek,set:reject,configurable:false}
+                      });
+                    }
+                    Object.freeze(ctx.signals);
+                    freeze(ctx.identity);freeze(ctx.handlers);freeze(ctx.metadata);Object.freeze(ctx);
+                  }
                   contexts[ref]=ctx;return ctx;
                 };
                 const draftContext=()=>{
@@ -267,7 +298,7 @@ object UIActionProjection {
                   }
                   throw error;
                 }
-                if(result&&typeof result.then==='function')throw new Error('Async UI actions are unsupported');
+                if(result&&typeof result.then==='function'&&!records?.started)throw new Error('Async UI actions are unsupported');
                 if(draftSnapshot && result != null &&
                     (typeof result !== 'object' || ![Object.prototype,null].includes(Object.getPrototypeOf(result)))) {
                   throw new Error('The settlement action must return a plain form patch.');

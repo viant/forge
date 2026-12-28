@@ -3,6 +3,9 @@ package com.viant.forgeandroid.runtime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.Response
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -30,8 +33,18 @@ data class EndpointConfig(
     internal val singleAttemptClient by lazy { httpClient?.forSingleAttempt() }
 }
 
-internal class HttpResponseException(val status: Int, method: String, url: String) :
-    IllegalStateException("$method ${url.substringBefore('?')} failed: $status")
+internal class HttpResponseException(
+    val status: Int, method: String, url: String, val code: String? = null, val scope: String? = null
+) : IllegalStateException("$method ${url.substringBefore('?')} failed: $status")
+
+private fun Response.requestFailure(): HttpResponseException {
+    // The transport owns the status. A non-JSON error must not hide it.
+    val details = try {
+        body?.string()?.let { JsonUtil.json.parseToJsonElement(it) as? JsonObject }
+    } catch (_: Exception) { null }
+    fun field(key: String) = (details?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+    return HttpResponseException(code, request.method, request.url.toString(), field("code"), field("scope"))
+}
 
 class RestClient(
     private val endpoints: EndpointRegistry
@@ -53,8 +66,8 @@ class RestClient(
     }
 
     internal suspend fun <T> requestCancellable(endpoint: String?, method: String, uri: String, payload: String?,
-        parser: (String) -> T, admitTransport: () -> Unit): T = withContext(Dispatchers.IO) {
-        val call = newCall(endpoint, method, uri, payload, singleAttempt = true, bypassCache = true, admitTransport = admitTransport)
+        parser: (String) -> T, admitTransport: () -> Unit, bypassCache: Boolean = true): T = withContext(Dispatchers.IO) {
+        val call = newCall(endpoint, method, uri, payload, singleAttempt = true, bypassCache = bypassCache, admitTransport = admitTransport)
         suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
             if (continuation.isActive) {
@@ -87,7 +100,7 @@ class RestClient(
 
     private fun <T> Call.parseResponse(parser: (String) -> T): T = execute().use { response ->
         val request = request()
-        if (!response.isSuccessful) throw HttpResponseException(response.code, request.method, request.url.toString())
+        if (!response.isSuccessful) throw response.requestFailure()
         parser(response.body?.string().orEmpty())
     }
 }
@@ -105,7 +118,7 @@ private fun OkHttpClient.forSingleAttempt(): OkHttpClient =
             attempt.admitTransport?.invoke()
             val response = chain.proceed(request)
             // Surface the first response before OkHttp can follow a 408, 503 Retry-After, or authentication challenge.
-            if (!response.isSuccessful) response.use { throw HttpResponseException(it.code, request.method, request.url.toString()) }
+            if (!response.isSuccessful) response.use { throw it.requestFailure() }
             response
         }.build()
 

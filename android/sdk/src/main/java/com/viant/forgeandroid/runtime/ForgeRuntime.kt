@@ -462,9 +462,7 @@ class ForgeRuntime(
             context.collection.peek() === collection && metadata.dataSources[context.dataSourceRef] === context.dataSource
         if (!current()) return emptyMap()
         val result = withContext(Dispatchers.Default) {
-            val active = registeredWindowDataSources(window.windowId).filter { (ref, source) ->
-                ref == source.dataSourceRef && metadata.dataSources[ref] === source.dataSource
-            } + (context.dataSourceRef to context)
+            val active = dataSourceRuntime.actionContexts(context, metadata)
             UIActionProjection.displayValues(code, metadata, context, actionSnapshots(active), form, columns, rows)
         }
         currentCoroutineContext().ensureActive()
@@ -490,10 +488,8 @@ class ForgeRuntime(
         val code = metadata.actions?.code?.trim().orEmpty()
         val handler = execution.handler?.trim().orEmpty()
         if (code.isBlank() || handler.isBlank()) return null
-        val contexts = if (sourceSnapshotOnly) mapOf(context.dataSourceRef to context) else metadata.dataSources.keys.mapNotNull { ref ->
-            val target = if (ref == context.dataSourceRef) context else context.window.contextOrNull(ref)
-            target?.let { ref to it }
-        }.toMap()
+        val contexts = if (sourceSnapshotOnly) mapOf(context.dataSourceRef to context)
+            else dataSourceRuntime.actionContexts(context, metadata)
         val snapshots = actionSnapshots(contexts, includeCollection = !sourceSnapshotOnly)
         val executionValue = mapOf(
             "handler" to execution.handler,
@@ -501,7 +497,8 @@ class ForgeRuntime(
             "args" to execution.args,
             "parameters" to execution.parameters
         )
-        val projection = UIActionProjection.invoke(
+        val projection = UIActionProjection.project(
+            reads = if (applyEffects && !sourceSnapshotOnly) dataSourceRuntime.HookReads(context, metadata, current) else null,
             code = code,
             functionName = handler,
             namespace = metadata.actionNamespace(handler),
