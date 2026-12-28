@@ -241,7 +241,7 @@ class ForgeRuntime(
     internal fun currentParentRows(window: WindowContext, ref: String, parameters: Map<String, Any?>) =
         dataSourceRuntime.currentParentRows(window, ref, parameters)
     internal val selectionReadTransport: Any? get() = dataSourceRuntime.readTransport
-    internal val preparedSelections = PreparedSelectionRuntime()
+    internal val preparedSelections = PreparedSelectionRuntime(dataSourceRuntime)
     internal suspend fun readSelectedRows(window: WindowContext, ref: String, parameters: Map<String, Any?>, invocationId: String) =
         dataSourceRuntime.readSelectionRows(window, ref, parameters, invocationId)
 
@@ -990,6 +990,10 @@ class ExecutionEngine(
         "window.invalidateConfiguredField", "window.loadConfiguredField" -> { args ->
             runtime.configuredField(name.removePrefix("window.").removeSuffix("ConfiguredField"),
                 args.execution.args.firstOrNull(), args.context)
+        }
+        "window.openPreparedDialog" -> handler@{ args ->
+            val source = args.context ?: return@handler false
+            runtime.preparedSelections.openPreparedDialog(runtime, source, args.execution).getOrDefault(false)
         }
         "window.openDialog" -> handler@{ args ->
             val dialogId = args.execution.args.getOrNull(0) ?: return@handler null

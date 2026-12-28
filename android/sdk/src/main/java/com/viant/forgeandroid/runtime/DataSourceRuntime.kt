@@ -170,14 +170,54 @@ class DataSourceRuntime(
         exact: Boolean = false, current: (() -> Boolean)? = null, allowObjectResult: Boolean = false,
         mutationPreparation: Boolean = false): List<Map<String, Any?>> {
         val (request, loaded, response) = detachedRead(window, ref, parameters, invocationId, exact, current, mutationPreparation = mutationPreparation)
-        val rows = loaded?.rows ?: run {
-            val records = collectionValue(checkNotNull(response), request.dataSource.selectors?.data, requireRecords = true)
+        val envelope = if (mutationPreparation && allowObjectResult && loaded?.rows?.isEmpty() == true) {
+            loaded.response as? JsonObject
+        } else null
+        val rows = loaded?.rows?.takeIf { envelope == null } ?: run {
+            val body = response ?: checkNotNull(envelope).mapValues { JsonUtil.elementToAny(it.value) }
+            val selector = request.dataSource.selectors?.data
+            val records = collectionValue(body, selector, requireRecords = true)
             require((allowObjectResult && records is Map<*, *>) || (records is List<*> && records.all { it is Map<*, *> })) {
                 "The selection reader did not return records in the expected shape."
             }
             normalizeCollection(records)
         }
         return if (exact || mutationPreparation) rows else applyResourceModel(request, rows)
+    }
+
+    /** Install a detached object as an ordinary reader result without starting a second fetch. */
+    internal fun publishPreparedObject(
+        reader: DataSourceContext, parameters: Map<String, Any?>, rows: List<Map<String, Any?>>,
+        invocationId: String, current: () -> Boolean
+    ): Boolean {
+        val priorInput = reader.input.peek()
+        val priorControl = reader.control.peek()
+        val priorRows = reader.collection.peek()
+        if (priorInput.fetch || priorControl.loading || priorControl.inactive || !current()) return false
+        val input = InputState(parameters = reader.snapshotCommandParameters(parameters))
+        val pending = ControlState(loading = true, requestId = invocationId)
+        // A detached response has no ordinary parent-read receipt. Never reuse the previous one.
+        synchronized(parentReads) { parentReads.remove(reader.collection) }
+        var complete = false
+        try {
+            reader.control.set(pending)
+            if (!current() || reader.control.peek() !== pending || reader.input.peek() !== priorInput) return false
+            reader.input.set(input)
+            if (!current() || reader.control.peek() !== pending || reader.input.peek() != input || reader.collection.peek() !== priorRows) return false
+            reader.collection.set(rows)
+            if (!current() || reader.control.peek() !== pending || reader.input.peek() != input || reader.collection.peek() != rows) return false
+            finishFetch(reader, rows = rows)
+            complete = current() && reader.input.peek() == input && reader.collection.peek() == rows &&
+                reader.control.peek() == ControlState(resolved = true, requestId = invocationId)
+            return complete
+        } finally {
+            // Signal observers can synchronously change scope or start another read.
+            if (!complete && reader.control.peek().requestId == invocationId) {
+                if (reader.collection.peek() === rows) reader.collection.set(priorRows)
+                if (reader.input.peek() === input) reader.input.set(priorInput)
+                reader.control.update { if (it.requestId == invocationId) priorControl else it }
+            }
+        }
     }
 
     internal suspend fun readVerificationResponse(window: WindowContext, ref: String, parameters: Map<String, Any?>,

@@ -1446,7 +1446,8 @@ data class DataSourceDef(
     val paginationMode: String? = null,
     val target: JsonElement? = null,
     val targetOverrides: Map<String, JsonElement> = emptyMap(),
-    val resourceModelRef: String? = null
+    val resourceModelRef: String? = null,
+    val cardinality: String? = null
 ) {
     internal val selectionKeyFields by lazy { uniqueKey.mapNotNull { it.field ?: it.parameter } }
 }
@@ -1513,8 +1514,21 @@ data class ExecutionDef(
     val async: Boolean? = null,
     val state: Map<String, JsonElement> = emptyMap(),
     val target: JsonElement? = null,
-    val targetOverrides: Map<String, JsonElement> = emptyMap()
+    val targetOverrides: Map<String, JsonElement> = emptyMap(),
+    val prepareRead: PreparedDialogReadDef? = null
 )
+
+@Serializable
+data class PreparedDialogReadDef(
+    val dataSourceRef: String,
+    val owner: PreparedDialogOwnerDef,
+    val prepare: String,
+    val pendingField: String? = null,
+    val errorField: String? = null
+)
+
+@Serializable
+data class PreparedDialogOwnerDef(val dataSourceRef: String, val identityField: String, val parameter: String)
 
 @Serializable(with = ParameterDefSerializer::class)
 data class ParameterDef(

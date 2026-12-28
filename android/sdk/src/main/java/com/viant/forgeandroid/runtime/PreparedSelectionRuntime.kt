@@ -2,6 +2,7 @@ package com.viant.forgeandroid.runtime
 
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -117,9 +118,143 @@ internal class EditableOperationInputs(
     }
 }
 
-/** Owns only in-flight editable operations; prepared records never enter the reader's published state. */
-internal class PreparedSelectionRuntime {
+/** Owns in-flight prepared presentations. Selection records remain private to selection operations. */
+internal class PreparedSelectionRuntime(private val dataSources: DataSourceRuntime) {
     private val active = ConcurrentHashMap<Pair<String, String>, String>()
+
+    suspend fun openPreparedDialog(runtime: ForgeRuntime, source: DataSourceContext, execution: ExecutionDef): Result<Boolean> {
+        val window = source.window
+        val metadata = window.metadata.peek() ?: return Result.success(false)
+        val spec = execution.prepareRead ?: return Result.success(false)
+        val dialogId = execution.args.singleOrNull()?.takeIf(String::isNotBlank) ?: return Result.success(false)
+        val destination = metadata.dialogIndex[dialogId] ?: return Result.success(false)
+        val draft = destination.content?.dataSourceRef ?: destination.dataSourceRef ?: return Result.success(false)
+        val owner = spec.owner
+        val reader = metadata.dataSources[spec.dataSourceRef] ?: return Result.success(false)
+        val fields = listOfNotNull(spec.pendingField, spec.errorField)
+        val references = setOf(owner.dataSourceRef, spec.dataSourceRef, draft)
+        if (references.size != 3 || references.any { it.isBlank() || it !in metadata.dataSources } ||
+            owner.identityField.isBlank() || !safeFormField(owner.parameter) || spec.prepare.isBlank() ||
+            fields.any { !safeFormField(it) || it == owner.parameter } || fields.distinct().size != fields.size ||
+            (reader.cardinality != null && !reader.cardinality.equals("object", true)) ||
+            requestMethod(reader) !in setOf("GET", "POST")) return Result.success(false)
+        val parent = runtime.registeredSource(window.windowId, owner.dataSourceRef) ?: return Result.success(false)
+        val state = parent.control.peek()
+        if (state.inactive || !state.resolved || state.loading || state.error != null || parent.input.peek().fetch) return Result.success(false)
+        val row = parent.collection.peek().singleOrNull() ?: return Result.success(false)
+        val original = window.peekWindowForm()
+        val binding = snapshotInputValue(original[owner.parameter])
+        fun identity(value: Any?) = selectionIdentity(if (value is List<*>) value.singleOrNull() else value)
+        val dialog = window.dialogSignal(dialogId)
+        val prior = dialog.peek()
+        val key = window.windowId to dialogId
+        val invocation = UUID.randomUUID().toString()
+        if (prior.open || active.putIfAbsent(key, invocation) != null) return Result.success(false)
+        val started = System.nanoTime()
+        val transport = runtime.selectionReadTransport
+        val actor = JsonObject(metadata.authorizationSnapshot)
+        val invalid = AtomicBoolean()
+        val observers = mutableListOf<() -> Unit>()
+        val operation = currentCoroutineContext()
+        var pending = false
+        var readerCurrent: (() -> Boolean)? = null
+        fun ownsWindow() = window.signals.ownsMetadata(window.windowId, window.metadata) && window.metadata.peek() === metadata
+        fun current(): Boolean {
+            operation.ensureActive()
+            return !invalid.get() && ownsWindow() && active[key] == invocation && dialog.peek() === prior &&
+                runtime.selectionReadTransport === transport && parent.control.peek() === state && parent.collection.peek().singleOrNull() === row
+        }
+        fun <T> watch(signal: Signal<T>, expected: T) {
+            observers += signal.observeChanges { if (it !== expected) invalid.set(true) }
+        }
+        try {
+            val id = selectionIdentity(SelectorUtil.resolve(row, owner.identityField))
+            if (identity(binding) != id) return Result.success(false)
+            val code = metadata.actions?.code?.takeIf(String::isNotBlank) ?: error("Dialog preparation is unavailable.")
+            val namespace = metadata.actionNamespace(spec.prepare)
+            val props = JsonObject(mapOf("owner" to JsonUtil.anyToElement(row)))
+            val authorization = actor.toString()
+            watch(window.metadata, metadata)
+            watch(dialog, prior)
+            watch(parent.collection, parent.collection.peek())
+            watch(parent.control, state)
+            watch(parent.input, parent.input.peek())
+            observers += window.windowFormSignal().observeChanges {
+                if (it[owner.parameter] != binding) invalid.set(true)
+            }
+            suspend fun prepare(): JsonObject? {
+                val form = window.peekWindowForm()
+                val values = if (!pending || fields.isEmpty()) form else form.toMutableMap().apply {
+                    for (field in fields) if (field in original) put(field, original[field]) else remove(field)
+                }
+                val projection = UIActionProjection.invoke(code, spec.prepare, namespace, source.dataSourceRef,
+                    runtime.actionSnapshots(mapOf(source.dataSourceRef to source), includeCollection = false),
+                    JsonUtil.anyToElement(values).jsonObject, props, actor, readOnly = true,
+                    windowKey = metadata.windowKey, actionNamespaces = metadata.actionNamespaces)
+                val result = projection.result ?: return null
+                if (result == JsonPrimitive(false)) return null
+                require(result is JsonObject && result["inputs"] is JsonObject && result["parameters"] is JsonObject) {
+                    "Dialog preparation must return inputs and parameters."
+                }
+                val parameter = result.getValue("parameters").jsonObject[owner.parameter]
+                require(parameter != null && identity(JsonUtil.elementToAny(parameter)) == id) { "Dialog owner identity changed." }
+                return result
+            }
+            if (!current()) return Result.success(false)
+            val prepared = prepare() ?: return Result.success(false)
+            if (!current()) return Result.success(false)
+            val inputs = JsonUtil.asStringMap(JsonUtil.elementToAny(prepared.getValue("inputs")))
+            val parameters = JsonUtil.asStringMap(JsonUtil.elementToAny(prepared.getValue("parameters")))
+            requireSafeParameterKeys(inputs)
+            requireSafeParameterKeys(parameters)
+            val target = window.contextOrNull(spec.dataSourceRef) ?: return Result.success(false)
+            val oldInput = target.input.peek()
+            val oldControl = target.control.peek()
+            val oldRows = target.collection.peek()
+            if (oldControl.loading || oldControl.inactive || oldInput.fetch) return Result.success(false)
+            fun mayRead() = current() && target.input.peek() === oldInput && target.control.peek() === oldControl &&
+                target.collection.peek() === oldRows
+            readerCurrent = ::mayRead
+            pending = true
+            if (fields.isNotEmpty()) window.setWindowFormValue(buildMap {
+                spec.errorField?.let { put(it, "") }
+                spec.pendingField?.let { put(it, true) }
+            }, bumpPrefillRevision = false)
+            val rows = withContext(Dispatchers.IO) {
+                dataSources.readSelectionRows(window, spec.dataSourceRef, inputs, invocation,
+                    current = ::mayRead, allowObjectResult = true, mutationPreparation = true)
+            }
+            if (!mayRead()) return Result.success(false)
+            require(rows.size == 1) { "The prepared reader must return exactly one object." }
+            // The commit hook can suspend. A changed snapshot must not be admitted on return.
+            watch(window.windowFormSignal(), window.peekWindowForm())
+            watch(source.form, source.form.peek())
+            watch(source.selection, source.selection.peek())
+            if (prepare() != prepared || !mayRead() || actor.toString() != authorization ||
+                JsonUtil.anyToElement(row) != props["owner"]) return Result.success(false)
+            return synchronized(runtime) {
+                if (!mayRead() || !dataSources.publishPreparedObject(target, inputs, rows, invocation, ::current))
+                    return@synchronized Result.success(false)
+                runtime.openDialog(window.windowId, dialogId, parameters, callerDataSourceRef = source.dataSourceRef)
+                Result.success(dialog.peek().open)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (!current() || readerCurrent?.invoke() == false) return Result.success(false)
+            val phase = if (pending) "read-or-open" else "prepare"
+            val elapsed = (System.nanoTime() - started) / 1_000_000
+            println("Forge window.openPreparedDialog phase=$phase invocation=$invocation elapsedMs=$elapsed cause=${error.javaClass.simpleName}")
+            spec.errorField?.let { window.setWindowFormValue(mapOf(it to "Could not prepare the dialog. Please retry."), bumpPrefillRevision = false) }
+            return Result.failure(error)
+        } finally {
+            observers.forEach { it() }
+            if (pending && active[key] == invocation && window.signals.ownsMetadata(window.windowId, window.metadata)) spec.pendingField?.let {
+                if (window.peekWindowForm()[it] == true) window.setWindowFormValue(mapOf(it to false), bumpPrefillRevision = false)
+            }
+            active.remove(key, invocation)
+        }
+    }
 
     suspend fun activate(runtime: ForgeRuntime, source: DataSourceContext, spec: EditableCollectionSpec,
         operation: EditableCollectionOperationSpec, permission: PermissionBoundarySpec? = null,
@@ -130,7 +265,7 @@ internal class PreparedSelectionRuntime {
         val dialogId = operation.dialogId ?: return Result.failure(IllegalArgumentException("The selection operation requires a dialog."))
         val dialog = window.dialogSignal(dialogId)
         val priorDialog = dialog.peek()
-        val key = window.windowId to operation.id
+        val key = window.windowId to dialogId
         val invocation = UUID.randomUUID().toString()
         if (priorDialog.open || active.putIfAbsent(key, invocation) != null) return Result.success(false)
         val selection = source.selection.peek()
