@@ -27,7 +27,57 @@ object UIActionProjection {
     ): UIActionProjectionResult {
         val name = namespace?.takeIf { functionName.startsWith("$it.") }
             ?.let { functionName.removePrefix("$it.") } ?: functionName
-        val wrapper = """
+        val wrapper = wrapper(code)
+        val envelope = ActionHookRuntime.invoke(
+            wrapper,
+            "run",
+            JsonObject(mapOf("name" to JsonPrimitive(name), "source" to JsonPrimitive(source), "snapshots" to snapshots, "windowForm" to windowForm, "props" to props, "authorization" to authorization, "readOnly" to JsonPrimitive(readOnly), "windowKey" to (windowKey?.let(::JsonPrimitive) ?: JsonNull), "actionNamespaces" to JsonUtil.anyToElement(actionNamespaces), "verification" to verification, "hookMetadata" to hookMetadata, "draftSnapshot" to JsonPrimitive(draftSnapshot), "readOnlyResult" to JsonPrimitive(readOnlyResult)))
+        ) as? JsonObject ?: return UIActionProjectionResult(emptyList(), null)
+        if (readOnlyResult) (envelope["receiptActionError"] as? JsonPrimitive)?.contentOrNull?.let {
+            throw ReceiptSettlementActionError(it)
+        }
+        val effects = (envelope["effects"] as? JsonArray).orEmpty().mapNotNull { raw ->
+            val obj = raw as? JsonObject ?: return@mapNotNull null
+            val kind = (obj["kind"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            UIActionEffect(kind, (obj["ref"] as? JsonPrimitive)?.contentOrNull, obj["value"] ?: JsonNull)
+        }
+        return UIActionProjectionResult(effects, envelope["result"]?.takeUnless { it is JsonNull })
+    }
+
+    internal suspend fun displayValues(
+        code: String, metadata: WindowMetadata, source: DataSourceContext,
+        snapshots: JsonObject, windowForm: Map<String, Any?>, columns: JsonObject,
+        rows: List<Map<String, Any?>>
+    ): Map<Int, Map<String, Any?>> {
+        val display = buildJsonObject {
+            put("windowId", source.window.windowId)
+            put("sourcePrefix", source.window.identity.dataSourceId(""))
+            put("namespace", metadata.namespace.orEmpty())
+            put("declared", metadata.declaredActionSources)
+            put("columns", columns)
+            if (rows !== source.collection.peek()) put("rows", JsonUtil.anyToElement(rows))
+            put("values", JsonObject(columns.keys.associateWith { key ->
+                JsonArray(rows.map { JsonUtil.anyToElement(SelectorUtil.resolve(it, key)) })
+            }))
+        }
+        val result = ActionHookRuntime.invoke(wrapper(code), "run", buildJsonObject {
+            put("display", display)
+            put("source", source.dataSourceRef)
+            put("snapshots", snapshots)
+            put("windowForm", JsonUtil.anyToElement(windowForm))
+            put("authorization", JsonObject(metadata.authorizationSnapshot))
+            put("windowKey", metadata.windowKey)
+            put("actionNamespaces", JsonUtil.anyToElement(metadata.actionNamespaces))
+        }) as? JsonArray ?: error("Missing display values.")
+        check(result.size == rows.size) { "Incomplete display values." }
+        return buildMap {
+            result.forEachIndexed { index, row ->
+                if (row.jsonObject.isNotEmpty()) put(index, row.jsonObject.mapValues { JsonUtil.elementToAny(it.value) })
+            }
+        }
+    }
+
+    private fun wrapper(code: String) = """
             (() => {
               const timers = [];
               const setTimeout = (fn, delay = 0) => {
@@ -39,19 +89,25 @@ object UIActionProjection {
               const module = (
             $code
               );
-              return { run: ({name, source, snapshots, windowForm, props, authorization, readOnly, windowKey, actionNamespaces, verification, hookMetadata, draftSnapshot, readOnlyResult}) => {
-                const effects = [], contexts = {}; activeEffects = effects;
+              return { run: ({name, source, snapshots, windowForm, props, authorization, readOnly, windowKey, actionNamespaces, verification, hookMetadata, draftSnapshot, readOnlyResult, display}) => {
+                const effects = [], contexts = Object.create(null); activeEffects = effects;
                 const signal = (state, key, kind, ref) => {
                   const holder = {peek: () => state[key]};
                   Object.defineProperty(holder, 'value', {get: () => state[key], set: value => {state[key]=value;effects.push({kind,ref,value});}});
                   return holder;
                 };
                 const windowState={value:windowForm}, windowFormSignal = signal(windowState, 'value', 'windowForm', null);
+                const exported = path => {
+                  if(!path) return undefined;
+                  return path.split('.').reduce((object,key) =>
+                    key && object && typeof object === 'object' && Object.hasOwn(object,key) ? object[key] : undefined, module);
+                };
                 const lookupHandler = key => {
                   const ns=actionNamespaces.find(alias=>typeof key==='string' && key.startsWith(alias+'.'));
                   const method=ns && key.slice(ns.length+1);
-                  if(!method || !Object.hasOwn(module,method) || typeof module[method]!=='function')throw Error('Missing action: '+key);
-                  return module[method];
+                  const fn = method && (Object.hasOwn(module,method) ? module[method] : exported(method));
+                  if(typeof fn!=='function')throw Error('Missing action: '+key);
+                  return fn;
                 };
                 const verificationJSONEqual=(left,right)=>{
                   if(left===right)return true;
@@ -115,11 +171,13 @@ object UIActionProjection {
                   }
                 };
                 const contextFor = ref => {
-                  if (!Object.prototype.hasOwnProperty.call(snapshots, ref)) return undefined;
+                  if (!Object.hasOwn(snapshots,ref) && !(display && Object.hasOwn(display.declared,ref))) return undefined;
                   if (contexts[ref]) return contexts[ref];
-                  const state = snapshots[ref];
+                  const state = snapshots[ref] || display.declared[ref];
+                  const identity = display ? {windowId:display.windowId, dataSourceRef:ref,
+                    dataSourceId:display.sourcePrefix+ref, ns:display.namespace} : {dataSourceRef:ref};
                   const ctx = {
-                    identity:{dataSourceRef:ref}, Context:contextFor, authorization, metadata:{...hookMetadata,windowKey},
+                    identity, Context:contextFor, authorization, metadata:{...hookMetadata,windowKey},
                     ...(actionNamespaces.length ? {lookupHandler} : {}),
                     signals:{
                       authorization:{peek:()=>authorization,get value(){return authorization;}}, control:{peek:()=>state.control,get value(){return state.control;}},
@@ -156,6 +214,7 @@ object UIActionProjection {
                       }
                     }
                   };
+                  if(display) freeze(ctx);
                   contexts[ref]=ctx;return ctx;
                 };
                 const draftContext=()=>{
@@ -168,13 +227,36 @@ object UIActionProjection {
                   }
                   return {identity:{dataSourceRef:source},metadata:{windowKey},authorization,signals,lookupHandler};
                 };
-                const fn=module[name];if(typeof fn!=='function'||(draftSnapshot&&!Object.hasOwn(module,name)))throw new Error('Missing UI action: '+name);
-                if(readOnlyResult){
-                  const freeze=value=>{
-                    if(value!==null&&typeof value==='object'){for(const child of Object.values(value))freeze(child);Object.freeze(value);}
-                  };
-                  freeze(props.result);
+                const freeze = value => {
+                  if(value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+                    Object.freeze(value);
+                    for(const child of Object.values(value))freeze(child);
+                  }
+                };
+                if(display){
+                  // One isolate invocation per snapshot. Display callbacks cannot publish
+                  // effects or change the inputs seen by a later cell.
+                  freeze(snapshots);freeze(display);freeze(windowState);freeze(authorization);freeze(effects);
+                  const context = contextFor(source);
+                  const columns = Object.entries(display.columns).map(([key,binding]) => {
+                    const handler = binding.execution.handler;
+                    const fn = actionNamespaces.some(ns=>handler.startsWith(ns+'.')) ? lookupHandler(handler) : exported(handler);
+                    if(typeof fn!=='function') throw Error('Missing display action: '+handler);
+                    return {key,fn,...binding};
+                  });
+                  const rows = display.rows || snapshots[source].collection;
+                  return rows.map((row,rowIndex)=>{
+                    const values = Object.create(null);
+                    for(const {key,fn,col,execution,colIndex} of columns){
+                      const result = fn({context,row,rowIndex,col,colIndex,execution,value:display.values[key][rowIndex]});
+                      if(result && typeof result.then==='function')throw Error('Async display actions are unsupported');
+                      if(result !== undefined)values[key]=result;
+                    }
+                    return values;
+                  });
                 }
+                const fn=module[name];if(typeof fn!=='function'||(draftSnapshot&&!Object.hasOwn(module,name)))throw new Error('Missing UI action: '+name);
+                if(readOnlyResult) freeze(props.result);
                 const args={...props,context:draftSnapshot?draftContext():contextFor(source)};
                 let result;
                 try { result=fn(args); }
@@ -196,19 +278,4 @@ object UIActionProjection {
               }};
             })()
         """.trimIndent()
-        val envelope = ActionHookRuntime.invoke(
-            wrapper,
-            "run",
-            JsonObject(mapOf("name" to JsonPrimitive(name), "source" to JsonPrimitive(source), "snapshots" to snapshots, "windowForm" to windowForm, "props" to props, "authorization" to authorization, "readOnly" to JsonPrimitive(readOnly), "windowKey" to (windowKey?.let(::JsonPrimitive) ?: JsonNull), "actionNamespaces" to JsonUtil.anyToElement(actionNamespaces), "verification" to verification, "hookMetadata" to hookMetadata, "draftSnapshot" to JsonPrimitive(draftSnapshot), "readOnlyResult" to JsonPrimitive(readOnlyResult)))
-        ) as? JsonObject ?: return UIActionProjectionResult(emptyList(), null)
-        if (readOnlyResult) (envelope["receiptActionError"] as? JsonPrimitive)?.contentOrNull?.let {
-            throw ReceiptSettlementActionError(it)
-        }
-        val effects = (envelope["effects"] as? JsonArray).orEmpty().mapNotNull { raw ->
-            val obj = raw as? JsonObject ?: return@mapNotNull null
-            val kind = (obj["kind"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
-            UIActionEffect(kind, (obj["ref"] as? JsonPrimitive)?.contentOrNull, obj["value"] ?: JsonNull)
-        }
-        return UIActionProjectionResult(effects, envelope["result"]?.takeUnless { it is JsonNull })
-    }
 }

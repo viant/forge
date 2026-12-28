@@ -79,6 +79,11 @@ import com.viant.forgeandroid.runtime.TableCellBadgeDef
 import com.viant.forgeandroid.runtime.TableEmptyStateDef
 import com.viant.forgeandroid.runtime.formatDashboardValue
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import com.viant.forgeandroid.runtime.ExecutionDef
 
 @Composable
 fun TableRenderer(
@@ -123,27 +128,23 @@ internal fun BoundTableRenderer(
     val authoredRemoteSearch = !clientFilter && quickSearchItem?.on?.any { it.event == "onChange" } == true
     val quickSearchField = quickSearchItem?.let { toolbarQuickSearchField(it, quickFilterSetForTable(context)) }
     val quickSearchQuery = quickSearchField?.let { input.filter[it]?.toString()?.trim() }.orEmpty()
-    var projectedDisplayValues by remember(rows, table.columns) { mutableStateOf<Map<Int, Map<String, Any?>>>(emptyMap()) }
-    LaunchedEffect(rows, table.columns) {
-        val sourceRows = rows
-        val projected = buildMap {
-            sourceRows.forEachIndexed { index, row ->
-                val values = buildMap<String, Any?> {
-                    table.columns.forEach { column ->
-                        val key = tableColumnKey(column) ?: return@forEach
-                        val execution = column.on.firstOrNull { it.event.equals("onValue", true) } ?: return@forEach
-                        val raw = SelectorUtil.resolve(row, key)
-                        runtime.evaluateMetadataAction(
-                            execution,
-                            context,
-                            mapOf("row" to row, "value" to raw, "rowIndex" to index)
-                        )?.let { put(key, it) }
-                    }
-                }
-                if (values.isNotEmpty()) put(index, values)
+    val displayColumns = remember(table.columns) { tableDisplayColumns(table.columns) }
+    val projectedDisplayValues = if (displayColumns.isEmpty() || rows.isEmpty()) emptyMap() else {
+        val metadata by context.window.metadata.flow.collectAsState()
+        // A new owner or input immediately retires old values, even during a suspended invocation.
+        val projection = remember(context.input, metadata, displayColumns, rows, windowForm, form, selection, input, metrics, control) {
+            mutableStateOf<Map<Int, Map<String, Any?>>>(emptyMap())
+        }
+        LaunchedEffect(projection) {
+            try {
+                projection.value = runtime.tableDisplayValues(context, displayColumns, rows)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                println("Forge table onValue failed: ${error.javaClass.simpleName}")
             }
         }
-        if (sourceRows == rows) projectedDisplayValues = projected
+        projection.value
     }
     val visibleSearch = clientFilter && quickSearchItem?.properties?.get("searchVisibleColumns") == JsonPrimitive(true)
     val hasBadgeConditions = remember(effectiveTable.columns) {
@@ -1169,6 +1170,19 @@ internal fun tableRowAccessibilityLabel(
             "$label $value"
         }
         .joinToString(", ")
+}
+
+internal fun tableDisplayColumns(columns: List<ColumnDef>): JsonObject = buildJsonObject {
+    columns.forEachIndexed { index, column ->
+        val key = tableColumnKey(column) ?: return@forEachIndexed
+        val event = column.on.firstOrNull { it.event.equals("onValue", true) } ?: return@forEachIndexed
+        if (event.handler.isNullOrBlank()) return@forEachIndexed
+        put(key, buildJsonObject {
+            put("col", JsonUtil.json.encodeToJsonElement(ColumnDef.serializer(), column))
+            put("colIndex", index)
+            put("execution", JsonUtil.json.encodeToJsonElement(ExecutionDef.serializer(), event))
+        })
+    }
 }
 
 private fun tableColumnKey(column: ColumnDef): String? {

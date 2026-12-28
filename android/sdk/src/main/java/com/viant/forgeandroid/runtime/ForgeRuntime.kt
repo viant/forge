@@ -4,6 +4,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
@@ -442,6 +445,30 @@ class ForgeRuntime(
         val localName = metadata.actionNamespace(handler)?.let { handler.removePrefix("$it.") }
         return ActionHookRuntime.invoke(code, handler, JsonUtil.anyToElement(args), fallbackName = localName)
             ?.let(JsonUtil::elementToAny)
+    }
+
+    /** Project the active page without attaching dormant readers or executing datasource effects. */
+    internal suspend fun tableDisplayValues(
+        context: DataSourceContext, columns: JsonObject, rows: List<Map<String, Any?>>
+    ): Map<Int, Map<String, Any?>> {
+        if (columns.isEmpty() || rows.isEmpty()) return emptyMap()
+        val window = context.window
+        val metadata = window.metadata.peek() ?: return emptyMap()
+        val code = metadata.actions?.code?.takeIf { it.isNotBlank() } ?: return emptyMap()
+        val form = window.peekWindowForm()
+        val collection = context.collection.peek()
+        fun current() = window.signals.ownsMetadata(window.windowId, window.metadata) &&
+            window.metadata.peek() === metadata && window.peekWindowForm() === form &&
+            context.collection.peek() === collection && metadata.dataSources[context.dataSourceRef] === context.dataSource
+        if (!current()) return emptyMap()
+        val result = withContext(Dispatchers.Default) {
+            val active = registeredWindowDataSources(window.windowId).filter { (ref, source) ->
+                ref == source.dataSourceRef && metadata.dataSources[ref] === source.dataSource
+            } + (context.dataSourceRef to context)
+            UIActionProjection.displayValues(code, metadata, context, actionSnapshots(active), form, columns, rows)
+        }
+        currentCoroutineContext().ensureActive()
+        return if (current()) result else emptyMap()
     }
 
     internal fun canProjectMetadataExecution(execution: ExecutionDef, context: DataSourceContext?): Boolean {
