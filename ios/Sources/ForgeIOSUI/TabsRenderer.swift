@@ -71,6 +71,7 @@ public struct TabsRenderer: View {
                     runtime: runtime,
                     window: window,
                     container: child,
+                    inheritedDataSourceRef: child.hasTableSourceBinding ? container.dataSourceRef : nil,
                     suppressTitle: true
                 )
             }

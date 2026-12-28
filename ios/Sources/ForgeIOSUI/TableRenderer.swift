@@ -392,6 +392,10 @@ public struct TableRenderer: View {
         }
     }
 
+    private var sourceBinding: TableSourceBinding? {
+        TableSourceBinding(container, inherited: nil)
+    }
+
     private func loadRows() async {
         if let providedRows {
             rows = providedRows
@@ -402,15 +406,24 @@ public struct TableRenderer: View {
             rows = []
             return
         }
-        rows = await runtime.dataSourceCollection(windowID: window.windowID, dataSourceRef: resolvedDataSourceRef)
-        seedPlannerSelectionIfNeeded(rows)
-        guard rows.isEmpty else {
-            return
+        let mapped = sourceBinding != nil
+        if mapped {
+            let snapshot = await runtime.registeredDataSourceSnapshot(windowID: window.windowID, dataSourceRef: resolvedDataSourceRef)
+            guard !Task.isCancelled else { return }
+            rows = snapshot?.stale == true ? [] : snapshot?.collection ?? []
+            seedPlannerSelectionIfNeeded(rows)
+            // A confirmed empty page is warm too. A rejected request waits for explicit retry.
+            if let snapshot, snapshot.control.loading || snapshot.control.inactive || snapshot.control.error != nil ||
+                (snapshot.collection != nil && !snapshot.stale) { return }
+        } else {
+            rows = await runtime.dataSourceCollection(windowID: window.windowID, dataSourceRef: resolvedDataSourceRef)
+            seedPlannerSelectionIfNeeded(rows)
+            guard rows.isEmpty else { return }
         }
         let initialization = table.on.filter { $0.event == "onInit" }
         if !initialization.isEmpty {
             let snapshot = await runtime.registeredDataSourceSnapshot(windowID: window.windowID, dataSourceRef: resolvedDataSourceRef)
-            guard !Task.isCancelled, snapshot?.collection == nil, snapshot?.control.loading != true,
+            guard !Task.isCancelled, snapshot?.collection == nil || (mapped && snapshot?.stale == true), snapshot?.control.loading != true,
                   snapshot?.control.inactive != true, snapshot?.control.error == nil else { return }
             let context = ExecutionContext(windowID: window.windowID, dataSourceRef: resolvedDataSourceRef)
             for execution in initialization {
@@ -434,6 +447,8 @@ public struct TableRenderer: View {
                 return
             }
         }
+        // Dynamic tables already observe this reader's collection signal.
+        guard !mapped else { return }
         // Hosted mobile windows can be presented immediately after bridge open,
         // before the async datasource refresh has populated local collection
         // state. Retry a few times so the first visible render can pick up the
@@ -496,6 +511,11 @@ public struct TableRenderer: View {
             dataSourceRef: resolvedDataSourceRef
         )
         for await next in stream {
+            guard !Task.isCancelled else { return }
+            if sourceBinding != nil,
+               await runtime.registeredDataSourceSnapshot(windowID: window.windowID, dataSourceRef: resolvedDataSourceRef)?.stale == true {
+                continue
+            }
             await MainActor.run {
                 rows = next
                 seedPlannerSelectionIfNeeded(next)
@@ -1328,7 +1348,8 @@ public struct TableRenderer: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(toolbar.items.filter { $0.type?.lowercased() == "select" && $0.scope?.lowercased() == "windowform" }) { item in
-                    TableWindowFormSelector(item: item, runtime: runtime, window: window, dataSourceRef: resolvedDataSourceRef, externallyDisabled: toolbarItemIsDisabled(item))
+                    TableWindowFormSelector(item: item, runtime: runtime, window: window, dataSourceRef: resolvedDataSourceRef,
+                                            externallyDisabled: toolbarItemIsDisabled(item), sourceBinding: sourceBinding)
                 }
                 ForEach(toolbar.items.filter(tableToolbarActionItem)) { item in
                     if item.hasMenuItems {

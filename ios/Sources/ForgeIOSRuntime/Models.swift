@@ -582,11 +582,13 @@ public struct EventExecutionDef: Codable, Sendable {
 
 public struct ViewDef: Codable, Sendable {
     public let content: ContentDef?
+    package var dataSourceRef: String?
     public let target: JSONValue?
     public let targetOverrides: [String: JSONValue]
 
     enum CodingKeys: String, CodingKey {
         case content
+        case dataSourceRef
         case target
         case targetOverrides
     }
@@ -600,6 +602,7 @@ public struct ViewDef: Codable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         content = try container.decodeIfPresent(ContentDef.self, forKey: .content)
+        dataSourceRef = try container.decodeIfPresent(String.self, forKey: .dataSourceRef)
         target = try container.decodeIfPresent(JSONValue.self, forKey: .target)
         targetOverrides = try container.decodeIfPresent([String: JSONValue].self, forKey: .targetOverrides) ?? [:]
     }
@@ -609,6 +612,7 @@ public struct ContentDef: Codable, Sendable {
     public let id: String?
     public let layout: LayoutDef?
     public let containers: [ContainerDef]
+    package var dataSourceRef: String?
     public let target: JSONValue?
     public let targetOverrides: [String: JSONValue]
 
@@ -616,6 +620,7 @@ public struct ContentDef: Codable, Sendable {
         case id
         case layout
         case containers
+        case dataSourceRef
         case target
         case targetOverrides
     }
@@ -639,6 +644,7 @@ public struct ContentDef: Codable, Sendable {
         let decodedContainers = try container.decodeIfPresent([ContainerDef].self, forKey: .containers) ?? []
         id = try container.decodeIfPresent(String.self, forKey: .id)
         layout = try container.decodeIfPresent(LayoutDef.self, forKey: .layout)
+        dataSourceRef = try container.decodeIfPresent(String.self, forKey: .dataSourceRef)
         target = try container.decodeIfPresent(JSONValue.self, forKey: .target)
         targetOverrides = try container.decodeIfPresent([String: JSONValue].self, forKey: .targetOverrides) ?? [:]
         if !decodedContainers.isEmpty {
@@ -705,7 +711,17 @@ public struct ContainerDef: Codable, Sendable, Identifiable {
     public let kind: String?
     public let scrollMode: String?
     public let role: String?
-    public let dataSourceRef: String?
+    public package(set) var dataSourceRef: String?
+    package var dataSourceRefSelector: String?
+    package var dataSourceRefSource: String?
+    package var dataSourceRefs: [String: String]?
+    // Other container contracts may declare a list instead of a selector map.
+    private var otherDataSourceRefs: JSONValue?
+    package var hasTableSourceBinding: Bool {
+        table != nil && dataSourceRefs?.isEmpty == false &&
+            dataSourceRefSelector?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
     public let card: CardDef?
     public let section: SectionDef?
     public let toolbar: ToolbarDef?
@@ -797,6 +813,7 @@ public struct ContainerDef: Codable, Sendable, Identifiable {
         case scrollMode
         case role
         case dataSourceRef
+        case dataSourceRefSelector, dataSourceSelector, dataSourceRefSource, dataSourceRefs
         case card
         case section
         case toolbar
@@ -1088,6 +1105,18 @@ public struct ContainerDef: Codable, Sendable, Identifiable {
         scrollMode = try container.decodeIfPresent(String.self, forKey: .scrollMode)
         role = try container.decodeIfPresent(String.self, forKey: .role)
         dataSourceRef = try container.decodeIfPresent(String.self, forKey: .dataSourceRef)
+        dataSourceRefSelector = try container.decodeIfPresent(String.self, forKey: .dataSourceRefSelector)
+        if dataSourceRefSelector?.isEmpty != false {
+            dataSourceRefSelector = try container.decodeIfPresent(String.self, forKey: .dataSourceSelector)
+        }
+        dataSourceRefSource = try container.decodeIfPresent(String.self, forKey: .dataSourceRefSource)
+        if container.contains(.dataSourceRefs) {
+            if let mapping = try? container.decode([String: String].self, forKey: .dataSourceRefs) {
+                dataSourceRefs = mapping
+            } else {
+                otherDataSourceRefs = try container.decode(JSONValue.self, forKey: .dataSourceRefs)
+            }
+        }
         card = try container.decodeIfPresent(CardDef.self, forKey: .card)
         section = try container.decodeIfPresent(SectionDef.self, forKey: .section)
         toolbar = try container.decodeIfPresent(ToolbarDef.self, forKey: .toolbar)
@@ -1183,6 +1212,13 @@ public struct ContainerDef: Codable, Sendable, Identifiable {
         try container.encodeIfPresent(scrollMode, forKey: .scrollMode)
         try container.encodeIfPresent(role, forKey: .role)
         try container.encodeIfPresent(dataSourceRef, forKey: .dataSourceRef)
+        try container.encodeIfPresent(dataSourceRefSelector, forKey: .dataSourceRefSelector)
+        try container.encodeIfPresent(dataSourceRefSource, forKey: .dataSourceRefSource)
+        if let dataSourceRefs {
+            try container.encode(dataSourceRefs, forKey: .dataSourceRefs)
+        } else {
+            try container.encodeIfPresent(otherDataSourceRefs, forKey: .dataSourceRefs)
+        }
         try container.encodeIfPresent(card, forKey: .card)
         try container.encodeIfPresent(section, forKey: .section)
         try container.encodeIfPresent(toolbar, forKey: .toolbar)

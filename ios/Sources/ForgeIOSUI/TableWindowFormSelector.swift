@@ -17,9 +17,13 @@ struct TableWindowFormSelector: View {
     let window: WindowContext?
     let dataSourceRef: String
     var externallyDisabled: Bool = false
+    var sourceBinding: TableSourceBinding?
     @State private var values: [String: JSONValue] = [:]
 
-    private var field: String { item.field ?? item.dataField ?? item.id ?? "" }
+    private var field: String {
+        if sourceBinding != nil { return item.dataField ?? item.field ?? item.id ?? "" }
+        return item.field ?? item.dataField ?? item.id ?? ""
+    }
     private var selected: JSONValue? { values[field] ?? item.value }
     private var caption: String {
         let option = item.options.first { toolbarOptionMatches($0.objectValue?["value"], selected) }
@@ -52,7 +56,7 @@ struct TableWindowFormSelector: View {
         .task(id: window?.windowID ?? "") {
             guard let runtime, let window else { return }
             values = await runtime.windowFormJSONValue(windowID: window.windowID)
-            if values[field] == nil, let value = item.value, !field.isEmpty { await select(value) }
+            if values[field] == nil, let value = item.value, !field.isEmpty { await select(value, initial: true) }
             let updates = await runtime.windowFormUpdates(windowID: window.windowID)
             for await next in updates {
                 guard !Task.isCancelled else { return }
@@ -61,12 +65,24 @@ struct TableWindowFormSelector: View {
         }
     }
 
-    private func select(_ value: JSONValue) async {
+    func select(_ value: JSONValue, initial: Bool = false) async {
         guard let runtime, let window, !field.isEmpty, !externallyDisabled else { return }
         await runtime.setWindowFormValue(windowID: window.windowID, values: [field: value])
         values[field] = value
-        if !dataSourceRef.isEmpty {
-            await runtime.refreshDataSourceCollection(windowID: window.windowID, dataSourceRef: dataSourceRef)
+        guard sourceBinding != nil else {
+            if !dataSourceRef.isEmpty {
+                await runtime.refreshDataSourceCollection(windowID: window.windowID, dataSourceRef: dataSourceRef)
+            }
+            return
+        }
+        // Selection changes on mapped tables dispatch only authored handlers.
+        // The table observes its binding and owns the load when the reference changes.
+        guard !initial else { return }
+        let context = ExecutionContext(windowID: window.windowID, dataSourceRef: dataSourceRef)
+        let target = JSONValue.object(["value": value])
+        for event in item.on where event.event == "onChange" {
+            await runtime.execute(event, context: context,
+                args: ["value": value, "field": .string(field), "target": target, "event": .object(["target": target])])
         }
     }
 }

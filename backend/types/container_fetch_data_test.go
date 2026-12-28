@@ -2,9 +2,11 @@ package types
 
 import (
 	"encoding/json"
-	"gopkg.in/yaml.v3"
+	"os"
 	"reflect"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func assertFetchPolicyJSON(t *testing.T, c Container, present, value bool) {
@@ -135,5 +137,35 @@ footer: {id: footer, fetchData: false}
 				t.Fatalf("compact dashboard normalization changed: %#v", filters)
 			}
 		})
+	}
+}
+
+// This synthetic window is shared with the Web, Swift and Android binding tests.
+func TestContainerTableSourceContract(t *testing.T) {
+	raw, err := os.ReadFile("../../testdata/table-source-binding/window.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var window Window
+	if err = json.Unmarshal(raw, &window); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored Window
+	if err = json.Unmarshal(encoded, &restored); err != nil {
+		t.Fatal(err)
+	}
+	content := restored.View.Content
+	if content == nil || content.DataSourceRef != "measurements" || len(content.Containers) != 2 {
+		t.Fatal("lost parent source or table")
+	}
+	command, table := content.Containers[0], content.Containers[1]
+	assertFetchPolicyJSON(t, command, true, false)
+	assertFetchPolicyJSON(t, table, true, true)
+	if table.Table == nil || table.DataSourceRef != "" || table.DataSourceRefSelector != "display.interval" || table.DataSourceRefSource != "windowForm" || !reflect.DeepEqual(table.DataSourceRefs, map[string]string{"observed": "measurements", "predicted": "outlook"}) {
+		t.Fatal("table mapping changed in transit")
 	}
 }

@@ -1,0 +1,25 @@
+{
+  "windowKey": "weatherStation",
+  "namespace": "WeatherStation",
+  "dataSource": {
+    "dispatchAlert": {"autoFetch": false},
+    "measurements": {},
+    "outlook": {}
+  },
+  "view": {
+    "content": {
+      "dataSourceRef": "measurements",
+      "containers": [
+        {"id": "notification", "dataSourceRef": "dispatchAlert", "fetchData": false, "className": "forge-container-hidden"},
+        {
+          "id": "readings",
+          "dataSourceRefSelector": "display.interval",
+          "dataSourceRefSource": "windowForm",
+          "dataSourceRefs": {"observed": "measurements", "predicted": "outlook"},
+          "fetchData": true,
+          "table": {"columns": [{"id": "temperature", "name": "Temperature"}]}
+        }
+      ]
+    }
+  }
+}

@@ -25,7 +25,7 @@ public enum SelectorUtil {
         return update(root, 0)
     }
 
-    static func resolveJSON(_ value: JSONValue, selector: String?) -> JSONValue? {
+    package static func resolveJSON(_ value: JSONValue, selector: String?) -> JSONValue? {
         let path = selector?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !path.isEmpty else { return value }
         var current: JSONValue? = value

@@ -2,6 +2,66 @@ import SwiftUI
 import ForgeIOSRuntime
 
 public struct ContainerRenderer: View {
+    private let runtime: ForgeRuntime?
+    private let window: WindowContext?
+    private let container: ContainerDef
+    private let inheritedDataSourceRef: String?
+    private let suppressTitle: Bool
+
+    public init(runtime: ForgeRuntime? = nil, window: WindowContext? = nil, container: ContainerDef,
+                inheritedDataSourceRef: String? = nil, suppressTitle: Bool = false) {
+        self.runtime = runtime
+        self.window = window
+        self.container = container
+        self.inheritedDataSourceRef = inheritedDataSourceRef
+        self.suppressTitle = suppressTitle
+    }
+
+    public var body: some View {
+        if let runtime, let window, let binding = TableSourceBinding(container, inherited: inheritedDataSourceRef) {
+            SelectedTableContainer(runtime: runtime, window: window, container: container, binding: binding, suppressTitle: suppressTitle)
+                .id(window.windowID).id(binding)
+        } else {
+            BoundContainerRenderer(runtime: runtime, window: window, container: container,
+                                   inheritedDataSourceRef: inheritedDataSourceRef, suppressTitle: suppressTitle)
+        }
+    }
+}
+
+// Resolve the first value before mounting a reader. Each source owns a separate
+// table lifetime, including paging, row selection, actions and outstanding tasks.
+private struct SelectedTableContainer: View {
+    let runtime: ForgeRuntime
+    let window: WindowContext
+    let container: ContainerDef
+    let binding: TableSourceBinding
+    let suppressTitle: Bool
+    @State private var reference: String?
+
+    var body: some View {
+        Group {
+            if let reference {
+                BoundContainerRenderer(runtime: runtime, window: window, container: bound(reference), suppressTitle: suppressTitle)
+                    .id(reference)
+            } else {
+                Color.clear.frame(width: 0, height: 0)
+            }
+        }
+        .task {
+            await binding.observe(runtime: runtime, windowID: window.windowID) { next in
+                if reference != next { reference = next }
+            }
+        }
+    }
+
+    private func bound(_ reference: String) -> ContainerDef {
+        var result = container
+        result.dataSourceRef = reference
+        return result
+    }
+}
+
+private struct BoundContainerRenderer: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.forgePresentationDensity) private var presentationDensity
     @Environment(\.forgeContainerRendererRegistry) private var rendererRegistry
@@ -655,6 +715,9 @@ public struct ContainerRenderer: View {
     }
 
     private func resolvedContainer() -> ContainerDef {
+        if container.hasTableSourceBinding && container.stableTabs == nil {
+            return container
+        }
         let inheritedRef = inheritedDataSourceRef?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let effectiveDataSourceRef = container.dataSourceRef ?? (inheritedRef.isEmpty ? nil : inheritedRef)
         let effectiveTabs = container.tabs ?? container.stableTabs.map {
@@ -926,5 +989,64 @@ private extension Color {
             green: Double((rgb >> 8) & 0xff) / 255,
             blue: Double(rgb & 0xff) / 255
         )
+    }
+}
+
+struct TableSourceBinding: Hashable {
+    let selector: String
+    let source: String
+    let refs: [String: String]
+    let fallback: String?
+
+    init?(_ container: ContainerDef, inherited: String?) {
+        guard container.table != nil, let selector = normalizedContainerVisibilityRef(container.dataSourceRefSelector),
+              let refs = container.dataSourceRefs, !refs.isEmpty else { return nil }
+        self.selector = selector
+        self.source = normalizedContainerVisibilityRef(container.dataSourceRefSource)?.lowercased() ?? "windowform"
+        self.refs = refs
+        self.fallback = normalizedContainerVisibilityRef(container.dataSourceRef) ?? normalizedContainerVisibilityRef(inherited)
+    }
+
+    func resolve(_ values: [String: JSONValue], fallback: String?) -> String? {
+        let key: String
+        switch SelectorUtil.resolveJSON(.object(values), selector: selector) {
+        case .string(let value): key = value
+        case .number(let value): key = Int(exactly: value).map(String.init) ?? String(value)
+        case .bool(let value): key = String(value)
+        default: return fallback
+        }
+        return normalizedContainerVisibilityRef(refs[key]) ?? fallback
+    }
+
+    @MainActor
+    func observe(runtime: ForgeRuntime, windowID: String, change: (String?) -> Void) async {
+        guard let metadata = await runtime.windowMetadata(id: windowID) else { return }
+        // Only explicitly authored references can serve as the fallback. Neither
+        // child order nor the contents of the datasource catalog imply a reader.
+        let base = fallback ?? normalizedContainerVisibilityRef(metadata.view?.dataSourceRef)
+            ?? normalizedContainerVisibilityRef(metadata.view?.content?.dataSourceRef)
+        func apply(_ values: [String: JSONValue]) {
+            let ref = resolve(values, fallback: base)
+            change(ref.flatMap { metadata.dataSources[$0] != nil ? $0 : nil })
+        }
+        switch source {
+        case "form":
+            guard let base else { return }
+            for await values in await runtime.dataSourceFormUpdates(windowID: windowID, dataSourceRef: base) {
+                guard !Task.isCancelled else { return }
+                apply(values)
+            }
+        case "input", "filter", "filters":
+            guard let base else { return }
+            for await input in await runtime.dataSourceInputUpdates(windowID: windowID, dataSourceRef: base) {
+                guard !Task.isCancelled else { return }
+                apply(source == "input" ? ParameterResolver.inputObject(input) : input.filter)
+            }
+        default:
+            for await values in await runtime.windowFormUpdates(windowID: windowID) {
+                guard !Task.isCancelled else { return }
+                apply(values)
+            }
+        }
     }
 }
