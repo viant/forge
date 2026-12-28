@@ -13,6 +13,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // The legacy default target can put a compatibility dialog in front of
+    // the test activity, preventing foreground-only controls from activating.
+    testOptions.targetSdk = compileSdk
+    sourceSets.getByName("androidTest").assets.srcDir("../../testdata/table-source-binding")
+
     buildFeatures {
         compose = true
     }

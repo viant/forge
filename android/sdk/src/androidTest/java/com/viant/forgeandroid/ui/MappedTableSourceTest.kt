@@ -1,6 +1,12 @@
 package com.viant.forgeandroid.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.AnnotatedString
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.viant.forgeandroid.runtime.*
@@ -36,7 +42,7 @@ class MappedTableSourceTest {
                      "visibleWhen":{"source":"authorization","field":"principal.roles","contains":"viewer"},
                      "disabledWhen":{"source":"windowForm","field":"locked","equals":true},
                      "options":[{"label":"All","value":"all"},{"label":"Saved","value":"saved"}]},
-                     {"id":"refresh","label":"Reload"}]}}}]}}}
+                     {"id":"renew","label":"Reload","icon":"refresh","hideLabel":true,"on":[{"event":"onClick","handler":"dataSource.fetchCollection"}]}]}}}]}}}
             """.trimIndent())
             val id = runtime.openWindowInline("directory", metadata = metadata).windowId
             compose.setContent { MaterialTheme { WindowContentView(runtime, id, "directory", showWindowHeader = false) } }
@@ -65,6 +71,47 @@ class MappedTableSourceTest {
             compose.onNodeWithText("All").performClick()
             awaitRow("allRows")
             assertEquals(listOf("allRows", "savedRows", "savedRows", "allRows"), requests.toList())
+        } finally { scope.cancel() }
+    }
+
+    @Test fun explicitButtonsUseTheAndroidEngineAndOnlyTheInjectedWriter() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        ActionHookRuntime.initialize(instrumentation.targetContext)
+        val definition = instrumentation.context.assets.open("user-actions.json").bufferedReader().use { it.readText() }
+        val metadata = JsonUtil.json.decodeFromString(WindowMetadata.serializer(), definition)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val reads = CopyOnWriteArrayList<String>()
+        val writes = CopyOnWriteArrayList<String>()
+        val clipboard = object : ClipboardManager {
+            override fun getText(): AnnotatedString? = error("Unexpected clipboard read")
+            override fun setText(annotatedString: AnnotatedString) { writes.add(annotatedString.text) }
+        }
+        try {
+            val runtime = ForgeRuntime(emptyMap(), scope, ForgeTargetContext("android", "phone", "app"))
+            runtime.registerDataSourceLoader { request ->
+                reads.add(request.dataSourceRef)
+                ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("label" to "Longer")))
+            }
+            val id = runtime.openWindowInline("noteBoard", metadata = metadata).windowId
+            runtime.setWindowFormValues(id, mapOf("label" to "Short", "key" to 7))
+            lateinit var view: android.view.View
+            compose.setContent {
+                view = LocalView.current
+                CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+                    MaterialTheme { WindowContentView(runtime, id, "noteBoard", showWindowHeader = false) }
+                }
+            }
+            compose.waitForIdle()
+            compose.waitUntil(10000) { view.hasWindowFocus() }
+            assertEquals(emptyList<String>(), writes.toList())
+            compose.onNodeWithText("Copy label").performClick()
+            compose.waitUntil(15000) { writes.size == 1 }
+            assertEquals(listOf("Short"), writes.toList())
+            assertEquals(emptyList<String>(), reads.toList())
+            compose.onNodeWithText("Copy detail").performClick()
+            compose.waitUntil(15000) { writes.size == 2 }
+            assertEquals(listOf("details"), reads.toList())
+            assertEquals(listOf("Short", "Longer"), writes.toList())
         } finally { scope.cancel() }
     }
 }
