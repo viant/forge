@@ -11,6 +11,7 @@ public struct RegisteredDataSourceSnapshot: Sendable {
     public var dataInfo: [String: JSONValue] = [:]
     public var stale = false
     var parentRead: ParentCollectionRead?
+    var formRevision: UInt64 = 0
 }
 
 struct PreparedPrimaryFetch: Sendable {

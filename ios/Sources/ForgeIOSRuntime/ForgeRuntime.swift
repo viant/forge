@@ -1047,10 +1047,12 @@ public actor ForgeRuntime {
     private func hookReadIsCurrent(_ scope: MutationScope, transport: UUID, generation: UInt64?) async -> Bool {
         let windowID = scope.identity.windowID
         let id = scope.identity.dataSourceID(ref: scope.source)
+        let formID = scope.identity.windowFormID()
         guard !Task.isCancelled, let live = await mutationScope(windowID: windowID, source: scope.source),
               windowState(id: windowID) != nil, transport == dataSourceTransportRevision,
               live.metadata.parentReaders?.revision == scope.metadata.parentReaders?.revision,
               live.metadata.authorizationSnapshot == scope.metadata.authorizationSnapshot,
+              live.read(formID)?.formRevision == scope.read(formID)?.formRevision,
               live.windowForm == scope.windowForm, dataSourceFetchGenerations[id] == generation,
               let source = scope.snapshot(scope.source), let latest = live.snapshot(scope.source),
               source.input == latest.input, source.collection == latest.collection, source.form == latest.form,

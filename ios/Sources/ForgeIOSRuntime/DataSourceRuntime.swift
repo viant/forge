@@ -80,7 +80,9 @@ public actor DataSourceRuntime {
     private var collectionInputs: [String: CollectionInput] = [:]
     private var collectionInfo: [String: [String: JSONValue]] = [:]
     private var collectionValues: [String: [[String: JSONValue]]] = [:]
-    private var formValues: [String: [String: JSONValue]] = [:]
+    // Keep change identity with the form itself so snapshot readers see the
+    // matching revision, including compare-and-set commits and restorations.
+    private var formValues: [String: (fields: [String: JSONValue], revision: UInt64)] = [:]
     private enum DialogSelection {
         case keys(identityPath: [String], keys: [String])
         case exact(SelectionState)
@@ -150,12 +152,12 @@ public actor DataSourceRuntime {
     }
 
     public func form(dataSourceID: String) -> [String: JSONValue] {
-        formValues[dataSourceID] ?? [:]
+        formValues[dataSourceID]?.fields ?? [:]
     }
 
     func publishFormFile(_ id: String, field: String, revision: UUID, value: JSONValue) -> Bool {
         fileSelections.whileCurrent(id, field: field, revision: revision) {
-            guard let updated = SelectorUtil.setting(value, in: .object(formValues[id] ?? [:]), selector: field)?.objectValue else { return false }
+            guard let updated = SelectorUtil.setting(value, in: .object(formValues[id]?.fields ?? [:]), selector: field)?.objectValue else { return false }
             setForm(dataSourceID: id, values: updated)
             return true
         }
@@ -181,9 +183,11 @@ public actor DataSourceRuntime {
         func apply() -> SubmittedFormPatchDisposition {
             fileSelections.withSnapshot(dataSourceID, fields: guardedFields, presentation: presentation) { choices in
                 guard choices == files else { return .conflict }
-                let decision = submittedFormPatchDisposition(formValues[dataSourceID] ?? [:], submitted: submitted, patch: patch, guardedValueFields: guardedValueFields)
+                let decision = submittedFormPatchDisposition(formValues[dataSourceID]?.fields ?? [:], submitted: submitted, patch: patch, guardedValueFields: guardedValueFields)
                 if decision == .apply {
-                    formValues[dataSourceID, default: [:]].merge(patch) { _, value in value }
+                    // The disposition already checked that at least one field changed.
+                    formValues[dataSourceID, default: ([:], 0)].fields.merge(patch) { _, value in value }
+                    formValues[dataSourceID]?.revision &+= 1
                     publishForm(dataSourceID)
                 }
                 return decision
@@ -199,12 +203,14 @@ public actor DataSourceRuntime {
     }
 
     public func setForm(dataSourceID: String, values: [String: JSONValue]) {
-        formValues[dataSourceID] = values
+        let prior = formValues[dataSourceID]
+        let changed = (prior?.fields ?? [:]) != values
+        formValues[dataSourceID] = (values, (prior?.revision ?? 0) &+ (changed ? 1 : 0))
         publishForm(dataSourceID)
     }
 
     private func publishForm(_ dataSourceID: String) {
-        let current = formValues[dataSourceID] ?? [:]
+        let current = formValues[dataSourceID]?.fields ?? [:]
         for observer in formObservers[dataSourceID]?.values ?? [:].values { observer.yield(current) }
     }
 
@@ -213,7 +219,7 @@ public actor DataSourceRuntime {
     }
 
     public func commitReportFormSnapshot(dataSourceID: String, expected: [String: JSONValue], updated: [String: JSONValue]) -> [String: JSONValue]? {
-        let current = formValues[dataSourceID] ?? [:]
+        let current = formValues[dataSourceID]?.fields ?? [:]
         guard reportPreparationAuthorInputs(current) == reportPreparationAuthorInputs(expected) else { return nil }
         var next = current
         for (key, value) in reportPreparationAuthorInputs(updated) { next[key] = value }
@@ -225,7 +231,7 @@ public actor DataSourceRuntime {
         let id = UUID()
         return AsyncStream { continuation in
             formObservers[dataSourceID, default: [:]][id] = continuation
-            continuation.yield(formValues[dataSourceID] ?? [:])
+            continuation.yield(formValues[dataSourceID]?.fields ?? [:])
             continuation.onTermination = { _ in Task { await self.removeFormObserver(dataSourceID: dataSourceID, id: id) } }
         }
     }
@@ -371,7 +377,8 @@ public actor DataSourceRuntime {
             let input = inputValues[id] ?? InputState(), loaded = collectionInputs[id]
             let stale = (loaded?.input).map { $0.parameters != input.parameters || $0.filter != input.filter || $0.page != input.page } ?? false
             return RegisteredDataSourceSnapshot(input: input, control: controlValues[id] ?? ControlState(),
-                form: formValues[id] ?? [:], selection: selectionValues[id] ?? SelectionState(), collection: collectionValues[id], metrics: metricsValues[id] ?? [:], dataInfo: collectionInfo[id] ?? [:], stale: stale, parentRead: loaded?.parentRead)
+                form: formValues[id]?.fields ?? [:], selection: selectionValues[id] ?? SelectionState(), collection: collectionValues[id], metrics: metricsValues[id] ?? [:], dataInfo: collectionInfo[id] ?? [:], stale: stale, parentRead: loaded?.parentRead,
+                formRevision: formValues[id]?.revision ?? 0)
         }
     }
 

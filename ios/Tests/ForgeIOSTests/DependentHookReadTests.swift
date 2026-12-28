@@ -342,3 +342,75 @@ extension DependentHookReadTests {
         XCTAssertTrue(noWork.effects.isEmpty)
     }
 }
+
+extension DependentHookReadTests {
+    func testHeldReadCannotPublishAfterLeavingAndReturningToTheSameWindowChoice() async throws {
+        let code = #"""
+        ({loaded:({context})=>{ void context.lookupHandler('Depth.populate')({context}); },
+          populate:async({context})=>{
+            const unit=context.signals.windowForm.peek().unit;
+            const reply=await context.Context('soundings').handlers.dataSource.fetchRecords({parameters:{unit}});
+            context.signals.collection.value=reply.rows;
+          }})
+        """#
+        for scenario in ["restored", "uiRestored", "compareAndRestore", "unchanged", "otherWindow", "ordinarySource"] {
+            let (runtime, context) = try await fixture(code)
+            let id = context.windowID
+            let other = await runtime.openWindowInline(key: "second", title: "Second", metadata: WindowMetadata()).id
+            let log = HookRequests()
+            let started = expectation(description: "Dependent read started")
+            let (release, continuation) = AsyncStream<Void>.makeStream()
+            await runtime.setWindowFormValue(windowID: id, values: ["unit": .string("m")])
+            await runtime.registerDataSourceLoader { request in
+                await log.log(request)
+                if request.dataSourceRef == "stations" { return .init(rows: self.records) }
+                XCTAssertEqual(request.resolvedInputs, ["unit": .string("m")])
+                started.fulfill()
+                for await _ in release { break }
+                return .init(rows: self.result)
+            }
+            let identity = WindowIdentity(windowID: id)
+            let source = identity.dataSourceID(ref: "stations")
+            if scenario == "uiRestored" {
+                await runtime.setDataSourceCollection(windowID: id, dataSourceRef: "stations", rows: records)
+            }
+            let loading = Task {
+                if scenario == "uiRestored" {
+                    let outcome = await runtime.execute(.init(action: "Tides.loaded", event: "onChange"), context: context)
+                    XCTAssertEqual(outcome, .bool(false))
+                } else {
+                    await runtime.refreshDataSourceCollection(windowID: id, dataSourceRef: "stations")
+                }
+            }
+            await fulfillment(of: [started], timeout: 5)
+            let generation = await runtime.dataSourceFetchGenerations[source]
+            let original: Row = ["unit": .string("m")], changed: Row = ["unit": .string("ft")]
+            switch scenario {
+            case "compareAndRestore":
+                let formID = identity.windowFormID()
+                let written = await runtime.dataSourceRuntime.commitReportFormSnapshot(
+                    dataSourceID: formID, expected: original, updated: changed)
+                let restored = await runtime.dataSourceRuntime.restoreForm(dataSourceID: formID, ifCurrent: changed, previous: original)
+                XCTAssertEqual(written, changed)
+                XCTAssertTrue(restored)
+            case "ordinarySource":
+                XCTAssertNotEqual(identity.dataSourceID(ref: ":windowForm"), identity.windowFormID())
+                await runtime.setDataSourceForm(windowID: id, dataSourceRef: ":windowForm", values: changed)
+            default:
+                let destination = scenario == "otherWindow" ? other : id
+                if scenario != "unchanged" { await runtime.setWindowFormValue(windowID: destination, values: changed) }
+                await runtime.setWindowFormValue(windowID: destination, values: original)
+            }
+            continuation.yield()
+            continuation.finish()
+            await loading.value
+            let latest = await runtime.dataSourceFetchGenerations[source]
+            let requests = await log.calls
+            let rows = await runtime.dataSourceCollection(windowID: id, dataSourceRef: "stations")
+            XCTAssertEqual(generation, latest, scenario)
+            XCTAssertEqual(requests.map(\.dataSourceRef), scenario == "uiRestored" ? ["soundings"] : ["stations", "soundings"], scenario)
+            let superseded = ["restored", "uiRestored", "compareAndRestore"].contains(scenario)
+            XCTAssertEqual(rows, superseded ? records : result, scenario)
+        }
+    }
+}
