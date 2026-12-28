@@ -216,8 +216,8 @@ extension ActionHookRuntime {
             tracked:fn=>(...args)=>track(fn(...args)),
             finish:(value,output)=>{
               const directPromise=!!value&&typeof value.then==='function';
-              let result;
-              track(value,v=>{result=v});
+              let result, completed=false, resumed=false;
+              track(value,v=>{result=v;completed=true});
               if(!asynchronous && !count)return output(result);
               return {
                 next(){
@@ -225,6 +225,9 @@ extension ActionHookRuntime {
                   if(failure)return {failure};
                   if(queue.length){
                     const request=queue.shift();
+                    // After a read only the still-pending caller can own a write.
+                    // Detached microtasks may enqueue work before this turn drains.
+                    if(resumed && completed && Object.hasOwn(request,'text'))return {cancelled:true};
                     return pending.get(request.id).signal?.aborted ? {cancelled:true} : {request};
                   }
                   if(waiting || (directPromise && !count) || pending.size)return {unsupported:true};
@@ -237,7 +240,8 @@ extension ActionHookRuntime {
                     const reason=Object.assign(new Error(error.message),error);
                     errors.set(reason,id);deferred.reject(reason);
                   } else {
-                    enabled=resume && !used;
+                    resumed=true;
+                    enabled=resume && !used && !completed;
                     deferred.resolve(response);
                   }
                   return true;

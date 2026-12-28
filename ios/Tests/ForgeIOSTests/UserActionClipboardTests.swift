@@ -210,11 +210,12 @@ extension UserActionClipboardTests {
     }
 
     @MainActor
-    func testDeferredTimerCannotUseTheClipboardAfterARead() async throws {
+    func testDeferredCallbacksCannotUseTheClipboardAfterARead() async throws {
         for body in [
             "const write=navigator.clipboard.writeText;setTimeout(()=>write('deferred'),0);await read()",
             "await read();const write=navigator.clipboard.writeText;setTimeout(()=>write('deferred'),0)",
             "setTimeout(async()=>{await read();await navigator.clipboard.writeText('deferred')},0)",
+            "await read();Promise.resolve().then(()=>navigator.clipboard.writeText('detached'))",
         ] {
             let code =
                 "({copy:async({context})=>{const read=()=>context.Context('details').handlers.dataSource.fetchRecords({});" + body
