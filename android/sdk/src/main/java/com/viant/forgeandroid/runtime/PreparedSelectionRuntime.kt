@@ -11,9 +11,9 @@ import kotlinx.serialization.json.*
 
 internal data class EditablePredicateStore(val ref: String, val store: String)
 
-private fun DashboardConditionDef.editableStore(): EditablePredicateStore? {
+private fun DashboardConditionDef.editableStore(caller: String? = null): EditablePredicateStore? {
     val kind = source?.lowercase()
-    val ref = dataSourceRef?.takeIf { it.isNotBlank() } ?: if (kind == "control") "" else return null
+    val ref = dataSourceRef?.takeIf { it.isNotBlank() } ?: if (kind == "control") caller.orEmpty() else return null
     val store = when (kind) {
         "filter", "filters", "input" -> "input"
         null, "form" -> "form"
@@ -23,25 +23,43 @@ private fun DashboardConditionDef.editableStore(): EditablePredicateStore? {
     return EditablePredicateStore(ref, store)
 }
 
-internal fun editablePredicateStores(spec: EditableCollectionSpec): Set<EditablePredicateStore> = buildSet {
-    fun collect(node: DashboardConditionDef?) {
-        if (node == null) return
-        node.editableStore()?.let(::add)
-        node.all.forEach(::collect); node.any.forEach(::collect); collect(node.not)
-    }
-    fun bounds(value: PrimitiveSelectionSpec?) {
-        if (value == null) return
-        collect(value.disabledWhen); collect(value.every); collect(value.any); collect(value.none)
-    }
-    bounds(spec.selection)
-    spec.operations.forEach { collect(it.visibleWhen); collect(it.disabledWhen); bounds(it.selection) }
+internal fun MutableSet<EditablePredicateStore>.collectPredicateStores(node: DashboardConditionDef?) {
+    if (node == null) return
+    node.editableStore()?.let(::add)
+    node.all.forEach(::collectPredicateStores)
+    node.any.forEach(::collectPredicateStores)
+    collectPredicateStores(node.not)
 }
 
-internal fun EditableCollectionSpec.predicateSignals(window: WindowContext, caller: String?): Map<EditablePredicateStore, kotlinx.coroutines.flow.StateFlow<Any?>> =
-    buildMap {
-        for (owner in predicateStores) {
+internal fun editablePredicateStores(spec: EditableCollectionSpec): Set<EditablePredicateStore> = buildSet {
+    fun bounds(value: PrimitiveSelectionSpec?) {
+        if (value == null) return
+        collectPredicateStores(value.disabledWhen)
+        collectPredicateStores(value.every)
+        collectPredicateStores(value.any)
+        collectPredicateStores(value.none)
+    }
+    bounds(spec.selection)
+    spec.operations.forEach {
+        collectPredicateStores(it.visibleWhen)
+        collectPredicateStores(it.disabledWhen)
+        bounds(it.selection)
+    }
+}
+
+internal fun EditableCollectionSpec.predicateSignals(window: WindowContext, caller: String?) =
+    predicateStores.predicateSignals(window, caller)
+
+internal fun Set<EditablePredicateStore>.predicateSignals(window: WindowContext, caller: String?): Map<EditablePredicateStore, kotlinx.coroutines.flow.StateFlow<Any?>> {
+    if (isEmpty()) return emptyMap()
+    val sources = window.metadata.peek()?.dataSources ?: return emptyMap()
+    return buildMap {
+        for (owner in this@predicateSignals) {
             val ref = if (owner.ref.isEmpty()) caller ?: continue else owner.ref
-            if ((ref == caller && owner.store != "control") || window.metadata.peek()?.dataSources?.containsKey(ref) != true) continue
+            if ((ref == caller && owner.store != "control") || ref !in sources) continue
+            // An unqualified control and an explicit caller reference share one observation.
+            val resolved = if (owner.ref.isEmpty()) owner.copy(ref = ref) else owner
+            if (resolved in this) continue
             val id = window.identity.dataSourceId(ref)
             val flow: kotlinx.coroutines.flow.StateFlow<Any?> = when (owner.store) {
                 "form" -> window.signals.form(id).flow
@@ -52,22 +70,23 @@ internal fun EditableCollectionSpec.predicateSignals(window: WindowContext, call
                 "control" -> window.signals.control(id).flow
                 else -> continue
             }
-            put(owner, flow)
+            put(resolved, flow)
         }
     }
+}
 
 internal class EditableOperationInputs(
     private val metrics: Map<String, Any?>, private val form: Map<String, Any?>, private val windowForm: Map<String, Any?>,
-    private val collection: List<Map<String, Any?>>, private val authorization: Map<String, Any?>, input: InputState, selection: SelectionState,
+    private val collection: List<Map<String, Any?>>, private val authorization: Map<String, Any?>, input: InputState?, selection: SelectionState?,
     private val caller: String? = null, private val scoped: Map<EditablePredicateStore, Any?> = emptyMap()
 ) {
-    private val inputValues = input.bindingValues()
-    private val filter = input.filter
-    private val selectionValues = mapOf("selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex)
+    private val inputValues = input?.bindingValues().orEmpty()
+    private val filter = input?.filter.orEmpty()
+    private val selectionValues = mapOf("selected" to selection?.selected, "selection" to selection?.selection, "rowIndex" to selection?.rowIndex)
 
     fun allows(condition: DashboardConditionDef?, row: Map<String, Any?>? = null): Boolean =
         evaluateConditionTree(condition, record = null) { node, path ->
-            val owner = node.editableStore()
+            val owner = node.editableStore(caller)
             when {
                 owner != null && (owner.ref != caller || owner.store == "control") -> {
                     val state = scoped[owner]

@@ -1370,6 +1370,21 @@ data class DialogDef(
     val closeDisabledWhen: DashboardConditionDef? = null,
     val fetchOnOpen: Boolean? = null
 ) {
+    internal val closeCondition by lazy {
+        closeDisabledWhen ?: properties["closeDisabledWhen"]?.let {
+            JsonUtil.json.decodeFromJsonElement(DashboardConditionDef.serializer(), it)
+        }
+    }
+    internal val predicateStores by lazy {
+        buildSet {
+            collectPredicateStores(closeCondition)
+            actions.forEach {
+                collectPredicateStores(it.visibleWhen)
+                collectPredicateStores(it.disabledWhen)
+            }
+        }
+    }
+
     @kotlinx.serialization.Transient
     internal val reviewedParameters = (actions.asSequence().flatMap { it.mutationCommand?.reviewedScope.orEmpty() } +
         receiptDialogScopes(content)).distinctBy { it.parameter }.toList()

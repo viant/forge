@@ -30,7 +30,8 @@ import androidx.compose.runtime.setValue
 import com.viant.forgeandroid.runtime.ActionDef
 import com.viant.forgeandroid.runtime.DataSourceContext
 import com.viant.forgeandroid.runtime.DashboardConditionDef
-import com.viant.forgeandroid.runtime.evaluateDashboardCondition
+import com.viant.forgeandroid.runtime.EditableOperationInputs
+import com.viant.forgeandroid.runtime.predicateSignals
 import com.viant.forgeandroid.runtime.footerCommand
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
@@ -65,12 +66,8 @@ fun DialogRenderer(runtime: ForgeRuntime, window: WindowContext, dialogs: List<D
                 } else {
                     remember(dialogId) { mutableStateOf(SelectionState()) }
                 }
-                val allows = dialogPredicate(window, dsContext)
-                val closeCondition = remember(dialog) {
-                    dialog.closeDisabledWhen ?: dialog.properties["closeDisabledWhen"]?.let {
-                        JsonUtil.json.decodeFromJsonElement(DashboardConditionDef.serializer(), it)
-                    }
-                }
+                val allows = dialogPredicate(dialog, window, dsContext, selectionState)
+                val closeCondition = dialog.closeCondition
                 val closeDisabled = state.initializationError == null && closeCondition != null && allows(closeCondition)
                 val effectiveSelectionMode = (state.selectionMode ?: dialog.selectionMode ?: dsContext?.dataSource?.selectionMode ?: "")
                     .trim()
@@ -205,19 +202,23 @@ fun DialogRenderer(runtime: ForgeRuntime, window: WindowContext, dialogs: List<D
 }
 
 @Composable
-private fun dialogPredicate(window: WindowContext, source: DataSourceContext?): (DashboardConditionDef?) -> Boolean {
+private fun dialogPredicate(
+    dialog: DialogDef, window: WindowContext, source: DataSourceContext?, selection: SelectionState
+): (DashboardConditionDef?) -> Boolean {
     val metadata by window.metadata.flow.collectAsState()
     val windowForm by window.windowFormSignal().flow.collectAsState()
     val form = source?.form?.flow?.collectAsState()?.value.orEmpty()
     val metrics = source?.metrics?.flow?.collectAsState()?.value.orEmpty()
     val input = source?.input?.flow?.collectAsState()?.value
-    val selection = source?.selection?.flow?.collectAsState()?.value
     val collection = source?.collection?.flow?.collectAsState()?.value.orEmpty()
     val auth = remember(metadata?.authorizationSnapshot) { metadata?.authorizationSnapshot.orEmpty().mapValues { JsonUtil.elementToAny(it.value) } }
-    return { condition -> evaluateDashboardCondition(condition, metrics = metrics, filters = input?.filter.orEmpty(), form = form,
-        windowForm = windowForm, collection = collection, authorization = auth,
-        input = mapOf("parameters" to input?.parameters, "filter" to input?.filter, "page" to input?.page),
-        selectionValues = mapOf("selected" to selection?.selected, "selection" to selection?.selection, "rowIndex" to selection?.rowIndex)) }
+    val references = remember(dialog, window, source?.dataSourceRef, metadata) {
+        dialog.predicateStores.predicateSignals(window, source?.dataSourceRef)
+    }
+    val scoped = references.mapValues { (_, signal) -> key(signal) { signal.collectAsState().value } }
+    val facts = EditableOperationInputs(metrics, form, windowForm, collection, auth, input,
+        selection.takeIf { source != null }, source?.dataSourceRef, scoped)
+    return { condition -> facts.allows(condition) }
 }
 
 @Composable
