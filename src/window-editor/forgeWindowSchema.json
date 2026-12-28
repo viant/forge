@@ -2599,6 +2599,27 @@
       },
       "type": "object"
     },
+    "DialogPrepareRead": {
+      "additionalProperties": true,
+      "properties": {
+        "dataSourceRef": {
+          "type": "string"
+        },
+        "errorField": {
+          "type": "string"
+        },
+        "owner": {
+          "$ref": "#/$defs/DialogReadOwner"
+        },
+        "pendingField": {
+          "type": "string"
+        },
+        "prepare": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "DialogProperties": {
       "additionalProperties": true,
       "properties": {
@@ -2686,6 +2707,22 @@
           "type": "object"
         },
         "trigger": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "DialogReadOwner": {
+      "additionalProperties": true,
+      "properties": {
+        "dataSourceRef": {
+          "type": "string"
+        },
+        "identityField": {
+          "type": "string"
+        },
+        "parameter": {
+          "description": "Parameter names the matching windowForm field and dialog parameter.",
           "type": "string"
         }
       },
@@ -3011,6 +3048,10 @@
             "$ref": "#/$defs/Parameter"
           },
           "type": "array"
+        },
+        "prepareRead": {
+          "$ref": "#/$defs/DialogPrepareRead",
+          "description": "PrepareRead is required only by window.openPreparedDialog with one dialog ID argument."
         },
         "state": {
           "additionalProperties": {},
@@ -6419,6 +6460,9 @@
         "chipName": {
           "type": "string"
         },
+        "closeDialogOnOpen": {
+          "type": "string"
+        },
         "dialogId": {
           "type": "string"
         },
@@ -7985,6 +8029,10 @@
         "resultMap": {
           "type": "string"
         },
+        "resultRows": {
+          "description": "ResultRows selects an array of child objects. Project each result\nalongside its seed item instead of looking up individual selection keys.",
+          "type": "string"
+        },
         "seed": {
           "$ref": "#/$defs/github.com~1viant~1forge~1backend~1datasource~1contract.MCPCall"
         },
@@ -8239,7 +8287,7 @@
   "$ref": "#/$defs/Window",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "x-forge-provenance": {
-    "baseCommit": "dee045d9a0b50619974fab0cb17afcd6d62690d9",
+    "baseCommit": "4fb6f83a26188c110b32a6c36597d2bf6feeb55d",
     "generator": "scripts/window-schema/main.go",
     "sha256": {
       "choice_browser.go": "935cbeddb231dd329374114c5f38454dc7c44c2ab70a45ea3c0f37ce7f3aee26",
@@ -8251,7 +8299,7 @@
       "gate_requirements_editor.go": "94b32304fae82298136f1b9ed5f6d440e427ab74aaccfafca0382721e3edc0a9",
       "github.com/viant/forge/backend/datasource/contract.argument_projection.go": "d516237702990088462ce88689ed3056f8129369354d44e70e6116baaa2c644d",
       "github.com/viant/forge/backend/datasource/contract.backend_json.go": "aa901f5debe6f5c0876faf0188f4355b5b77fd4616c0be6651cc649696e40da7",
-      "github.com/viant/forge/backend/datasource/contract.datasource.go": "79bb927f4af8cfbb9e44e26cc940b44c18a7c61ae3475c616e1199cc4469ce72",
+      "github.com/viant/forge/backend/datasource/contract.datasource.go": "5f2c860eac3546cd1008d9b7a72d6a13a85d4875ea4abf3ffccd80ea044d3043",
       "github.com/viant/forge/backend/datasource/contract.denial.go": "33f9f5fd666591f7b90392b410efe982051197652fa18881f8f2a238b7e24d05",
       "github.com/viant/forge/backend/datasource/contract.method_variants.go": "e4aa1178a31ee0f8ebd15dfd83c512dc8a8d84afb8ba5e6a856cc993870e682c",
       "github.com/viant/forge/backend/datasource/contract.operation.go": "92f01c7ca32a99ceaebde0e5aba2a3ba97168465f65003bca44344bc6dcdb99a",
@@ -8284,11 +8332,12 @@
       "host_content.go": "f9f870afe88756eb3abd04b79cc717f60a696a5dc2501dec11ffba0f87dbc0fd",
       "json_metadata_clone.go": "baa9bde7e567774737f28b87c45a2bb145d9c5b2fadc81da3024578b17c6c09c",
       "local_state_owner.go": "987402ce2487f4b7714a3991c405aab0dda74a573d8690f8f6561d4ce020ab8f",
-      "model.go": "b7f8d7cb3b360d7a6197f91d115bbb7734dca77fddf6246ca5c0186baf3240b6",
+      "model.go": "c0d2c29c20e1c5e396b6e634851429a2526c8b9974cdcf921cb021b1bef11c4e",
       "mutation_preparation.go": "7c1922f86ad746071c484d3fdad24683cdbe185f37dd5e9536673f745e8546c4",
       "mutation_readback.go": "947e63e5bb42d63420a5dbe5d0309d0b88d2722b1149565ed95a409f4e68e0b0",
       "parameter_editor.go": "a176f3b63d74714d216daf57ba5c3c3ee8e12aaf8ccf2c0ee1b663c95a657bf6",
       "predicate_composition_editor.go": "881bcf68a5f5e16cae2f58ef7495ac14582398236cfd263cc8585e89f97cab4b",
+      "prepared_dialog.go": "de2afec3148a12997b85fc7045844eb05ff6d1b0c7498b322c7a412fbf4157c7",
       "presentation_primitives.go": "4b2fdcf0fffb902dd8a8dee7c17d1075faa5d62ab74e1d2551f29935215905aa",
       "preview_workbench.go": "eccac81a142c97d69c2e86be4443a4c79719f57a195ca4270540baa1c15636d6",
       "reader_workbench.go": "6ff2f9e276b1dc7482960d14e8e8ba710374cee49e72efbbdc0dc05c20e32253",
@@ -8296,11 +8345,11 @@
       "resource_field_attributes.go": "fc2ef49fcc4e88a78849581a9ccbdf62d2968023a5c76282e8b42ec488653c70",
       "resource_invariant.go": "9dee76d65b3161d019c6b446c764b54603416fa7bc5927b87d06bc79ca3687d4",
       "resource_model.go": "f04bef9d5a9594a318c3f547ef502ec943287cc09ac9af32d01fd646f0e6a9b5",
-      "resource_model_validation.go": "54b3d5fe4079dca4f5587bfcaba830e38e3ff79c0093a00c90916cddcf77839d",
+      "resource_model_validation.go": "f298fc1308b1dd4cd98238c16e7d114fc0ac8fb91d3bec267da9c1d581be2489",
       "resource_policy_editor.go": "6f3a00bf5ac0751a133fe121e727f5aa2671489dfb07b98a29314cc7a380b8c2",
       "result_preview.go": "bd913237174dc663cf40a5cd30bf5e835ec077930e7f0916f7ce906671f3dbff",
       "rule_editor.go": "3eda2833f57c5a64adec603e42213423907151451998fa4ba538fe258273f6e6",
-      "selection_preparation.go": "af4532a8d239fea5b7b5126f403b6b0eb60d7b880ae30649236339e9da2a74af",
+      "selection_preparation.go": "15985ca4fe089aeed34b74b04349d2fcca31793042837c885a6626afac9de82b",
       "window_compiled_resource.go": "12eddf7313e2a4a52f81fe5fa68b67e2c284f07b5947e9bdb2dea833cfd20cc1",
       "window_consumer.go": "68fb1c0e6023416f0f27420c0a5fcd0c08b1ce6502ca63cf97a96236e0918837",
       "window_descriptor.go": "894ad692ce9fb1337222870ee6120796e5a89d24c72c475ba2adc5c1d83f79d6",
