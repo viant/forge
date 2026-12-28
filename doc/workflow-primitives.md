@@ -150,6 +150,60 @@ On iOS and Android, footer commands use the same executor as other native mutati
 
 Native preparation handlers and resource-model hooks can read the active draft, selected rows, window state and admitted authorization. Use a synchronous, side-effect-free `prepare` handler that returns the writer parameter object. A missing handler, a promise, an attempted mutation inside preparation, or an invalid result fails before the writer is invoked. Declare post-write work in `resultState`, `reconcile` or `refresh`. Use the dialog’s `onOpen` event for state that must reset on each genuine open.
 
+### Read an object before opening a dialog
+
+Use `window.openPreparedDialog` on a button or toolbar item when a separate
+object reader must succeed before the dialog can open. Keep the reader, loaded
+owner and dialog draft on distinct datasources. In this synthetic example the
+window form holds `recordId` and the current reader has exactly one loaded row.
+
+```yaml
+id: editSettings
+type: button
+label: Edit settings
+disabledWhen: {source: windowForm, field: openingSettings, equals: true}
+on:
+  - event: onClick
+    handler: window.openPreparedDialog
+    args: [settingsEditor]
+    prepareRead:
+      owner: {dataSourceRef: current, identityField: id, parameter: recordId}
+      dataSourceRef: choices
+      prepare: Editor.prepareSettings
+      pendingField: openingSettings
+      errorField: settingsError
+```
+
+Register a synchronous hook in the window's action module. It receives a
+detached owner row and the same read-only context as selection preparation.
+
+```js
+function prepareSettings({owner}) {
+    if (!owner.editable) return null;
+    return {
+        inputs: {record: owner.id, category: owner.category},
+        parameters: {recordId: owner.id, caption: owner.name}
+    };
+}
+```
+
+Return `null` or `false` to suppress the launch. The owner identity must
+match both the window value and the returned dialog parameter. A scalar or
+single-element array may carry the bound identity. The reader returns one
+object or a one-row collection. Empty lists inside that object are valid.
+The reader authorizes its request and the eventual writer authorizes the save.
+
+A second click cannot replace an in-flight or open dialog. After reading, Forge
+rechecks the actor, owner, scope and hook output. It installs the object in
+the ordinary reader before opening the dialog with the returned parameters.
+Use `onOpen` for draft initialization. Cancellation, a changed owner or a
+failed read leaves the draft closed. Bind the optional pending and error
+fields to controls in the opening window. Reopening performs a fresh read.
+
+Enable this action only on targets whose compiler and runtime support it.
+Older clients cannot replace it with an ordinary open. Use `prepareSelection`
+for selected records requiring per-row identity checks.
+
 ### Selection-only lookup
 
 For a single-row chooser, a lookup with `scope: noop` and an authored `onLookup` action can display a selected value while keeping its browse button available. Declare the ID and display-field outputs on the lookup. The native clients apply those outputs to the live form and run the authored action once when the user commits a selection. Cancellation, a replaced parent dialog, or a changed principal discards the pending selection. Keep the producer's authorization decision with its existing reader or writer.

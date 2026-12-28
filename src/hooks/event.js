@@ -145,6 +145,9 @@ const Execution = (context, messageBus) => {
             try {
                 if(execution.initHandler && await execution.initHandler({execution,...args,parameters,context})===false)throw new Error('normal UI initialization rejected the action');
                 result=await execution.handler({execution,...args,parameters,context});
+                if (execution.id === 'window.openPreparedDialog' && result?.status !== 'opened') {
+                    throw result?.error || new Error('Dialog preparation did not open the dialog.');
+                }
                 if(result===false)throw new Error('normal UI handler rejected the action');
                 if(execution.state && typeof execution.state==='object' && context?.signals?.windowForm)context.signals.windowForm.value={...(context.signals.windowForm.peek?.() || {}),...execution.state};
                 if(execution.onSuccessHandler)result=await execution.onSuccessHandler({execution,...args,result,parameters,context});
@@ -182,14 +185,14 @@ const Execution = (context, messageBus) => {
 };
 
 function indexExecution(context, on, handlers, messageBus) {
-    on.forEach(({event, init, handler, onError, onDone, onSuccess, async, args, parameters, state}) => {
+    on.forEach(({event, init, handler, onError, onDone, onSuccess, async, args, parameters, state, prepareRead}) => {
         // Alias handling for common event names
         let evtKey = event;
         if (event === 'onSelection') evtKey = 'onItemSelect';
         if (!handlers[evtKey]) {
             handlers[evtKey] = Execution(context, messageBus);
         }
-        handlers[evtKey].push({id: handler, init, onError, onSuccess, onDone, async, args, parameters, state, handler: null});
+        handlers[evtKey].push({id: handler, init, onError, onSuccess, onDone, async, args, parameters, state, prepareRead, handler: null});
     });
 }
 

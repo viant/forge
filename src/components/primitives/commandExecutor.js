@@ -701,7 +701,7 @@ const readbackParameterSignals = {
   dataSource: ['selection', 'form', 'filter', 'input'],
 };
 
-function watchCommandScope(context, dialog, origin, scope, onChange, reviewedSignals = []) {
+export function watchCommandScope(context, dialog, origin, scope, onChange, reviewedSignals = []) {
   const base = context.signals || {};
   const signals = new Set([dialog, base.authorization, base.selection, origin?.selection, origin?.authorization, ...reviewedSignals]);
   for (const {parameter} of scope) {

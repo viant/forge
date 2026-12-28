@@ -1,12 +1,14 @@
 import {batch} from '@preact/signals-react';
 import {loadedParentRows} from '../../runtime/parentPreparation.js';
 import {fetchSelectedRecords, orderedSelectedRecords, selectedRecordKeys, selectedRecordScope} from '../../runtime/selectedRecordRead.js';
-import {findDialogSignal, findMetadataSignal, protectedWindowEpoch} from '../../core/store/signals.js';
+import {getDialogSignal, findDialogSignal, findMetadataSignal, protectedWindowEpoch, protectedDataSourceEpoch} from '../../core/store/signals.js';
 import {resolveParameters} from '../../hooks/parameters.js';
-import {resolveSelector, resolveSelectorParts} from '../../utils/selector.js';
+import {assertSafeAssignmentKeys, resolveSelector, resolveSelectorParts} from '../../utils/selector.js';
+import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
+import {extractData, isDeferredCacheHitEnvelope} from '../dataSourceExtract.js';
 import {formatDataSourceError} from '../../utils/dataSourceError.js';
 import {snapshotResourceValue} from './resourceModel.js';
-import {pendingValidationContext, draftHookContext} from './commandExecutor.js';
+import {pendingValidationContext, draftHookContext, watchCommandScope} from './commandExecutor.js';
 import {applyPrimitiveState, editableCollectionRows, mutationCommandTargetParameters} from './editableCollectionModel.js';
 
 // An operation owns the destination only while its read and draft setup run.
@@ -19,7 +21,7 @@ const draftSources = new WeakMap();
 export function prepareDialogSources(metadata) {
   let sources = draftSources.get(metadata);
   if (!sources) {
-    sources = new Map((metadata.dialogs || []).map(dialog => [dialog.id, dialog.dataSourceRef]));
+    sources = new Map((metadata.dialogs || []).map(dialog => [dialog.id, dialog.dataSourceRef || dialog.content?.dataSourceRef]));
     draftSources.set(metadata, sources);
   }
   return sources;
@@ -118,8 +120,26 @@ function preparedReview(names, input, draftParameters = {}) {
 
 // The caller supplies the same live operation + permission boundary evaluation
 // as its visible toolbar. Only the operation's own pending flag is masked.
-export async function openPreparedSelection(context, operation, eligible) {
-  const spec = operation.prepareSelection;
+export function openPreparedSelection(context, operation, eligible) {
+  return prepareAndOpen(context, operation, eligible);
+}
+
+// A control can require an independent object read before showing a dialog.
+// Its identity belongs to the loaded owner, never to the object's contents.
+export function openPreparedDialog({context, execution, item, signal}) {
+  const {args, prepareRead} = execution;
+  if (!prepareRead?.owner || args?.length !== 1 || typeof args[0] !== 'string' || !args[0].trim()) {
+    return {accepted: false, status: 'failed', error: new Error('Missing prepared dialog binding.')};
+  }
+  const eligible = current => !item?.disabled && item?.enabled !== false &&
+    evaluatePlainVisibleWhen(item?.visibleWhen, current) &&
+    !(item?.hiddenWhen && evaluatePlainVisibleWhen(item.hiddenWhen, current)) &&
+    !(item?.disabledWhen && evaluatePlainVisibleWhen(item.disabledWhen, current));
+  return prepareAndOpen(context, {dialogId: args[0], prepareRead}, eligible, signal);
+}
+
+async function prepareAndOpen(context, operation, eligible, signal) {
+  const spec = operation.prepareSelection || operation.prepareRead;
   const owner = context?.signals?.windowForm;
   if (!owner) return {accepted: false, status: 'failed', error: new Error('The originating window is unavailable.')};
   const dialogId = operation.dialogId;
@@ -129,21 +149,34 @@ export async function openPreparedSelection(context, operation, eligible) {
   const dialogState = () => findDialogSignal(context.identity.windowId + 'Dialog' + dialogId)?.peek();
   if (dialogState()?.open || !eligible(context)) return {accepted: false, status: 'invalid'};
   leases.add(dialogId);
-  const selection = () => editableCollectionRows(peek(context.signals.selection)).map(row => resolveSelector(row, spec.identityField));
   const destination = prepareDialogSources(context.metadata).get(dialogId);
-  const bindsDraft = spec.parentParameter && operation.parameters?.some(binding => binding.to === destination + ':parameters');
-  const readArguments = () => resolvePreparedArguments(context, operation, destination, bindsDraft);
   const actor = () => JSON.stringify(context.signals.authorization ? peek(context.signals.authorization) : context.authorization);
   const epoch = protectedWindowEpoch(context.identity.windowId);
   const metadataSignal = findMetadataSignal(context.identity.windowId);
   const metadataRevision = peek(metadataSignal);
   const originalDialog = dialogState()?.props;
+  const originalActor = actor();
   const originalWindowForm = peek(owner) || {};
   const pending = spec.pendingField ? {[spec.pendingField]: true} : {};
+  const eligibilityContext = pendingValidationContext(context, pending, originalWindowForm);
+  const current = () => protectedWindowEpoch(context.identity.windowId) === epoch && peek(metadataSignal) === metadataRevision &&
+    actor() === originalActor && !dialogState()?.open && dialogState()?.props === originalDialog && eligible(eligibilityContext);
   let active = () => true;
   let attempted = false;
   let pendingPublished = false;
   try {
+    if (operation.prepareRead) {
+      const opening = prepareObjectRead(context, spec, destination, eligibilityContext, current, signal);
+      if (!opening) return {accepted: false, status: 'invalid'};
+      active = opening.current;
+      applyPrimitiveState(context, {...pending, ...(spec.errorField ? {[spec.errorField]: ''} : {})});
+      pendingPublished = Boolean(spec.pendingField);
+      attempted = true;
+      return await opening.open(dialogId);
+    }
+    const selection = () => editableCollectionRows(peek(context.signals.selection)).map(row => resolveSelector(row, spec.identityField));
+    const bindsDraft = spec.parentParameter && operation.parameters?.some(binding => binding.to === destination + ':parameters');
+    const readArguments = () => resolvePreparedArguments(context, operation, destination, bindsDraft);
     if (spec.commonFields === true && !context.metadata.resourceMappings?.[spec.mappingRef]?.fieldOrder?.length) {
       throw new Error('Common fields require a mapping with fieldOrder.');
     }
@@ -176,12 +209,10 @@ export async function openPreparedSelection(context, operation, eligible) {
     };
     if (!parent && Object.hasOwn(parameters, spec.idsParameter)) throw new Error('The selected ID parameter is already bound.');
     const scope = selectedRecordScope(spec.scopeFields, parameters);
-    const originalActor = actor(), originalArguments = JSON.stringify(bound);
-    const eligibilityContext = pendingValidationContext(context, pending, originalWindowForm);
+    const originalArguments = JSON.stringify(bound);
     active = () => {
       try {
-        if (protectedWindowEpoch(context.identity.windowId) !== epoch || peek(metadataSignal) !== metadataRevision || actor() !== originalActor ||
-            dialogState()?.open || dialogState()?.props !== originalDialog || !eligible(eligibilityContext)) return false;
+        if (!current()) return false;
         if (parent) return JSON.stringify(readArguments()) === originalArguments;
         return selectionCurrent() && JSON.stringify(readArguments()) === originalArguments;
       } catch {
@@ -251,6 +282,9 @@ export async function openPreparedSelection(context, operation, eligible) {
       }
     });
   } catch (error) {
+    if (operation.prepareRead && (signal?.aborted || error?.name === 'AbortError' || error?.code === 'request_superseded')) {
+      return {accepted: attempted, status: error?.code === 'request_superseded' ? 'superseded' : 'cancelled', error};
+    }
     if (spec.errorField && active()) applyPrimitiveState(context, {[spec.errorField]: formatDataSourceError(error) || 'The selected records could not be opened.'});
     return {accepted: attempted, status: 'failed', error};
   } finally {
@@ -258,4 +292,110 @@ export async function openPreparedSelection(context, operation, eligible) {
       if (pendingPublished && peek(owner)?.[spec.pendingField] === true) applyPrimitiveState(context, {[spec.pendingField]: false});
     } finally { leases.delete(dialogId); }
   }
+}
+
+const record = value => value != null && typeof value === 'object' && Object.prototype.toString.call(value) === '[object Object]';
+const singleKey = value => selectedRecordKeys([Array.isArray(value) && value.length === 1 ? value[0] : value])[0];
+
+function prepareObjectRead(context, spec, destination, eligibilityContext, current, signal) {
+  const {dataSourceRef: ref, identityField, parameter} = spec.owner;
+  const readerRef = spec.dataSourceRef;
+  const sources = context.metadata.dataSource;
+  const schema = sources?.[readerRef];
+  if (!sources?.[ref] || !schema || !sources[destination] || new Set([ref, readerRef, destination]).size !== 3 ||
+      !identityField || !parameter || !spec.prepare || (schema.cardinality && schema.cardinality !== 'object') ||
+      !['GET','POST'].includes((schema.service?.method || 'GET').toUpperCase())) {
+    throw new Error('A prepared dialog requires a loaded owner, a separate object reader and a draft.');
+  }
+  const parent = context.Context(ref);
+  const reader = context.Context(readerRef);
+  const handlers = reader?.handlers?.dataSource;
+  const prepare = context.lookupHandler?.(spec.prepare);
+  if (!parent?.signals || !reader?.signals || !handlers?.fetchRecords || !handlers.setCollection ||
+      !handlers.setInputParameters || typeof prepare !== 'function' || !context.handlers?.window?.openDialog) {
+    throw new Error('The prepared dialog reader or preparation handler is unavailable.');
+  }
+  const owner = parent.signals, target = reader.signals;
+  const rows = peek(owner.collection), ownerInput = peek(owner.input), priorInput = peek(target.input);
+  const ready = () => {
+    const state = peek(owner.control);
+    return state?.loaded === true && !state.loading && !state.stale && !state.error && !state.inactive;
+  };
+  const readerControl = peek(target.control);
+  if (!ready() || !Array.isArray(rows) || rows.length !== 1 || !record(rows[0]) ||
+      ownerInput?.fetch || ownerInput?.refresh || priorInput?.fetch || priorInput?.refresh || readerControl?.loading || readerControl?.inactive) return null;
+  const key = singleKey(resolveSelector(rows[0], identityField));
+  const binding = snapshotResourceValue(peek(context.signals.windowForm)?.[parameter]);
+  if (singleKey(binding) !== key) return null;
+  const bound = () => sameSelectionValue(peek(context.signals.windowForm)?.[parameter], binding);
+  const plan = () => {
+    const result = prepare({context: draftHookContext(eligibilityContext), owner: snapshotResourceValue(rows[0])});
+    if (result == null || result === false) return null;
+    if (result instanceof Promise) result.catch(() => {});
+    if (typeof result.then === 'function' || !record(result.inputs) || !record(result.parameters) ||
+        singleKey(result.parameters[parameter]) !== key) {
+      throw new Error('Dialog preparation must synchronously return inputs and parameters for the current record.');
+    }
+    assertSafeAssignmentKeys(result.inputs);
+    assertSafeAssignmentKeys(result.parameters);
+    return {inputs: result.inputs, parameters: result.parameters};
+  };
+  const initial = snapshotResourceValue(plan());
+  if (!initial) return null;
+  const readerEpoch = protectedDataSourceEpoch(reader.identity?.dataSourceId);
+  const ownerEpoch = protectedDataSourceEpoch(parent.identity?.dataSourceId);
+  const originalCollection = peek(target.collection);
+  const active = () => {
+    try {
+      return !signal?.aborted && current() && ready() && bound() && peek(owner.collection) === rows &&
+        peek(owner.input) === ownerInput && peek(target.input) === priorInput && peek(target.collection) === originalCollection &&
+        peek(target.control) === readerControl && protectedDataSourceEpoch(reader.identity?.dataSourceId) === readerEpoch &&
+        protectedDataSourceEpoch(parent.identity?.dataSourceId) === ownerEpoch;
+    } catch { return false; }
+  };
+  return {current: active, async open(dialogId) {
+    const controller = new AbortController();
+    const abort = () => controller.abort(signal?.reason);
+    const dialog = getDialogSignal(context.identity.windowId + 'Dialog' + dialogId);
+    const closed = peek(dialog);
+    let watching = false;
+    const dispose = watchCommandScope(context, dialog, null, [], () => {
+      if (watching && (peek(dialog) !== closed || !active())) controller.abort();
+    }, [findMetadataSignal(context.identity.windowId), context.signals.windowForm, owner.collection, owner.input,
+        owner.control, target.input, target.collection, target.control]);
+    const superseded = () => ({accepted: true, status: signal?.aborted ? 'cancelled' : 'superseded', error: signal?.reason});
+    let payload;
+    try {
+      if (!active()) return superseded();
+      watching = true;
+      signal?.addEventListener('abort', abort, {once: true});
+      payload = await handlers.fetchRecords({parameters: snapshotResourceValue(initial.inputs), signal: controller.signal,
+        cache: {bypassCache: true}, pageSize: null, invocationId: globalThis.crypto?.randomUUID?.() || 'dialog-' + Date.now() + '-' + Math.random()});
+    } catch (error) {
+      if (controller.signal.aborted && error?.name === 'AbortError') return superseded();
+      throw error;
+    } finally {
+      dispose();
+      signal?.removeEventListener('abort', abort);
+    }
+    if (controller.signal.aborted || !active() || !sameSelectionValue(initial, plan())) return superseded();
+    const selectors = schema.selectors || {};
+    const envelope = !selectors.data && record(payload) && ['rows', 'Rows', 'data'].find(key => Object.hasOwn(payload, key));
+    const {records, info, stats} = extractData(envelope ? {...selectors, data: envelope} : selectors, undefined, payload);
+    if (isDeferredCacheHitEnvelope(payload) || records.length !== 1 || !record(records[0])) {
+      throw new Error('The dialog reader must return one object.');
+    }
+    // The object belongs to the ordinary reader used by the dialog's choices.
+    // Do not commit the new inputs or a partial response while the read is pending.
+    return batch(() => {
+      handlers.setInputParameters(initial.inputs);
+      handlers.setCollection(records);
+      if (target.collectionInfo) target.collectionInfo.value = info;
+      if (target.metrics) target.metrics.value = stats;
+      if (target.control) target.control.value = {...peek(target.control), loaded: true, loading: false,
+        error: null, stale: false, failedRequestSignature: null};
+      const result = context.handlers.window.openDialog({context, execution: {args: [dialogId]}, parameters: initial.parameters});
+      return {accepted: true, status: result === false || result?.status === 'busy' ? 'suppressed' : 'opened'};
+    });
+  }};
 }

@@ -137,6 +137,7 @@ export default defineConfig({
       'src/components/WindowContent.fetchQueue.test.jsx',
       'src/components/WindowContent.dateRangePreset.render.test.jsx',
       'src/components/WindowContent.lazyOptions.render.test.jsx',
+      'src/components/WindowContent.preparedDialog.render.test.jsx',
       'src/components/dashboard/reportBuilderLazyFilterChoices.render.test.jsx',
       'src/components/dashboard/reportBuilderMountedReadback.render.test.jsx',
       'src/components/DataSource.dependentRead.render.test.jsx',

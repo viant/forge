@@ -518,6 +518,14 @@ function collectRequiredDataSourceRefs(node, scope, refs, viewState = {}, fetchU
     // mounted, but declaring a writer must never invoke it on window open.
     const deferRef = ref => addRef(ref, true);
     const addCommand = command => visitCommandDataSourceRefs(command, deferRef);
+    const addDialogReaders = item => {
+        for (const event of Array.isArray(item?.on) ? item.on : []) {
+            if (event?.handler !== 'window.openPreparedDialog') continue;
+            deferRef(event.prepareRead?.dataSourceRef);
+            deferRef(event.prepareRead?.owner?.dataSourceRef);
+        }
+        if (Array.isArray(item?.menuItems)) item.menuItems.forEach(addDialogReaders);
+    };
     addCommand(node.mutationCommand);
     addCommand(node.editableCollection?.mutation);
     for (const operation of node.editableCollection?.operations || []) addCommand(operation?.mutation);
@@ -578,6 +586,7 @@ function collectRequiredDataSourceRefs(node, scope, refs, viewState = {}, fetchU
 
     for (const toolbar of [node.table?.toolbar, node.toolbar, node.queryToolbar]) {
         for (const item of Array.isArray(toolbar?.items) ? toolbar.items : []) {
+            addDialogReaders(item);
             if (!isSelectWithOptionsSource(item) || !visibleInWindowForm(item)) continue;
             addRef(toolbar.dataSourceRef);
             addRef(item.dataSourceRef, item.fetchData === false);
@@ -596,6 +605,7 @@ function collectRequiredDataSourceRefs(node, scope, refs, viewState = {}, fetchU
             if (!visibleInWindowForm(item)) continue;
             addRef(item?.dataSourceRef, item?.fetchData === false);
             addCommand(item?.mutationCommand);
+            addDialogReaders(item);
             addRef(item?.optionsDataSourceRef, usesLazyOptions(item));
             addRef(item?.fallbackOptionsDataSourceRef);
             addRef(resolveMappedRef(item), item?.fetchData === false);

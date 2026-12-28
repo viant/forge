@@ -15,6 +15,7 @@ import {buildStandaloneDashboardDocument, downloadDashboardHtml} from "../core/u
 import {getBusSignal, getDashboardFilterSignal, getDashboardSelectionSignal} from "../core/store/signals.js";
 import {buildDashboardDefaultFilters, setDashboardSelectionState} from "../components/dashboard/dashboardUtils.js";
 import {sendBusMessage} from "../core/bus.js";
+import {openPreparedDialog} from '../components/primitives/prepareSelection.js';
 import {openOwnedForm} from '../core/ui/ownedForm.js';
 import {beginPrivateResult, showPrivateResult, clearPrivateResult} from '../core/ui/privateResult.js';
 
@@ -1003,6 +1004,7 @@ export function useWindowHandlers(windowId) {
         resetDashboardState,
         getDashboardState,
         openDialog,
+        openPreparedDialog,
         closeDialog,
         callerArgs,
         commit: commitWindow,
