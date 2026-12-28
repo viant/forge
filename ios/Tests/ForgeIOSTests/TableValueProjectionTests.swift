@@ -59,3 +59,112 @@ final class TableValueProjectionTests: XCTestCase {
         XCTAssertThrowsError(try TableValueProjection.value(row: [:], column: column, code: "({})"))
     }
 }
+
+extension TableValueProjectionTests {
+    typealias Row = [String: JSONValue]
+
+    func testSharedColumnUsesWindowAliasAndPublishedScopeWithoutFetching() async throws {
+        let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+        let data = try Data(contentsOf: root.appendingPathComponent("testdata/table-source-binding/hooks.json"))
+        let metadata = try JSONDecoder().decode(WindowMetadata.self, from: data)
+        let runtime = ForgeRuntime()
+        let id = await runtime.openWindowInline(key: "tideBoard", title: "Tides", metadata: metadata).id
+        await runtime.registerDataSourceLoader { _ in XCTFail("Display projections must not load data"); return nil }
+        let table = try XCTUnwrap(metadata.view?.content?.containers.first)
+        let columns = try XCTUnwrap(table.table?.columns)
+        let source = try XCTUnwrap(table.dataSourceRef)
+        let rows: [Row] = [["code": .string("a"), "level": .number(0)]]
+        for unit in ["m", "ft"] {
+            await runtime.setWindowFormValue(windowID: id, values: ["unit": .string(unit)])
+            let batch = try await TableValueProjection.project(runtime: runtime, windowID: id, source: source, rows: rows, columns: columns)
+            XCTAssertEqual(batch?.failures, [])
+            XCTAssertEqual(batch?.values, [["level": .string("tideBoard/stations/0/" + unit)]])
+        }
+        XCTAssertEqual(rows.first?["level"], .number(0))
+    }
+
+    private func displayColumn(_ key: String, _ name: String) -> ColumnDef {
+        ColumnDef(id: key, name: key.uppercased(), on: [ExecutionDef(action: name, event: "onValue")])
+    }
+
+    func testOneEvaluationPerBatchKeepsRowPositionsAndWindowOwnedEdits() async throws {
+        let code = #"""
+        (() => {
+          let count=0;
+          return {
+            cell:({context,row,col,colIndex,rowIndex,value})=>{
+              const ref=context.identity.dataSourceRef;
+              const owner=ref==='choices'?context.Context('records'):context;
+              const staged=owner.signals.windowForm.value.changes?.[row.id]?.[col.id];
+              return {value:staged??value,n:++count,col:col.name,colIndex,rowIndex,
+                actor:owner.authorization.principal.subject,
+                units:owner.handlers.dataSource.getFormData().units,
+                size:context.handlers.dataSource.peekFullCollection().length};
+            }
+          };
+        })()
+        """#
+        let metadata = WindowMetadata(namespace:"Grid",dataSources:["records":.init(),"choices":.init()],actions:ActionsDef(code:code),
+                                      authorizationSnapshot:["principal":.object(["subject":.string("fixture")])])
+        let runtime = ForgeRuntime()
+        let id = await runtime.openWindowInline(key:"table",title:"Table",metadata:metadata).id
+        await runtime.setDataSourceForm(windowID:id,dataSourceRef:"records",values:["units":.string("cm")])
+        let changes:Row = ["changes":.object(["7":.object(["left":.bool(false)])])]
+        await runtime.setWindowFormValue(windowID:id,values:changes)
+        let rows:[Row]=Array(repeating:["id":.number(7),"left":.bool(true),"right":.number(0)],count:128)
+        let columns=[ColumnDef(id:"id"),displayColumn("left","Grid.cell"),displayColumn("right","Grid.cell")]
+        for _ in 0..<2 {
+            let batch=try await TableValueProjection.project(runtime:runtime,windowID:id,source:"choices",rows:rows,columns:columns)
+            let values=try XCTUnwrap(batch?.values)
+            XCTAssertEqual(batch?.failures,[])
+            XCTAssertEqual(values.count,128)
+            XCTAssertEqual(values[0]["left"]?.objectValue,["value":.bool(false),"n":.number(1),"col":.string("LEFT"),
+                "colIndex":.number(1),"rowIndex":.number(0),"actor":.string("fixture"),"units":.string("cm"),"size":.number(128)])
+            XCTAssertEqual(values[127]["right"]?.objectValue?["value"],.number(0))
+            XCTAssertEqual(values[127]["right"]?.objectValue?["n"],.number(256))
+            XCTAssertEqual(values[127]["right"]?.objectValue?["rowIndex"],.number(127))
+            XCTAssertNil(values[127]["id"])
+        }
+    }
+
+    func testMissingNullAndReadOnlyIsolationKeepValidProjections() async throws {
+        let code = #"""
+        ({
+            absent:({value})=>value,
+            explicit:()=>null,
+            forbidden:({context})=>context.Context('hidden').signals.form.value.privateField,
+            foreign:({context})=>context.lookupHandler('Foreign.title')(),
+            'Foreign.title':()=>42,
+            mutate:({context})=>{context.signals.windowForm.value={changed:true};return true;},
+            fetch:({context})=>context.handlers.dataSource.fetchRecords({}),
+            asyncValue:async()=>1,
+            resolved:({context,row})=>{
+                context.signals.windowForm.value.settings.name='edit';
+                row.name='edit';
+                return [context.signals.windowForm.peek().settings.name,row.name,
+                    Object.keys(context.metadata),Object.keys(context.identity),typeof context.connector,
+                    typeof context.services,typeof context.handlers.window];
+            }
+        })
+        """#
+        let metadata=WindowMetadata(namespace:"Grid",dataSources:["records":DataSourceDef()],actions:ActionsDef(code:code))
+        let runtime=ForgeRuntime()
+        let id=await runtime.openWindowInline(key:"table",title:"Table",metadata:metadata).id
+        await runtime.registerDataSourceLoader { _ in XCTFail("Unexpected reader"); return nil }
+        await runtime.setDataSourceForm(windowID:id,dataSourceRef:"hidden",values:["privateField":.string("unbound")])
+        let form:Row=["settings":.object(["name":.string("original")])]
+        await runtime.setWindowFormValue(windowID:id,values:form)
+        let rows:[Row]=[["name":.string("raw"),"explicit":.string("present")]]
+        let fields=["absent","explicit","forbidden","foreign","mutate","fetch","asyncValue","resolved"]
+        let batch=try await TableValueProjection.project(runtime:runtime,windowID:id,source:"records",rows:rows,
+            columns:fields.map { displayColumn($0, "Grid."+$0) })
+        XCTAssertEqual(batch?.failures,["forbidden","foreign","mutate","fetch","asyncValue"])
+        let values=try XCTUnwrap(batch?.values.first)
+        XCTAssertEqual(values["explicit"],.null)
+        XCTAssertNil(values["absent"])
+        XCTAssertEqual(values.count,2)
+        XCTAssertEqual(values["resolved"],.array([.string("original"),.string("raw"),.array([.string("windowKey")]),.array([.string("dataSourceRef")]),.string("undefined"),.string("undefined"),.string("undefined")]))
+        let after=await runtime.windowFormJSONValue(windowID:id)
+        XCTAssertEqual(after,form)
+    }
+}

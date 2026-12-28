@@ -2059,7 +2059,7 @@ struct MutationScope: Sendable {
         })
     }
 
-    func actionState(_ ref: String, includeFetchFlags: Bool = false) -> JSONValue? {
+    func actionState(_ ref: String, includeFetchFlags: Bool = false, includeCollection: Bool = true) -> JSONValue? {
         guard let state = snapshot(ref) else { return nil }
         let input = state.input, selection = state.selection
         var inputState: [String: JSONValue] = ["parameters": .object(input.parameters), "filter": .object(input.filter),
@@ -2069,7 +2069,7 @@ struct MutationScope: Sendable {
             inputState["refresh"] = .bool(input.refresh)
         }
         return .object([
-            "form": .object(state.form), "collection": .array((state.collection ?? []).map(JSONValue.object)),
+            "form": .object(state.form), "collection": .array(includeCollection ? (state.collection ?? []).map(JSONValue.object) : []),
             "selection": .object(["selected": selection.selected.map(JSONValue.object) ?? .null, "selection": .array(selection.selection.map(JSONValue.object)), "rowIndex": .number(Double(selection.rowIndex))]),
             "input": .object(inputState),
             "pageSize": metadata.dataSources[ref]?.paging?.size.map { .number(Double($0)) } ?? .null,

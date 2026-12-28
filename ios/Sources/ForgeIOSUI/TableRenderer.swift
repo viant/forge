@@ -44,6 +44,7 @@ public struct TableRenderer: View {
     private let container: ContainerDef
     private let table: TableDef
     private let providedRows: [[String: JSONValue]]?
+    private let hasDisplayHooks: Bool
     private let authoredSelectionColumn: ColumnDef?
     private let selectionPredicateIdentity: [Data?]
     @State private var rows: [[String: JSONValue]] = []
@@ -93,6 +94,7 @@ public struct TableRenderer: View {
         self.container = container
         self.table = table
         self.providedRows = rows
+        hasDisplayHooks = table.columns.contains { $0.on.contains { $0.event?.lowercased() == "onvalue" } }
         authoredSelectionColumn = table.columns.first { $0.multiSelect == true }
         if let authoredSelectionColumn {
             let encoder = JSONEncoder()
@@ -167,7 +169,14 @@ public struct TableRenderer: View {
         .task(id: tableTaskKey) {
             await loadRows()
         }
-        .onChange(of: rows) { _, _ in projectionRevision += 1 }
+        .onChange(of: rows) { _, _ in invalidateDisplayValues() }
+        .onChange(of: toolbarWindowForm) { _, _ in invalidateDisplayValues() }
+        .onChange(of: toolbarForm) { _, _ in invalidateDisplayValues() }
+        .onChange(of: toolbarSelection) { _, _ in invalidateDisplayValues() }
+        .onChange(of: authorizationSnapshot) { _, _ in invalidateDisplayValues() }
+        .onChange(of: input) { _, _ in invalidateDisplayValues() }
+        .onChange(of: metrics) { _, _ in invalidateDisplayValues() }
+        .onChange(of: controlState) { _, _ in invalidateDisplayValues() }
         .task(id: "\(tableTaskKey):projection:\(projectionRevision)") {
             await projectDisplayValues()
         }
@@ -464,39 +473,34 @@ public struct TableRenderer: View {
         }
     }
 
-    private func projectDisplayValues() async {
-        guard let runtime, let window,
-              let metadata = await runtime.windowMetadata(id: window.windowID),
-              let code = metadata.actions?.code else { return }
-        let source = rows
-        let columns = table.columns.filter { $0.on.contains { $0.event?.lowercased() == "onvalue" } }
-        guard !columns.isEmpty else { return }
-        var projected: [[String: JSONValue]] = []
-        for row in source {
-            guard !Task.isCancelled else { return }
-            var values: [String: JSONValue] = [:]
-            for column in columns {
-                do {
-                    values[columnKey(column)] = try TableValueProjection.override(
-                        row: row, column: column, code: code, actionNamespace: metadata.actionNamespace(for:)
-                    )
-                } catch {
-                    // Keep the original value visible, but retain diagnostic evidence.
-                    print("Forge table value hook failed [\(columnKey(column))]: \(error.localizedDescription)")
-                }
-            }
-            projected.append(values)
-        }
-        guard !Task.isCancelled, source == rows else { return }
-        projectedSourceRows = source
-        projectedValues = projected
+    private func invalidateDisplayValues() {
+        guard hasDisplayHooks else { return }
+        projectedSourceRows = []
+        projectedValues = []
+        projectionRevision += 1
     }
 
-    private func projectedValue(row: [String: JSONValue], column: ColumnDef) -> JSONValue? {
-        let key = columnKey(column)
-        if let index = projectedSourceRows.firstIndex(of: row), projectedValues.indices.contains(index),
-           let value = projectedValues[index][key] { return value }
-        return row[key]
+    private func projectDisplayValues() async {
+        guard hasDisplayHooks, let runtime, let window, !rows.isEmpty, !Task.isCancelled else { return }
+        let source = rows, revision = projectionRevision
+        do {
+            guard let batch = try await TableValueProjection.project(runtime: runtime, windowID: window.windowID,
+                source: resolvedDataSourceRef, rows: source, columns: table.columns),
+                !Task.isCancelled, revision == projectionRevision, source == rows else { return }
+            if !batch.failures.isEmpty {
+                print("Forge table display hooks failed for columns: \(batch.failures.joined(separator: ", "))")
+            }
+            projectedSourceRows = source
+            projectedValues = batch.values
+        } catch {
+            // Preserve raw cell values. JavaScript exceptions can contain record values.
+            print("Forge table display projection failed for \(resolvedDataSourceRef).")
+        }
+    }
+
+    private func projectedValue(at index: Int, column: ColumnDef) -> JSONValue? {
+        guard !column.on.isEmpty, projectedValues.indices.contains(index) else { return nil }
+        return projectedValues[index][columnKey(column)]
     }
 
     private func observeRows() async {
@@ -674,7 +678,7 @@ public struct TableRenderer: View {
         let extraFields = search?.properties["alwaysSearchFields"]?.arrayValue?.compactMap(\.stringValue) ?? []
         let projection = !terms.isEmpty && projectedSourceRows == rows ? projectedValues : []
         return sorted.filter { indexed in
-            guard matchesSearch(indexed.row, visibleSearch: visibleSearch) else { return false }
+            guard matchesSearch(indexed.row, index: indexed.originalIndex, visibleSearch: visibleSearch) else { return false }
             guard !terms.isEmpty else { return true }
             let override = projection.indices.contains(indexed.originalIndex) ? projection[indexed.originalIndex] : [:]
             return columns.contains { column in
@@ -700,7 +704,7 @@ public struct TableRenderer: View {
         return min(max(1, clientPage), pages)
     }
 
-    private func matchesSearch(_ row: [String: JSONValue], visibleSearch: Bool) -> Bool {
+    private func matchesSearch(_ row: [String: JSONValue], index: Int, visibleSearch: Bool) -> Bool {
         if clientFiltering {
             for definition in filterDefinition?.selectedFilterFields ?? [] {
                 guard let id = definition["id"]?.stringValue, let expected = activeFilters[id] else { continue }
@@ -716,7 +720,7 @@ public struct TableRenderer: View {
         let field = filterDefinition?.filterField(for: identifier) ?? identifier
         let key = row.keys.first { $0.caseInsensitiveCompare(field) == .orderedSame } ?? field
         if let column = displayColumns.first(where: { columnKey($0).caseInsensitiveCompare(field) == .orderedSame }) {
-            return displayValue(projectedValue(row: row, column: column), column: column)
+            return displayValue(projectedValue(at: index, column: column) ?? row[key], column: column)
                 .localizedCaseInsensitiveContains(searchText)
         }
         return NativeWidgetContract.text(row[key]).localizedCaseInsensitiveContains(searchText)
@@ -896,7 +900,7 @@ public struct TableRenderer: View {
         )
         .contentShape(RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: actionColumns.isEmpty && !authoredMultiSelection ? .combine : .contain)
-        .accessibilityLabel(rowAccessibilityLabel(row: row))
+        .accessibilityLabel(rowAccessibilityLabel(row: row, index: rowIndex))
         .accessibilityAddTraits(actionColumns.isEmpty && !authoredMultiSelection ? .isButton : [])
 
         if !isPlannerTable && !authoredMultiSelection && actionColumns.isEmpty && !rowHasInteractiveLinks(row) {
@@ -1033,7 +1037,7 @@ public struct TableRenderer: View {
         .background(isRowSelected(row, index: index) ? Color.accentColor.opacity(0.08) : (displayIndex.isMultiple(of: 2) ? Color.clear : Color.black.opacity(0.014)))
         .contentShape(Rectangle())
         .accessibilityElement(children: actionColumns.isEmpty && !authoredMultiSelection ? .combine : .contain)
-        .accessibilityLabel(rowAccessibilityLabel(row: row))
+        .accessibilityLabel(rowAccessibilityLabel(row: row, index: index))
 
         if !isPlannerTable && !authoredMultiSelection && actionColumns.isEmpty && !rowHasInteractiveLinks(row) {
             Button { handleRowSelection(row: row, rowIndex: index) } label: { content }.buttonStyle(.plain)
@@ -1124,7 +1128,7 @@ public struct TableRenderer: View {
         )
         .contentShape(Rectangle())
         .accessibilityElement(children: actionColumns.isEmpty && !authoredMultiSelection ? .combine : .contain)
-        .accessibilityLabel(rowAccessibilityLabel(row: row))
+        .accessibilityLabel(rowAccessibilityLabel(row: row, index: index))
         .accessibilityAddTraits(actionColumns.isEmpty && !authoredMultiSelection ? .isButton : [])
 
         if !isPlannerTable && !authoredMultiSelection && actionColumns.isEmpty && !rowHasInteractiveLinks(row) {
@@ -1437,7 +1441,7 @@ public struct TableRenderer: View {
         let header = displayColumns.map { plannerCSVCell($0.displayLabel) }.joined(separator: ",")
         let records = visibleRows.map { indexed in
             displayColumns.map { column in
-                plannerCSVCell(displayValue(projectedValue(row: indexed.row, column: column), column: column))
+                plannerCSVCell(displayValue(projectedValue(at: indexed.originalIndex, column: column) ?? indexed.row[columnKey(column)], column: column))
             }.joined(separator: ",")
         }
         return ([header] + records).joined(separator: "\r\n")
@@ -1685,7 +1689,7 @@ public struct TableRenderer: View {
         }
         .buttonStyle(.plain)
         .disabled(!canSelect(row))
-        .accessibilityLabel("Select row, \(rowAccessibilityLabel(row: row))")
+        .accessibilityLabel("Select row, \(rowAccessibilityLabel(row: row, index: index))")
         .accessibilityValue(selected ? "Selected" : "Not selected")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -1748,14 +1752,13 @@ public struct TableRenderer: View {
         return "Action"
     }
 
-    private func rowAccessibilityLabel(row: [String: JSONValue]) -> String {
-        tableRowAccessibilityLabel(columns: displayColumns.filter { $0.multiSelect != true }, row: row) { presentedCellText(row: row, column: $0) }
+    private func rowAccessibilityLabel(row: [String: JSONValue], index: Int) -> String {
+        tableRowAccessibilityLabel(columns: displayColumns.filter { $0.multiSelect != true }, row: row) { presentedCellText(row: row, index: index, column: $0) }
     }
 
-    private func presentedCellText(row: [String: JSONValue], column: ColumnDef, fallback: String? = nil) -> String {
+    private func presentedCellText(row: [String: JSONValue], index: Int?, column: ColumnDef, fallback: String? = nil) -> String {
         let key = columnKey(column)
-        let index = column.on.isEmpty ? nil : projectedSourceRows.firstIndex(of: row)
-        let override = index.flatMap { projectedValues.indices.contains($0) ? projectedValues[$0][key] : nil }
+        let override = index.flatMap { projectedValue(at: $0, column: column) }
         return tableCellPresentation(row[key], column: column, override: override, fallback: fallback)
     }
 
@@ -1783,7 +1786,7 @@ public struct TableRenderer: View {
 
     @ViewBuilder
     private func valueLabel(row: [String: JSONValue], column: ColumnDef, selectionRowIndex: Int? = nil, fallback: String? = nil, font: Font, color: Color) -> some View {
-        let text = presentedCellText(row: row, column: column, fallback: fallback)
+        let text = presentedCellText(row: row, index: selectionRowIndex, column: column, fallback: fallback)
         let badges = listBadgeLabels(row: row, column: column)
         if authoredMultiSelection, column.multiSelect == true, let selectionRowIndex {
             multiSelectionControl(row: row, index: selectionRowIndex)

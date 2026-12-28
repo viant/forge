@@ -22,6 +22,16 @@ public enum ActionHookRuntimeError: Error, LocalizedError {
 }
 
 public enum ActionHookRuntime {
+    // All projected contexts use the same window namespace and export rules.
+    static let lookupHandlerScript = #"""
+            const lookupHandler=key=>{
+              const ns=aliases.find(alias=>typeof key==='string' && key.startsWith(alias+'.'));
+              const method=ns ? key.slice(ns.length+1) : (typeof key==='string' && !key.includes('.') ? key : null);
+              if(!method || !Object.prototype.hasOwnProperty.call(module,method) || typeof module[method]!=='function')throw runtimeError('Missing action: '+key);
+              return module[method];
+            };
+        """#
+
     public static func invoke(
         code: String,
         functionName: String,
