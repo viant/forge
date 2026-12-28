@@ -34,6 +34,17 @@ public enum NativeWidgetContract {
         let defaults = (declared ?? item.options).filter { $0.default == true }.compactMap(\.rawValue)
         return ["multiselect", "treemultiselect", "chiplist"].contains(kind(item)) ? (defaults.isEmpty ? nil : .array(defaults)) : defaults.first
     }
+    package static func disabledConditions(_ item: ItemDef) -> [DashboardConditionDef]? {
+        var result: [DashboardConditionDef] = []
+        for key in ["readOnlyWhen", "disabledWhen"] {
+            guard let raw = item.properties[key] else { continue }
+            guard let data = try? JSONEncoder().encode(raw),
+                  let condition = try? JSONDecoder().decode(DashboardConditionDef.self, from: data) else { return nil }
+            result.append(condition)
+        }
+        return result
+    }
+
     public static func presentationDisabled(_ item: ItemDef) -> Bool {
         if ["link", "mediapreview", "schema", "markdown", "label", "progressbar", "treemultiselect"].contains(kind(item)) {
             return item.disabled == true || item.properties["disabled"] == .bool(true)

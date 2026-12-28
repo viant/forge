@@ -8,6 +8,10 @@ final class DialogReceiptLifetime: @unchecked Sendable {
 
     func retire() { lock.withLock { active = false } }
 
+    func whileCurrent(_ apply: () -> Bool) -> Bool {
+        lock.withLock { active && apply() }
+    }
+
     func whileCurrent(_ apply: () -> SubmittedFormPatchDisposition) -> SubmittedFormPatchDisposition {
         lock.withLock { active ? apply() : .unchanged }
     }

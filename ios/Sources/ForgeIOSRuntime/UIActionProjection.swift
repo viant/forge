@@ -30,13 +30,15 @@ public enum UIActionProjection {
     }
 
     static func invokeReading(code: String, function: String, namespace: String, scope: MutationScope,
-                              props: [String: JSONValue], read: ActionHookRuntime.Reader) async throws -> UIActionProjectionResult {
+                              props: [String: JSONValue], read: ActionHookRuntime.Reader,
+                              writeText: ActionHookRuntime.WriteText? = nil) async throws -> UIActionProjectionResult {
         let name = String(function.dropFirst(namespace.count + 1))
         let result = try await ActionHookRuntime.invokeReading(code: script(code), arguments: [
             "name": .string(name), "source": .string(scope.source), "snapshots": .object([:]), "readable": .bool(true),
+            "userWrite": .bool(writeText != nil),
             "windowForm": .object(scope.windowForm), "props": .object(props), "authorization": .object(scope.metadata.authorizationSnapshot),
             "windowKey": .string(scope.windowKey), "aliases": .array(scope.metadata.actionNamespaces.map(JSONValue.string))
-        ], snapshot: { scope.actionSnapshot($0, includeFetchFlags: true) }, read: read)
+        ], snapshot: { scope.actionSnapshot($0, includeFetchFlags: true) }, read: read, writeText: writeText)
         return try decode(result?.objectValue ?? [:])
     }
 
@@ -50,11 +52,11 @@ public enum UIActionProjection {
           const runtimeError=message=>{const error=new Error(message);frameworkErrors?.add(error);return error;};
           const setTimeout=(fn,delay=0)=>{if(delay!==0)throw runtimeError('Delayed UI action timers are unsupported');timers.push(fn);return timers.length;};
           let activeEffects=null;
-          const window={crypto:globalThis.crypto,open:href=>{if(activeEffects)activeEffects.push({kind:'openURL',ref:null,value:{href}});return true;}};
+          const window={crypto:globalThis.crypto,get navigator(){return globalThis.navigator;},open:href=>{if(activeEffects)activeEffects.push({kind:'openURL',ref:null,value:{href}});return true;}};
           const module=(
         """# + code + #"""
           );
-          return {run:({name,source,snapshots,windowForm,props,authorization,aliases,windowKey,readable,selectionPreparation,requirePlainPatch,readOnlyResult})=>{
+          return {run:({name,source,snapshots,windowForm,props,authorization,aliases,windowKey,readable,userWrite,selectionPreparation,requirePlainPatch,readOnlyResult})=>{
             const effects=[],contexts=Object.create(null);activeEffects=effects;
             const signal=(state,key,kind,ref)=>{const holder={peek:()=>state[key]};Object.defineProperty(holder,'value',{get:()=>state[key],set:value=>{state[key]=value;effects.push({kind,ref,value});}});return holder;};
             const windowState={value:windowForm},windowFormSignal=signal(windowState,'value','windowForm',null);
@@ -183,7 +185,9 @@ public enum UIActionProjection {
             const actionProps={...props,context:selectionPreparation?preparationContext():contextFor(source)};
             let result;
             try {
+              if(userWrite)reads.beginWrite();
               result=fn(actionProps);
+              if(userWrite)reads.endWrite(result);
             } catch (error) {
               if(readOnlyResult && error && typeof error==='object' && Object.getPrototypeOf(error)===errorPrototype && !frameworkErrors.has(error)) {
                 const message=Object.getOwnPropertyDescriptor(error,'message')?.value;

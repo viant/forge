@@ -1056,6 +1056,7 @@ public actor ForgeRuntime {
               live.windowForm == scope.windowForm, dataSourceFetchGenerations[id] == generation,
               let source = scope.snapshot(scope.source), let latest = live.snapshot(scope.source),
               source.input == latest.input, source.collection == latest.collection, source.form == latest.form,
+              source.formRevision == latest.formRevision,
               source.selection == latest.selection, !latest.stale, !Task.isCancelled else { return false }
         return true
     }
@@ -1270,6 +1271,59 @@ public actor ForgeRuntime {
         return nil
     }
 
+    // Only native UI button closures receive this capability. It is never part
+    // of ExecutionDef, arguments, metadata, the handler registry or child actions.
+    package typealias ClipboardWriter = @MainActor @Sendable (String) -> Bool
+
+    package func activateUserButton(_ item: ItemDef, context: ExecutionContext,
+                                    dialog: (id: String, presentation: UUID)?,
+                                    writeText: @escaping ClipboardWriter) async -> JSONValue? {
+        guard NativeWidgetContract.kind(item) == "button", !NativeWidgetContract.presentationDisabled(item),
+              let disabled = NativeWidgetContract.disabledConditions(item),
+              let event = item.on.first(where: { $0.event == "onClick" }) else { return .bool(false) }
+        return await executeUserAction(event, context: context, args: [:], dialog: dialog,
+                                       visible: item.visibleWhen, disabled: disabled, writeText: writeText)
+    }
+
+    func executeUserAction(_ execution: ExecutionDef, context: ExecutionContext, args: [String: JSONValue],
+                           dialog: (id: String, presentation: UUID)?, visible: DashboardConditionDef?,
+                           disabled: [DashboardConditionDef], writeText: @escaping ClipboardWriter) async -> JSONValue? {
+        guard !Task.isCancelled else { return .bool(false) }
+        if visible != nil || !disabled.isEmpty {
+            guard let scope = await mutationScope(windowID: context.windowID, source: context.dataSourceRef),
+                  scope.allows(visible), !disabled.contains(where: { scope.allows($0) }) else { return .bool(false) }
+        }
+        if let dialog, pendingDialogScope("\(context.windowID)Dialog\(dialog.id)").id != dialog.presentation { return .bool(false) }
+        if handlers[execution.action] == nil { registerBuiltInHandlers() }
+        guard handlers[execution.action] == nil, execution.event == "onClick", execution.async != true,
+              targetContext.surface != "preview", windowState(id: context.windowID)?.presentation != "preview" else {
+            return await execute(execution, context: context, args: args)
+        }
+        // Clipboard admission is local to this one write. It must not veto other
+        // effects merely because the action has already changed its own form.
+        let write: ActionHookRuntime.WriteText = { [weak self] value in
+            guard let self, !Task.isCancelled, await self.windowState(id: context.windowID) != nil else {
+                throw CancellationError()
+            }
+            if visible != nil || !disabled.isEmpty {
+                guard let live = await self.mutationScope(windowID: context.windowID, source: context.dataSourceRef),
+                      live.allows(visible), !disabled.contains(where: { live.allows($0) }) else { throw CancellationError() }
+            }
+            let lifetime: DialogReceiptLifetime?
+            if let dialog {
+                lifetime = await self.dialogReceiptLifetime("\(context.windowID)Dialog\(dialog.id)", id: dialog.presentation)
+                guard lifetime != nil else { throw CancellationError() }
+            } else { lifetime = nil }
+            try await MainActor.run {
+                try Task.checkCancellation()
+                let written = lifetime?.whileCurrent { writeText(value) } ?? writeText(value)
+                if !written { throw ActionHookRuntimeError.unsupportedResult("Clipboard write unavailable.") }
+            }
+        }
+        return await executeProjectedMetadataAction(execution, context: context, args: args, applyEffects: true,
+                                                    userWrite: write)
+    }
+
     package func executeControlBlur(_ item: ItemDef, context: ExecutionContext) async {
         for execution in item.on where execution.event == "onBlur" {
             _ = await execute(execution, context: context)
@@ -1331,7 +1385,8 @@ public actor ForgeRuntime {
     func executeProjectedMetadataAction(
         _ execution: ExecutionDef, context: ExecutionContext,
         args: [String: JSONValue], applyEffects: Bool, current: (@Sendable () async -> Bool)? = nil,
-        lookupOrigin: (source: RegisteredDataSourceSnapshot, windowForm: [String: JSONValue])? = nil
+        lookupOrigin: (source: RegisteredDataSourceSnapshot, windowForm: [String: JSONValue])? = nil,
+        userWrite: ActionHookRuntime.WriteText? = nil
     ) async -> JSONValue? {
         guard await current?() != false, windowState(id: context.windowID) != nil,
               let scope = await mutationScope(windowID: context.windowID, source: context.dataSourceRef),
@@ -1356,8 +1411,15 @@ public actor ForgeRuntime {
             let projection: UIActionProjectionResult
             if applyEffects {
                 let reader = dependentReader(scope: scope, current: current)
+                let write: ActionHookRuntime.WriteText?
+                if let userWrite {
+                    write = { text in
+                        guard await reader.admitted(), !Task.isCancelled else { throw CancellationError() }
+                        try await userWrite(text)
+                    }
+                } else { write = nil }
                 projection = try await UIActionProjection.invokeReading(code: code, function: execution.action,
-                    namespace: namespace, scope: scope, props: props, read: reader.read)
+                    namespace: namespace, scope: scope, props: props, read: reader.read, writeText: write)
                 guard !Task.isCancelled, await applyProjectedUIEffects(projection.effects, context: context,
                     metadata: metadata, current: current, admitRead: projection.usedReader ? reader.admitted : nil) else { return .bool(false) }
             } else {

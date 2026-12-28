@@ -4,6 +4,8 @@ import ForgeIOSRuntime
 private let hostedWorkspaceDidOpenNotification = Notification.Name("forgeHostedWorkspaceDidOpen")
 
 public struct MenuListRenderer: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.forgeDialogPresentation) private var dialogPresentation
     @Environment(\.openURL) private var openURL
@@ -593,15 +595,18 @@ public struct MenuListRenderer: View {
     private func buttonItem(_ item: ItemDef) -> some View {
         let title = item.properties["text"]?.displayString ?? item.label ?? item.title ?? item.id ?? "Action"
         Button(title) {
-            guard let runtime, let window, let execution = item.on.first else { return }
+            guard let runtime, let window, let execution = item.on.first, isEnabled,
+                  isVisible(item), !conditionDisables(item), !NativeWidgetContract.presentationDisabled(item) else { return }
+            let context = ExecutionContext(windowID: window.windowID,
+                dataSourceRef: resolveItemDataSourceRef(item) ?? container.dataSourceRef ?? "")
+            let canWrite = scenePhase == .active && item.on.contains { $0.event == "onClick" }
+            let presentation = dialogPresentation
             Task {
-                _ = await runtime.execute(
-                    execution,
-                    context: ExecutionContext(
-                        windowID: window.windowID,
-                        dataSourceRef: resolveItemDataSourceRef(item) ?? container.dataSourceRef ?? ""
-                    )
-                )
+                if canWrite {
+                    _ = await runtime.activateUserButton(item, context: context, dialog: presentation, writeText: { writeUserActionText($0) })
+                } else {
+                    _ = await runtime.execute(execution, context: context)
+                }
             }
         }
         .buttonStyle(.borderedProminent)
@@ -1094,12 +1099,8 @@ public struct MenuListRenderer: View {
     }
 
     private func conditionDisables(_ item: ItemDef) -> Bool {
-        ["readOnlyWhen", "disabledWhen"].contains { key in
-            guard let raw = item.properties[key] else { return false }
-            guard let data = try? JSONEncoder().encode(raw),
-                  let condition = try? JSONDecoder().decode(DashboardConditionDef.self, from: data) else { return true }
-            return evaluateCondition(condition, for: item)
-        }
+        guard let conditions = NativeWidgetContract.disabledConditions(item) else { return true }
+        return conditions.contains { evaluateCondition($0, for: item) }
     }
 
     private func evaluateCondition(_ condition: DashboardConditionDef?, for item: ItemDef) -> Bool {

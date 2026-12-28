@@ -115,6 +115,8 @@ public struct WindowDialogLayer: View {
 private struct WindowDialogHost: View {
     private let runtime: ForgeRuntime
     private let window: WindowContext
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isEnabled) private var isEnabled
     private let dialog: DialogDef
     private let defaultDataSourceRef: String
 
@@ -294,7 +296,7 @@ private struct WindowDialogHost: View {
                             receiptDialog: command.settledFormPatchSource == "receipt" ? observer.state.presentationID.map { (dialogID, $0) } : nil)
                     } else {
                         Button(action.label ?? action.id ?? "Action") {
-                            Task { _ = await runtime.activateDialogFooter(windowID: window.windowID, dialogID: dialogID, sourceDataSourceRef: dialogDataSourceRef, action: action) }
+                            activateFooter(action, disabled: disabled)
                         }.disabled(disabled)
                     }
                 }
@@ -302,6 +304,18 @@ private struct WindowDialogHost: View {
         }
         .controlSize(.small)
         .task { await observeFooterConditions() }
+    }
+
+    @MainActor
+    private func activateFooter(_ action: ActionDef, disabled: Bool) {
+        guard isEnabled, !disabled, let presentationID = observer.state.presentationID else { return }
+        let writer: ForgeRuntime.ClipboardWriter?
+        if scenePhase == .active { writer = { writeUserActionText($0) } }
+        else { writer = nil }
+        Task {
+            _ = await runtime.activatePlainFooter(windowID: window.windowID, dialogID: dialogID,
+                sourceDataSourceRef: dialogDataSourceRef, action: action, presentation: presentationID, writeText: writer)
+        }
     }
 
     @MainActor

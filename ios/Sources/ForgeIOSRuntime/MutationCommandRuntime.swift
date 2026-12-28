@@ -425,14 +425,34 @@ extension ForgeRuntime {
             return await executeMutationCommand(windowID: windowID, sourceDataSourceRef: sourceDataSourceRef, command: command, footer: action, dialogID: dialogID,
                 dialogPresentationID: dialogPresentationID, retryVerificationInvocationId: retryVerificationInvocationId, confirm: confirm)
         }
-        guard retryVerificationInvocationId == nil, await footerAllows(windowID: windowID, source: sourceDataSourceRef, action: action) else {
+        guard retryVerificationInvocationId == nil else { return MutationCommandResult(accepted: false, status: "invalid") }
+        return await activatePlainFooter(windowID: windowID, dialogID: dialogID, sourceDataSourceRef: sourceDataSourceRef,
+                                         action: action, presentation: dialogPresentationID, writeText: nil)
+    }
+
+    package func activatePlainFooter(windowID: String, dialogID: String, sourceDataSourceRef: String, action: ActionDef,
+                                     presentation: UUID?, writeText: ClipboardWriter?) async -> MutationCommandResult? {
+        guard action.footerCommand == nil,
+              await footerAllows(windowID: windowID, source: sourceDataSourceRef, action: action) else {
             return MutationCommandResult(accepted: false, status: "invalid")
         }
         let context = ExecutionContext(windowID: windowID, dataSourceRef: sourceDataSourceRef)
         let presentationID = pendingDialogScope("\(windowID)Dialog\(dialogID)").id
         let args: [String: JSONValue] = ["dialogId": .string(dialogID), "windowId": .string(windowID)]
+        if writeText != nil && (presentation == nil || presentationID != presentation) {
+            return MutationCommandResult(accepted: false, status: "invalid")
+        }
+        var writer = writeText
         for execution in action.on where execution.event == nil || execution.event == "onClick" {
-            if await execute(execution, context: context, args: args) == .bool(false) { return nil }
+            let result: JSONValue?
+            if let write = writer, let presentationID {
+                writer = nil
+                result = await executeUserAction(execution, context: context, args: args, dialog: (dialogID, presentationID),
+                    visible: action.visibleWhen, disabled: [action.disabledWhen].compactMap { $0 }, writeText: write)
+            } else {
+                result = await execute(execution, context: context, args: args)
+            }
+            if result == .bool(false) { return nil }
         }
         if action.close, let presentationID {
             await closeDialog(windowID: windowID, dialogID: dialogID, presentationID: presentationID, footerAction: action.id)

@@ -251,7 +251,7 @@ private struct MarkdownCodeBlock: View {
                 }
                 Spacer(minLength: 8)
                 Button {
-                    writeMarkdownCodeToPasteboard(code)
+                    writeTextToPasteboard(code)
                     copied = true
                 } label: {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
@@ -903,14 +903,27 @@ private func markdownCodeKeywords(for language: String) -> Set<String> {
     }
 }
 
-private func writeMarkdownCodeToPasteboard(_ value: String) {
+@MainActor
+func writeUserActionText(_ text: String) -> Bool {
+    guard !Task.isCancelled, ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1" else { return false }
+    #if os(iOS)
+    guard UIApplication.shared.applicationState == .active else { return false }
+    #elseif os(macOS)
+    guard NSApplication.shared.isActive else { return false }
+    #endif
+    return writeTextToPasteboard(text)
+}
+
+@MainActor @discardableResult
+private func writeTextToPasteboard(_ value: String) -> Bool {
     #if os(iOS)
     UIPasteboard.general.string = value
+    return true
     #elseif os(macOS)
     NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(value, forType: .string)
+    return NSPasteboard.general.setString(value, forType: .string)
     #else
-    _ = value
+    return false
     #endif
 }
 

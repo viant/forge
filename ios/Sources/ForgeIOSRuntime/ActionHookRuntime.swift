@@ -162,6 +162,7 @@ public enum ActionHookRuntime {
 }
 
 extension ActionHookRuntime {
+    typealias WriteText = @Sendable (String) async throws -> Void
     typealias Reader = @Sendable (_ ref: String, _ options: [String: JSONValue]) async throws -> JSONValue
 
     // Only the ordinary action and success-hook entry points enable this scope.
@@ -188,8 +189,30 @@ extension ActionHookRuntime {
               queue.push({id,ref,options:{parameters,filter,page,pageSize,cache,invocationId}});
             });
           }
+          // A timer cannot borrow an activation from its scheduling callback.
+          // Only the direct call and its awaited read continuation can enqueue a write.
+          let enabled=false, resume=false, used=false;
+          const writeText=text=>{
+            if(!enabled || used || typeof text!=='string')throw new Error('Clipboard write unavailable.');
+            used=true;
+            const id=++count;
+            return new Promise((resolve,reject)=>{
+              pending.set(id,{resolve,reject});
+              queue.push({id,text});
+            });
+          };
           return {
             fetchRecords,
+            beginWrite(){
+              enabled=true;
+              Object.defineProperty(globalThis,'navigator',{
+                value:Object.freeze({clipboard:Object.freeze({writeText})})
+              });
+            },
+            endWrite(value){
+              enabled=false;
+              resume=!!count && !!value && typeof value.then==='function' && !timers.length;
+            },
             tracked:fn=>(...args)=>track(fn(...args)),
             finish:(value,output)=>{
               const directPromise=!!value&&typeof value.then==='function';
@@ -198,6 +221,7 @@ extension ActionHookRuntime {
               if(!asynchronous && !count)return output(result);
               return {
                 next(){
+                  enabled=false;
                   if(failure)return {failure};
                   if(queue.length){
                     const request=queue.shift();
@@ -212,7 +236,10 @@ extension ActionHookRuntime {
                   if(error) {
                     const reason=Object.assign(new Error(error.message),error);
                     errors.set(reason,id);deferred.reject(reason);
-                  } else deferred.resolve(response);
+                  } else {
+                    enabled=resume && !used;
+                    deferred.resolve(response);
+                  }
                   return true;
                 }
               };
@@ -222,10 +249,11 @@ extension ActionHookRuntime {
         """#
 
     static func invokeReading(code: String, arguments: [String: JSONValue], snapshot: @escaping @Sendable (String) -> JSONValue?,
-                              read: Reader) async throws -> JSONValue? {
+                              read: Reader, writeText: WriteText? = nil) async throws -> JSONValue? {
         try Task.checkCancellation()
         guard let runner = try evaluate(code: code, functionName: "run", props: .object(arguments), snapshot: snapshot) else { return nil }
         guard runner.hasProperty("next") else { return try jsonValue(from: runner) }
+        var remainingWrite = writeText
         var causes: [Int: Error] = [:]
         while true {
             try Task.checkCancellation()
@@ -237,19 +265,28 @@ extension ActionHookRuntime {
                 if let id = failure.objectValue?["id"]?.intValue, let error = causes[id] { throw error }
                 throw ActionHookRuntimeError.exception("Asynchronous hook failed.")
             }
-            guard let request = state["request"]?.objectValue, let ref = request["ref"]?.stringValue,
-                  let id = request["id"]?.intValue, let options = request["options"]?.objectValue else {
+            guard let request = state["request"]?.objectValue, let id = request["id"]?.intValue else {
                 throw ActionHookRuntimeError.unsupportedResult("An asynchronous hook must settle through a declared read.")
             }
             var settlement: [String: JSONValue] = ["id": .number(Double(id))]
             do {
                 try Task.checkCancellation()
-                settlement["response"] = try await read(ref, options)
+                if let text = request["text"]?.stringValue {
+                    guard let write = remainingWrite else { throw ActionHookRuntimeError.unsupportedResult("Clipboard write unavailable.") }
+                    remainingWrite = nil
+                    try await write(text)
+                    settlement["response"] = .null
+                } else if let ref = request["ref"]?.stringValue, let options = request["options"]?.objectValue {
+                    settlement["response"] = try await read(ref, options)
+                } else {
+                    throw ActionHookRuntimeError.invalidModule
+                }
             } catch {
                 if isForgeCancellationError(error) || Task.isCancelled { throw error }
                 causes[id] = error
                 let status = (error as NSError).code
-                var detail: [String:JSONValue] = ["message":.string("The datasource read failed.")]
+                let message = request["text"] == nil ? "The datasource read failed." : "Clipboard write unavailable."
+                var detail: [String:JSONValue] = ["message":.string(message)]
                 if (error as NSError).domain == "Forge.DataSource.HTTP" {
                     detail["status"] = .number(Double(status))
                 }
