@@ -82,8 +82,12 @@ public enum TableValueProjection {
               }
               return value;
             };
-            const signal=value=>Object.freeze({peek:()=>value,get value(){return value;},
-              set value(_){throw runtimeError('A display hook cannot write a signal.');}});
+            // An authored helper may attach private bookkeeping to this batch's
+            // wrapper. Its read accessors and deeply frozen data stay immutable.
+            const signal=value=>Object.defineProperties({},{
+              peek:{value:()=>value,enumerable:true},
+              value:{get:()=>value,enumerable:true,set(){throw runtimeError('A display hook cannot write a signal.');}}
+            });
             const contexts=Object.create(null), metadata=Object.freeze({windowKey});
             const shared={windowForm:signal(freeze(windowForm)),authorization:signal(freeze(authorization))};
             freeze(rows);

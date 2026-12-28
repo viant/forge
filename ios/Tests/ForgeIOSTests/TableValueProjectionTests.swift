@@ -168,3 +168,41 @@ extension TableValueProjectionTests {
         XCTAssertEqual(after,form)
     }
 }
+
+extension TableValueProjectionTests {
+    func testSignalBookkeepingIsPrivateToOneBatchWithoutReplacingAccessors() async throws {
+        let code = #"""
+        ({
+          annotate:({context})=>{
+            const signal=context.signals.windowForm;
+            if(!Object.hasOwn(signal,'memo'))Object.defineProperty(signal,'memo',{value:{count:0},enumerable:false});
+            signal.value.nested.name='changed';
+            return [++signal.memo.count,signal.peek().nested.name,Object.keys(signal).sort()];
+          },
+          redefinePeek:({context})=>Object.defineProperty(context.signals.windowForm,'peek',{value:()=>({})}),
+          redefineValue:({context})=>Object.defineProperty(context.signals.windowForm,'value',{value:{}}),
+          replaceValue:({context})=>{context.signals.windowForm.value={};return true;}
+        })
+        """#
+        let metadata = WindowMetadata(namespace: "Grid", dataSources: ["records": DataSourceDef()], actions: ActionsDef(code: code))
+        let runtime = ForgeRuntime()
+        let id = await runtime.openWindowInline(key: "grid", title: "Grid", metadata: metadata).id
+        let form: Row = ["nested": .object(["name": .string("original")])]
+        await runtime.setWindowFormValue(windowID: id, values: form)
+        await runtime.registerDataSourceLoader { _ in XCTFail("A display callback dispatched a request"); return nil }
+        let fields = ["annotate", "redefinePeek", "redefineValue", "replaceValue"]
+        for _ in 0..<2 {
+            let batch = try await TableValueProjection.project(
+                runtime: runtime, windowID: id, source: "records", rows: [[:], [:]],
+                columns: fields.map { displayColumn($0, "Grid." + $0) })
+            XCTAssertEqual(batch?.failures, Array(fields.dropFirst()))
+            for index in 0..<2 {
+                XCTAssertEqual(batch?.values[index]["annotate"], .array([
+                    .number(Double(index + 1)), .string("original"), .array([.string("peek"), .string("value")])
+                ]))
+            }
+            let original = await runtime.windowFormJSONValue(windowID: id)
+            XCTAssertEqual(original, form)
+        }
+    }
+}
