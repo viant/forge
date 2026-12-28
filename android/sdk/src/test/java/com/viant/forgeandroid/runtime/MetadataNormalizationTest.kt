@@ -1,5 +1,6 @@
 package com.viant.forgeandroid.runtime
 
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -11,6 +12,31 @@ import kotlin.test.assertNotNull
 
 class MetadataNormalizationTest {
     private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun `null window datasource maps decode like omitted maps after target selection`() {
+        val target = ForgeTargetContext("android", "phone", "app")
+        fun decode(body: String): WindowMetadata {
+            val raw = json.parseToJsonElement(body)
+            val resolved = MetadataResolver.resolve(raw, target) ?: raw
+            return json.decodeFromJsonElement(WindowMetadata.serializer(), normalizeWindowMetadataJson(resolved))
+        }
+        for (key in listOf("dataSource", "dataSources")) {
+            for (layout in listOf("", ""","view":{}""", ""","view":{"content":{"containers":[]}}""",
+                ""","kind":"dashboard.table","id":"items"""")) {
+                val empty = decode("""{"windowKey":"test"$layout}""")
+                assertEquals(empty, decode("""{"windowKey":"test","$key":null$layout}"""))
+            }
+            val other = if (key == "dataSource") "dataSources" else "dataSource"
+            val mixed = decode("""{"$key":null,"$other":{"items":{"selectionMode":"single"}}}""")
+            assertEquals("single", mixed.dataSources["items"]?.selectionMode)
+            assertFailsWith<SerializationException> { decode("""{"$key":null,"$other":[]}""") }
+        }
+        assertEquals(emptyMap(), decode("""{"dataSource":null,"dataSources":null}""").dataSources)
+        assertFailsWith<IllegalArgumentException> {
+            decode("""{"dataSource":null,"view":{"content":{"containers":[{"dataSource":null}]}}}""")
+        }
+    }
 
     @Test
     fun `layout spacing accepts numeric and css string metadata`() {

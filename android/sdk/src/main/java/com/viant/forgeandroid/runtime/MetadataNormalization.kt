@@ -2,16 +2,25 @@ package com.viant.forgeandroid.runtime
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 fun normalizeWindowMetadataJson(element: JsonElement): JsonElement {
-    val root = element as? JsonObject ?: return element
+    if (element !is JsonObject) return element
+    // A window without readers may serialize its map as null. Keep a populated
+    // alternate spelling and let the model reject malformed values as usual.
+    val root = if (element["dataSource"] === JsonNull || element["dataSources"] === JsonNull) {
+        JsonObject(element.toMutableMap().apply {
+            if (get("dataSource") === JsonNull) remove("dataSource")
+            if (get("dataSources") === JsonNull) remove("dataSources")
+        })
+    } else element
     rejectUnsupportedDataSourceAliases(root)
     val view = root["view"] as? JsonObject ?: run {
-        return if (isMeaningfulContainerObject(root)) wrapTopLevelContainer(root) else element
+        return if (isMeaningfulContainerObject(root)) wrapTopLevelContainer(root) else root
     }
-    val content = view["content"] as? JsonObject ?: return element
+    val content = view["content"] as? JsonObject ?: return root
     if (content["containers"] != null) {
         return JsonObject(
             root.toMutableMap().apply {
