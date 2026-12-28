@@ -62,6 +62,41 @@ sorting, selection and writes on the original rows. Put dependent reads
 in the owner of the collection. Avoid relying on an independent sibling
 change alone to invalidate an already rendered page.
 
+### Reading related records after the table loads
+
+The [tide board fixture](../testdata/table-source-binding/hooks.json)
+declares a primary `stations` datasource, a `soundings` reader with
+`autoFetch: false`, and a named `onSuccess` handler. The callback requests
+levels for the current page in one batch. The handler owns the keys, the
+join and the presentation. The host owns transport and authorization.
+
+```js
+async function update({context}) {
+    const collection = context.signals.collection;
+    const rows = collection.peek();
+    if (!rows.length) return;
+    const reader = context.Context('soundings').handlers.dataSource;
+    const result = await reader.fetchRecords({
+        parameters: {Codes: rows.map(row => row.code)}
+    });
+    if (result.error) throw result.error;
+    const levels = new Map(result.rows.map(row => [row.code, row.level]));
+    collection.value = rows.map(row => ({...row, level: levels.get(row.code)}));
+}
+```
+
+Use the actual declared reference. A read returns rows to its caller
+without replacing the related reader's own selection or collection.
+The SDK resumes the original callback after the read. It checks the
+source and window state before accepting the response. Registration
+alone makes no request. Guard stale page identity in authored callbacks
+that run on other clients as well.
+
+This native capability applies to effectful UI actions and successful
+datasource loads. Keep column formatting synchronous. Use the regular
+command and receipt path for mutations. An arbitrary timer, unrelated
+Promise or unregistered transport is outside this callback contract.
+
 ## Stable row slots and column widths
 
 ```yaml
