@@ -28,7 +28,11 @@ final class WindowActionAliasTests: XCTestCase {
         XCTAssertEqual(direct, .number(17))
         for name in ["Other.select", "Shared.missing", "Shared.toString"] {
             let result = await runtime.execute(lookup, context: context, args: ["name": .string(name), "record": .object([:])])
-            XCTAssertNil(result, name)
+            // A failed effectful lookup must veto a follow-up action. A successful
+            // callback that returns no value has different footer semantics.
+            XCTAssertEqual(result, .bool(false), name)
+            let unchanged = await runtime.windowFormJSONValue(windowID: window.id)
+            XCTAssertEqual(unchanged["chosen"], .number(3), name)
         }
         let visible = ExecutionDef(action: "Workspace.lookup", event: "onVisible")
         _ = await runtime.execute(visible, context: context, args: ["name": .string("Shared.select"), "record": .object(["id": .number(99)])])

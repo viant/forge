@@ -73,7 +73,7 @@ extension LiveAuthorizationTests {
         func metadata(roles: [String]?) throws -> WindowMetadata {
             var value: [String: Any] = [
                 "namespace": "Records", "actions": ["code": code], "dataSource": ["records": [:]],
-                "dialogs": [["id": "editor"]]
+                "dialogs": [["id": "editor"], ["id": "confirm", "dataSourceRef": "records", "fetchOnOpen": false]]
             ]
             if let roles { value["authorizationSnapshot"] = ["principal": ["subject": "member", "roles": roles]] }
             return try JSONDecoder().decode(WindowMetadata.self, from: JSONSerialization.data(withJSONObject: value))
@@ -99,7 +99,31 @@ extension LiveAuthorizationTests {
         let dialog = await runtime.dialogState(windowID: id, dialogID: "editor")
         let current = await runtime.windowMetadata(id: id)
         XCTAssertEqual(current?.authorizationSnapshot, viewer.authorizationSnapshot)
-        XCTAssertNil(result)
+        XCTAssertEqual(result, .bool(false))
         XCTAssertFalse(dialog.open)
+
+        // Repeat through a real closing footer. An interrupted projection must
+        // stop both the following handler and the implicit close.
+        await signal.set(editor)
+        await runtime.registerHandler("Records.finish") { _ in
+            XCTFail("The revoked action continued to the next handler")
+            return nil
+        }
+        await runtime.openDialog(windowID: id, dialogID: "confirm", parameters: [:])
+        let before = await runtime.dialogState(windowID: id, dialogID: "confirm")
+        XCTAssertTrue(before.open)
+        let action = try JSONDecoder().decode(ActionDef.self, from: Data(#"""
+        {"id":"go","close":true,"on":[
+            {"event":"onClick","handler":"Records.review"},
+            {"event":"onClick","handler":"Records.finish"}]}
+        """#.utf8))
+        _ = await runtime.activateDialogFooter(windowID: id, dialogID: "confirm", sourceDataSourceRef: "records", action: action)
+        let pending = await runtime.dialogState(windowID: id, dialogID: "confirm")
+        let destination = await runtime.dialogState(windowID: id, dialogID: "editor")
+        let revoked = await runtime.windowMetadata(id: id)
+        XCTAssertEqual(revoked?.authorizationSnapshot, viewer.authorizationSnapshot)
+        XCTAssertTrue(pending.open)
+        XCTAssertEqual(pending.presentationID, before.presentationID)
+        XCTAssertFalse(destination.open)
     }
 }
