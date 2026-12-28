@@ -4,6 +4,7 @@ import Foundation
 /// The adapter has no network access; the runtime must validate and apply effects.
 public struct DataSourceHookProjectionResult: Sendable, Equatable {
     public let effects: [JSONValue]
+    var usedReader = false
     public let result: JSONValue?
 }
 
@@ -15,7 +16,35 @@ public enum DataSourceHookProjection {
                               snapshot: (@Sendable (String) -> JSONValue?)? = nil) throws -> DataSourceHookProjectionResult {
         var name = function
         if let namespace, name.hasPrefix(namespace + ".") { name.removeFirst(namespace.count + 1) }
-        let wrapper = #"""
+        let result = try ActionHookRuntime.invoke(code: script(code), functionName: "run", props: .object([
+            "name": .string(name), "source": .string(source), "snapshots": .object(snapshots),
+            "windowForm": .object(windowForm), "collection": .array(collection.map(JSONValue.object)),
+            "authorization": .object(authorization), "aliases": .array([namespace].compactMap { $0 }.map(JSONValue.string))
+        ]), snapshot: snapshot)
+        return decode(result)
+    }
+
+    static func invokeReading(code: String, function: String, scope: MutationScope,
+                              collection: [[String:JSONValue]], read: ActionHookRuntime.Reader) async throws -> DataSourceHookProjectionResult {
+        let name: String
+        if let namespace = scope.metadata.actionNamespace(for: function) {
+            name = String(function.dropFirst(namespace.count + 1))
+        } else if !function.contains(".") {
+            name = function
+        } else {
+            throw ActionHookRuntimeError.missingFunction(function)
+        }
+        let result = try await ActionHookRuntime.invokeReading(code: script(code), arguments: [
+            "name": .string(name), "source": .string(scope.source),
+            "snapshots": .object([:]), "readable": .bool(true), "windowForm": .object(scope.windowForm),
+            "collection": .array(collection.map(JSONValue.object)), "authorization": .object(scope.metadata.authorizationSnapshot),
+            "windowKey": .string(scope.windowKey), "aliases": .array(scope.metadata.actionNamespaces.map(JSONValue.string))
+        ], snapshot: { scope.actionState($0, includeFetchFlags: true, includeCollection: $0 != scope.source) }, read: read)
+        return decode(result)
+    }
+
+    private static func script(_ code: String) -> String {
+        return #"""
         (() => {
           const timers = [];
           const setTimeout = (fn, delay = 0) => {
@@ -25,7 +54,9 @@ public enum DataSourceHookProjection {
           const module = (
         """# + code + #"""
           );
-          return { run: ({name, source, snapshots, collection, windowForm, authorization}) => {
+          return { run: ({name, source, snapshots, collection, windowForm, authorization, windowKey, aliases, readable}) => {
+            const runtimeError=message=>new Error(message);
+        """# + ActionHookRuntime.readScript + ActionHookRuntime.lookupHandlerScript + #"""
             const effects = [];
             const windowFormSignal = {
               peek: () => windowForm,
@@ -42,6 +73,7 @@ public enum DataSourceHookProjection {
               const state = Object.hasOwn(snapshots, ref) ? snapshots[ref] :
                 typeof __forgeSnapshot === 'function' ? __forgeSnapshot(ref) : null;
               if (!state) return undefined;
+              if (reads && ref===source) state.collection=collection;
               const read = key => ({get value() { return state[key] || {}; }, peek: () => state[key] || {}});
               const form = { peek: () => state.form || {} };
               Object.defineProperty(form, 'value', {
@@ -50,7 +82,7 @@ public enum DataSourceHookProjection {
               });
               const ctx = {
                 identity: {dataSourceRef: ref},
-                Context: contextFor,
+                Context: contextFor, lookupHandler, metadata:{windowKey},
                 authorization,
                 signals: {form, windowForm:windowFormSignal,
                   authorization: {value: authorization, peek: () => authorization},
@@ -66,29 +98,37 @@ public enum DataSourceHookProjection {
                   fetchCollection: options => { effects.push({kind:'fetch', ref, value: options || {}}); }
                 }}
               };
+              if(reads){
+                ctx.handlers.dataSource.fetchRecords=options=>reads.fetchRecords(ref,options);
+                Object.defineProperty(ctx.signals.collection,'value',{
+                  get:()=>state.collection||[],set:value=>{
+                    if(!Array.isArray(value))throw runtimeError('An updated collection requires rows.');
+                    state.collection=value;effects.push({kind:'collection',ref,value});
+                  }
+                });
+              }
               contexts[ref] = ctx; return ctx;
             };
             const fn = module[name];
-            if (typeof fn !== 'function') throw new Error('Missing lifecycle hook: ' + name);
+            if (!Object.hasOwn(module,name) || typeof fn !== 'function') throw new Error('Missing lifecycle hook: ' + name);
             const result = fn({context:contextFor(source), collection});
-            if (result && typeof result.then === 'function') throw new Error('Async lifecycle hooks are unsupported');
+            if (!reads && result && typeof result.then === 'function') throw new Error('Async lifecycle hooks are unsupported');
             let count = 0;
             while (timers.length) {
               if (++count > 100) throw new Error('Lifecycle timer limit exceeded');
               timers.shift()();
             }
-            return {effects, result: result === undefined ? null : result};
+            const output=value=>({effects,result:value===undefined?null:value});
+            return reads ? reads.finish(result,output) : output(result);
           }};
         })()
         """#
-        let result = try ActionHookRuntime.invoke(code: wrapper, functionName: "run", props: .object([
-            "name": .string(name), "source": .string(source), "snapshots": .object(snapshots),
-            "windowForm": .object(windowForm), "collection": .array(collection.map(JSONValue.object)),
-            "authorization": .object(authorization)
-        ]), snapshot: snapshot)
+    }
+
+    private static func decode(_ result: JSONValue?) -> DataSourceHookProjectionResult {
         let object = result?.objectValue ?? [:]
         return DataSourceHookProjectionResult(
-            effects: object["effects"]?.arrayValue ?? [],
+            effects: object["effects"]?.arrayValue ?? [], usedReader: object["usedReader"] == .bool(true),
             result: object["result"] == .null ? nil : object["result"]
         )
     }

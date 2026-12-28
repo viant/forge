@@ -666,16 +666,22 @@ public actor ForgeRuntime {
         }
     }
 
-    func readPreparedSelection(windowID: String, metadata: WindowMetadata, ref: String, parameters: [String: JSONValue], invocationId: String?, useExactParameters: Bool = false, allowObjectResult: Bool = false, mutationPreparation: Bool = false, current: (@Sendable () async -> Bool)? = nil) async throws -> [[String: JSONValue]] {
-        guard let source = metadata.dataSources[ref] else { throw SelectionPreparationError("Selection reader is unavailable.") }
+    func readPreparedSelection(windowID: String, metadata: WindowMetadata, ref: String, parameters: [String: JSONValue], invocationId: String?, useExactParameters: Bool = false, allowObjectResult: Bool = false, mutationPreparation: Bool = false,
+                               hookInput: InputState? = nil, pageSize: Int? = nil, bypassCache: Bool = true, current: (@Sendable () async -> Bool)? = nil) async throws -> [[String: JSONValue]] {
+        guard var source = metadata.dataSources[ref] else { throw SelectionPreparationError("Selection reader is unavailable.") }
+        if let pageSize, pageSize != source.paging?.size {
+            let paging = source.paging
+            source.paging = DataSourcePagingDef(size: pageSize, enabled: paging?.enabled,
+                parameters: paging?.parameters ?? [:], dataInfoSelectors: paging?.dataInfoSelectors ?? [:])
+        }
         let method = source.service?.method ?? source.method ?? "GET"
         let verb = method.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if mutationPreparation, !["GET", "POST"].contains(verb.isEmpty ? "GET" : verb) {
             throw SelectionPreparationError("The command preparation datasource must be a reader.")
         }
-        let input = InputState(parameters: parameters)
+        let input = hookInput ?? InputState(parameters: parameters)
         let inputs: [String: JSONValue]
-        if useExactParameters || mutationPreparation {
+        if useExactParameters || mutationPreparation || hookInput != nil {
             inputs = parameters
         } else {
             let resolution = await buildParameterResolutionContext(windowID: windowID, metadata: metadata, identityDataSourceRef: ref, preferredInput: input)
@@ -693,7 +699,7 @@ public actor ForgeRuntime {
         if let dataSourceLoader {
             if mutationPreparation, await current?() == false { throw ReviewedScopeChanged() }
             let request = DataSourceFetchRequest(windowID:windowID, dataSourceRef:ref, dataSource:source, input:input,
-                                                 resolvedInputs:inputs, conversationID:windows.first { $0.id == windowID }?.conversationID, bypassCache:true, invocationId:invocationId)
+                                                 resolvedInputs:inputs, conversationID:windows.first { $0.id == windowID }?.conversationID, bypassCache:bypassCache, invocationId:invocationId)
             guard let result = try await dataSourceLoader(request) else {
                 throw SelectionPreparationError("Selection reader did not return records.")
             }
@@ -716,13 +722,14 @@ public actor ForgeRuntime {
         let response = try await dataSourceRuntime.requestCollection(input: input, baseURL: baseURL.absoluteString, path: path,
             method: method, staticParameters: useExactParameters ? [:] : source.params,
             inputParameters: inputs, paging: useExactParameters || mutationPreparation ? nil : source.paging,
-            additionalHeaders: [:], session: session, bypassCache: true, invocationId: invocationId, admitTransport: allowObjectResult || mutationPreparation ? current : nil)
+            additionalHeaders: [:], session: session, bypassCache: bypassCache, invocationId: invocationId, admitTransport: allowObjectResult || mutationPreparation ? current : nil)
         if mutationPreparation, await !reportFetchFenceIsCurrent(fence, windowID: windowID) { throw ReviewedScopeChanged() }
         if useExactParameters {
             guard await reportFetchFenceIsCurrent(fence, windowID: windowID), await current?() != false else {
                 throw SelectionPreparationError("The scoped read is no longer authorized.")
             }
         }
+        if hookInput != nil, await !reportFetchFenceIsCurrent(fence, windowID: windowID) { throw ReviewedScopeChanged() }
         guard let records = await dataSourceRuntime.invocationRecordsFromResponse(response, selector: source.selectors?.data, allowObjectResult: allowObjectResult),
               records.allSatisfy({ $0.objectValue != nil }) else { throw SelectionPreparationError("Selection reader returned invalid records.") }
         return records.compactMap(\.objectValue)
@@ -1035,6 +1042,64 @@ public actor ForgeRuntime {
         }
     }
 
+    // A dependent read is detached from the destination's collection. The caller
+    // owns the eventual effects, including the original request generation.
+    private func hookReadIsCurrent(_ scope: MutationScope, transport: UUID, generation: UInt64?) async -> Bool {
+        let windowID = scope.identity.windowID
+        let id = scope.identity.dataSourceID(ref: scope.source)
+        guard !Task.isCancelled, let live = await mutationScope(windowID: windowID, source: scope.source),
+              windowState(id: windowID) != nil, transport == dataSourceTransportRevision,
+              live.metadata.parentReaders?.revision == scope.metadata.parentReaders?.revision,
+              live.metadata.authorizationSnapshot == scope.metadata.authorizationSnapshot,
+              live.windowForm == scope.windowForm, dataSourceFetchGenerations[id] == generation,
+              let source = scope.snapshot(scope.source), let latest = live.snapshot(scope.source),
+              source.input == latest.input, source.collection == latest.collection, source.form == latest.form,
+              source.selection == latest.selection, !latest.stale, !Task.isCancelled else { return false }
+        return true
+    }
+
+    func dependentReader(scope: MutationScope, current: (@Sendable () async -> Bool)? = nil)
+        -> (read: ActionHookRuntime.Reader, admitted: @Sendable () async -> Bool) {
+        let id = scope.identity.dataSourceID(ref: scope.source)
+        let transport = dataSourceTransportRevision, generation = dataSourceFetchGenerations[id]
+        let admitted: @Sendable () async -> Bool = { [weak self] in
+            guard !Task.isCancelled, let self, await current?() != false else { return false }
+            return await self.hookReadIsCurrent(scope, transport: transport, generation: generation)
+        }
+        let read: ActionHookRuntime.Reader = { [weak self] ref, options in
+            guard let self, let target = scope.metadata.dataSources[ref],
+                  let parameters = options["parameters"]?.objectValue, let filter = options["filter"]?.objectValue,
+                  ForgeRuntime.safeAssignmentKeys(.object(parameters), topLevel: false),
+                  ForgeRuntime.safeAssignmentKeys(.object(filter), topLevel: false) else {
+                throw ActionHookRuntimeError.unsupportedResult("The requested datasource or inputs are unavailable.")
+            }
+            let page = options["page"]?.intValue
+            if let requested = options["page"], requested != .null, page == nil {
+                throw ActionHookRuntimeError.unsupportedResult("The read requires an integer page.")
+            }
+            if let size = options["pageSize"], size != .null {
+                guard let number = size.intValue, number > 0, target.paging?.enabled != false, page != nil else {
+                    throw ActionHookRuntimeError.unsupportedResult("A pageSize override requires a positive integer and a paged read.")
+                }
+            }
+            let input = InputState(filter: filter, parameters: parameters, page: page)
+            guard await admitted() else { throw CancellationError() }
+            do {
+                let rows = try await self.readPreparedSelection(windowID: scope.identity.windowID, metadata: scope.metadata, ref: ref,
+                    parameters: parameters, invocationId: options["invocationId"]?.stringValue, allowObjectResult: true,
+                    hookInput: input, pageSize: options["pageSize"]?.intValue,
+                    bypassCache: options["cache"]?.objectValue?["bypassCache"] == .bool(true), current: admitted)
+                guard await admitted() else { throw CancellationError() }
+                return .object(["rows": .array(rows.map(JSONValue.object))])
+            } catch {
+                guard !isForgeCancellationError(error), !Task.isCancelled else { throw error }
+                guard await admitted() else { throw CancellationError() }
+                throw error
+            }
+        }
+        return (read, admitted)
+    }
+
     private func applyDataSourceLifecycleHooks(windowID: String, dataSourceRef: String,
                                                metadata: WindowMetadata, event: String,
                                                rows: [[String: JSONValue]], generation: UInt64,
@@ -1053,16 +1118,26 @@ public actor ForgeRuntime {
                   scope.metadata.authorizationSnapshot == metadata.authorizationSnapshot else { continue }
             guard await current?() != false, dataSourceFetchGenerations[sourceID] == generation, !Task.isCancelled else { return }
             do {
-                let projection = try DataSourceHookProjection.invoke(code: code, function: hook.action,
-                    namespace: metadata.actionNamespace(for: hook.action), source: dataSourceRef, snapshots: [:], collection: rows,
-                    windowForm: scope.windowForm, authorization: metadata.authorizationSnapshot,
-                    snapshot: { scope.actionState($0, includeFetchFlags: true) })
+                let projection: DataSourceHookProjectionResult
+                var admitRead: (@Sendable () async -> Bool)?
+                if event == "onSuccess" {
+                    let reader = dependentReader(scope: scope, current: current)
+                    projection = try await DataSourceHookProjection.invokeReading(code: code, function: hook.action, scope: scope,
+                        collection: rows, read: reader.read)
+                    if projection.usedReader { admitRead = reader.admitted }
+                } else {
+                    projection = try DataSourceHookProjection.invoke(code: code, function: hook.action,
+                        namespace: metadata.actionNamespace(for: hook.action), source: dataSourceRef, snapshots: [:], collection: rows,
+                        windowForm: scope.windowForm, authorization: metadata.authorizationSnapshot,
+                        snapshot: { scope.actionState($0, includeFetchFlags: true) })
+                }
                 await applyDataSourceLifecycleEffects(
                     projection.effects, windowID: windowID, metadata: metadata,
-                    sourceID: sourceID, generation: generation, path: path, current: current
+                    sourceID: sourceID, generation: generation, path: path, current: current, admitRead: admitRead
                 )
             } catch {
-                print("Forge datasource lifecycle hook failed [\(hook.action)]: \(error.localizedDescription)")
+                if Task.isCancelled || isForgeCancellationError(error) { return }
+                print("Forge datasource lifecycle hook failed [\(hook.action)] (\(type(of: error))).")
             }
         }
     }
@@ -1103,10 +1178,12 @@ public actor ForgeRuntime {
 
     private func applyDataSourceLifecycleEffects(
         _ effects: [JSONValue], windowID: String, metadata: WindowMetadata,
-        sourceID: String, generation: UInt64, path: [String], current: (@Sendable () async -> Bool)? = nil
+        sourceID: String, generation: UInt64, path: [String], current: (@Sendable () async -> Bool)? = nil,
+        admitRead: (@Sendable () async -> Bool)? = nil
     ) async {
-        for effect in effects {
+        for (index, effect) in effects.enumerated() {
             guard await current?() != false, dataSourceFetchGenerations[sourceID] == generation, !Task.isCancelled else { return }
+            if index == 0, await admitRead?() == false { return }
             guard let object = effect.objectValue else { continue }
             if object["kind"]?.stringValue == "windowFormPatch" {
                 guard let values = object["value"]?.objectValue else { continue }
@@ -1121,7 +1198,7 @@ public actor ForgeRuntime {
             guard let ref = object["ref"]?.stringValue,
                   metadata.dataSources[ref] != nil else { continue }
             switch object["kind"]?.stringValue {
-            case "selection":
+            case "selection", "collection":
                 let source = ExecutionContext(windowID: windowID, dataSourceRef: ref)
                 guard await applyProjectedUIEffects([effect], context: source, metadata: metadata, current: { [weak self] in
                     guard let self, await current?() != false else { return false }
@@ -1273,32 +1350,43 @@ public actor ForgeRuntime {
                   source.selection == lookupOrigin.source.selection else { return nil }
         }
         do {
-            let projection = try UIActionProjection.invoke(
-                code: code, function: execution.action, namespace: namespace,
-                source: context.dataSourceRef, snapshots: [:], windowForm: scope.windowForm,
-                props: args.merging(["execution": executionValue]) { current, _ in current },
-                authorization: metadata.authorizationSnapshot, windowKey: scope.windowKey, aliases: metadata.actionNamespaces,
-                snapshot: { scope.actionSnapshot($0, includeFetchFlags: true) })
+            let props = args.merging(["execution": executionValue]) { current, _ in current }
+            let projection: UIActionProjectionResult
             if applyEffects {
-                guard await applyProjectedUIEffects(projection.effects, context: context, metadata: metadata, current: current) else { return nil }
+                let reader = dependentReader(scope: scope, current: current)
+                projection = try await UIActionProjection.invokeReading(code: code, function: execution.action,
+                    namespace: namespace, scope: scope, props: props, read: reader.read)
+                guard !Task.isCancelled, await applyProjectedUIEffects(projection.effects, context: context,
+                    metadata: metadata, current: current, admitRead: projection.usedReader ? reader.admitted : nil) else { return .bool(false) }
+            } else {
+                projection = try UIActionProjection.invoke(code: code, function: execution.action, namespace: namespace,
+                    source: context.dataSourceRef, snapshots: [:], windowForm: scope.windowForm, props: props,
+                    authorization: metadata.authorizationSnapshot, windowKey: scope.windowKey, aliases: metadata.actionNamespaces,
+                    snapshot: { scope.actionSnapshot($0, includeFetchFlags: true) })
             }
             return projection.result
         } catch {
-            print("Forge UI action failed [\(execution.action)]: \(error.localizedDescription)")
+            if !isForgeCancellationError(error) && !Task.isCancelled {
+                print("Forge UI action failed [\(execution.action)] (\(type(of: error))).")
+            }
             // A void action may complete a footer. A thrown action must stop it.
             return applyEffects ? .bool(false) : nil
         }
     }
 
     private func applyProjectedUIEffects(_ effects: [JSONValue], context: ExecutionContext, metadata: WindowMetadata,
-                                         current: (@Sendable () async -> Bool)? = nil) async -> Bool {
-        for effect in effects {
+                                         current: (@Sendable () async -> Bool)? = nil,
+                                         admitRead: (@Sendable () async -> Bool)? = nil) async -> Bool {
+        if effects.isEmpty, await admitRead?() == false { return false }
+        for (index, effect) in effects.enumerated() {
             if let current {
                 guard await current() else { return false }
             } else {
                 guard await windowMetadata(id: context.windowID)?.authorizationSnapshot == metadata.authorizationSnapshot,
                       windowState(id: context.windowID) != nil else { return false }
             }
+            if index == 0, await admitRead?() == false { return false }
+            guard !Task.isCancelled else { return false }
             guard let object = effect.objectValue, let kind = object["kind"]?.stringValue else { continue }
             let ref = object["ref"]?.stringValue
             let value = object["value"]

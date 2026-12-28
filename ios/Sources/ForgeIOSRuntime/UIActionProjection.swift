@@ -2,6 +2,7 @@ import Foundation
 
 public struct UIActionProjectionResult: Sendable, Equatable {
     public let effects: [JSONValue]
+    var usedReader = false
     public let result: JSONValue?
     public let returnedValue: Bool
 }
@@ -19,7 +20,28 @@ public enum UIActionProjection {
                               readOnlyResult: Bool = false, snapshot: (@Sendable (String) -> JSONValue?)? = nil) throws -> UIActionProjectionResult {
         var name = function
         if let namespace, name.hasPrefix(namespace + ".") { name.removeFirst(namespace.count + 1) }
-        let wrapper = #"""
+        let envelope = try ActionHookRuntime.invoke(code: script(code), functionName: "run", props: .object([
+            "name": .string(name), "source": .string(source), "selectionPreparation": .bool(selectionPreparation), "snapshots": .object(snapshots),
+            "windowForm": .object(windowForm), "props": .object(props), "requirePlainPatch": .bool(requirePlainPatch),
+            "readOnlyResult": .bool(readOnlyResult),
+            "authorization": .object(authorization), "windowKey": .string(windowKey), "aliases": .array(aliases.map(JSONValue.string))
+        ]), snapshot: snapshot)?.objectValue ?? [:]
+        return try decode(envelope)
+    }
+
+    static func invokeReading(code: String, function: String, namespace: String, scope: MutationScope,
+                              props: [String: JSONValue], read: ActionHookRuntime.Reader) async throws -> UIActionProjectionResult {
+        let name = String(function.dropFirst(namespace.count + 1))
+        let result = try await ActionHookRuntime.invokeReading(code: script(code), arguments: [
+            "name": .string(name), "source": .string(scope.source), "snapshots": .object([:]), "readable": .bool(true),
+            "windowForm": .object(scope.windowForm), "props": .object(props), "authorization": .object(scope.metadata.authorizationSnapshot),
+            "windowKey": .string(scope.windowKey), "aliases": .array(scope.metadata.actionNamespaces.map(JSONValue.string))
+        ], snapshot: { scope.actionSnapshot($0, includeFetchFlags: true) }, read: read)
+        return try decode(result?.objectValue ?? [:])
+    }
+
+    private static func script(_ code: String) -> String {
+        return #"""
         (() => {
           const timers=[];
           const errorPrototype=Error.prototype;
@@ -32,11 +54,11 @@ public enum UIActionProjection {
           const module=(
         """# + code + #"""
           );
-          return {run:({name,source,snapshots,windowForm,props,authorization,aliases,windowKey,selectionPreparation,requirePlainPatch,readOnlyResult})=>{
+          return {run:({name,source,snapshots,windowForm,props,authorization,aliases,windowKey,readable,selectionPreparation,requirePlainPatch,readOnlyResult})=>{
             const effects=[],contexts=Object.create(null);activeEffects=effects;
             const signal=(state,key,kind,ref)=>{const holder={peek:()=>state[key]};Object.defineProperty(holder,'value',{get:()=>state[key],set:value=>{state[key]=value;effects.push({kind,ref,value});}});return holder;};
             const windowState={value:windowForm},windowFormSignal=signal(windowState,'value','windowForm',null);
-        """# + ActionHookRuntime.lookupHandlerScript + #"""
+        """# + ActionHookRuntime.readScript + ActionHookRuntime.lookupHandlerScript + #"""
             const preparationContext=()=>{
               const signals={};
               for(const key of ['form','input','selection','authorization','windowForm']){
@@ -144,6 +166,10 @@ public enum UIActionProjection {
                 },
                 fetchCollection:options=>{effects.push({kind:'fetch',ref,value:options||{}});return true;},resetSelection:()=>{effects.push({kind:'resetSelection',ref,value:{}});return true;}
               },window:{...verificationActions,openDialog:value=>{effects.push({kind:'openDialog',ref:null,value:value||{}});return true;},closeDialog:value=>{effects.push({kind:'closeDialog',ref:null,value:value||{}});return true;},openWindow:value=>{effects.push({kind:'openWindow',ref:null,value:value||{}});return true;},openTarget:value=>{effects.push({kind:'openTarget',ref:null,value:value||{}});return true;}}}};
+              if(reads){
+                ctx.handlers.dataSource.fetchRecords=options=>reads.fetchRecords(ref,options);
+                ctx.signals.collection=signal(state,'collection','collection',ref);
+              }
               contexts[ref]=ctx;return ctx;
             };
             const fn=module[name];if(typeof fn!=='function'||(requirePlainPatch&&!Object.hasOwn(module,name)))throw new Error('Missing UI action: '+name);
@@ -165,28 +191,26 @@ public enum UIActionProjection {
               }
               throw error;
             }
-            if(result&&typeof result.then==='function')throw new Error('Async UI actions are unsupported');
+            if(!reads&&result&&typeof result.then==='function')throw new Error('Async UI actions are unsupported');
             if(requirePlainPatch && result != null &&
                 (typeof result !== 'object' || ![Object.prototype,null].includes(Object.getPrototypeOf(result)))) {
               throw new Error('The settlement action must return a plain form patch.');
             }
             let count=0;while(timers.length){if(++count>100)throw new Error('UI action timer limit exceeded');timers.shift()();}
-            return {effects,result:result===undefined?null:result,returnedValue:result!==undefined};
+            const output=value=>({effects,result:value===undefined?null:value,returnedValue:value!==undefined});
+            return reads ? reads.finish(result,output) : output(result);
           }};
         })()
         """#
-        let envelope = try ActionHookRuntime.invoke(code: wrapper, functionName: "run", props: .object([
-            "name": .string(name), "source": .string(source), "selectionPreparation": .bool(selectionPreparation), "snapshots": .object(snapshots),
-            "windowForm": .object(windowForm), "props": .object(props), "requirePlainPatch": .bool(requirePlainPatch),
-            "readOnlyResult": .bool(readOnlyResult),
-            "authorization": .object(authorization), "windowKey": .string(windowKey), "aliases": .array(aliases.map(JSONValue.string))
-        ]), snapshot: snapshot)?.objectValue ?? [:]
+    }
+
+    private static func decode(_ envelope: [String: JSONValue]) throws -> UIActionProjectionResult {
         if let authoredMessage = envelope["receiptActionError"]?.stringValue,
            let firstLine = authoredMessage.split(maxSplits: 1, omittingEmptySubsequences: false, whereSeparator: \.isNewline).first {
             throw ReceiptSettlementActionError(message: firstLine.trimmingCharacters(in: .whitespaces))
         }
         return UIActionProjectionResult(
-            effects: envelope["effects"]?.arrayValue ?? [],
+            effects: envelope["effects"]?.arrayValue ?? [], usedReader: envelope["usedReader"] == .bool(true),
             result: envelope["result"] == .null ? nil : envelope["result"], returnedValue: envelope["returnedValue"]?.boolValue == true
         )
     }

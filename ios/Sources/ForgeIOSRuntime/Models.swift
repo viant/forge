@@ -1401,7 +1401,7 @@ public struct DataSourceDef: Codable, Sendable {
     public let autoFetch: Bool?
     public let uniqueKey: [DataSourceUniqueKeyDef]
     public let selectors: DataSourceSelectorDef?
-    public let paging: DataSourcePagingDef?
+    public internal(set) var paging: DataSourcePagingDef?
     public let params: [String: String]
     public let parameters: [ParameterDef]
     public let uri: String?

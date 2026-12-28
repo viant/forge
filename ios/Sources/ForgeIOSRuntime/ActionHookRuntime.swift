@@ -28,7 +28,8 @@ public enum ActionHookRuntime {
               const ns=aliases.find(alias=>typeof key==='string' && key.startsWith(alias+'.'));
               const method=ns ? key.slice(ns.length+1) : (typeof key==='string' && !key.includes('.') ? key : null);
               if(!method || !Object.prototype.hasOwnProperty.call(module,method) || typeof module[method]!=='function')throw runtimeError('Missing action: '+key);
-              return module[method];
+              const fn=module[method];
+              return typeof reads==='object' && reads ? reads.tracked(fn) : fn;
             };
         """#
 
@@ -38,6 +39,12 @@ public enum ActionHookRuntime {
         props: JSONValue = .object([:]),
         snapshot: (@Sendable (String) -> JSONValue?)? = nil
     ) throws -> JSONValue? {
+        guard let result = try evaluate(code: code, functionName: functionName, props: props, snapshot: snapshot) else { return nil }
+        return try jsonValue(from: result)
+    }
+
+    private static func evaluate(code: String, functionName: String, props: JSONValue,
+                                 snapshot: (@Sendable (String) -> JSONValue?)?) throws -> JSValue? {
         let context = JSContext()
         if let snapshot {
             let lookup: @convention(block) (String) -> Any = { ref in
@@ -68,7 +75,7 @@ public enum ActionHookRuntime {
         guard let result, !result.isUndefined, !result.isNull else {
             return nil
         }
-        return try jsonValue(from: result)
+        return result
     }
 
     private static func resolvePropertyPath(_ path: String, on root: JSValue) -> JSValue? {
@@ -135,6 +142,108 @@ public enum ActionHookRuntime {
             return .object(try dict.mapValues(jsonValue(fromAny:)))
         default:
             throw ActionHookRuntimeError.unsupportedResult(String(describing: type(of: value)))
+        }
+    }
+}
+
+extension ActionHookRuntime {
+    typealias Reader = @Sendable (_ ref: String, _ options: [String: JSONValue]) async throws -> JSONValue
+
+    // Only the ordinary action and success-hook entry points enable this scope.
+    // Keep promises in their originating JSContext. Swift receives JSON requests,
+    // never an authored callback, and invokes the module only once.
+    static let readScript = #"""
+        const reads=readable ? (()=>{
+          let count=0, waiting=0, asynchronous=false, failure;
+          const queue=[], pending=new Map(), errors=new WeakMap();
+          function track(value,done){
+            if(!value||typeof value.then!=='function'){done?.(value);return value;}
+            asynchronous=true;
+            ++waiting;
+            Promise.resolve(value).then(result=>{--waiting;done?.(result)},error=>{
+              --waiting;failure ||= {id:errors.get(error)??0};
+            });
+            return value;
+          }
+          function fetchRecords(ref, options={}) {
+            const id=++count;
+            return new Promise((resolve,reject)=>{
+              const {parameters={},filter={},page,pageSize,cache,invocationId,signal}=options;
+              pending.set(id,{resolve,reject,signal});
+              queue.push({id,ref,options:{parameters,filter,page,pageSize,cache,invocationId}});
+            });
+          }
+          return {
+            fetchRecords,
+            tracked:fn=>(...args)=>track(fn(...args)),
+            finish:(value,output)=>{
+              const directPromise=!!value&&typeof value.then==='function';
+              let result;
+              track(value,v=>{result=v});
+              if(!asynchronous && !count)return output(result);
+              return {
+                next(){
+                  if(failure)return {failure};
+                  if(queue.length){
+                    const request=queue.shift();
+                    return pending.get(request.id).signal?.aborted ? {cancelled:true} : {request};
+                  }
+                  if(waiting || (directPromise && !count) || pending.size)return {unsupported:true};
+                  return {output:{...output(result),usedReader:count>0}};
+                },
+                settle({id,response,error}){
+                  const deferred=pending.get(id);pending.delete(id);
+                  if(!deferred)return false;
+                  if(error) {
+                    const reason=Object.assign(new Error(error.message),error);
+                    errors.set(reason,id);deferred.reject(reason);
+                  } else deferred.resolve(response);
+                  return true;
+                }
+              };
+            }
+          };
+        })() : null;
+        """#
+
+    static func invokeReading(code: String, arguments: [String: JSONValue], snapshot: @escaping @Sendable (String) -> JSONValue?,
+                              read: Reader) async throws -> JSONValue? {
+        try Task.checkCancellation()
+        guard let runner = try evaluate(code: code, functionName: "run", props: .object(arguments), snapshot: snapshot) else { return nil }
+        guard runner.hasProperty("next") else { return try jsonValue(from: runner) }
+        var causes: [Int: Error] = [:]
+        while true {
+            try Task.checkCancellation()
+            guard let step = runner.invokeMethod("next", withArguments: []),
+                  let state = try jsonValue(from: step).objectValue else { throw ActionHookRuntimeError.invalidModule }
+            if let result = state["output"] { return result }
+            if state["cancelled"] == .bool(true) { throw CancellationError() }
+            if let failure = state["failure"] {
+                if let id = failure.objectValue?["id"]?.intValue, let error = causes[id] { throw error }
+                throw ActionHookRuntimeError.exception("Asynchronous hook failed.")
+            }
+            guard let request = state["request"]?.objectValue, let ref = request["ref"]?.stringValue,
+                  let id = request["id"]?.intValue, let options = request["options"]?.objectValue else {
+                throw ActionHookRuntimeError.unsupportedResult("An asynchronous hook must settle through a declared read.")
+            }
+            var settlement: [String: JSONValue] = ["id": .number(Double(id))]
+            do {
+                try Task.checkCancellation()
+                settlement["response"] = try await read(ref, options)
+            } catch {
+                if isForgeCancellationError(error) || Task.isCancelled { throw error }
+                causes[id] = error
+                let status = (error as NSError).code
+                var detail: [String:JSONValue] = ["message":.string("The datasource read failed.")]
+                if (error as NSError).domain == "Forge.DataSource.HTTP" {
+                    detail["status"] = .number(Double(status))
+                }
+                settlement["error"] = .object(detail)
+            }
+            try Task.checkCancellation()
+            guard runner.invokeMethod("settle", withArguments: [foundationValue(from:.object(settlement))])?.toBool() == true else {
+                throw ActionHookRuntimeError.invalidModule
+            }
         }
     }
 }
