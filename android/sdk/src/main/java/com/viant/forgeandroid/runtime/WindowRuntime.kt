@@ -93,6 +93,9 @@ class WindowRuntime(
         dataSourceRuntime.detachWindow(windowId)
     }
 
+    internal fun owns(context: WindowContext): Boolean =
+        windowContexts[context.windowId] === context && signals.ownsMetadata(context.windowId, context.metadata)
+
     fun context(windowId: String, metadata: Signal<WindowMetadata?>): WindowContext {
         return windowContexts.getOrPut(windowId) {
             val parameters = windowList.peek().find { it.windowId == windowId }?.parameters ?: emptyMap()

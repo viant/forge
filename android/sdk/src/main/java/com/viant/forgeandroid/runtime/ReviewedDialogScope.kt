@@ -23,20 +23,27 @@ data class MutationReviewedScopeDef(
         else -> false
     }
 
-    internal fun currentValue(runtime: ForgeRuntime, window: WindowContext): Any? {
-        val store = if (source == "windowForm") window.peekWindowForm() else {
-            val owner = runtime.registeredSource(window.windowId, dataSourceRef ?: return null) ?: return null
-            when (source) {
-                "collection" -> owner.collection.peek()
-                "metrics" -> owner.metrics.peek()
-                "selection" -> owner.selection.peek().let {
-                    mapOf("selected" to it.selected, "selection" to it.selection, "rowIndex" to it.rowIndex)
-                }
-                else -> return null
-            }
+    internal fun signal(runtime: ForgeRuntime, window: WindowContext): Signal<*>? {
+        if (source == "windowForm") return window.windowFormSignal()
+        val owner = runtime.registeredSource(window.windowId, dataSourceRef ?: return null) ?: return null
+        return when (source) {
+            "collection" -> owner.collection
+            "metrics" -> owner.metrics
+            "selection" -> owner.selection
+            else -> null
         }
+    }
+
+    internal fun observedValue(raw: Any?): Any? {
+        val store = if (raw is SelectionState)
+            mapOf("selected" to raw.selected, "selection" to raw.selection, "rowIndex" to raw.rowIndex)
+        else raw
         return SelectorUtil.resolveParts(store, fieldPath, null, strictArrayIndex = true)
     }
+
+    internal fun currentValue(runtime: ForgeRuntime, window: WindowContext) =
+        observedValue(signal(runtime, window)?.peek())
+
 }
 
 /** Evidence belongs to one opening, before hooks or editable inputs can change it. */
@@ -66,10 +73,12 @@ class ReviewedDialogScope private constructor(
 
     internal fun matches(key: String, bindings: List<MutationReviewedScopeDef>, runtime: ForgeRuntime, window: WindowContext): Boolean {
         if (key in retired || !ownsActor(window)) return false
-        return bindings.all { binding ->
-            val original = arguments[binding.parameter]
-            binding.valid && original != null && sameMutationValue(original, value(binding.currentValue(runtime, window)))
-        }
+        return bindings.all { binding -> matchesValue(binding, binding.currentValue(runtime, window)) }
+    }
+
+    internal fun matchesValue(binding: MutationReviewedScopeDef, current: Any?): Boolean {
+        val original = arguments[binding.parameter]
+        return binding.valid && original != null && sameMutationValue(original, value(current))
     }
 
     @Synchronized internal fun armRefresh(action: String, source: String, refresh: suspend (() -> Boolean) -> Unit) {
@@ -94,11 +103,16 @@ class ReviewedDialogScope private constructor(
             val bindings = dialog?.reviewedParameters.orEmpty()
             if (bindings.isEmpty()) return null
             val launch = JsonUtil.asStringMap(args[ref]).ifEmpty { args }
+            return captureBindings(dialog?.id ?: return null, bindings, launch, authorization)
+        }
+
+        internal fun captureBindings(id: String, bindings: List<MutationReviewedScopeDef>,
+            launch: Map<String, Any?>, authorization: Map<String, JsonElement>): ReviewedDialogScope {
             val values = bindings.associate { binding ->
                 val original = if (binding.valid) SelectorUtil.resolveParts(launch, binding.parameterPath, null, strictArrayIndex = true) else null
                 binding.parameter to value(original)
             }
-            return ReviewedDialogScope(dialog?.id ?: return null, actor(authorization), values)
+            return ReviewedDialogScope(id, actor(authorization), values)
         }
 
         private fun actor(snapshot: Map<String, JsonElement>): Actor? {

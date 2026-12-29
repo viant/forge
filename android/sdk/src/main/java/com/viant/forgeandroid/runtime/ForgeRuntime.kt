@@ -2,6 +2,8 @@ package com.viant.forgeandroid.runtime
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -172,6 +174,7 @@ class ForgeRuntime(
         )
     }
 
+    @Synchronized
     fun openWindow(
         windowKey: String,
         title: String = windowKey,
@@ -186,6 +189,8 @@ class ForgeRuntime(
         parentKey: String? = null,
         isModal: Boolean = false
     ): WindowState {
+        if (windowIdOverride != null && windowState(windowIdOverride) != null &&
+            pendingWindows[windowIdOverride]?.result != null) clearPendingWindow(windowIdOverride)
         val state = windowRuntime.openWindow(
             windowKey = windowKey,
             title = title,
@@ -200,10 +205,12 @@ class ForgeRuntime(
             parentKey = parentKey,
             isModal = isModal
         )
+        retireWindowResults(state.windowId)
         loadWindowMetadata(state, forceReload = true)
         return state
     }
 
+    @Synchronized
     fun openWindowInline(
         windowKey: String,
         title: String = windowKey,
@@ -221,6 +228,7 @@ class ForgeRuntime(
             presentation = presentation,
             inline = metadata
         )
+        retireWindowResults(state.windowId)
         val resolved = resolveMetadata(metadata)
         signals.metadata(state.windowId).set(resolved)
         reconcileWindowForm(state.windowId, resolved, state.parameters)
@@ -366,7 +374,31 @@ class ForgeRuntime(
         it == prepared && it.status == "ready"
     } == true
 
-    fun closeWindow(windowId: String) {
+    fun closeWindow(windowId: String) = finishWindow(windowId)
+
+    internal fun ownsWindow(window: WindowContext) = windowRuntime.owns(window)
+
+    internal fun finishWindow(windowId: String, caller: WindowContext? = null,
+        payload: Map<String, Any?>? = null, reason: String = "window_closed") {
+        val result = synchronized(this) {
+            if (caller != null && (caller.windowId != windowId || !ownsWindow(caller))) return
+            if (windowState(windowId) == null) return
+            val pending = pendingWindows.remove(windowId)
+            if (pending != null && pending.result == null && payload != null) {
+                val parent = dataSourceContext(pending.callerWindowId, pending.callerDataSourceRef)
+                execEngine.outboundApply(pending.outbound, payload, parent)
+            }
+            retireWindowResults(windowId)
+            removeWindow(windowId)
+            pending?.result
+        }
+        if (result != null) {
+            result.deliver(if (payload == null) mapOf("status" to "canceled", "canceled" to true, "reason" to reason)
+                else mapOf("status" to "committed", "payload" to payload))
+        }
+    }
+
+    private fun removeWindow(windowId: String) {
         metadataSignal(windowId).peek()?.dialogs?.forEach { dialog ->
             val key = "${windowId}Dialog${dialog.id}"
             signals.dialog(key).peek().verifiedSelection?.dispose()
@@ -380,7 +412,6 @@ class ForgeRuntime(
         nativeReportLifecycle.closeWindow(windowId)
         reportPreparations.remove(windowId)
         visibleSourceLeases.entries.removeIf { it.value.first == windowId }
-        clearPendingWindow(windowId)
         windowRuntime.closeWindow(windowId)
         scope.launch { mutationCommands.retireReadbacks(windowId) }
     }
@@ -568,7 +599,8 @@ class ForgeRuntime(
             if (clipboard == null) throw stale
             return false
         }
-        if (applyEffects && current()) applyUIActionEffects(context, projection.effects, metadata)
+        if (applyEffects && current()) applyUIActionEffects(context, projection.effects, metadata,
+            current.takeIf { execution.event == "onResult" })
         return projection.result?.let(JsonUtil::elementToAny)
     }
 
@@ -589,8 +621,10 @@ class ForgeRuntime(
         })
     })
 
-    private suspend fun applyUIActionEffects(source: DataSourceContext, effects: List<UIActionEffect>, metadata: WindowMetadata) {
+    private suspend fun applyUIActionEffects(source: DataSourceContext, effects: List<UIActionEffect>,
+        metadata: WindowMetadata, current: (() -> Boolean)? = null) {
         effects.forEach { effect ->
+            if (current?.invoke() == false) return
             val value = JsonUtil.elementToAny(effect.value)
             val target = effect.ref?.let { ref -> if (ref == source.dataSourceRef) source else source.window.contextOrNull(ref) }
             when (effect.kind) {
@@ -613,6 +647,11 @@ class ForgeRuntime(
                 "closeDialog" -> JsonUtil.asStringMap(value)["dialogId"]?.toString()?.let { closeDialog(source.window.windowId, it) }
                 "openWindow" -> applyProjectedOpenWindow(source, value)
                 "openTarget" -> applyProjectedOpenTarget(source, value, metadata)
+                "commitWindow", "closeWindow" -> {
+                    val payload = if (effect.kind == "commitWindow") JsonUtil.asStringMap(JsonUtil.asStringMap(value)["payload"]) else null
+                    finishWindow(source.window.windowId, source.window, payload)
+                    return
+                }
                 "openURL" -> {
                     val href = JsonUtil.asStringMap(value)["href"]?.toString()?.trim().orEmpty()
                     val scheme = runCatching { java.net.URI(href).scheme?.lowercase() }.getOrNull()
@@ -633,13 +672,43 @@ class ForgeRuntime(
         openDialog(source.window.windowId, dialogId, parameters, options["selectionMode"]?.toString(), source.dataSourceRef)
     }
 
-    private fun applyProjectedOpenWindow(source: DataSourceContext, value: Any?) {
+    private fun applyProjectedOpenWindow(source: DataSourceContext, value: Any?, metadata: WindowMetadata? = null) {
         val payload = JsonUtil.asStringMap(value)
         val projectedExecution = JsonUtil.asStringMap(payload["execution"])
         val args = projectedExecution["args"] as? List<*>
         val windowKey = payload["windowKey"]?.toString() ?: args?.firstOrNull()?.toString() ?: return
         val title = payload["windowTitle"]?.toString() ?: payload["title"]?.toString() ?: args?.getOrNull(1)?.toString() ?: windowKey
-        openWindow(windowKey, title, inTab = payload["inTab"] as? Boolean ?: true, parameters = JsonUtil.asStringMap(payload["parameters"]))
+        val parameters = JsonUtil.asStringMap(payload["parameters"])
+        val inTab = payload["inTab"] as? Boolean ?: true
+        if (metadata == null || "onResult" !in payload) {
+            openWindow(windowKey, title, inTab = inTab, parameters = parameters)
+            return
+        }
+        val handler = payload["onResult"] as? String ?: return
+        if (windowKey.isBlank() || metadata.actionNamespace(handler) == null || payload["awaitResult"] == true ||
+            payload["outbound"] != null) return
+        val bindings = if ("reviewedScope" !in payload) emptyList() else {
+            val raw = payload["reviewedScope"] as? List<*> ?: return
+            if (raw.isEmpty()) return
+            val reviewed = try {
+                json.decodeFromJsonElement<List<MutationReviewedScopeDef>>(JsonUtil.anyToElement(raw))
+            } catch (_: IllegalArgumentException) { return }
+            if (reviewed.any { !it.valid }) return
+            reviewed
+        }
+        val id = java.util.UUID.randomUUID().toString()
+        val owner = PendingWindowResult(this, source, metadata, handler, bindings, parameters, id)
+        synchronized(this) {
+            if (!owner.observe()) return
+            val pending = PendingWindow(source.window.windowId, source.dataSourceRef, emptyList()).also { it.result = owner }
+            registerPendingWindow(id, pending)
+            try {
+                openWindow(windowKey, title, inTab = inTab, parameters = parameters, windowIdOverride = id)
+            } catch (failure: Exception) {
+                clearPendingWindow(id)
+                throw failure
+            }
+        }
     }
 
     private fun applyProjectedOpenTarget(source: DataSourceContext, value: Any?, metadata: WindowMetadata) {
@@ -647,7 +716,7 @@ class ForgeRuntime(
         val target = JsonUtil.asStringMap(payload["target"]).ifEmpty { payload }
         when (target["kind"]?.toString()?.lowercase()) {
             "dialog" -> applyProjectedOpenDialog(source, target, metadata)
-            "window" -> applyProjectedOpenWindow(source, target)
+            "window" -> applyProjectedOpenWindow(source, target, metadata)
             "external", "url", "link" -> {
                 val href = target["href"]?.toString() ?: target["url"]?.toString() ?: return
                 val scheme = runCatching { java.net.URI(href).scheme?.lowercase() }.getOrNull()
@@ -657,45 +726,50 @@ class ForgeRuntime(
     }
 
     private fun loadWindowMetadata(window: WindowState, forceReload: Boolean = false) {
+        val destination = windowContext(window.windowId)
+        pendingWindow(window.windowId)?.result?.observeChild(destination)
         scope.launch(Dispatchers.IO) {
-            if (window.inlineMetadata != null) {
-                signals.metadata(window.windowId).set(window.inlineMetadata)
-                reconcileWindowForm(window.windowId, window.inlineMetadata, window.parameters)
-                return@launch
-            }
-            if (!forceReload && signals.metadata(window.windowId).peek() != null) {
-                return@launch
-            }
             try {
-                if (forceReload) {
-                    signals.metadata(window.windowId).set(null)
+                synchronized(this@ForgeRuntime) {
+                    if (!ownsWindow(destination)) return@launch
+                    if (!forceReload && destination.metadata.peek() != null) return@launch
+                    if (forceReload) destination.metadata.set(null)
                 }
-                val loaded = windowMetadataRequestLoader?.invoke(
-                    WindowMetadataRequest(
-                        windowId = window.windowId,
-                        windowKey = window.windowKey,
-                        parameters = window.parameters,
-                        conversationId = window.conversationId
-                    )
+                val loaded = window.inlineMetadata ?: windowMetadataRequestLoader?.invoke(
+                    WindowMetadataRequest(window.windowId, window.windowKey, window.parameters, window.conversationId)
                 ) ?: windowMetadataLoader?.invoke(window.windowKey)
-                if (loaded != null) {
-                    signals.metadata(window.windowId).set(loaded)
-                    reconcileWindowForm(window.windowId, loaded, window.parameters)
-                    return@launch
-                }
-                val meta = restClient.get("appAPI", "${windowMetadataBaseUri.trimEnd('/')}/${window.windowKey}") { body ->
+                val metadata = loaded ?: restClient.get("appAPI", "${windowMetadataBaseUri.trimEnd('/')}/${window.windowKey}") { body ->
                     val parsed = json.parseToJsonElement(body)
                     val resolved = MetadataResolver.resolve(parsed, targetContext) ?: parsed
-                    val normalized = normalizeWindowMetadataJson(resolved)
-                    json.decodeFromJsonElement<WindowMetadata>(normalized)
+                    json.decodeFromJsonElement<WindowMetadata>(normalizeWindowMetadataJson(resolved))
                 }
-                signals.metadata(window.windowId).set(meta)
-                reconcileWindowForm(window.windowId, meta, window.parameters)
-            } catch (e: Exception) {
-                e.printStackTrace()
-                signals.metadata(window.windowId).set(null)
+                currentCoroutineContext().ensureActive()
+                synchronized(this@ForgeRuntime) {
+                    if (!ownsWindow(destination)) return@launch
+                    destination.metadata.set(metadata)
+                    if (ownsWindow(destination)) reconcileWindowForm(window.windowId, metadata, window.parameters)
+                }
+            } catch (cancelled: CancellationException) {
+                if (pendingWindow(window.windowId)?.result != null) finishWindow(window.windowId, destination)
+                throw cancelled
+            } catch (error: Exception) {
+                synchronized(this@ForgeRuntime) {
+                    if (!ownsWindow(destination)) return@launch
+                    destination.metadata.set(null)
+                    if (pendingWindows[window.windowId]?.result != null) {
+                        finishWindow(window.windowId, destination, reason = "load_failed")
+                    }
+                }
+                reportWindowFailure("load", window.windowId, error)
             }
         }
+    }
+
+    internal fun reportWindowFailure(phase: String, id: String, error: Exception) {
+        val context = scope.coroutineContext
+        val handler = context[CoroutineExceptionHandler]
+        if (handler != null) handler.handleException(context, error)
+        else println("Forge window phase=$phase windowId=$id cause=${error.javaClass.simpleName}")
     }
 
     data class WindowMetadataRequest(
@@ -816,14 +890,21 @@ class ForgeRuntime(
     internal fun pendingDialog(dialogKey: String): PendingDialog? =
         pendingDialogs[dialogKey].takeUnless { pendingDialogResults[dialogKey]?.owned == true }
 
-    internal fun registerPendingWindow(windowId: String, pending: PendingWindow) {
-        pendingWindows[windowId] = pending
+    @Synchronized internal fun registerPendingWindow(windowId: String, pending: PendingWindow) {
+        pendingWindows.put(windowId, pending)?.result?.dispose()
     }
 
-    internal fun pendingWindow(windowId: String): PendingWindow? = pendingWindows[windowId]
+    @Synchronized internal fun pendingWindow(windowId: String): PendingWindow? = pendingWindows[windowId]
 
-    internal fun clearPendingWindow(windowId: String) {
-        pendingWindows.remove(windowId)
+    @Synchronized internal fun clearPendingWindow(windowId: String) {
+        pendingWindows.remove(windowId)?.result?.dispose()
+    }
+
+    private fun retireWindowResults(owner: String) {
+        pendingWindows.entries.removeAll { (_, pending) ->
+            if (pending.callerWindowId != owner || pending.result == null) false
+            else { pending.result?.dispose(); true }
+        }
     }
 
     suspend fun awaitDialogResult(windowId: String, dialogId: String): Map<String, Any?>? {
@@ -966,7 +1047,9 @@ data class PendingWindow(
     val callerWindowId: String,
     val callerDataSourceRef: String,
     val outbound: List<ParameterDef>
-)
+) {
+    internal var result: PendingWindowResult? = null
+}
 
 class HandlerRegistry {
     private val map = mutableMapOf<String, Handler>()
@@ -1139,14 +1222,15 @@ class ExecutionEngine(
             }
             null
         }
-        "window.closeWindow" -> handler@{ args ->
-            val windowId = (args.args["windowId"] as? String) ?: args.context?.window?.windowId ?: return@handler null
-            runtime.clearPendingWindow(windowId)
-            runtime.closeWindow(windowId)
+        "window.closeWindow", "window.cancel" -> handler@{ args ->
+            val owner = args.context?.window
+            val windowId = owner?.windowId ?: args.args["windowId"] as? String ?: return@handler null
+            runtime.finishWindow(windowId, owner)
             null
         }
         "window.commit", "window.commitWindow" -> handler@{ args ->
-            val windowId = (args.args["windowId"] as? String) ?: args.context?.window?.windowId ?: return@handler null
+            val owner = args.context?.window
+            val windowId = owner?.windowId ?: args.args["windowId"] as? String ?: return@handler null
             val payload = JsonUtil.asStringMap(args.args["payload"]).takeIf { it.isNotEmpty() } ?: run {
                 val selection = args.context?.peekSelection()
                 when {
@@ -1159,13 +1243,7 @@ class ExecutionEngine(
                     else -> emptyMap()
                 }
             }
-            val pending = runtime.pendingWindow(windowId)
-            if (pending != null) {
-                val callerCtx = runtime.dataSourceContext(pending.callerWindowId, pending.callerDataSourceRef)
-                outboundApply(pending.outbound, payload, callerCtx)
-                runtime.clearPendingWindow(windowId)
-            }
-            runtime.closeWindow(windowId)
+            runtime.finishWindow(windowId, owner, payload)
             null
         }
         "dialog.commit" -> handler@{ args ->

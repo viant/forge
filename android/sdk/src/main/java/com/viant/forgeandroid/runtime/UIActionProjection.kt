@@ -197,6 +197,11 @@ object UIActionProjection {
                     return true;
                   }
                 };
+                const finishWindow = (kind,value) => {
+                  if(value && (Object.hasOwn(value,'windowId') || Object.hasOwn(value,'windowID'))) return false;
+                  effects.push({kind,ref:null,value:{payload:value?.payload??{}}});
+                  return true;
+                };
                 const contextFor = ref => {
                   const available = display?.declared || declared;
                   if (!Object.hasOwn(snapshots,ref) && !(available && Object.hasOwn(available,ref))) return undefined;
@@ -238,7 +243,23 @@ object UIActionProjection {
                         openDialog:value=>{effects.push({kind:'openDialog',ref:null,value:value||{}});return true;},
                         closeDialog:value=>{effects.push({kind:'closeDialog',ref:null,value:value||{}});return true;},
                         openWindow:value=>{effects.push({kind:'openWindow',ref:null,value:value||{}});return true;},
-                        openTarget:value=>{effects.push({kind:'openTarget',ref:null,value:value||{}});return true;}
+                        openTarget:value=>{
+                          const target=value?.target ?? value;
+                          if(target && Object.hasOwn(target,'onResult')){
+                            const action=target.onResult;
+                            const ns=actionNamespaces.find(alias=>typeof action==='string' && action.startsWith(alias+'.'));
+                            if(!ns || target.kind!=='window' || target.awaitResult===true || value?.awaitResult===true ||
+                               target.outbound!=null || value?.outbound!=null ||
+                               target.windowId!=null || target.windowID!=null ||
+                               !Object.hasOwn(module,action.slice(ns.length+1)) ||
+                               typeof module[action.slice(ns.length+1)]!=='function') return false;
+                          }
+                          effects.push({kind:'openTarget',ref:null,value:value||{}});return true;
+                        },
+                        commit:value=>finishWindow("commitWindow",value),
+                        commitWindow:value=>finishWindow("commitWindow",value),
+                        closeWindow:value=>finishWindow("closeWindow",value),
+                        cancel:value=>finishWindow("closeWindow",value)
                       }
                     }
                   };
