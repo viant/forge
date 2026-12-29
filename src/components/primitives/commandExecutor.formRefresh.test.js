@@ -54,12 +54,45 @@ it('accepts only the acknowledged same-record form refresh', async () => {
     } finally {f.cleanup();}
 });
 
+it.each([
+    ['same record', {}, true],
+    ['new authority', {change:'authority'}, false],
+    ['new selection', {change:'record'}, false],
+    ['newer draft', {change:'newer draft'}, false],
+    ['unkeyed reader', {keyed:false}, false],
+    ['different datasource', {alias:true}, false],
+    ['unacknowledged refresh', {promise:false}, false],
+])('standalone exact receipt with %s', async (_, options, synchronized) => {
+    const f = fixture(options);
+    const command = {...f.command, receiptIdentity: {field: 'id', submittedRows: 'rows'}};
+    try {
+        const result = await executeCommand(f.source, command, {rows: [{id: 7}]});
+        expect(result.status).toBe('succeeded');
+        expect(f.writes()).toBe(1);
+        expect(f.closes()).toBe(0);
+        expect(getCommandState(f.source, command).syncStatus).toBe(synchronized ? 'succeeded' : 'partial_failure');
+        if (options.change === 'newer draft') expect(f.source.signals.form.peek().name).toBe('Newer draft');
+    } finally {f.cleanup();}
+});
+
 it.each(['authority', 'record', 'newer draft'])('retains the live %s guard after a successful writer', async change => {
     const f = fixture({change});
     try {
         expect((await f.run()).status).toBe('succeeded');
         expect(f.writes()).toBe(1);expect(f.closes()).toBe(0);
         if (change === 'newer draft') expect(f.source.signals.form.peek().name).toBe('Newer draft');
+    } finally {f.cleanup();}
+});
+
+it('does not accept a different submitted ID as proof of a standalone selection refresh', async () => {
+    const f = fixture();
+    const command = {...f.command, receiptIdentity: {field: 'id', submittedRows: 'rows'}};
+    const writer = f.source.Context('writer').handlers.dataSource;
+    writer.fetchCollection = () => Promise.resolve([{id: 8}]);
+    try {
+        const result = await executeCommand(f.source, command, {rows: [{id: 8}]});
+        expect(result.status).toBe('succeeded');
+        expect(getCommandState(f.source, command).syncStatus).toBe('partial_failure');
     } finally {f.cleanup();}
 });
 

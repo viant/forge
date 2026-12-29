@@ -2081,14 +2081,18 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       // for the same selected record after this writer has succeeded.
       const ownFormRefresh = destination => {
         const definition = context.dataSource || context.metadata?.dataSource?.[context.identity?.dataSourceRef];
-        if (!closesDialog || !formSynchronization || origin || readback || reviewed || grouped || ordered || receiptPatch
+        if (!formSynchronization || origin || readback || reviewed || grouped || ordered || receiptPatch
           || !Array.isArray(definition?.uniqueKey) || definition.uniqueKey.length !== 1 || !definition.uniqueKey[0]?.field
           || !uiIsCurrent() || !context.identity?.dataSourceId
           || destination?.identity?.dataSourceId !== context.identity.dataSourceId
           || destination?.signals?.form !== context.signals?.form
           || destination?.signals?.selection !== context.signals?.selection) return null;
+        // A standalone form can refresh its own selection only after an
+        // exact receipt for that same single record. Keep all other guards.
+        if (!closesDialog && (lifecycle.dialogId || expected?.size !== 1 ||
+          command.receiptIdentity.field !== definition.uniqueKey[0].field)) return null;
         const keys = selectedRowKeys(context);
-        if (keys?.length !== 1) return null;
+        if (keys?.length !== 1 || (!closesDialog && !expected.has(keys[0]))) return null;
         let current = true;
         const check = () => {
           if (!presentationCurrent() || lifecycle.isPresent?.() === false
