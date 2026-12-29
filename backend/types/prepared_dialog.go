@@ -107,6 +107,9 @@ func (v *resourceModelValidation) validateDialogActions(c *Container) error {
 func (v *resourceModelValidation) validateDialogItems(items []Item, toolbar bool) error {
 	for i := range items {
 		item := &items[i]
+		if item.MutationCommand != nil && item.MutationCommand.FailureHandler != nil {
+			return fmt.Errorf("item %s: failureHandler requires a root dialog footer command", item.ID)
+		}
 		if item.MenuItemsFrom != nil && hasPreparedDialog(item.MenuItemsFrom.On) {
 			return fmt.Errorf("item %s: window.openPreparedDialog requires a literal dialog argument", item.ID)
 		}
@@ -175,7 +178,7 @@ func (v *resourceModelValidation) validatePreparedDialog(owner string, action *E
 			return fmt.Errorf("%s.prepareRead pendingField and errorField must be distinct safe top-level fields separate from owner.parameter", owner)
 		}
 	}
-	if err := validatePrepareReadCheck(v.window, owner, scope.DataSourceRef, read.DataSourceRef, nil, v.bound); err != nil {
+	if err := validatePrepareReadCheck(v.window, owner+".prepareRead", scope.DataSourceRef, read.DataSourceRef, nil, v.bound); err != nil {
 		return err
 	}
 	if !v.bound {

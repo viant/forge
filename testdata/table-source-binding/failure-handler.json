@@ -1,0 +1,8 @@
+{
+  "commandId": "save",
+  "dataSourceRef": "save",
+  "reviewedScope": [{"parameter": "OwnerId", "source": "windowForm", "field": "OwnerId"}],
+  "receiptWhen": {"source": "collection", "field": "0.ok", "equals": true},
+  "failureHandler": "Library.failed",
+  "refresh": [{"dataSourceRef": "books", "bypassCache": true}]
+}

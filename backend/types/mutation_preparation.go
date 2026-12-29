@@ -16,7 +16,7 @@ func validatePrepareRead(window *Window, owner string, root *MutationCommand, ch
 		return fmt.Errorf("%s.prepareRead requires a named prepare hook and one writer", owner)
 	}
 	if read.Checks == nil {
-		return validatePrepareReadCheck(window, owner, root.DataSourceRef, read.DataSourceRef, read.Parameters, checkSources)
+		return validatePrepareReadCheck(window, owner+".prepareRead", root.DataSourceRef, read.DataSourceRef, read.Parameters, checkSources)
 	}
 	if read.DataSourceRef != "" || read.Parameters != nil || len(read.Checks) == 0 {
 		return fmt.Errorf("%s.prepareRead requires either one reader or a nonempty list of named checks", owner)
@@ -27,7 +27,7 @@ func validatePrepareRead(window *Window, owner string, root *MutationCommand, ch
 			return fmt.Errorf("%s.prepareRead checks require distinct safe names", owner)
 		}
 		names[check.Name] = true
-		if err := validatePrepareReadCheck(window, owner, root.DataSourceRef, check.DataSourceRef, check.Parameters, checkSources); err != nil {
+		if err := validatePrepareReadCheck(window, owner+".prepareRead", root.DataSourceRef, check.DataSourceRef, check.Parameters, checkSources); err != nil {
 			return fmt.Errorf("preparation check %s: %w", check.Name, err)
 		}
 	}
@@ -36,19 +36,19 @@ func validatePrepareRead(window *Window, owner string, root *MutationCommand, ch
 
 func validatePrepareReadCheck(window *Window, owner, writer, ref string, parameters []*Parameter, checkSources bool) error {
 	if strings.TrimSpace(ref) == "" || ref != strings.TrimSpace(ref) || ref == writer {
-		return fmt.Errorf("%s.prepareRead requires a distinct reader", owner)
+		return fmt.Errorf("%s requires a distinct reader", owner)
 	}
 	names := make(map[string]bool, len(parameters))
 	for _, param := range parameters {
 		if param == nil || !validResourceSelector(param.Name) || names[param.Name] || (param.Direction != "" && param.Direction != "in") {
-			return fmt.Errorf("%s.prepareRead requires distinct input parameter names bound to its reader", owner)
+			return fmt.Errorf("%s requires distinct input parameter names bound to its reader", owner)
 		}
 		target := param.To
 		if target == "" {
 			target = param.Kind
 		}
 		if target != "" && target != ref && target != ref+":parameters" {
-			return fmt.Errorf("%s.prepareRead requires distinct input parameter names bound to its reader", owner)
+			return fmt.Errorf("%s requires distinct input parameter names bound to its reader", owner)
 		}
 		names[param.Name] = true
 	}
@@ -57,13 +57,13 @@ func validatePrepareReadCheck(window *Window, owner, writer, ref string, paramet
 	}
 	reader, ok := window.DataSource[ref]
 	if !ok {
-		return fmt.Errorf("%s.prepareRead references unknown reader %s", owner, ref)
+		return fmt.Errorf("%s references unknown reader %s", owner, ref)
 	}
 	if reader.Service != nil {
 		switch strings.ToUpper(strings.TrimSpace(reader.Service.Method)) {
 		case "", "GET", "POST":
 		default:
-			return fmt.Errorf("%s.prepareRead requires a reader transport for %s", owner, ref)
+			return fmt.Errorf("%s requires a reader transport for %s", owner, ref)
 		}
 	}
 	return nil
@@ -80,6 +80,20 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 		return err
 	}
 	verifiedReadback := root.Reconcile != nil && root.Reconcile.Verify != nil
+	if handler := root.FailureHandler; handler != nil {
+		if !validResourceSelector(*handler) || !strings.Contains(*handler, ".") {
+			return fmt.Errorf("%s.failureHandler requires a namespace-qualified action name", owner)
+		}
+		if len(root.ReviewedScope) == 0 || (root.ReceiptWhen == nil && root.ReceiptIdentity == nil) {
+			return fmt.Errorf("%s.failureHandler requires reviewedScope and receiptWhen or receiptIdentity", owner)
+		}
+		if root.Group != nil || len(root.Before) > 0 || root.Recovery != nil || verifiedReadback {
+			return fmt.Errorf("%s.failureHandler requires a single writer without group, before, recovery or reconcile.verify", owner)
+		}
+		if err := validatePreparationWriter(window, owner, root, checkSources); err != nil {
+			return err
+		}
+	}
 	switch root.SettledFormPatchSource {
 	case "":
 		if root.SettledFormPatch != "" && (strings.TrimSpace(root.SettledFormPatch) != root.SettledFormPatch || !verifiedReadback) {
@@ -129,7 +143,25 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 			}
 		}
 	}
+	var failureReaders map[string]bool
+	if root.FailureHandler != nil && len(root.Refresh) > 0 {
+		failureReaders = make(map[string]bool, len(root.Refresh))
+	}
 	for _, refresh := range root.Refresh {
+		if root.FailureHandler != nil {
+			if refresh.AfterDialogAction != "" {
+				return fmt.Errorf("%s.failureHandler cannot be combined with refresh.afterDialogAction", owner)
+			}
+			ref := refresh.DataSourceRef
+			if failureReaders[ref] {
+				return fmt.Errorf("%s.failureHandler requires distinct refresh readers", owner)
+			}
+			if err := validatePrepareReadCheck(window, owner+".failureHandler refresh", strings.TrimSpace(root.DataSourceRef), ref, nil, checkSources); err != nil {
+				return err
+			}
+			failureReaders[ref] = true
+			continue
+		}
 		if refresh.AfterDialogAction == "" {
 			continue
 		}
@@ -203,6 +235,9 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 			return fmt.Errorf("%s requires a distinct commandId usable as one selector segment", location)
 		}
 		ids[id] = true
+		if command.FailureHandler != nil {
+			return fmt.Errorf("%s.failureHandler belongs on the root dialog footer", location)
+		}
 		if command.ReviewedScope != nil {
 			return fmt.Errorf("%s: reviewedScope belongs on the root dialog footer", owner)
 		}
