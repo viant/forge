@@ -31,14 +31,7 @@ internal class PendingWindowResult(
         if (!current()) return false
         observers += window.metadata.observeChanges { if (it !== metadata) stale.set(true) }
         observers += source.selection.observeChanges { if (it != selection) stale.set(true) }
-        if (review != null) {
-            for ((signal, fields) in bindings.groupBy { it.signal(runtime, window) }) {
-                if (signal == null) { stale.set(true); break }
-                observers += signal.observeChanges { state ->
-                    if (fields.any { !review.matchesValue(it, it.observedValue(state)) }) stale.set(true)
-                }
-            }
-        }
+        review?.observeBindings(runtime, window, bindings, observers) { stale.set(true) }
         if (current()) return true
         dispose()
         return false

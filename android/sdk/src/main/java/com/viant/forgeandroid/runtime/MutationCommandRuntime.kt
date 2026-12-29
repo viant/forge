@@ -82,7 +82,7 @@ data class MutationCommandResult(
 private sealed interface MutationWriterOutcome {
     data class Succeeded(val records: JsonArray? = null, val identityRows: JsonArray? = null) : MutationWriterOutcome
     data class Indeterminate(val cause: Throwable? = null, val message: String? = null) : MutationWriterOutcome
-    data class Failed(val message: String, val cause: Throwable? = null) : MutationWriterOutcome
+    data class Failed(val message: String, val cause: Throwable? = null, val code: String? = null) : MutationWriterOutcome
 }
 
 class MutationCommandRuntime {
@@ -145,6 +145,11 @@ class MutationCommandRuntime {
             return MutationCommandResult(false, "invalid", error = "Invalid reviewed scope selectors.", writerStatus = MutationWriterStatus.NotInvoked)
         }
         val review = if (scoped) presentation?.reviewedScope else null
+        if (command.failureHandler != null && !command.validFailureHandler(window.metadata.peek(), review)) {
+            return MutationCommandResult(false, "invalid_payload",
+                error = "failureHandler requires a reviewed dialog footer writer, explicit receipt and distinct immediate readers.",
+                writerStatus = MutationWriterStatus.NotInvoked)
+        }
         val currentPresentation = if (!scoped) presentationCurrent else {
             { presentationCurrent() && presentation?.verifiedSelection?.reviewCurrent() != false &&
                 review?.current(key, bindings.orEmpty(), runtime, window) == true }
@@ -255,6 +260,9 @@ class MutationCommandRuntime {
         val submitted = submittedFields.filterKeys { it in command.clearFormFields }
         var retainFiles = false
         return try {
+            if (command.failureHandler != null) {
+                lease.failureHandler = MutationFailureHandler(runtime, source, command, checkNotNull(review))
+            }
             if (fileFields.isNotEmpty()) {
                 lease.files = source.sourceForm()?.let { OrderedFileReceipts(it, command, presentation, source, runtime, presenter) }
             }
@@ -293,7 +301,9 @@ class MutationCommandRuntime {
             withContext(NonCancellable) {
                 if (grouped) {
                     finishGroup(runtime, window, source, command, lease, refresh = false)
-                } else if (lease.last.phase != MutationCommandPhase.Indeterminate && !lease.rootAcknowledged && lease.last.writerStatus != MutationWriterStatus.Succeeded) {
+                } else if (lease.last.phase != MutationCommandPhase.Indeterminate && !lease.rootAcknowledged &&
+                    !(lease.failureHandler != null && lease.last.writerStatus == MutationWriterStatus.Failed) &&
+                    lease.last.writerStatus != MutationWriterStatus.Succeeded) {
                     if (lease.completedStep) {
                         lease.settle(MutationCommandState(phase = MutationCommandPhase.Indeterminate, guarded = true,
                             retryAllowed = false, writerStatus = MutationWriterStatus.Indeterminate, message = "Command interrupted after a confirmed step."))
@@ -305,6 +315,7 @@ class MutationCommandRuntime {
             }
             throw cancelled
         } finally {
+            lease.failureHandler?.dispose()
             lease.files?.let { if (retainFiles && currentCoroutineContext().isActive) it.retainFailure() else it.dispose() }
             withContext(NonCancellable) { lease.restoreAbandonedPending(window); lease.finish() }
         }
@@ -318,6 +329,7 @@ class MutationCommandRuntime {
         val submittedFields: Map<String, DataSourceContext.SubmittedField>,
         val authorization: Map<String, JsonElement>, originalOwner: () -> Boolean, originalAdmission: () -> Boolean
     ) {
+        var failureHandler: MutationFailureHandler? = null
         var files: OrderedFileReceipts? = null
         var draft: DraftSubmission? = null
         val reviewed = review != null
@@ -329,7 +341,9 @@ class MutationCommandRuntime {
             current
         }
         val ownerCurrent = if (!reviewed) originalOwner else { { presentationCurrent() && originalOwner() } }
-        val admitted = if (!reviewed) originalAdmission else { { presentationCurrent() && originalAdmission() } }
+        val admitted = if (!reviewed) originalAdmission else {
+            { presentationCurrent() && originalAdmission() && failureHandler?.current() != false }
+        }
 
         fun receiptDraftCurrent(source: DataSourceContext): Boolean = !root.settlesFromReceipt ||
             (presentationCurrent() && source.submittedFieldsCurrent(submittedFields, guardedFormValues))
@@ -1263,20 +1277,23 @@ class MutationCommandRuntime {
         }
         return when (writer) {
             is MutationWriterOutcome.Failed -> {
-                if (!lease.ordered && !groupMember) lease.applyWindowState(runtime, window.windowId, command.errorState)
-                settle(transport, MutationCommandState(
+                val state = MutationCommandState(
                     phase = MutationCommandPhase.Failed,
                     error = writer.message,
                     message = writer.message,
                     invocationId = invocationId,
                     writerStatus = MutationWriterStatus.Failed
-                ))
+                )
+                if (lease.failureHandler != null) return settleFailure(runtime, window, source, lease, state,
+                    transport, writer.cause, writer.code)
+                if (!lease.ordered && !groupMember) lease.applyWindowState(runtime, window.windowId, command.errorState)
+                settle(transport, state)
                 MutationCommandResult(true, "failed", invocationId, writer.message, cause = writer.cause)
             }
             is MutationWriterOutcome.Indeterminate -> {
-                lease.applyWindowState(runtime, window.windowId, command.indeterminateState)
+                if (lease.failureHandler == null) lease.applyWindowState(runtime, window.windowId, command.indeterminateState)
                 val message = writer.message ?: "The writer outcome is unknown because the client stopped waiting."
-                publish(MutationCommandState(
+                val state = MutationCommandState(
                     phase = MutationCommandPhase.Indeterminate,
                     guarded = true,
                     retryAllowed = false,
@@ -1284,7 +1301,10 @@ class MutationCommandRuntime {
                     invocationId = invocationId,
                     writerStatus = MutationWriterStatus.Indeterminate,
                     recoveryAvailable = retainRecovery()
-                ))
+                )
+                if (lease.failureHandler != null) return settleFailure(runtime, window, source, lease,
+                    state.copy(error = writer.message), null, writer.cause, null)
+                publish(state)
                 MutationCommandResult(true, "indeterminate", invocationId, error = writer.message, cause = writer.cause)
             }
             is MutationWriterOutcome.Succeeded -> {
@@ -1297,6 +1317,60 @@ class MutationCommandRuntime {
                 completeWriter(runtime, window, source, target, command, lease, invocationId, writer.records, transport)
             }
         }
+    }
+
+    private suspend fun settleFailure(runtime: ForgeRuntime, window: WindowContext, source: DataSourceContext,
+        lease: CommandLease, state: MutationCommandState, transport: String?, cause: Throwable?, code: String?): MutationCommandResult {
+        val unknown = state.phase == MutationCommandPhase.Indeterminate
+        val status = if (unknown) "indeterminate" else "failed"
+        val patch = if (unknown) lease.root.indeterminateState else lease.root.errorState
+        var warnings = emptyList<MutationCommandWarning>()
+        try {
+            warnings = handleFailure(runtime, window, source, lease, state.invocationId, status, cause, code, patch)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (secondary: Exception) {
+            warnings = listOf(MutationCommandWarning("failureHandler", source.dataSourceRef,
+                "The failure response could not be applied."))
+        } finally {
+            // A canceled refresh cannot erase the physical outcome or reopen an uncertain writer.
+            withContext(NonCancellable) { lease.settle(transport, state.copy(warnings = warnings)) }
+        }
+        return MutationCommandResult(true, status, state.invocationId, state.error, warnings, cause)
+    }
+
+    private suspend fun handleFailure(runtime: ForgeRuntime, window: WindowContext, source: DataSourceContext,
+        lease: CommandLease, invocationId: String, status: String, cause: Throwable?, receiptCode: String?,
+        static: JsonObject): List<MutationCommandWarning> {
+        val handler = checkNotNull(lease.failureHandler)
+        val operation = currentCoroutineContext()
+        fun current() = operation.isActive && lease.admitted()
+        if (!lease.attempted || !current()) return emptyList()
+        val causes = generateSequence(cause) { it.cause }
+        val http = causes.filterIsInstance<HttpResponseException>().firstOrNull()
+        if (causes.any { it is CancellationException } || (http?.code ?: receiptCode) == "request_superseded") {
+            lease.applyWindowState(runtime, window.windowId, static)
+            return emptyList()
+        }
+        val decision = try {
+            handler.invoke(invocationId, status, http, receiptCode)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (secondary: Exception) {
+            if (current()) lease.applyWindowState(runtime, window.windowId, static)
+            return listOf(MutationCommandWarning("failureHandler", source.dataSourceRef, "The failure handler could not be applied."))
+        }
+        if (!current()) return emptyList()
+        val patch = if (decision == null) static else JsonObject(static + decision.state)
+        lease.applyWindowState(runtime, window.windowId, patch)
+        if (decision == null || !current()) return emptyList()
+        val warnings = if (decision.refresh) synchronize(window, null, lease.root, null, source.dataSourceRef,
+            lease.presentationCurrent, refreshOnly = true, current = ::current) else emptyList()
+        if (decision.close && current()) {
+            val origin = checkNotNull(lease.origin)
+            runtime.closeDialog(window.windowId, checkNotNull(origin.reviewedScope).dialogId, origin)
+        }
+        return warnings
     }
 
     private class AcknowledgedReadback(
@@ -1691,11 +1765,12 @@ class MutationCommandRuntime {
         presentationCurrent: () -> Boolean,
         onSelectionReset: (String) -> Unit = {},
         draft: DraftSubmission? = null,
+        refreshOnly: Boolean = false,
         current: () -> Boolean
     ): List<MutationCommandWarning> {
         val warnings = mutableListOf<MutationCommandWarning>()
         if (!current()) return listOf(MutationCommandWarning("authorization", message = "Authorization changed before synchronization."))
-        command.reconcile?.takeIf { it.verify == null && presentationCurrent() }?.let { spec ->
+        command.reconcile?.takeIf { !refreshOnly && it.verify == null && presentationCurrent() }?.let { spec ->
             runCatching {
                 val writer = checkNotNull(target)
                 val destinationRef = spec.dataSourceRef?.trim().orEmpty().ifBlank { writer.dataSourceRef }
@@ -1769,9 +1844,11 @@ private fun confirmedWriterOutcome(command: MutationCommandDef, rows: JsonArray,
     val rejection = command.rejectedReceipt
     val rejected = if (rejection == null) false else rejection(rows)
     if (rejected == true) {
-        val message = (rows.firstOrNull() as? JsonObject)?.get("message") as? JsonPrimitive
+        val row = rows.firstOrNull() as? JsonObject
+        val message = row?.get("message") as? JsonPrimitive
+        val code = (row?.get("code") as? JsonPrimitive)?.takeIf { it.isString }?.content
         return MutationWriterOutcome.Failed(message?.takeIf { it.isString && it.content.isNotBlank() }?.content
-            ?: "The producer rejected the write.")
+            ?: "The producer rejected the write.", code = code)
     }
     if (rejected == false && (accepts == null || accepts(rows) == true)) {
         val identity = command.receiptIdentity ?: return MutationWriterOutcome.Succeeded(rows)

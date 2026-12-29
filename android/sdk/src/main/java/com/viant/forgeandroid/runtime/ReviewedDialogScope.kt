@@ -48,7 +48,7 @@ data class MutationReviewedScopeDef(
 
 /** Evidence belongs to one opening, before hooks or editable inputs can change it. */
 class ReviewedDialogScope private constructor(
-    private val dialogId: String,
+    internal val dialogId: String,
     private val actor: Actor?,
     private val arguments: Map<String, JsonElement?>
 ) {
@@ -74,6 +74,16 @@ class ReviewedDialogScope private constructor(
     internal fun matches(key: String, bindings: List<MutationReviewedScopeDef>, runtime: ForgeRuntime, window: WindowContext): Boolean {
         if (key in retired || !ownsActor(window)) return false
         return bindings.all { binding -> matchesValue(binding, binding.currentValue(runtime, window)) }
+    }
+
+    internal fun observeBindings(runtime: ForgeRuntime, window: WindowContext, bindings: List<MutationReviewedScopeDef>,
+        observers: MutableList<() -> Unit>, invalidate: () -> Unit) {
+        for ((signal, fields) in bindings.groupBy { it.signal(runtime, window) }) {
+            if (signal == null) return invalidate()
+            observers += signal.observeChanges { state ->
+                if (fields.any { !matchesValue(it, it.observedValue(state)) }) invalidate()
+            }
+        }
     }
 
     internal fun matchesValue(binding: MutationReviewedScopeDef, current: Any?): Boolean {

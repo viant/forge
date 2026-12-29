@@ -54,7 +54,8 @@ object UIActionProjection {
         hookMetadata: JsonObject = JsonObject(emptyMap()),
         draftSnapshot: Boolean = false,
         readOnlyResult: Boolean = false,
-        reads: DataSourceRuntime.HookReads? = null
+        reads: DataSourceRuntime.HookReads? = null,
+        failureSnapshot: Boolean = false
     ): UIActionProjectionResult {
         val name = namespace?.takeIf { functionName.startsWith("$it.") }
             ?.let { functionName.removePrefix("$it.") } ?: functionName
@@ -62,7 +63,7 @@ object UIActionProjection {
         val envelope = ActionHookRuntime.invoke(
             wrapper,
             "run",
-            JsonObject(mapOf("name" to JsonPrimitive(name), "source" to JsonPrimitive(source), "snapshots" to snapshots, "windowForm" to windowForm, "props" to props, "authorization" to authorization, "readOnly" to JsonPrimitive(readOnly), "windowKey" to (windowKey?.let(::JsonPrimitive) ?: JsonNull), "actionNamespaces" to JsonUtil.anyToElement(actionNamespaces), "verification" to verification, "hookMetadata" to hookMetadata, "draftSnapshot" to JsonPrimitive(draftSnapshot), "readOnlyResult" to JsonPrimitive(readOnlyResult),
+            JsonObject(mapOf("name" to JsonPrimitive(name), "source" to JsonPrimitive(source), "snapshots" to snapshots, "windowForm" to windowForm, "props" to props, "authorization" to authorization, "readOnly" to JsonPrimitive(readOnly), "windowKey" to (windowKey?.let(::JsonPrimitive) ?: JsonNull), "actionNamespaces" to JsonUtil.anyToElement(actionNamespaces), "verification" to verification, "hookMetadata" to hookMetadata, "draftSnapshot" to JsonPrimitive(draftSnapshot), "readOnlyResult" to JsonPrimitive(readOnlyResult), "failureSnapshot" to JsonPrimitive(failureSnapshot),
                 "declared" to (reads?.metadata?.declaredActionSources ?: JsonNull),
                 "windowId" to (reads?.windowId?.let(::JsonPrimitive) ?: JsonNull))),
             fallbackName = null, reads = reads
@@ -127,7 +128,7 @@ object UIActionProjection {
               const module = (
             $code
               );
-              return { run: ({name, source, snapshots, windowForm, props, authorization, readOnly, windowKey, actionNamespaces, verification, hookMetadata, draftSnapshot, readOnlyResult, display, declared, windowId},records) => {
+              return { run: ({name, source, snapshots, windowForm, props, authorization, readOnly, windowKey, actionNamespaces, verification, hookMetadata, draftSnapshot, readOnlyResult, failureSnapshot, display, declared, windowId},records) => {
                 const effects = [], contexts = Object.create(null); activeEffects = effects;
                 const signal = (state, key, kind, ref) => {
                   const holder = {peek: () => state[key]};
@@ -288,6 +289,10 @@ object UIActionProjection {
                     signals[key]={peek:()=>value,get value(){return value;},
                       set value(_){throw new Error('A draft hook cannot change a live signal.');}};
                   }
+                  if (failureSnapshot) {
+                    freeze(values);
+                    return {identity:{dataSourceRef:source},metadata:{windowKey},authorization,signals};
+                  }
                   return {identity:{dataSourceRef:source},metadata:{windowKey},authorization,signals,lookupHandler};
                 };
                 const freeze = value => {
@@ -343,6 +348,10 @@ object UIActionProjection {
                 if(draftSnapshot && result != null &&
                     (typeof result !== 'object' || ![Object.prototype,null].includes(Object.getPrototypeOf(result)))) {
                   throw new Error('The settlement action must return a plain form patch.');
+                }
+                if(failureSnapshot && result != null && Object.hasOwn(result,'state') &&
+                    (!result.state || ![Object.prototype,null].includes(Object.getPrototypeOf(result.state)))) {
+                  throw new Error('The failure state must be a plain object.');
                 }
                 let count=0;while(timers.length){if(++count>100)throw new Error('UI action timer limit exceeded');timers.shift()();}
                 if(readOnly && effects.length)throw new Error('Command preparation must not modify window state.');

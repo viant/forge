@@ -672,7 +672,7 @@ class DataSourceRuntime(
                     settleParentRead(live, parentRead, data, admittedInputs, fromLoader = false)
             }
         } catch (e: CancellationException) {
-            failPrepared(ctx, "The prepared report query was cancelled.")
+            failPrepared(ctx, "The prepared report query was cancelled.", e)
             throw e
         } catch (e: Exception) {
             if (!admitEffects(e)) return
@@ -699,8 +699,8 @@ class DataSourceRuntime(
         if (requireRecords && value is List<*>) mapOf("data" to value) else JsonUtil.asStringMap(value)
     }
 
-    private fun failPrepared(ctx: DataSourceContext, message: String) {
-        ctx.input.peek().preparedDispatchId?.let { preparedCompletions[it]?.result?.completeExceptionally(IllegalStateException(message)) }
+    private fun failPrepared(ctx: DataSourceContext, message: String, cause: Throwable? = null) {
+        ctx.input.peek().preparedDispatchId?.let { preparedCompletions[it]?.result?.completeExceptionally(IllegalStateException(message, cause)) }
     }
 
     private suspend fun publishSuccessfulFetch(

@@ -46,7 +46,8 @@ data class MutationCommandDef(
     val settledFormPatchSource: String? = null,
     val settledFormPatchFields: List<String> = emptyList(),
     val recovery: MutationRecoveryDef? = null,
-    val prepareRead: MutationPrepareReadDef? = null
+    val prepareRead: MutationPrepareReadDef? = null,
+    val failureHandler: String? = null
 ) {
     @kotlinx.serialization.Transient
     internal val prepareReadDefinitionError: String? = prepareRead?.let { read ->
@@ -191,7 +192,7 @@ private fun MutationCommandDef.validateGroup(members: List<MutationGroupMemberDe
     return null
 }
 
-private fun MutationCommandDef.hasPrivateLifecycle(): Boolean = !serializationGroup.isNullOrBlank() ||
+private fun MutationCommandDef.hasPrivateLifecycle(): Boolean = failureHandler != null || !serializationGroup.isNullOrBlank() ||
     !confirm.isNullOrBlank() || confirmSelection != null || reconcile != null || refresh.isNotEmpty() ||
     resultState.isNotEmpty() || pendingState.isNotEmpty() || successState.isNotEmpty() ||
     errorState.isNotEmpty() || indeterminateState.isNotEmpty() || cleanupState.isNotEmpty() ||
