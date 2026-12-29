@@ -4,6 +4,7 @@ import Dialog from '../Dialog.jsx';
 import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter, ListPageDrawerSearch, ListPageDrawerTitle} from './ListPageDrawer.jsx';
 
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import {computed} from '@preact/signals-react';
 import {useSignals} from '@preact/signals-react/runtime';
 import {evaluatePlainVisibleWhen, trackVisibleWhen} from '../visibleWhen.js';
 import './FilterDialog.css';
@@ -15,6 +16,7 @@ import SoftSkeleton, {SoftBlock} from '../SoftSkeleton.jsx';
 import {useForgeTheme, usesSharedDesignSystem} from '../ThemeBoundary.jsx';
 import {Checkbox, DialogBody, DialogFooter, Menu, MenuItem, ResizeSensor, Tooltip} from "@blueprintjs/core";
 import {normalizeSubmittedFilterValue} from './filterValue.js';
+import {resolveSelectorParts} from '../../utils/selector.js';
 
 // Reuse the table's overflow measurement and Blueprint's resize/tooltip owners.
 // The full label remains the native checkbox's accessible name.
@@ -37,6 +39,25 @@ const hasMultipleFilterOptions = field => Array.isArray(field?.options)
     && (String(field.type || '').endsWith('[]') || field.operator === 'in');
 
 const usesLiveOptions = field => field.optionsDataSourceRef && !field.options?.length;
+
+// A source can publish one collection for several fields. Each selector pair
+// owns its projection for this mounted drawer and the current collection only.
+function mappedChoices(context, field) {
+    const values = (field.optionValueField?.trim() || 'value').split('.');
+    const labels = (field.optionLabelField?.trim() || 'label').split('.');
+    return computed(() => {
+        const rows = context?.Context?.(field.optionsDataSourceRef)?.signals?.collection?.value;
+        const byValue = new Map();
+        for (const row of Array.isArray(rows) ? rows : []) {
+            const value = resolveSelectorParts(row, values, true, true);
+            if (value == null) continue;
+            const text = resolveSelectorParts(row, labels, true, true);
+            const label = String(text == null || text === '' ? value : text);
+            byValue.set(String(value), {value, label});
+        }
+        return {byValue, options: Array.from(byValue.values()).sort((a, b) => a.label.localeCompare(b.label))};
+    });
+}
 
 const FilterDialog = ({
                           isOpen,
@@ -68,6 +89,15 @@ const FilterDialog = ({
 
     const activeSet = visibleSets.find(set => set.name === selectedSet.name) || visibleSets[0] || {};
     const drawer = presentation === 'drawer';
+    const mappings = React.useMemo(() => {
+        const fields = new Map();
+        if (isOpen && drawer) for (const field of activeSet.template || []) {
+            if (usesLiveOptions(field) && (field.optionValueField || field.optionLabelField)) {
+                fields.set(field.id, mappedChoices(context, field));
+            }
+        }
+        return fields;
+    }, [isOpen, drawer, activeSet.template, context]);
     const optionSources = new Map();
     const liveFields = new Set();
     const visibleTemplate = (activeSet.template || []).filter(visible).map(field => {
@@ -78,12 +108,16 @@ const FilterDialog = ({
         }
         if (live) {
             liveFields.add(field.id);
+            const mapped = mappings.get(field.id);
+            if (mapped) return {...field, options: field.id === fieldId ? mapped.value.options : []};
             const rows = optionSources.get(ref)?.signals?.collection?.value;
             // The same source owns both the prepared Option rows and their load state.
             return {...field, options: Array.isArray(rows) ? rows : []};
         }
         return Array.isArray(field.options) ? {...field, options: field.options.filter(visible)} : field;
     });
+
+    const activeField = visibleTemplate.find(item => item.id === fieldId);
 
     useEffect(() => {
         requestedOptions.current.clear();
@@ -112,6 +146,7 @@ const FilterDialog = ({
     };
 
     const handleApplyFilters = () => {
+        if (staleSelection) return;
         const appliedFilter = {};
         const filterMode = context?.dataSource?.filterMode
             || context?.metadata?.dataSource?.[context?.identity?.dataSourceRef]?.filterMode
@@ -119,7 +154,9 @@ const FilterDialog = ({
         for (const field of visibleTemplate) {
             const value = filterValues[field.id];
             if (value === '' || value === undefined || Array.isArray(value)&&value.length===0) continue;
-            if (Array.isArray(field.options) && !(Array.isArray(value)?value:[value]).every(candidate=>field.options.some(option => String(option.value) === String(candidate)))) continue;
+            if (!mappings.has(field.id) && Array.isArray(field.options) &&
+                !(Array.isArray(value) ? value : [value]).every(candidate =>
+                    field.options.some(option => String(option.value) === String(candidate)))) continue;
             appliedFilter[field.id] = normalizeSubmittedFilterValue(field, value, filterMode, {textInput: !Array.isArray(field.options)});
         }
         onApplyFilters({...activeSet, filter: appliedFilter});
@@ -134,7 +171,6 @@ const FilterDialog = ({
     const Frame = drawer ? ListPageDrawer : Dialog;
     const Body = drawer ? ListPageDrawerBody : DialogBody;
     const Footer = drawer ? ListPageDrawerFooter : DialogFooter;
-    const activeField=visibleTemplate.find(field=>field.id===fieldId);
     const sourcePending = source => {
         const control = source?.signals?.control?.value || {};
         return !!source && (control.loading === true || source.signals?.input?.value?.fetch === true
@@ -143,7 +179,7 @@ const FilterDialog = ({
     const optionSource = optionSources.get(activeField?.optionsDataSourceRef);
     const optionControl = optionSource?.signals?.control?.value || {};
     const optionsPending = sourcePending(optionSource);
-    const hasKnownOptions = !!activeField?.options?.length;
+    const hasKnownOptions = !!activeField?.options?.length && !mappings.has(activeField?.id);
     // Back navigation keeps the same native requests and draft. It must not
     // bypass the source readiness check on the drawer's shared Apply action.
     const optionsUnavailable = visibleTemplate.some(field => {
@@ -154,6 +190,14 @@ const FilterDialog = ({
         }
         const source = optionSources.get(field.optionsDataSourceRef);
         return sourcePending(source) || !!source?.signals?.control?.value?.error && (live || !field.options?.length);
+    });
+    // Never turn a superseded selection into a wider query. Keep the draft
+    // until its owner explicitly clears the affected field.
+    const staleSelection = !optionsUnavailable && visibleTemplate.find(field => {
+        const draft = filterValues[field.id];
+        if (!mappings.has(field.id) || draft == null || draft === '' || (Array.isArray(draft) && !draft.length)) return false;
+        const {byValue} = mappings.get(field.id).value;
+        return !(Array.isArray(draft) ? draft : [draft]).every(value => byValue.has(String(value)));
     });
     const retryOptions = async event => {
         if (!optionSource || optionSource.handlers.dataSource.peekLoading()) return;
@@ -269,12 +313,16 @@ const FilterDialog = ({
                         </React.Fragment>
                     ))}
                 </div>}
+                {staleSelection && <div role="status">
+                    {staleSelection.label || staleSelection.id} choices changed.
+                    <Button variant="ghost" onClick={() => handleInputChange(staleSelection.id, '')}>Clear selection</Button>
+                </div>}
                 {(!drawer || !sharedDesignSystem) && (!drawer || hasAppliedFilters)?<Button variant="ghost" onClick={handleClearFilters}>Clear filters</Button>:null}
             </Body>
             {(!drawer||activeField||changed||hasAppliedFilters)&&<Footer
                 actions={[
                     <Button key="cancel" variant="ghost" onClick={onClose}>Cancel</Button>,
-                    <Button key="ok" variant="primary" disabled={drawer&&(!changed||optionsUnavailable)} onClick={handleApplyFilters}>{drawer?'Apply':'OK'}</Button>,
+                    <Button key="ok" variant="primary" disabled={drawer&&(!changed||optionsUnavailable||!!staleSelection)} onClick={handleApplyFilters}>{drawer?'Apply':'OK'}</Button>,
                 ]}
             />}
         </Frame>

@@ -4,6 +4,13 @@ import {signal} from '@preact/signals-react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import FilterDialog from './FilterDialog.jsx';
 import {ForgeThemeProvider,ForgeThemeBoundary} from '../ThemeBoundary.jsx';
+import WindowContent from '../WindowContent.jsx';
+import {SettingProvider} from '../../core/context/Setting.jsx';
+import {getWindowContext} from '../../core/context/registry.js';
+import {removeSignalsForKey} from '../../core/store/signals.js';
+import library from '../../../testdata/table-source-binding/filters.json';
+import pages from '../../../testdata/table-source-binding/filter-pages.json';
+import '../../packs/blueprint/index.jsx';
 let root,host;
 beforeEach(()=>{globalThis.IS_REACT_ACT_ENVIRONMENT=true;host=document.createElement('div');document.body.append(host);root=createRoot(host);});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();});
@@ -149,4 +156,99 @@ it.each([
     await render(true);
     await act(async () => button('Labels').click());
     expect(fetchCollection).toHaveBeenCalledTimes(2);
+});
+
+// Synthetic catalog shared with both native SDKs. A repeated branch across
+// two pages is valid even though each book must have a distinct identity.
+it.each([['design-system-2','light'], ['design-system-2','dark'], ['baseline','light']])(
+    'shares a paged lookup between mapped drawer fields (%s, %s)', async (themeId, mode) => {
+        const metadata = structuredClone(library);
+        const windowId = 'shared-choices-' + themeId + mode;
+        const requests = [];
+        const transport = async ({dataSourceRef, options}) => {
+            requests.push({ref:dataSourceRef, inputs:options.inputParameters, filter:options.filter});
+            return dataSourceRef === 'catalog_choices'
+                ? structuredClone(pages[options.inputParameters.skip / 2]) : {rows:[]};
+        };
+        const wait = async predicate => vi.waitFor(async () => {
+            await act(async () => {});
+            expect(Boolean(predicate()), String(predicate)).toBe(true);
+        });
+        const click = control => act(async () => control.click());
+        const choices = () => [...document.querySelectorAll('.forge-drawer-choice-list label')];
+        const labels = () => choices().map(el => el.textContent.trim());
+        const readPages = () => requests.filter(r => r.ref === 'catalog_choices').map(r=>r.inputs);
+        try {
+            await act(async () => root.render(
+                <SettingProvider endpoints={{}} services={{dataConnectorTransport:transport}}
+                                 connectorConfig={{window:{service:{uri:'/window'}}}}>
+                    <ForgeThemeProvider themeId={themeId} mode={mode}>
+                        <ForgeThemeBoundary>
+                            <WindowContent window={{windowId, windowKey:metadata.windowKey}} selectedMetadata={metadata}/>
+                        </ForgeThemeBoundary>
+                    </ForgeThemeProvider>
+                </SettingProvider>
+            ));
+            const owner = getWindowContext(windowId).Context('books');
+            await act(async () => owner.handlers.dataSource.setPage(3));
+            const open = () => host.querySelector('button[title="Filter inventory"],button[aria-label="Filter inventory"],button[aria-label="Filter"]') || button('Filter');
+            await wait(open);
+            await click(open());
+            await wait(()=>button('Book'));
+            expect(readPages()).toEqual([]);
+            await click(button('Book'));
+            await wait(()=>choices().length>=2);
+            expect(labels()).toEqual(['Select all','Estuary','Marsh','Tides']);
+            expect(readPages()).toEqual([{skip:0,take:2},{skip:2,take:2}]);
+            await click(choices()[1].querySelector('input'));
+            await click(document.querySelector('button[aria-label="Back to filters"]'));
+            await click(button('Branch'));
+            expect(labels()).toEqual(['Select all','East','West']);
+            await click(choices()[2].querySelector('input'));
+            const before = requests.length;
+            await click(button('Apply'));
+            await wait(()=>requests.length>before);
+            expect(requests.slice(before)).toEqual([
+                {ref:'books', inputs:{offset:0,limit:25}, filter:{BookId:[13],BranchId:[8]}},
+            ]);
+            expect(readPages()).toHaveLength(2);
+            expect(metadata.view.content.containers[1].table.filterSets).toEqual(library.view.content.containers[1].table.filterSets);
+        } finally {
+            await act(async () => root.render(null));
+            removeSignalsForKey(windowId);
+        }
+    });
+
+
+it('keeps a mapped draft guarded on failure and requires clearing a selection lost after retry', async () => {
+    const apply = vi.fn();
+    const control = signal({loaded:true});
+    const collection = signal([{key:0, label:'Zero'}, {key:null, label:'Invalid'}, {key:4}, {label:'Missing'}]);
+    const fetchCollection = vi.fn(async () => {});
+    const source = {signals:{collection,control}, handlers:{dataSource:{fetchCollection,peekLoading:()=>false}}};
+    const field = {id:'ids',label:'Records',type:'int[]',operator:'in',optionsDataSourceRef:'source',optionValueField:'key'};
+    const click = element => act(async () => element.click());
+    await act(async () => root.render(
+        <FilterDialog isOpen presentation="drawer" context={{Context:()=>source}} filterSets={[{template:[field]}]}
+                      filter={{ids:[4]}} onClose={()=>{}} onApplyFilters={apply}/>
+    ));
+    await click(button('Records'));
+    const choices = () => [...document.querySelectorAll('.forge-drawer-choice-list label')];
+    expect(choices().map(el => el.textContent.trim())).toEqual(['Select all', '4', 'Zero']);
+    await click(choices()[2].querySelector('input'));
+    await act(async () => {control.value={error:'Denied'};});
+    expect(button('Apply').disabled).toBe(true);
+    expect(choices()).toHaveLength(0);
+    await click(button('Try again'));
+    expect(fetchCollection).toHaveBeenLastCalledWith(expect.objectContaining({cache:{bypassCache:true}}));
+    await act(async () => {
+        collection.value=[{key:0,label:'Zero'}];
+        control.value={loaded:true};
+    });
+    await click(button('Apply'));
+    expect(apply).not.toHaveBeenCalled();
+    await click(button('Clear selection'));
+    await click(choices()[1].querySelector('input'));
+    await click(button('Apply'));
+    expect(apply.mock.calls[0][0].filter).toEqual({ids:[0]});
 });

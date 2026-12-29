@@ -1,0 +1,38 @@
+{
+  "windowKey": "library",
+  "namespace": "Library",
+  "dataSource": {
+    "books": {
+      "id": "books",
+      "autoFetch": false,
+      "service": {"endpoint":"fixture","uri":"/books","method":"POST"},
+      "selectors": {"data":"rows"},
+      "uniqueKey": [{"field":"isbn"}],
+      "filterMode": "server",
+      "paginationMode": "server",
+      "paging": {"enabled":true,"mode":"offset","size":25,"parameters":{"page":"offset","size":"limit"}},
+      "filterSet": [{"name":"quick","default":true,"template":[{"id":"Name","type":"string","operator":"contains"}]}]
+    },
+    "catalog_choices": {
+      "id": "catalog_choices",
+      "autoFetch": false,
+      "service": {"endpoint":"fixture","uri":"/catalog_choices","method":"POST"},
+      "selectors": {"data":"rows"},
+      "uniqueKey": [{"field":"isbn"}],
+      "paging": {"enabled":true,"mode":"offset","size":2,"aggregate":true,"maxPages":3,"parameters":{"page":"skip","size":"take"}}
+    }
+  },
+  "view": {"content":{"id":"root","dataSourceRef":"books","containers":[
+    {"id":"choiceSource","className":"forge-container-hidden","dataSourceRef":"catalog_choices","fetchData":false},
+    {"id":"inventory","dataSourceRef":"books","fetchData":false,"table":{
+      "title":"Inventory",
+      "presentation":"list-page",
+      "columns":[{"id":"title","name":"Title"}],
+      "toolbar":{"items":[{"id":"filterList","label":"Filter","tooltip":"Filter inventory"}]},
+      "filterSets":[{"name":"inventory","default":true,"template":[
+        {"id":"BookId","label":"Book","operator":"in","type":"int[]","optionsDataSourceRef":"catalog_choices","optionValueField":"id","optionLabelField":"title"},
+        {"id":"BranchId","label":"Branch","operator":"in","type":"int[]","optionsDataSourceRef":"catalog_choices","optionValueField":"branch.id","optionLabelField":"branch.name"}
+      ]}]
+    }}
+  ]}}
+}

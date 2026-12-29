@@ -1,0 +1,7 @@
+[
+  {"rows":[
+    {"isbn":"a1","id":12,"title":"Tides","branch":{"id":8,"name":"Old West"}},
+    {"isbn":"a2","id":13,"title":"Estuary","branch":{"id":5,"name":"East"}}
+  ]},
+  {"rows":[{"isbn":"a3","id":14,"title":"Marsh","branch":{"id":8,"name":"West"}}]}
+]
