@@ -66,6 +66,42 @@ class ReviewedDialogScopeTest {
         }
     }
 
+    @Test fun declarativeLaunchReviewsDefaultArgumentsWithoutChangingDialogBindings() = runBlocking {
+        val f = Fixture()
+        try {
+            val params = listOf(
+                ParameterDef(name = "parent", input = "windowForm", location = "current.0"),
+                ParameterDef(name = "range", input = "metrics", location = "range"),
+                ParameterDef(name = "id", input = "selection", location = "id")
+            )
+            val output = ParameterDef(name = "choice", direction = "out", location = "id")
+            val open = ExecutionDef(handler = "window.openDialog", args = listOf("edit"), parameters = params + output)
+            f.runtime.execute(open, f.parent)?.join()
+            assertEquals(listOf(output), f.runtime.pendingDialog("${f.window.windowId}Dialogedit")?.outbound)
+            val args = f.window.dialogSignal("edit").peek().args
+            assertTrue(args.containsKey(""), "The existing datasource parameter groups must be preserved.")
+            val resolved = JsonUtil.asStringMap(args[""])
+            assertEquals(7, (resolved["parent"] as Number).toInt())
+            assertEquals(11, (resolved["id"] as Number).toInt())
+            assertEquals(listOf(2, 3), (resolved["range"] as List<*>).map { (it as Number).toInt() })
+            f.current(9)
+            assertFalse(f.submit().accepted)
+            assertTrue(f.calls.isEmpty())
+            f.close()
+            f.current(7)
+            // Explicit launch arguments take precedence, even when a valid
+            // default group was also resolved for the same click.
+            f.runtime.execute(open, f.parent, mapOf("parameters" to (resolved + ("parent" to 9))))?.join()
+            assertFalse(f.submit().accepted)
+            assertTrue(f.calls.isEmpty())
+            f.close()
+            f.runtime.execute(open, f.parent)?.join()
+            val result = f.submit()
+            assertEquals("succeeded", result.status, result.toString())
+            assertEquals(listOf("save"), f.calls)
+        } finally { f.scope.cancel() }
+    }
+
     @Test fun openingArgumentsAreImmutableAndActorAndAllFourSourcesAreExact() = runBlocking {
         val fixture = Fixture()
         try {

@@ -1107,7 +1107,15 @@ data class ExecutionArgs(
     val context: DataSourceContext?,
     val parameters: Map<String, Map<String, Any?>>,
     val args: Map<String, Any?>
-)
+) {
+    internal var outbound: List<ParameterDef> = emptyList()
+        private set
+
+    internal constructor(execution: ExecutionDef, context: DataSourceContext?, resolution: ParameterResolution, args: Map<String, Any?>)
+        : this(execution, context, resolution.inbound, args) {
+        outbound = resolution.outbound
+    }
+}
 
 class ExecutionEngine(
     private val runtime: ForgeRuntime,
@@ -1188,7 +1196,7 @@ class ExecutionEngine(
         } else {
             ParameterResolution(emptyMap(), emptyList())
         }
-        val result = handler.invoke(ExecutionArgs(execution, context, params.inbound, args))
+        val result = handler.invoke(ExecutionArgs(execution, context, params, args))
         if (applyState && result != false && execution.state.isNotEmpty() && context != null && current?.invoke() != false) {
             runtime.setWindowFormValues(
                 context.window.windowId,
@@ -1228,18 +1236,21 @@ class ExecutionEngine(
                 null -> null
             }
             if (callerCtx != null) {
-                val resolution = parameterResolver.resolve(args.execution.parameters, callerCtx)
                 val dialogKey = "${windowId}Dialog$dialogId"
                 runtime.registerPendingDialog(
                     dialogKey,
                     PendingDialog(
                         callerWindowId = callerCtx.window.windowId,
                         callerDataSourceRef = callerCtx.dataSourceRef,
-                        outbound = resolution.outbound
+                        outbound = args.outbound
                     )
                 )
                 val explicit = JsonUtil.asStringMap(args.args["parameters"])
-                runtime.openDialog(windowId, dialogId, explicit.ifEmpty { resolution.inbound }, selectionMode, callerCtx.dataSourceRef)
+                // Untargeted parameters occupy the resolver's default group. The
+                // dialog keeps the groups, while review compares the launch values.
+                val defaultLaunch = if (explicit.isEmpty() && args.parameters.size == 1) args.parameters[""] else null
+                runtime.openDialog(windowId, dialogId, explicit.ifEmpty { args.parameters }, selectionMode,
+                    callerCtx.dataSourceRef, reviewArguments = defaultLaunch)
                 return@handler null
             }
             runtime.openDialog(windowId, dialogId, emptyMap(), selectionMode)
@@ -1249,16 +1260,15 @@ class ExecutionEngine(
             val windowKey = args.execution.args.getOrNull(0) ?: return@handler null
             val title = args.execution.args.getOrNull(1) ?: windowKey
             val callerCtx = args.context
-            val resolution = if (callerCtx != null) parameterResolver.resolve(args.execution.parameters, callerCtx) else ParameterResolution(emptyMap(), emptyList())
-            val state = runtime.openWindow(windowKey, title, inTab = true, parameters = resolution.inbound)
+            val state = runtime.openWindow(windowKey, title, inTab = true, parameters = args.parameters)
             if (callerCtx != null) {
-                if (resolution.outbound.isNotEmpty()) {
+                if (args.outbound.isNotEmpty()) {
                     runtime.registerPendingWindow(
                         state.windowId,
                         PendingWindow(
                             callerWindowId = callerCtx.window.windowId,
                             callerDataSourceRef = callerCtx.dataSourceRef,
-                            outbound = resolution.outbound
+                            outbound = args.outbound
                         )
                     )
                 }
