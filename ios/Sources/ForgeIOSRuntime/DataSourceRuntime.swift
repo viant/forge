@@ -5,6 +5,7 @@ typealias DataSourceRowReceipt = Result<[JSONValue], Error>
 struct FormFileSelection: Equatable, Sendable {
     let revision: UUID
     let reading: Bool
+    let completed: Bool
 }
 
 // The picker records intent synchronously before scheduling I/O. The receipt
@@ -15,6 +16,7 @@ final class FormFileSelections: @unchecked Sendable {
         var revision: UUID
         let presentation: UUID?
         var pending: [String: UUID] = [:]
+        var completed = false
     }
     private var entries: [String: [String: Field]] = [:]
 
@@ -27,6 +29,7 @@ final class FormFileSelections: @unchecked Sendable {
             var choice = entries[id]?[key]
             if choice == nil || choice?.presentation != presentation { choice = Field(revision: revision, presentation: presentation) }
             choice?.revision = revision
+            choice?.completed = false
             choice?.pending[field] = revision
             entries[id, default: [:]][key] = choice
             return revision
@@ -40,10 +43,13 @@ final class FormFileSelections: @unchecked Sendable {
         }
     }
 
-    func finish(_ id: String, field: String, revision: UUID) {
+    func finish(_ id: String, field: String, revision: UUID, completed: Bool) {
         lock.withLock {
             let key = topLevel(field)
-            if entries[id]?[key]?.pending[field] == revision { entries[id]?[key]?.pending[field] = nil }
+            if entries[id]?[key]?.pending[field] == revision {
+                entries[id]?[key]?.pending[field] = nil
+                if entries[id]?[key]?.revision == revision { entries[id]?[key]?.completed = completed }
+            }
         }
     }
 
@@ -57,7 +63,7 @@ final class FormFileSelections: @unchecked Sendable {
             if let selections = entries[id] {
                 for field in fields {
                     guard let selection = selections[field], selection.presentation == nil || presentation == nil || selection.presentation == presentation else { continue }
-                    snapshot[field] = FormFileSelection(revision: selection.revision, reading: !selection.pending.isEmpty)
+                    snapshot[field] = FormFileSelection(revision: selection.revision, reading: !selection.pending.isEmpty, completed: selection.completed)
                 }
             }
             return apply(snapshot)

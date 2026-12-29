@@ -352,7 +352,14 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         if let error = identityError(receiptIdentity, reconcile: reconcile) { return error }
         guard let steps else { return nil }
         var ids = Set([root])
+        var receiptFiles = Set<String>()
         for step in steps {
+            if let field = step.reuseReceiptForFile {
+                guard isPlainID(field), receiptFiles.insert(field).inserted, !fields.contains(field),
+                      step.cleanup == nil, step.command.receiptWhen != nil || step.command.receiptIdentity != nil else {
+                    return "reuseReceiptForFile requires a distinct top-level file, an explicit receipt, no cleanup and no clearFormFields overlap."
+                }
+            }
             if step.command.reviewedScope != nil || step.cleanup?.reviewedScope != nil { return "Only a root dialog command can declare reviewedScope." }
             if let error = writerReceiptError(step.command.receiptWhen, step.command.rejectedWhen, step.command.receiptIdentity) { return error }
             if let error = identityError(step.command.receiptIdentity, reconcile: step.command.reconcile) { return error }
@@ -539,19 +546,23 @@ public struct MutationGroupMemberDef: Codable, Sendable {
 }
 
 public struct MutationBeforeStepDef: Codable, Sendable {
+    public let reuseReceiptForFile: String?
     public let when: DashboardConditionDef?
     public let command: MutationCommandDef
     public let cleanup: MutationCommandDef?
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        reuseReceiptForFile = try values.decodeIfPresent(String.self, forKey: .reuseReceiptForFile)
         when = try values.decodeIfPresent(DashboardConditionDef.self, forKey: .when)
         command = try values.decode(MutationCommandDef.self, forKey: .command)
         cleanup = try values.contains(.cleanup) && !values.decodeNil(forKey: .cleanup)
             ? try MutationCommandDef(from: values.superDecoder(forKey: .cleanup), cleanup: true) : nil
     }
 
-    public init(when: DashboardConditionDef? = nil, command: MutationCommandDef, cleanup: MutationCommandDef? = nil) {
+    public init(when: DashboardConditionDef? = nil, command: MutationCommandDef, cleanup: MutationCommandDef? = nil,
+                reuseReceiptForFile: String? = nil) {
+        self.reuseReceiptForFile = reuseReceiptForFile
         self.when = when
         self.command = command
         self.cleanup = cleanup

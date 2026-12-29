@@ -138,7 +138,7 @@ public actor ForgeRuntime {
     private var feedPatchHandler: (@Sendable (String, FeedPatchOperation) async throws -> Bool)?
     private var interactionObserver: (@Sendable (ForgeInteraction) async -> Void)?
     private var externalURLHandler: (@Sendable (URL) async -> Void)?
-    var mutationCommandStates: [String: Signal<MutationCommandState>] = [:]
+    var mutationCommandStates: [String: MutationCommandBinding] = [:]
     var guardedMutationCommands: Set<String> = []
     var acknowledgedDialogMutations: [String: AcknowledgedDialogMutation] = [:]
     var recoverableDialogMutations: [String: RecoverableDialogMutation] = [:]
@@ -311,6 +311,7 @@ public actor ForgeRuntime {
 
     public func closeWindow(id: String) {
         for entry in fieldVerifications.removeValue(forKey: id)?.values ?? [:].values { entry.cancel() }
+        mutationCommandStates = mutationCommandStates.filter { !$0.key.hasPrefix(id + "::") }
         recoverableDialogMutations = recoverableDialogMutations.filter { $0.value.operation.windowID != id }
         for (key, acknowledged) in acknowledgedDialogMutations where acknowledged.operation.windowID == id {
             acknowledgedDialogMutations.removeValue(forKey: key)

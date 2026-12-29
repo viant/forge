@@ -18,7 +18,8 @@ extension ForgeRuntime {
                               read: @Sendable () async throws -> JSONValue) async throws -> JSONValue? {
         let id = WindowIdentity(windowID: windowID).dataSourceID(ref: source)
         let files = dataSourceRuntime.fileSelections
-        defer { files.finish(id, field: field, revision: revision) }
+        var completed = false
+        defer { files.finish(id, field: field, revision: revision, completed: completed) }
         func ownsPresentation() -> Bool {
             guard windowState(id: windowID) != nil, !Task.isCancelled else { return false }
             guard let dialog else { return true }
@@ -30,7 +31,8 @@ extension ForgeRuntime {
         let signal = await signals.form(dataSourceID: id)
         guard await windowMetadata(id: windowID)?.authorizationSnapshot == authorization, ownsPresentation(),
               await dataSourceRuntime.publishFormFile(id, field: field, revision: revision, value: value) else { return nil }
-        return await signal.setFormFile(field: field, value: value, id: id, revision: revision, files: files) ? value : nil
+        completed = await signal.setFormFile(field: field, value: value, id: id, revision: revision, files: files)
+        return completed ? value : nil
     }
 
     public func dataSourceFormUpdates(
