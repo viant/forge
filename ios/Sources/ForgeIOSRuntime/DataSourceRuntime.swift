@@ -345,6 +345,22 @@ public actor DataSourceRuntime {
         dialogSelectionFences[dataSourceID] = remaining.isEmpty ? nil : remaining
     }
 
+    // A reviewed reset can clear the caller itself. Advance only that
+    // presentation's still-live implicit fence to the exact cleared state.
+    func clearReviewedSelection(_ id: String, fence: DialogSelectionFence?, lifetime: DialogReceiptLifetime) -> Bool {
+        guard !Task.isCancelled else { return false }
+        return lifetime.whileCurrent {
+            let empty = SelectionState()
+            if let fence, fence.dataSourceID == id {
+                guard dialogSelectionIsCurrent(fence) else { return false }
+                dialogSelectionFences[id]?[fence.token] = .exact(empty)
+            }
+            setSelection(dataSourceID: id, selection: empty)
+            setForm(dataSourceID: id, values: [:])
+            return true
+        }
+    }
+
     func toggleMultiSelection(dataSourceID: String, row: [String: JSONValue], rowIndex: Int,
                               uniqueKey: [DataSourceUniqueKeyDef]) -> SelectionState? {
         guard let identity = dataSourceSelectionIdentity(row, uniqueKey: uniqueKey) else { return nil }

@@ -818,7 +818,7 @@ public actor ForgeRuntime {
         await setDataSourcePage(windowID: windowID, dataSourceRef: dataSourceRef, page: page, fetch: true)
     }
 
-    private func setDataSourcePage(windowID: String, dataSourceRef: String, page: Int?, fetch: Bool) async {
+    func setDataSourcePage(windowID: String, dataSourceRef: String, page: Int?, fetch: Bool) async {
         let dataSourceID = WindowIdentity(windowID: windowID).dataSourceID(ref: dataSourceRef)
         await dataSourceRuntime.setPage(dataSourceID: dataSourceID, page: page, fetch: fetch)
         let signal = await signals.input(dataSourceID: dataSourceID)
@@ -853,7 +853,8 @@ public actor ForgeRuntime {
         admitTransport: (@Sendable () async -> Bool)? = nil,
         submittedInput: InputState? = nil,
         checkRefreshDependencies: Bool = false,
-        projectedFormRevision: UInt64? = nil
+        projectedFormRevision: UInt64? = nil,
+        preserveSelection: Bool = false
     ) async -> DataSourceRowReceipt? {
         if let current, await !current() { return nil }
         let signal = await signals.metadata(windowID: windowID)
@@ -1084,7 +1085,7 @@ public actor ForgeRuntime {
         } else {
             await dataSourceRuntime.setCollection(dataSourceID: dataSourceID, rows: hookedRows)
         }
-        if dataSource.autoSelect != false,
+        if !preserveSelection, dataSource.autoSelect != false,
            let first = hookedRows.first,
            await dataSourceRuntime.selection(dataSourceID: dataSourceID).selected == nil {
             let prepared = applySelectionHook(metadata: metadata, row: first, rowIndex: 0)

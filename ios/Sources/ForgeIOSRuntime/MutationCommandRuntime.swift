@@ -33,6 +33,47 @@ private func mutationIdentitySet(_ rows: [JSONValue], field: String?) -> Set<Mut
     return ids
 }
 
+private extension MutationReceiptIdentityDef {
+    func submittedIDs(in parameters: [String: JSONValue]) throws -> Set<MutationReceiptID> {
+        guard let path = submittedRows ?? submittedValues,
+              let rows = resourceResolveValue(.object(parameters), components: path.components(separatedBy: "."), strictIndices: true)?.arrayValue,
+              let ids = mutationIdentitySet(rows, field: submittedValues == nil ? submittedField ?? field : nil) else {
+            throw MutationDispatchFailure(status: "invalid_payload", message: "Submitted receipt identities are missing or invalid.")
+        }
+        return ids
+    }
+}
+
+private struct SubmittedSelection: Sendable {
+    let path: [String]
+    let ids: Set<MutationReceiptID>
+
+    func includes(_ row: [String: JSONValue]) -> Bool {
+        guard let id = mutationIdentity(.object(row), path: path) else { return false }
+        return ids.contains(id)
+    }
+}
+
+private extension DataSourceRuntime {
+    // Read and prune atomically. A user can change the selection while the
+    // writer is suspended, including selecting rows outside the submitted set.
+    func removeSubmittedRows(_ id: String, submitted: SubmittedSelection, lifetime: DialogReceiptLifetime) -> Bool {
+        guard !Task.isCancelled else { return false }
+        return lifetime.whileCurrent {
+            let previous = selection(dataSourceID: id)
+            let kept = previous.selection.filter { !submitted.includes($0) }
+            let focused = previous.selected.flatMap { submitted.includes($0) ? nil : $0 }
+            guard kept.count != previous.selection.count || focused != previous.selected else { return true }
+            let before = previous.selected ?? previous.selection.last
+            let after = focused ?? kept.last
+            setSelection(dataSourceID: id, selection: .init(selected: focused, selection: kept,
+                rowIndex: before == after ? previous.rowIndex : -1))
+            if form(dataSourceID: id) == before { setForm(dataSourceID: id, values: after ?? [:]) }
+            return true
+        }
+    }
+}
+
 private func strictReceiptIdentityRows(_ rows: [JSONValue], envelopeField: String, identityField: String) -> [JSONValue]? {
     if rows.count == 1, let wrapper = rows.first, let enveloped = wrapper.objectValue?[envelopeField] {
         guard resourceResolveValue(wrapper, components: identityField.split(separator: "."), strictIndices: true) == nil,
@@ -268,6 +309,19 @@ struct MutationOperation: Sendable {
     let receiptValues: [String: JSONValue]
     let receiptLifetime: DialogReceiptLifetime?
     fileprivate let failureInput: FailureInput?
+    fileprivate var submittedSelections: [String: SubmittedSelection] = [:]
+
+    fileprivate func settling(_ selections: [String: SubmittedSelection]) -> Self {
+        var result = self
+        result.submittedSelections = selections
+        return result
+    }
+
+    fileprivate var releasedCallerFence: DialogSelectionFence? {
+        guard let selectionFence, !submittedSelections.isEmpty else { return nil }
+        let identity = WindowIdentity(windowID: windowID)
+        return submittedSelections.keys.contains { identity.dataSourceID(ref: $0) == selectionFence.dataSourceID } ? selectionFence : nil
+    }
     var plainDialogFooter: Bool {
         presentationID != nil && footer?.close == false && root.group == nil && root.before?.isEmpty != false && root.clearFormFields.isEmpty && root.receiptWhen == nil && root.receiptIdentity == nil
     }
@@ -597,7 +651,7 @@ extension ForgeRuntime {
         let previous = mutationCommandStates[key]?.retry
         mutationCommandStates[key]?.retry = nil
         let uploadFields = Set(command.before?.compactMap(\.reuseReceiptForFile) ?? [])
-        if let error = command.failureHandlerValidationError ?? command.prepareReadValidationError ?? command.settledFormPatchValidationError ?? command.groupValidationError() {
+        if let error = command.reviewedActionValidationError ?? command.prepareReadValidationError ?? command.settledFormPatchValidationError ?? command.groupValidationError() {
             guardedMutationCommands.remove(key)
             await publishMutationState(key, .init(phase: .failed, error: error, message: error, writerStatus: .notInvoked))
             return .init(accepted: false, status: "invalid_payload", error: error)
@@ -618,12 +672,14 @@ extension ForgeRuntime {
         }
         let receiptSettlement = command.settledFormPatchSource == "receipt"
         var receiptLifetime: DialogReceiptLifetime?
-        if receiptSettlement || command.failureHandler != nil {
+        if receiptSettlement || command.failureHandler != nil || command.reviewedRefresh {
             guard command.failureHandler == nil || footer?.mutationCommand?.failureHandler == command.failureHandler,
+                  !command.reviewedRefresh || footer?.mutationCommand?.refresh == command.refresh,
                   let dialogID, let originalPresentation,
                   originalPresentation == (dialogPresentationID ?? (footer != nil ? originalPresentation : nil)),
                   let lifetime = dialogReceiptLifetime("\(windowID)Dialog\(dialogID)", id: originalPresentation) else {
-                let message = command.failureHandler == nil ? "Receipt form settlement requires the originating live dialog." :
+                let message = command.reviewedRefresh ? "Reviewed refresh requires the originating live dialog footer." :
+                    command.failureHandler == nil ? "Receipt form settlement requires the originating live dialog." :
                     "failureHandler requires the originating live dialog footer."
                 guardedMutationCommands.remove(key)
                 await publishMutationState(key, .init(phase: .failed, error: message, message: message, writerStatus: .notInvoked))
@@ -678,8 +734,8 @@ extension ForgeRuntime {
                 Task { await dataSourceRuntime.releaseButtonInputs(fields) }
             }
         }
-        if let handler = command.failureHandler {
-            guard let metadata = admittedMetadata, metadata.exportedFailureHandlers.contains(handler),
+        if command.failureHandler != nil || command.reviewedRefresh {
+            guard let metadata = admittedMetadata, command.failureHandler.map({ metadata.exportedFailureHandlers.contains($0) }) ?? true,
                   metadata.dataSources[sourceDataSourceRef] != nil,
                   command.refresh.allSatisfy({ refresh in
                       guard let reader = metadata.dataSources[refresh.dataSourceRef] else { return false }
@@ -821,6 +877,7 @@ extension ForgeRuntime {
         }
         let steps = command.before ?? []
         var receipts: [String: JSONValue] = [:]
+        var submittedSelections: [String: SubmittedSelection] = [:]
         let reusable = previous?.owner == fileSubmission ? previous?.receipts ?? [:] : [:]
         var confirmed: [String: FileStepReceipt] = [:]
         var uploaded: [String: JSONValue] = [:]
@@ -876,7 +933,9 @@ extension ForgeRuntime {
             attemptingFinalWriter = true
             let receipt = try await dispatchMutationWriter(
                 command, invocation: invocationId, operation: operation, extras: extras, receipts: steps.isEmpty ? nil : receipts,
-                begin: !admittedWrites, child: false, prepareReadScope: prepareReadScope)
+                begin: !admittedWrites, child: false, prepareReadScope: prepareReadScope,
+                didSubmit: { submittedSelections = $0 })
+            let operation = operation.settling(submittedSelections)
             defer {
                 mutationTransportOwners.removeValue(forKey: mutationTransportKey(windowID: windowID, dataSourceRef: targetRef))
                 if acknowledgedDialogMutations[key] == nil { guardedMutationCommands.remove(key) }
@@ -893,6 +952,7 @@ extension ForgeRuntime {
             return await completeMutation(operation: operation, rows: receipt.rows, submitted: submitted,
                 submittedSuccessFields: submittedSuccessFields, dialogID: dialogID)
         } catch {
+            let operation = operation.settling(submittedSelections)
             let failure = error as? MutationDispatchFailure ?? .init(status: "invalid_payload", message: error.localizedDescription)
             var warnings: [MutationCommandWarning] = []
             var unresolved = failure.unknown
@@ -1716,12 +1776,12 @@ extension ForgeRuntime {
     }
 
     private func reviewIsCurrent(_ command: MutationCommandDef, windowID: String, source: String,
-                                 dialogID: String?, presentationID: UUID?) async -> Bool {
+                                 dialogID: String?, presentationID: UUID?, releasedFence: UUID? = nil) async -> Bool {
         guard let dialogID, let presentationID else { return false }
         let key = "\(windowID)Dialog\(dialogID)"
         let presentation = pendingDialogScope(key)
         guard presentation.id == presentationID else { return false }
-        if let fence = presentation.selectionFence, await !dataSourceRuntime.dialogSelectionIsCurrent(fence) { return false }
+        if let fence = presentation.selectionFence, fence.token != releasedFence, await !dataSourceRuntime.dialogSelectionIsCurrent(fence) { return false }
         guard let scope = await mutationScope(windowID: windowID, source: source) else { return false }
         return admitsDialogReview(key: key, presentationID: presentationID, command: command, scope: scope)
     }
@@ -1729,7 +1789,8 @@ extension ForgeRuntime {
     private func reviewIsCurrent(_ operation: MutationOperation) async -> Bool {
         guard operation.root.reviewedScope != nil else { return true }
         return await reviewIsCurrent(operation.root, windowID: operation.windowID, source: operation.source,
-                                     dialogID: operation.dialogID, presentationID: operation.presentationID)
+                                     dialogID: operation.dialogID, presentationID: operation.presentationID,
+                                     releasedFence: operation.releasedCallerFence?.token)
     }
 
     private func operationOwnerIsCurrent(_ operation: MutationOperation) async -> Bool {
@@ -1749,12 +1810,23 @@ extension ForgeRuntime {
     }
 
     private func operationIsCurrent(_ operation: MutationOperation) async -> Bool {
-        if let fence = operation.selectionFence, await !dataSourceRuntime.dialogSelectionIsCurrent(fence) { return false }
+        if let fence = operation.selectionFence, operation.releasedCallerFence == nil,
+           await !dataSourceRuntime.dialogSelectionIsCurrent(fence) { return false }
         if operation.root.reviewedScope != nil {
             guard let dialog = operation.dialogID, let presentation = operation.presentationID,
                   let scope = await mutationScope(windowID: operation.windowID, source: operation.source),
                   scope.metadata.authorizationSnapshot == operation.authorization,
-                  (scope.snapshot(operation.source)?.selection ?? .init()) == operation.selection else { return false }
+                  operation.submittedSelections[operation.source] != nil || (scope.snapshot(operation.source)?.selection ?? .init()) == operation.selection else { return false }
+            if operation.root.reviewedRefresh {
+                guard let captured = operation.failureInput, scope.metadata.parentReaders?.revision == captured.metadataRevision,
+                      operation.transportRevision == dataSourceTransportRevision else { return false }
+                for (ref, revisions) in captured.revisions {
+                    let current = scope.read(ref)?.buttonInputs
+                    for (field, revision) in revisions where field != .input {
+                        guard (current?[field]?.revision ?? 0) == revision else { return false }
+                    }
+                }
+            }
             return admitsDialogReview(key: "\(operation.windowID)Dialog\(dialog)", presentationID: presentation, command: operation.root, scope: scope)
         }
         guard await operationOwnerIsCurrent(operation) else { return false }
@@ -1782,7 +1854,8 @@ extension ForgeRuntime {
     private func dispatchMutationWriter(
         _ command: MutationCommandDef, invocation: String, operation: MutationOperation, extras: [String: JSONValue],
         receipts: [String: JSONValue]?, begin: Bool, child: Bool, compensating: Bool = false, memberWhen: DashboardConditionDef? = nil, prepared: PreparedMutationWriter? = nil, prepareReadScope: MutationPrepareReadScope? = nil,
-        fileField: String? = nil, prior: FileStepReceipt? = nil
+        fileField: String? = nil, prior: FileStepReceipt? = nil,
+        didSubmit: ([String: SubmittedSelection]) -> Void = { _ in }
     ) async throws -> MutationWriterReceipt {
         let windowID = operation.windowID, source = operation.source, target = command.dataSourceRef
         if Task.isCancelled, receipts != nil, !compensating {
@@ -1895,6 +1968,15 @@ extension ForgeRuntime {
         }
         let input = try prepared ?? prepareMutationWriter(
             command, invocation: invocation, scope: scope, extras: extras, receipts: receipts, compensating: compensating, preparedRead: preparedRead)
+        var selections: [String: SubmittedSelection] = [:]
+        if command.reviewedRefresh {
+            for refresh in command.refresh {
+                guard let identity = refresh.clearSubmittedSelection else { continue }
+                let ids = try identity == command.receiptIdentity ? input.identities ?? identity.submittedIDs(in: input.parameters)
+                    : identity.submittedIDs(in: input.parameters)
+                selections[refresh.dataSourceRef] = .init(path: identity.field.components(separatedBy: "."), ids: ids)
+            }
+        }
         let recoveryParameters: [String: JSONValue]?
         if !child, let recovery = command.recovery {
             guard let value = input.parameters[recovery.parameter], mutationIdentity(value, path: nil) != nil else {
@@ -2006,7 +2088,12 @@ extension ForgeRuntime {
         let outcome = await awaitMutationWriter(
             windowID: windowID, dataSourceRef: target, timeoutMs: max(1_000, command.timeoutMs ?? 30_000),
             requireRecords: child || !command.resultState.isEmpty || exactReceipt, ordered: exactReceipt,
-            guardTransportErrors: exactReceipt || !command.successFormState.isEmpty, trackAdmission: command.failureHandler != nil, groupInvocation: grouped ? invocation : nil, admitTransport: transportGuard, submittedInput: submittedInput)
+            guardTransportErrors: exactReceipt || !command.successFormState.isEmpty, trackAdmission: command.failureHandler != nil || command.reviewedRefresh, groupInvocation: grouped ? invocation : nil, admitTransport: transportGuard, submittedInput: submittedInput)
+        if case .notInvoked(let cause) = outcome {
+            if let cause { throw MutationDispatchFailure(status: "failed", message: cause.localizedDescription, cause: cause) }
+            throw scopeFailure()
+        }
+        if !selections.isEmpty { didSubmit(selections) }
         if case .indeterminate(let cause) = outcome {
             retainLease = true
             throw MutationDispatchFailure(
@@ -2015,9 +2102,7 @@ extension ForgeRuntime {
                 unknown: true, recoveryParameters: recoveryParameters, cause: cause)
         }
         switch outcome {
-        case .notInvoked(let cause):
-            if let cause { throw MutationDispatchFailure(status: "failed", message: cause.localizedDescription, cause: cause) }
-            throw scopeFailure()
+        case .notInvoked: preconditionFailure("Handled above")
         case .succeeded(let rows):
             if child && !grouped && operation.root.reviewedScope == nil, await !operationIsCurrent(operation) { throw scopeFailure(invoked: true) }
             if !compensating, (command.receiptWhen != nil || command.rejectedWhen != nil),
@@ -2053,7 +2138,7 @@ extension ForgeRuntime {
             }
             return receipt
         case .failed(let error):
-            if !grouped, await !operationIsCurrent(operation) {
+            if !grouped, await !operationIsCurrent(operation.settling(selections)) {
                 if operation.root.reviewedScope != nil { throw MutationDispatchFailure(status: "failed", message: error.localizedDescription, invoked: true, lostScope: true, cause: error) }
                 throw scopeFailure(invoked: true)
             }
@@ -2074,11 +2159,7 @@ extension ForgeRuntime {
         guard !compensating, let identity = command.receiptIdentity, identity.generated != true else {
             return .init(parameters: parameters, identities: nil, verification: verification)
         }
-        guard let path = identity.submittedRows ?? identity.submittedValues,
-              let rows = resourceResolveValue(.object(parameters), components: path.components(separatedBy: "."), strictIndices: true)?.arrayValue,
-              let ids = mutationIdentitySet(rows, field: identity.submittedValues == nil ? identity.submittedField ?? identity.field : nil) else {
-            throw MutationDispatchFailure(status: "invalid_payload", message: "Submitted receipt identities are missing or invalid.")
-        }
+        let ids = try identity.submittedIDs(in: parameters)
         return .init(parameters: parameters, identities: ids, verification: verification)
     }
 
@@ -2248,13 +2329,33 @@ extension ForgeRuntime {
             let original = await originalDialog()
             if !original && (command.receiptWhen != nil || command.receiptIdentity != nil) { break }
             if !original && refresh.dataSourceRef == presentation?.source { continue }
-            if refresh.clearSelection && original {
+            if refresh.requiresReview {
+                guard original, let presentation, let lifetime = presentation.receiptLifetime, !Task.isCancelled,
+                      await completionIsCurrent(presentation) else { break }
+                if refresh.clearSubmittedSelection != nil || refresh.clearSelection {
+                    let id = WindowIdentity(windowID: windowID).dataSourceID(ref: refresh.dataSourceRef)
+                    if refresh.clearSelection {
+                        guard await dataSourceRuntime.clearReviewedSelection(id, fence: presentation.selectionFence, lifetime: lifetime) else { break }
+                    } else {
+                        guard let submitted = presentation.submittedSelections[refresh.dataSourceRef],
+                              await dataSourceRuntime.removeSubmittedRows(id, submitted: submitted, lifetime: lifetime) else { break }
+                    }
+                    await signals.selection(dataSourceID: id).set(dataSourceRuntime.selection(dataSourceID: id))
+                    await signals.form(dataSourceID: id).set(dataSourceRuntime.form(dataSourceID: id))
+                }
+                if failureCurrent == nil, refresh.resetPageOnSuccess == true {
+                    await setDataSourcePage(windowID: windowID, dataSourceRef: refresh.dataSourceRef, page: 1, fetch: false)
+                }
+            } else if refresh.clearSelection && original {
                 await setDataSourceSelection(windowID: windowID, dataSourceRef: refresh.dataSourceRef, selected: nil)
             }
             let result: DataSourceRowReceipt?
             if let presentation, presentation.root.reviewedScope != nil {
                 result = await refreshDataSourceRows(windowID: windowID, dataSourceRef: refresh.dataSourceRef,
-                    bypassCache: refresh.bypassCache, current: failureCurrent ?? { await self.reviewIsCurrent(presentation) }, checkRefreshDependencies: true)
+                    bypassCache: refresh.bypassCache, current: failureCurrent ?? {
+                        if presentation.root.reviewedRefresh { return await self.completionIsCurrent(presentation) }
+                        return await self.reviewIsCurrent(presentation)
+                    }, checkRefreshDependencies: true, preserveSelection: refresh.requiresReview && (refresh.clearSelection || refresh.clearSubmittedSelection != nil))
             } else {
                 result = await refreshDataSourceRows(windowID: windowID, dataSourceRef: refresh.dataSourceRef,
                     bypassCache: refresh.bypassCache, checkRefreshDependencies: true)

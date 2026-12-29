@@ -18,7 +18,7 @@ extension DashboardConditionDef {
 // Platform-neutral metadata contracts from doc/workflow-primitives.md.
 // Rendering and authoritative datasource behavior remain owned by the runtime.
 
-public struct MutationReceiptIdentityDef: Codable, Sendable {
+public struct MutationReceiptIdentityDef: Codable, Sendable, Equatable {
     public let field: String
     public let submittedRows: String?
     public let submittedValues: String?
@@ -177,6 +177,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
     public let indeterminateState: [String: JSONValue]
     public let reconcile: ReconcileSpec?
     public let refresh: [RefreshSpec]
+    let reviewedRefresh: Bool
 
     public init(
         commandId: String? = nil,
@@ -261,6 +262,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         self.indeterminateState = indeterminateState
         self.reconcile = reconcile
         self.refresh = refresh
+        self.reviewedRefresh = refresh.contains(where: \.requiresReview)
     }
 
     static func isPlainID(_ name: String) -> Bool {
@@ -386,19 +388,37 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         return nil
     }
 
-    var failureHandlerValidationError: String? {
-        guard let name = failureHandler else { return nil }
-        guard !name.isEmpty, name == name.trimmingCharacters(in: .whitespacesAndNewlines),
-              group == nil, before == nil, recovery == nil, reconcile?.verify == nil, reviewedScope?.isEmpty == false,
+    var reviewedActionValidationError: String? {
+        guard failureHandler != nil || reviewedRefresh else { return nil }
+        let feature = reviewedRefresh ? "Reviewed refresh" : "failureHandler"
+        if let name = failureHandler, name.isEmpty || name != name.trimmingCharacters(in: .whitespacesAndNewlines) {
+            return "failureHandler requires a named action."
+        }
+        guard group == nil, before == nil, recovery == nil, reconcile?.verify == nil, reviewedScope?.isEmpty == false,
               receiptWhen != nil || receiptIdentity != nil else {
-            return "failureHandler requires a single reviewed writer with a receipt and no recovery."
+            return "\(feature) requires a single reviewed writer with a receipt and no recovery."
         }
         var readers = Set<String>()
         for item in refresh {
+            if item.requiresReview {
+                guard reconcile?.mode?.lowercased() != "refetch" ||
+                      reconcile?.dataSourceRef?.trimmingCharacters(in: .whitespacesAndNewlines) != item.dataSourceRef else {
+                    return "A reviewed refresh cannot repeat a reconciliation read."
+                }
+                if reviewedScope?.contains(where: { $0.source == "selection" && $0.dataSourceRef == item.dataSourceRef }) == true {
+                    return "A reviewed refresh cannot change its own reviewed selection."
+                }
+            }
+            if let identity = item.clearSubmittedSelection {
+                guard !item.clearSelection, identity.generated == nil, identity.envelopeField == nil,
+                      Self.identityError(identity, reconcile: nil) == nil else {
+                    return "clearSubmittedSelection requires submitted identities and cannot be combined with clearSelection."
+                }
+            }
             guard item.afterDialogAction == nil, item.dataSourceRef != dataSourceRef,
                   !item.dataSourceRef.isEmpty, item.dataSourceRef == item.dataSourceRef.trimmingCharacters(in: .whitespacesAndNewlines),
                   readers.insert(item.dataSourceRef).inserted else {
-                return "failureHandler refreshes require distinct, immediate reader references."
+                return "\(feature) requires distinct, immediate reader references."
             }
         }
         return nil
@@ -534,6 +554,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         indeterminateState = try values.decodeIfPresent([String: JSONValue].self, forKey: .indeterminateState) ?? [:]
         reconcile = try values.decodeIfPresent(ReconcileSpec.self, forKey: .reconcile)
         refresh = try values.decodeIfPresent([RefreshSpec].self, forKey: .refresh) ?? []
+        reviewedRefresh = refresh.contains(where: \.requiresReview)
         receiptFormFields = Set(settledFormPatchFields ?? [])
         settledFormPatchValidationError = Self.validateSettledFormPatch(source: settledFormPatchSource, name: settledFormPatch,
             fields: settledFormPatchFields, distinctCount: receiptFormFields.count, hasAcknowledgement: receiptWhen != nil || receiptIdentity != nil,
@@ -669,26 +690,34 @@ public struct ReconcileSpec: Codable, Sendable {
     }
 }
 
-public struct RefreshSpec: Codable, Sendable {
+public struct RefreshSpec: Codable, Sendable, Equatable {
     public let dataSourceRef: String
     public let bypassCache: Bool
     public let clearSelection: Bool
     public let afterDialogAction: String?
+    public let resetPageOnSuccess: Bool?
+    public let clearSubmittedSelection: MutationReceiptIdentityDef?
+    var requiresReview: Bool { resetPageOnSuccess == true || clearSubmittedSelection != nil }
 
-    public init(dataSourceRef: String, bypassCache: Bool = false, clearSelection: Bool = false, afterDialogAction: String? = nil) {
+    public init(dataSourceRef: String, bypassCache: Bool = false, clearSelection: Bool = false, afterDialogAction: String? = nil,
+                resetPageOnSuccess: Bool? = nil, clearSubmittedSelection: MutationReceiptIdentityDef? = nil) {
         self.dataSourceRef = dataSourceRef
         self.bypassCache = bypassCache
         self.clearSelection = clearSelection
         self.afterDialogAction = afterDialogAction
+        self.resetPageOnSuccess = resetPageOnSuccess
+        self.clearSubmittedSelection = clearSubmittedSelection
     }
 
-    private enum CodingKeys: String, CodingKey { case dataSourceRef, bypassCache, clearSelection, afterDialogAction }
+    private enum CodingKeys: String, CodingKey { case dataSourceRef, bypassCache, clearSelection, afterDialogAction, resetPageOnSuccess, clearSubmittedSelection }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         dataSourceRef = try values.decode(String.self, forKey: .dataSourceRef)
         bypassCache = try values.decodeIfPresent(Bool.self, forKey: .bypassCache) ?? false
         clearSelection = try values.decodeIfPresent(Bool.self, forKey: .clearSelection) ?? false
         afterDialogAction = try values.decodeIfPresent(String.self, forKey: .afterDialogAction)
+        resetPageOnSuccess = try values.decodeIfPresent(Bool.self, forKey: .resetPageOnSuccess)
+        clearSubmittedSelection = try values.decodeIfPresent(MutationReceiptIdentityDef.self, forKey: .clearSubmittedSelection)
     }
 }
 
