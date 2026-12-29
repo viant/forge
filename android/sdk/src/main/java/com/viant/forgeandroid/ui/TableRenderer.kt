@@ -52,7 +52,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -106,7 +105,8 @@ internal fun BoundTableRenderer(
     context: DataSourceContext,
     table: TableDef,
     rowsOverride: List<Map<String, Any?>>? = null,
-    selectionModeOverride: String? = null
+    selectionModeOverride: String? = null,
+    linkCurrent: () -> Boolean = { true }
 ) {
     val datasourceRows by context.collection.flow.collectAsState(initial = emptyList())
     val rows = rowsOverride ?: datasourceRows
@@ -117,6 +117,11 @@ internal fun BoundTableRenderer(
     val windowForm by context.window.windowFormSignal().flow.collectAsState(initial = context.window.peekWindowForm())
     val input by context.input.flow.collectAsState(initial = com.viant.forgeandroid.runtime.InputState())
     val coroutineScope = rememberCoroutineScope()
+    val openLink = tableLinkAction(runtime, context.window) {
+        linkCurrent() && (rowsOverride != null || context.collection.peek() === datasourceRows) &&
+            context.input.peek() == input && context.form.peek() == form && context.metrics.peek() == metrics &&
+            context.window.peekWindowForm() == windowForm
+    }
     var hiddenColumnKeys by remember(table.columns) { mutableStateOf<Set<String>>(emptySet()) }
     val effectiveTable = table.copy(columns = table.columns.filterNot { column ->
         tableColumnKey(column)?.let(hiddenColumnKeys::contains) == true
@@ -307,6 +312,15 @@ internal fun BoundTableRenderer(
                     hasSelectionColumn = selectionColumn != null,
                     canSelect = rowCanSelect,
                     allowsBadge = allowsBadge,
+                    dialogAction = { column, row ->
+                        val link = column.link
+                        if (link == null || link.dialogId.isNullOrBlank()) null else {
+                            val cell = tableColumnKey(column)?.let(row::get)
+                            val resolved = resolveColumnLinkTargetFromContext(column,
+                                LinkResolutionContext(row, cell, form, metrics, windowForm)) as? DialogLinkTarget
+                            resolved?.let { target -> { openLink(target) } }
+                        }
+                    },
                     onSelect = { row, rowIndex ->
                         coroutineScope.launch {
                             context.toggleSelection(row, rowIndex, selectionModeOverride,
@@ -347,7 +361,7 @@ internal fun BoundTableRenderer(
                                 val displayRow = indexed.displayRow
                                 val rowIndex = indexed.originalIndex
                                 val isSelected = tableRowIsSelected(selection, row, rowIndex)
-                                DesktopTableRow(runtime, context, effectiveTable, row, displayRow, indexed.projectedFields, rowIndex, displayIndex, isSelected, form, metrics, windowForm, allowsBadge) {
+                                DesktopTableRow(runtime, context, effectiveTable, row, displayRow, indexed.projectedFields, rowIndex, displayIndex, isSelected, form, metrics, windowForm, allowsBadge, openLink) {
                                     coroutineScope.launch { context.toggleSelection(row, rowIndex, selectionModeOverride) }
                                 }
                             }
@@ -455,6 +469,7 @@ private fun CompactTabularTable(
     hasSelectionColumn: Boolean,
     canSelect: (Map<String, Any?>) -> Boolean,
     allowsBadge: TableBadgeCondition,
+    dialogAction: (ColumnDef, Map<String, Any?>) -> (() -> Unit)?,
     onSelect: (Map<String, Any?>, Int) -> Unit
 ) {
     val columns = displayColumns(table)
@@ -528,6 +543,7 @@ private fun CompactTabularTable(
                         selectionChecked = selected.takeIf { hasSelectionColumn && column.isMultiSelectCheckbox() },
                         selectEnabled = enabled,
                         selectionLabel = "Select row: $rowLabel",
+                        onDialog = dialogAction(column, indexed.row),
                         onSelect = toggle
                     )
                 }
@@ -544,6 +560,7 @@ private fun CompactTabularTable(
                             selectionChecked = selected.takeIf { hasSelectionColumn && column.isMultiSelectCheckbox() },
                             selectEnabled = enabled,
                             selectionLabel = "Select row: $rowLabel",
+                            onDialog = dialogAction(column, indexed.row),
                             onSelect = toggle
                         )
                     }
@@ -567,6 +584,7 @@ private fun CompactTabularCell(
     selectionChecked: Boolean?,
     selectEnabled: Boolean,
     selectionLabel: String,
+    onDialog: (() -> Unit)?,
     onSelect: () -> Unit
 ) {
     if (selectionChecked != null) {
@@ -597,7 +615,9 @@ private fun CompactTabularCell(
             fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = it,
+            color = if (onDialog != null) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            textDecoration = if (onDialog != null) TextDecoration.Underline else null,
+            modifier = if (onDialog == null) it else it.clickable(onClick = onDialog),
         )
     }
 }
@@ -853,13 +873,7 @@ private fun MobileTableCard(
     windowForm: Map<String, Any?>,
     onToggleSelection: () -> Unit
 ) {
-    val uriHandler = LocalUriHandler.current
-    val openLink: (ResolvedLinkTarget) -> Unit = { linkTarget ->
-        when (linkTarget) {
-            is ExternalLinkTarget -> uriHandler.openUri(linkTarget.href)
-            is WindowLinkTarget -> openResolvedWindowLink(runtime, context.window, linkTarget)
-        }
-    }
+    val openLink = tableLinkAction(runtime, context.window) { context.collection.peek().getOrNull(index) == row }
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -964,15 +978,9 @@ private fun DesktopTableRow(
     metrics: Map<String, Any?>,
     windowForm: Map<String, Any?>,
     allowsBadge: TableBadgeCondition,
+    openLink: (ResolvedLinkTarget) -> Unit,
     onToggleSelection: () -> Unit
 ) {
-    val uriHandler = LocalUriHandler.current
-    val openLink: (ResolvedLinkTarget) -> Unit = { linkTarget ->
-        when (linkTarget) {
-            is ExternalLinkTarget -> uriHandler.openUri(linkTarget.href)
-            is WindowLinkTarget -> openResolvedWindowLink(runtime, context.window, linkTarget)
-        }
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()

@@ -1230,7 +1230,10 @@ internal fun DashboardTableBlock(
     val form by context.form.flow.collectAsState(initial = context.form.peek())
     val metrics by context.metrics.flow.collectAsState(initial = context.metrics.peek())
     val windowForm by context.window.windowFormSignal().flow.collectAsState(initial = context.window.peekWindowForm())
-    val uriHandler = LocalUriHandler.current
+    val activateLink = tableLinkAction(runtime, context.window) {
+        (rowsOverride != null || context.collection.peek() === datasourceRows) &&
+            context.form.peek() == form && context.metrics.peek() == metrics && context.window.peekWindowForm() == windowForm
+    }
     val localContext = LocalContext.current
     val uiScope = rememberCoroutineScope()
     val columns = table.columns.filter { dashboardTableColumnKey(it) != null }
@@ -1414,13 +1417,7 @@ internal fun DashboardTableBlock(
                                 windowForm = windowForm
                             )
                         )
-                        val openLink: () -> Unit = {
-                            when (linkTarget) {
-                                is ExternalLinkTarget -> uriHandler.openUri(linkTarget.href)
-                                is WindowLinkTarget -> openResolvedWindowLink(runtime, context.window, linkTarget)
-                                null -> Unit
-                            }
-                        }
+                        val openLink: () -> Unit = { if (linkTarget != null) activateLink(linkTarget) }
                         if (index == 0) {
                             Text(
                                 text = value,

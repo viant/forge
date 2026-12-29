@@ -37,7 +37,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import com.viant.forgeandroid.runtime.ContainerDef
 import com.viant.forgeandroid.runtime.DataSourceContext
-import com.viant.forgeandroid.runtime.evaluateDashboardCondition
+import com.viant.forgeandroid.runtime.EditableOperationInputs
+import com.viant.forgeandroid.runtime.EditablePredicateStore
+import com.viant.forgeandroid.runtime.collectPredicateStores
+import com.viant.forgeandroid.runtime.predicateSignals
 import com.viant.forgeandroid.runtime.ForgeRuntime
 import com.viant.forgeandroid.runtime.ItemDef
 import com.viant.forgeandroid.runtime.LayoutDef
@@ -137,16 +140,21 @@ fun ContainerRenderer(
         "row" -> visibilityCollection
         else -> emptyList()
     }
-    val authorizationSnapshot = liveMetadata?.authorizationSnapshot
-        ?.mapValues { JsonUtil.elementToAny(it.value) }
-        .orEmpty()
-    val permissionPredicateAllows = permissionSpec?.visibleWhen == null || evaluateDashboardCondition(
-        permissionSpec.visibleWhen,
-        metrics = visibilityMetrics,
-        form = visibilityForm,
-        windowForm = windowForm,
-        collection = visibilityCollection
-    )
+    val authorizationSnapshot = remember(liveMetadata?.authorizationSnapshot) {
+        liveMetadata?.authorizationSnapshot?.mapValues { JsonUtil.elementToAny(it.value) }.orEmpty()
+    }
+    val caller = visibilityContext?.dataSourceRef
+    val predicateRefs = remember(container, window, caller, liveMetadata) {
+        buildSet<EditablePredicateStore> {
+            collectPredicateStores(container.visibleWhen)
+            collectPredicateStores(permissionSpec?.visibleWhen)
+            collectPredicateStores(container.dataStateBoundary?.suppressErrorWhen)
+        }.predicateSignals(window, caller)
+    }
+    val observed = predicateRefs.mapValues { (store, signal) -> key(store, signal) { signal.collectAsState().value } }
+    val facts = EditableOperationInputs(visibilityMetrics, visibilityForm, windowForm, visibilityCollection,
+        authorizationSnapshot, visibilityInput, visibilitySelection, caller, observed)
+    val permissionPredicateAllows = facts.allows(permissionSpec?.visibleWhen)
     val permissionAllowed = permissionSpec == null || (permissionPredicateAllows && WorkflowPrimitiveRuntime.permissionAllows(
         permissionSpec,
         authorizationSnapshot,
@@ -157,56 +165,52 @@ fun ContainerRenderer(
     val customRenderer = LocalForgeContainerRendererRegistry.current.renderer(kind)
     val presentationDensity = LocalForgePresentationDensity.current
 
-    LaunchedEffect(container.id, visibilityContext?.dataSourceRef) {
-        val observesPrimitiveState = container.visibleWhen != null ||
-            container.dataStateBoundary != null ||
-            container.relationDrill != null ||
-            container.notificationRules != null ||
-            container.metricSummary != null ||
-            container.detailView != null ||
-            container.mutationCommand != null
-        val tableOwnsRead = isTable && visibilityContext?.dataSourceRef == effectiveDataSourceRef
-        if (!tableOwnsRead && observesPrimitiveState && container.dataStateBoundary == null && visibilityContext != null && visibilityContext.dataSource.autoFetch != false) {
-            visibilityContext.fetchCollection()
-        }
-    }
-
-    LaunchedEffect(container.id, boundaryContexts.map { it.dataSourceRef }) {
-        if (container.dataStateBoundary != null && container.fetchData != false) {
-            boundaryContexts.forEach { boundaryContext ->
-                if (boundaryContext.dataSource.autoFetch != false) boundaryContext.fetchCollection()
-            }
-        }
-    }
-
-    LaunchedEffect(container.id, permissionAllowed, permissionMode, visibilityContext?.dataSourceRef) {
+    LaunchedEffect(container.id, permissionAllowed, permissionMode, caller) {
         if (!permissionAllowed && permissionMode == "selection") visibilityContext?.resetSelection()
     }
-
-    if (kind != "dashboard" && !kind.startsWith("dashboard.") &&
-        !evaluateDashboardCondition(
-            condition = container.visibleWhen,
-            metrics = visibilityMetrics,
-            filters = visibilityInput.filter,
-            form = visibilityForm,
-            windowForm = windowForm,
-            collection = visibilityCollection,
-            input = mapOf(
-                "filter" to visibilityInput.filter,
-                "parameters" to visibilityInput.parameters,
-                "page" to visibilityInput.page,
-                "fetch" to visibilityInput.fetch,
-                "refresh" to visibilityInput.refresh
-            ),
-            selectionValues = mapOf(
-                "selected" to visibilitySelection.selected,
-                "selection" to visibilitySelection.selection,
-                "rowIndex" to visibilitySelection.rowIndex
-            ),
-            authorization = authorizationSnapshot
+    if (kind != "dashboard" && !kind.startsWith("dashboard.") && !facts.allows(container.visibleWhen)) return
+    if (permissionSpec != null && permissionMode == "resource" && !permissionAllowed) {
+        Text(
+            permissionSpec.deniedMessage ?: "You do not have permission to view this content.",
+            color = Color(0xFFB54708),
+            modifier = modifier.fillMaxWidth().padding(12.dp).semantics { contentDescription = "Permission denied" }
         )
-    ) {
         return
+    }
+
+    val actor = liveMetadata
+    val linkCurrent = {
+        permissionAllowed && window.metadata.peek() === actor &&
+            permissionContext?.collection?.peek().orEmpty() == permissionGrants &&
+            predicateRefs.all { (store, signal) -> signal.value == observed[store] }
+    }
+
+    // A visible boundary owns its reads before it renders loading/empty content. A direct
+    // fetchData declaration is an explicit read even when automatic mounting is disabled.
+    val explicit = effectiveDataSourceRef.takeIf { container.fetchData == true &&
+        (mappedTable || !container.dataSourceRef.isNullOrBlank()) && it.isNotBlank() }
+    val owned = remember(container, explicit, boundaryContexts.map { it.dataSourceRef }) {
+        buildSet {
+            if (container.fetchData != false) boundaryContexts.forEach { add(it.dataSourceRef) }
+            if (explicit != null) add(explicit)
+            container.mutationCommand?.dataSourceRef?.let(::remove)
+        }
+    }
+    for (ref in owned) key(ref) {
+        val source = boundaryContexts.firstOrNull { it.dataSourceRef == ref } ?: window.contextOrNull(ref)
+        if (source != null && (ref == explicit || source.dataSource.autoFetch != false)) {
+            BoundReaderEffect(source, runtime.parameterResolver, windowForm)
+        }
+    }
+    fun childFetch(ref: String?): Boolean? =
+        if (ref in owned || ref == container.mutationCommand?.dataSourceRef) false else container.fetchData
+    LaunchedEffect(container.id, caller, owned) {
+        val observesPrimitiveState = container.visibleWhen != null || container.relationDrill != null ||
+            container.notificationRules != null || container.metricSummary != null || container.detailView != null
+        if (!isTable && observesPrimitiveState && container.dataStateBoundary == null &&
+            visibilityContext != null && childFetch(caller) != false && visibilityContext.dataSource.autoFetch != false) {
+            visibilityContext.fetchCollection()
+        }
     }
 
     DisposableEffect(runtime, window.windowId, container.id, visibilityContext?.dataSourceRef) {
@@ -231,17 +235,7 @@ fun ContainerRenderer(
                 return
             }
             DataStateBoundaryKind.Error -> {
-                val suppressed = boundary.suppressErrorWhen?.let { condition ->
-                    evaluateDashboardCondition(
-                        condition = condition,
-                        metrics = visibilityMetrics,
-                        filters = visibilityInput.filter,
-                        form = visibilityForm,
-                        windowForm = windowForm,
-                        collection = visibilityCollection,
-                        authorization = authorizationSnapshot
-                    )
-                } == true
+                val suppressed = boundary.suppressErrorWhen?.let { facts.allows(it) } == true
                 if (!suppressed) {
                     val action = boundary.errorAction
                     CompactDataBoundaryErrorState(
@@ -268,15 +262,6 @@ fun ContainerRenderer(
             }
             else -> Unit
         }
-    }
-
-    if (permissionSpec != null && permissionMode == "resource" && !permissionAllowed) {
-        Text(
-            permissionSpec.deniedMessage ?: "You do not have permission to view this content.",
-            color = Color(0xFFB54708),
-            modifier = modifier.fillMaxWidth().padding(12.dp).semantics { contentDescription = "Permission denied" }
-        )
-        return
     }
 
     if (customRenderer != null) {
@@ -375,7 +360,8 @@ fun ContainerRenderer(
             window = window,
             container = container,
             context = visibilityContext,
-            windowForm = windowForm
+            windowForm = windowForm,
+            ownedReaders = owned
         )
 
         if (container.wizard != null) {
@@ -415,7 +401,7 @@ fun ContainerRenderer(
             WithContainerDataSource(
                 window = window,
                 dataSourceRef = effectiveDataSourceRef,
-                fetchData = !isTable
+                fetchData = if (isTable) false else childFetch(effectiveDataSourceRef)
             ) { toolbarContext ->
                 TableToolbar(runtime, toolbarContext, container.toolbar)
             }
@@ -465,7 +451,7 @@ fun ContainerRenderer(
                 WithContainerDataSource(
                     window = window,
                     dataSourceRef = effectiveDataSourceRef,
-                    fetchData = container.fetchData,
+                    fetchData = childFetch(effectiveDataSourceRef),
                     selectFirst = container.selectFirst,
                     mappedReader = runtime.parameterResolver.takeIf { mappedTable }
                 ) { dsContext ->
@@ -479,10 +465,10 @@ fun ContainerRenderer(
                                 .fillMaxWidth()
                                 .weight(1f, fill = true)
                         ) {
-                            BoundTableRenderer(runtime, dsContext, table, selectionModeOverride = selectionModeOverride)
+                            BoundTableRenderer(runtime, dsContext, table, selectionModeOverride = selectionModeOverride, linkCurrent = linkCurrent)
                         }
                     } else {
-                        BoundTableRenderer(runtime, dsContext, table, selectionModeOverride = selectionModeOverride)
+                        BoundTableRenderer(runtime, dsContext, table, selectionModeOverride = selectionModeOverride, linkCurrent = linkCurrent)
                     }
                 }
             }
@@ -494,7 +480,7 @@ fun ContainerRenderer(
             WithContainerDataSource(
                 window = window,
                 dataSourceRef = dsRef,
-                fetchData = container.fetchData
+                fetchData = childFetch(dsRef)
             ) { dsContext ->
                 TreeBrowserRenderer(dsContext, treeBrowser, selectionModeOverride)
             }
@@ -506,7 +492,7 @@ fun ContainerRenderer(
             WithContainerDataSource(
                 window = window,
                 dataSourceRef = fileBrowserDataSourceRef,
-                fetchData = container.fetchData
+                fetchData = childFetch(fileBrowserDataSourceRef)
             ) { dsContext ->
                 FileBrowserRenderer(runtime, dsContext, fileBrowser)
             }
@@ -516,7 +502,7 @@ fun ContainerRenderer(
             WithContainerDataSource(
                 window = window,
                 dataSourceRef = chartDataSourceRef,
-                fetchData = container.fetchData
+                fetchData = childFetch(chartDataSourceRef)
             ) { dsContext ->
                 Column {
                     if (container.items.isNotEmpty()) {
@@ -531,7 +517,7 @@ fun ContainerRenderer(
             WithContainerDataSource(
                 window = window,
                 dataSourceRef = effectiveDataSourceRef,
-                fetchData = container.fetchData
+                fetchData = childFetch(effectiveDataSourceRef)
             ) { dsContext ->
                 EditorRenderer(dsContext, container.editor)
             }
@@ -542,7 +528,7 @@ fun ContainerRenderer(
             WithContainerDataSource(
                 window = window,
                 dataSourceRef = dsRef,
-                fetchData = container.fetchData
+                fetchData = childFetch(dsRef)
             ) { dsContext ->
                 TerminalRenderer(runtime, dsContext, container.terminal)
             }
@@ -559,7 +545,7 @@ fun ContainerRenderer(
             WithContainerDataSource(
                 window = window,
                 dataSourceRef = effectiveDataSourceRef,
-                fetchData = container.fetchData,
+                fetchData = childFetch(effectiveDataSourceRef),
                 selectFirst = container.selectFirst
             ) { dsContext ->
                 if (useMenuList) {
@@ -594,7 +580,7 @@ fun ContainerRenderer(
             WithContainerDataSource(
                 window = window,
                 dataSourceRef = effectiveDataSourceRef,
-                fetchData = container.fetchData
+                fetchData = childFetch(effectiveDataSourceRef)
             ) { dsContext ->
                 ChatRenderer(runtime, dsContext, container.chat)
             }
@@ -811,6 +797,22 @@ private fun responsiveTable(
         columns = columns,
         presentation = if (state.rowLayout.equals("table", true)) "tabular" else table.presentation
     )
+}
+
+@Composable
+private fun BoundReaderEffect(
+    source: DataSourceContext, resolver: ParameterResolver, form: Map<String, Any?>
+) {
+    val metadata = source.window.metadata.peek()
+    val bindings = remember(source.dataSource.parameters) {
+        source.dataSource.parameters.filter { it.from.orEmpty().ifBlank { it.input.orEmpty() }.equals("windowForm", true) }
+    }
+    val scope = remember(form, source.input, bindings) { resolver.resolveFlat(bindings, source) }
+    LaunchedEffect(source.input, metadata, scope) {
+        if (bindings.isNotEmpty() && source.window.peekWindowForm() !== form &&
+            resolver.resolveFlat(bindings, source) != scope) return@LaunchedEffect
+        source.fetchBoundCollection(source.input.peek())
+    }
 }
 
 @Composable

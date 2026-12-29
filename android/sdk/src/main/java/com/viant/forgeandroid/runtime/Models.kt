@@ -1284,7 +1284,8 @@ data class LinkDef(
     val autoIndexTitle: Boolean? = null,
     val awaitResult: Boolean? = null,
     val modal: Boolean? = null,
-    val parameters: Map<String, JsonElement> = emptyMap()
+    val parameters: Map<String, JsonElement> = emptyMap(),
+    val dialogId: String? = null
 )
 
 @Serializable

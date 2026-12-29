@@ -67,12 +67,13 @@ internal fun WorkflowPresentationPrimitives(
     container: ContainerDef,
     context: DataSourceContext?,
     windowForm: Map<String, Any?>,
-    scoped: Boolean = false
+    scoped: Boolean = false,
+    ownedReaders: Set<String> = emptySet()
 ) {
     if (!scoped) {
         remember(container) { com.viant.forgeandroid.runtime.PrimitivePairing.scopedContainers(container) }.forEach { part ->
             androidx.compose.runtime.key(part.id) {
-                WorkflowPresentationPrimitives(runtime, window, part, part.dataSourceRef?.let(window::contextOrNull) ?: context ?: part.mutationCommand?.dataSourceRef?.let(window::contextOrNull), windowForm, scoped = true)
+                WorkflowPresentationPrimitives(runtime, window, part, part.dataSourceRef?.let(window::contextOrNull) ?: context ?: part.mutationCommand?.dataSourceRef?.let(window::contextOrNull), windowForm, scoped = true, ownedReaders = ownedReaders)
             }
         }
         return
@@ -87,8 +88,10 @@ internal fun WorkflowPresentationPrimitives(
         ?: androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.viant.forgeandroid.runtime.SelectionState()) }
     val metadata by window.metadata.flow.collectAsState(initial = window.metadata.peek())
     val authorization = metadata?.authorizationSnapshot?.mapValues { JsonUtil.elementToAny(it.value) }.orEmpty()
-    androidx.compose.runtime.LaunchedEffect(context?.dataSourceRef) {
-        if (container.fetchData != false && container.mutationCommand == null && context != null && context.dataSource.autoFetch != false && !context.control.peek().resolved) context.fetchCollection()
+    androidx.compose.runtime.LaunchedEffect(context?.dataSourceRef, ownedReaders) {
+        if (container.fetchData != false && container.mutationCommand == null && context != null &&
+            context.dataSourceRef !in ownedReaders && context.dataSource.autoFetch != false &&
+            !context.control.peek().resolved) context.fetchCollection()
     }
     val record = WorkflowPrimitiveRuntime.presentationRecord(form, collection, metrics)
     val detailRecord = when (container.detailView?.source?.lowercase()) {

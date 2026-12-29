@@ -1,11 +1,16 @@
 package com.viant.forgeandroid.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalUriHandler
 import com.viant.forgeandroid.runtime.ColumnDef
 import com.viant.forgeandroid.runtime.ForgeRuntime
 import com.viant.forgeandroid.runtime.LinkDef
 import com.viant.forgeandroid.runtime.SelectorUtil
 import com.viant.forgeandroid.runtime.WindowContext
 import com.viant.forgeandroid.runtime.WindowState
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -20,6 +25,12 @@ internal sealed interface ResolvedLinkTarget
 
 internal data class ExternalLinkTarget(
     val href: String
+) : ResolvedLinkTarget
+
+internal data class DialogLinkTarget(
+    val dialogId: String,
+    val parameters: Map<String, Any?>,
+    val awaitResult: Boolean
 ) : ResolvedLinkTarget
 
 internal data class WindowLinkTarget(
@@ -46,6 +57,10 @@ internal fun resolveColumnLinkTargetFromContext(
     val link = column.link ?: return null
     val windowKey = link.windowKey?.trim().orEmpty()
     val kind = link.kind?.trim()?.lowercase().orEmpty()
+    if (kind == "dialog" || (kind.isEmpty() && !link.dialogId.isNullOrBlank())) {
+        val dialogId = link.dialogId?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        return DialogLinkTarget(dialogId, resolveLinkParametersFromContext(link, context), link.awaitResult == true)
+    }
     val fallbackTitle = linkDisplayString(context.value).trim()
         .ifBlank { column.label?.trim().orEmpty() }
         .ifBlank { windowKey }
@@ -119,6 +134,33 @@ internal fun resolveLinkParametersFromContext(
     return link.parameters.mapNotNull { (key, spec) ->
         resolveLinkParameterValue(spec, context)?.let { key to it }
     }.toMap()
+}
+
+internal suspend fun openResolvedDialogLink(
+    runtime: ForgeRuntime, window: WindowContext, link: DialogLinkTarget
+): Map<String, Any?>? {
+    if (!window.signals.ownsMetadata(window.windowId, window.metadata)) return null
+    if (link.awaitResult) return runtime.openDialogAwaitResult(window.windowId, link.dialogId, link.parameters)
+    runtime.presentDialog(window.windowId, link.dialogId, link.parameters)
+    return null
+}
+
+@Composable
+internal fun tableLinkAction(
+    runtime: ForgeRuntime, window: WindowContext, current: () -> Boolean
+): (ResolvedLinkTarget) -> Unit {
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val metadata = window.metadata.peek()
+    return { target ->
+        when (target) {
+            is ExternalLinkTarget -> uriHandler.openUri(target.href)
+            is WindowLinkTarget -> openResolvedWindowLink(runtime, window, target)
+            is DialogLinkTarget -> if (window.metadata.peek() === metadata && current()) {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { openResolvedDialogLink(runtime, window, target) }
+            }
+        }
+    }
 }
 
 internal fun openResolvedWindowLink(
