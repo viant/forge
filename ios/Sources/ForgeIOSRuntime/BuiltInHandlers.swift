@@ -68,7 +68,7 @@ extension ForgeRuntime {
             let windowID = args.args["windowId"]?.stringValue
                 ?? args.context?.windowID ?? ""
             guard !windowID.isEmpty else { return nil }
-            await runtime.clearPendingWindow(windowID)
+            guard await runtime.allowsWindowCompletion(windowID, from: args.context?.windowID) else { return .bool(false) }
             await runtime.closeWindow(id: windowID)
             return nil
         }
@@ -79,8 +79,10 @@ extension ForgeRuntime {
             let windowID = args.args["windowId"]?.stringValue
                 ?? args.context?.windowID ?? ""
             guard !windowID.isEmpty else { return nil }
+            guard await runtime.allowsWindowCompletion(windowID, from: args.context?.windowID) else { return .bool(false) }
+            let named = await runtime.pendingWindow(windowID)?.result != nil
             let payload: [String: JSONValue]
-            if let p = args.args["payload"]?.objectValue, !p.isEmpty {
+            if let p = args.args["payload"]?.objectValue, named || !p.isEmpty {
                 payload = p
             } else {
                 let dsRef = args.context?.dataSourceRef ?? ""
@@ -101,13 +103,7 @@ extension ForgeRuntime {
                     payload = selection.selected ?? [:]
                 }
             }
-            if let pending = await runtime.pendingWindow(windowID) {
-                await runtime.applyOutbound(pending.outbound, payload: payload,
-                                         callerWindowID: pending.callerWindowID,
-                                         callerDSRef: pending.callerDataSourceRef)
-                await runtime.clearPendingWindow(windowID)
-            }
-            await runtime.closeWindow(id: windowID)
+            await runtime.finishWindow(id: windowID, payload: payload)
             return nil
         }
         handlers["window.commit"] = commitWindow

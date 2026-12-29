@@ -73,7 +73,7 @@ struct ReviewedScopeChanged: LocalizedError {
     var errorDescription: String? { "The reviewed scope changed. Reopen the dialog." }
 }
 
-private func reviewedEqual(_ lhs: JSONValue, _ rhs: JSONValue) -> Bool {
+func reviewedEqual(_ lhs: JSONValue, _ rhs: JSONValue) -> Bool {
     switch (lhs, rhs) {
     case let (.string(a), .string(b)): return a.utf8.elementsEqual(b.utf8)
     case let (.array(a), .array(b)): return a.count == b.count && zip(a,b).allSatisfy(reviewedEqual)
@@ -108,14 +108,21 @@ extension MutationScope {
         if rule.source == "windowForm" { return resourceResolveValue(.object(windowForm), components: path, strictIndices: true) }
         guard let ref = rule.dataSourceRef, metadata.dataSources[ref] != nil,
               let source = read(identity.dataSourceID(ref: ref)) else { return nil }
-        switch rule.source {
-        case "collection": return source.collection.flatMap { reviewedRowValue($0, path) }
-        case "metrics": return resourceResolveValue(.object(source.metrics), components: path, strictIndices: true)
+        return source.reviewedValue(rule.source, path: path)
+    }
+}
+
+extension RegisteredDataSourceSnapshot {
+    func reviewedValue(_ kind: String, path: ArraySlice<String>) -> JSONValue? {
+        switch kind {
+        case "windowForm": return resourceResolveValue(.object(form), components: path, strictIndices: true)
+        case "collection": return collection.flatMap { reviewedRowValue($0, path) }
+        case "metrics": return resourceResolveValue(.object(metrics), components: path, strictIndices: true)
         case "selection":
             switch path.first {
-            case "selection": return reviewedRowValue(source.selection.selection, path.dropFirst())
-            case "selected": return source.selection.selected.flatMap { resourceResolveValue(.object($0), components: path.dropFirst(), strictIndices: true) }
-            case "rowIndex" where path.count == 1: return .number(Double(source.selection.rowIndex))
+            case "selection": return reviewedRowValue(selection.selection, path.dropFirst())
+            case "selected": return selection.selected.flatMap { resourceResolveValue(.object($0), components: path.dropFirst(), strictIndices: true) }
+            case "rowIndex" where path.count == 1: return .number(Double(selection.rowIndex))
             default: return nil
             }
         default: return nil

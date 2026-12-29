@@ -62,6 +62,8 @@ public actor ForgeRuntime {
     }
 
     public struct WindowState: Sendable, Identifiable {
+        // A hosted region may reuse its public ID while a previous load is suspended.
+        fileprivate let instance = UUID()
         public let id: String
         public let key: String
         public let title: String
@@ -301,15 +303,31 @@ public actor ForgeRuntime {
         )
         if let existingIndex = windows.firstIndex(where: { $0.id == state.id }) {
             windows[existingIndex] = state
-            await loadWindowMetadata(for: state, forceReload: true)
-            return windows[existingIndex]
+            if let owner = pendingWindows[state.id]?.result {
+                pendingWindows.removeValue(forKey: state.id)
+                await releaseResultOwner(owner)
+            }
+        } else {
+            windows.append(state)
         }
-        windows.append(state)
         await loadWindowMetadata(for: state, forceReload: true)
         return windows.first(where: { $0.id == state.id }) ?? state
     }
 
-    public func closeWindow(id: String) {
+    public func closeWindow(id: String) async {
+        await finishWindow(id: id, payload: nil)
+    }
+
+    func finishWindow(id: String, payload: [String: JSONValue]?, reason: String = "window_closed") async {
+        // Claim the completion before the first suspension, including direct host closes.
+        let pending = pendingWindows.removeValue(forKey: id)
+        let childRevision = windowState(id: id)?.metadata?.parentReaders?.revision
+        let orphans = pendingWindows.filter { $0.value.callerWindowID == id && $0.value.result != nil }
+        for key in orphans.keys { pendingWindows.removeValue(forKey: key) }
+        if let pending, pending.result == nil, let payload {
+            await applyOutbound(pending.outbound, payload: payload, callerWindowID: pending.callerWindowID,
+                                callerDSRef: pending.callerDataSourceRef)
+        }
         for entry in fieldVerifications.removeValue(forKey: id)?.values ?? [:].values { entry.cancel() }
         mutationCommandStates = mutationCommandStates.filter { !$0.key.hasPrefix(id + "::") }
         recoverableDialogMutations = recoverableDialogMutations.filter { $0.value.operation.windowID != id }
@@ -332,7 +350,26 @@ public actor ForgeRuntime {
             await signals.removeWindow(windowID: id)
             await dataSourceRuntime.detachWindow(id)
         }
-        pendingWindows.removeValue(forKey: id)
+        for (childID, orphan) in orphans {
+            guard let owner = orphan.result else { continue }
+            // A child still loading has no independent presentation to keep.
+            if owner.childRevision == nil, let child = windowState(id: childID), child.metadata == nil {
+                await closeWindow(id: childID)
+            }
+            await releaseResultOwner(owner)
+        }
+        if let pending, let owner = pending.result {
+            if owner.childRevision == childRevision, payload == nil || childRevision != nil {
+                let result: JSONValue = payload.map { .object(["status": .string("committed"), "payload": .object($0)]) }
+                    ?? .object(["status": .string("canceled"), "canceled": .bool(true), "reason": .string(reason)])
+                let context = ExecutionContext(windowID: pending.callerWindowID, dataSourceRef: pending.callerDataSourceRef)
+                _ = await executeProjectedMetadataAction(ExecutionDef(action: owner.handler), context: context,
+                    args: ["result": result], applyEffects: true, current: { [weak self] in
+                        await self?.ownsWindowResult(owner, context: context) == true
+                    })
+            }
+            await releaseResultOwner(owner)
+        }
     }
 
     public func windowContext(id: String) -> WindowContext {
@@ -1579,7 +1616,13 @@ public actor ForgeRuntime {
             case "openDialog": await applyProjectedOpenDialog(value, context: context, metadata: metadata)
             case "closeDialog": if let dialogID = value?.objectValue?["dialogId"]?.stringValue { await closeDialog(windowID: context.windowID, dialogID: dialogID) }
             case "openWindow": await applyProjectedOpenWindow(value, context: context)
-            case "openTarget": await applyProjectedOpenTarget(value, context: context, metadata: metadata)
+            case "openTarget":
+                guard await applyProjectedOpenTarget(value, context: context, metadata: metadata) else { return false }
+            case "closeWindow", "commitWindow":
+                guard windowState(id: context.windowID)?.metadata?.parentReaders?.revision == metadata.parentReaders?.revision else { return false }
+                let args = value.map { ["payload": $0] } ?? [:]
+                _ = await execute(ExecutionDef(action: "window." + kind), context: context, args: args)
+                return true
             case "openURL":
                 if let href = value?.objectValue?["href"]?.stringValue,
                    let url = URL(string: href),
@@ -1610,9 +1653,10 @@ public actor ForgeRuntime {
         _ = await openWindow(key: key, title: title, inTab: payload["inTab"]?.boolValue != false, parameters: payload["parameters"]?.objectValue ?? [:])
     }
 
-    private func applyProjectedOpenTarget(_ value: JSONValue?, context: ExecutionContext, metadata: WindowMetadata) async {
-        guard let payload = value?.objectValue else { return }
+    private func applyProjectedOpenTarget(_ value: JSONValue?, context: ExecutionContext, metadata: WindowMetadata) async -> Bool {
+        guard let payload = value?.objectValue else { return true }
         let target = payload["target"]?.objectValue ?? payload
+        if target["onResult"] != nil { return await openResultWindow(target, context: context, metadata: metadata) }
         switch target["kind"]?.stringValue?.lowercased() {
         case "dialog": await applyProjectedOpenDialog(.object(target), context: context, metadata: metadata)
         case "window": await applyProjectedOpenWindow(.object(target), context: context)
@@ -1623,6 +1667,7 @@ public actor ForgeRuntime {
             }
         default: break
         }
+        return true
     }
 
     // MARK: - Pending state
@@ -1724,7 +1769,11 @@ public actor ForgeRuntime {
 
     func pendingWindow(_ id: String) -> PendingWindow? { pendingWindows[id] }
 
-    func clearPendingWindow(_ id: String) { pendingWindows.removeValue(forKey: id) }
+    func allowsWindowCompletion(_ id: String, from origin: String?) -> Bool {
+        guard origin != id else { return true }
+        return pendingWindows[id]?.result == nil && origin.flatMap { pendingWindows[$0]?.result } == nil
+    }
+
 
 
     // MARK: - Dialog lifecycle
@@ -1900,13 +1949,31 @@ public actor ForgeRuntime {
     }
 
     private func loadWindowMetadata(for state: WindowState, forceReload: Bool = false) async {
+        let named = pendingWindows[state.id]?.result != nil
         let signal = await signals.metadata(windowID: state.id)
+        func current() -> Bool {
+            windowState(id: state.id)?.instance == state.instance && (!named || pendingWindows[state.id]?.result != nil)
+        }
+        guard current(), !Task.isCancelled else { return }
+        func publish(_ resolved: WindowMetadata) async {
+            guard !Task.isCancelled, current(), let index = windows.firstIndex(where: { $0.id == state.id }) else { return }
+            windows[index] = WindowState(
+                id: state.id, key: state.key, title: state.title, metadata: resolved,
+                inTab: state.inTab, parameters: state.parameters, conversationID: state.conversationID,
+                presentation: state.presentation, region: state.region, workspaceSharePct: state.workspaceSharePct,
+                workspaceMinHeight: state.workspaceMinHeight, parentKey: state.parentKey, isModal: state.isModal)
+            pendingWindows[state.id]?.result?.childRevision = resolved.parentReaders?.revision
+            await signal.set(resolved)
+            guard windowState(id: state.id)?.metadata?.parentReaders?.revision == resolved.parentReaders?.revision else { return }
+            await reconcileWindowForm(windowID: state.id, metadata: resolved, parameters: state.parameters)
+        }
         if !forceReload, await signal.peek() != nil {
             return
         }
         if forceReload {
             await signal.set(nil)
         }
+        guard current(), !Task.isCancelled else { return }
         if windowMetadataRequestLoader != nil || windowMetadataLoader != nil {
             do {
                 let resolved: WindowMetadata?
@@ -1925,32 +1992,14 @@ public actor ForgeRuntime {
                     resolved = nil
                 }
                 if let resolved = resolved?.preparingParentReaders() {
-                    if let index = windows.firstIndex(where: { $0.id == state.id }) {
-                        let existing = windows[index]
-                        windows[index] = WindowState(
-                            id: existing.id,
-                            key: existing.key,
-                            title: existing.title,
-                            metadata: resolved,
-                            inTab: existing.inTab,
-                            parameters: existing.parameters,
-                            conversationID: existing.conversationID,
-                            presentation: existing.presentation,
-                            region: existing.region,
-                            workspaceSharePct: existing.workspaceSharePct,
-                            workspaceMinHeight: existing.workspaceMinHeight,
-                            parentKey: existing.parentKey,
-                            isModal: existing.isModal
-                        )
-                    }
-                    await signal.set(resolved)
-                    await reconcileWindowForm(windowID: state.id, metadata: resolved, parameters: state.parameters)
+                    await publish(resolved)
                     return
                 }
             } catch {
                 print("ForgeRuntime metadata loader failed for \(state.key): \(error)")
             }
         }
+        guard current(), !Task.isCancelled else { return }
         guard let endpoint = metadataURL(for: state.key) else {
             await signal.set(nil)
             return
@@ -1958,27 +2007,9 @@ public actor ForgeRuntime {
         do {
             let (data, _) = try await session.data(from: endpoint)
             let resolved = try Self.decodeWindowMetadata(from: data, targetContext: targetContext).preparingParentReaders()
-            if let index = windows.firstIndex(where: { $0.id == state.id }) {
-                let existing = windows[index]
-                windows[index] = WindowState(
-                    id: existing.id,
-                    key: existing.key,
-                    title: existing.title,
-                    metadata: resolved,
-                    inTab: existing.inTab,
-                    parameters: existing.parameters,
-                    conversationID: existing.conversationID,
-                    presentation: existing.presentation,
-                    region: existing.region,
-                    workspaceSharePct: existing.workspaceSharePct,
-                    workspaceMinHeight: existing.workspaceMinHeight,
-                    parentKey: existing.parentKey,
-                    isModal: existing.isModal
-                )
-            }
-            await signal.set(resolved)
-            await reconcileWindowForm(windowID: state.id, metadata: resolved, parameters: state.parameters)
+            await publish(resolved)
         } catch {
+            guard current() else { return }
             print("ForgeRuntime metadata load failed for \(state.key): \(error)")
             await signal.set(nil)
         }
@@ -2150,4 +2181,92 @@ internal func isForgeCancellationError(_ error: Error) -> Bool {
 
 private struct WindowMetadataEnvelope: Decodable {
     let data: WindowMetadata?
+}
+
+/// Retained by the pending child only. The parent supplies the action and its
+/// scope. A child can return a payload, never a destination or a handler.
+struct WindowResultOwner: Sendable {
+    let handler: String
+    let parentRevision: UUID
+    let transport: UUID
+    let selection: DialogSelectionFence
+    let review: ReviewedDialogPresentation?
+    let inputs: [String: Set<ButtonPredicateInput>]
+    let revisions: [String: [ButtonPredicateInput: UInt64]]
+    var childRevision: UUID?
+}
+
+private extension ForgeRuntime {
+    func releaseResultOwner(_ owner: WindowResultOwner) async {
+        await dataSourceRuntime.releaseDialogSelection(owner.selection)
+        if !owner.inputs.isEmpty { await dataSourceRuntime.releaseButtonInputs(owner.inputs) }
+    }
+
+    func ownsWindowResult(_ owner: WindowResultOwner, context: ExecutionContext) async -> Bool {
+        guard !Task.isCancelled, windowState(id: context.windowID)?.metadata?.parentReaders?.revision == owner.parentRevision,
+              await dataSourceRuntime.dialogSelectionIsCurrent(owner.selection),
+              let scope = await mutationScope(windowID: context.windowID, source: context.dataSourceRef),
+              scope.metadata.parentReaders?.revision == owner.parentRevision,
+              owner.transport == dataSourceTransportRevision else { return false }
+        if let review = owner.review, let rules = review.plans[owner.handler],
+           !scope.admitsReviewed(rules, review: review) { return false }
+        for (id, fields) in owner.revisions {
+            let live = scope.read(id)?.buttonInputs
+            guard fields.allSatisfy({ live?[$0.key]?.revision == $0.value }) else { return false }
+        }
+        return true
+    }
+
+    func openResultWindow(_ target: [String: JSONValue], context: ExecutionContext, metadata: WindowMetadata) async -> Bool {
+        guard target["kind"] == .string("window"), target["awaitResult"] != .bool(true), target["outbound"] == nil,
+              let key = target["windowKey"]?.stringValue, !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let handler = target["onResult"]?.stringValue, metadata.actionNamespace(for: handler) != nil,
+              let revision = metadata.parentReaders?.revision,
+              let parent = windowState(id: context.windowID), parent.metadata?.parentReaders?.revision == revision else { return false }
+
+        let parameters = target["parameters"]?.objectValue ?? [:]
+        let identity = WindowIdentity(windowID: context.windowID)
+        var review: ReviewedDialogPresentation?
+        var inputs: [String: Set<ButtonPredicateInput>] = [:]
+        if let raw = target["reviewedScope"] {
+            guard let rules = try? JSONDecoder().decode([MutationReviewedScopeDef].self, from: JSONEncoder().encode(raw)),
+                  !rules.isEmpty, rules.allSatisfy(\.valid),
+                  let proof = ReviewedDialogPresentation([handler: rules], authorization: metadata.authorizationSnapshot,
+                                                         arguments: parameters) else { return false }
+            review = proof
+            for rule in rules {
+                let id = rule.source == "windowForm" ? identity.windowFormID() : identity.dataSourceID(ref: rule.dataSourceRef ?? "")
+                inputs[id, default: []].insert(.reviewed(rule.source, rule.fieldPath))
+            }
+        }
+        let transport = dataSourceTransportRevision
+        let sourceID = identity.dataSourceID(ref: context.dataSourceRef)
+        let selection = await dataSourceRuntime.selection(dataSourceID: sourceID)
+        guard let fence = await dataSourceRuntime.guardDialogSelection(dataSourceID: sourceID, expected: selection) else { return false }
+        var revisions: [String: [ButtonPredicateInput: UInt64]] = [:]
+        if !inputs.isEmpty {
+            await dataSourceRuntime.retainButtonInputs(inputs)
+            let read = await dataSourceRuntime.snapshotReader()
+            for (id, fields) in inputs {
+                let state = read(id)?.buttonInputs ?? [:]
+                revisions[id] = Dictionary(uniqueKeysWithValues: fields.map { ($0, state[$0]?.revision ?? 0) })
+            }
+        }
+        let owner = WindowResultOwner(handler: handler, parentRevision: revision, transport: transport,
+                                      selection: fence, review: review, inputs: inputs, revisions: revisions)
+        guard await ownsWindowResult(owner, context: context) else {
+            await releaseResultOwner(owner)
+            return false
+        }
+        let childID = UUID().uuidString
+        registerPendingWindow(childID, .init(callerWindowID: context.windowID, callerDataSourceRef: context.dataSourceRef,
+                                              outbound: [], result: owner))
+        let state = await openWindow(key: key, title: target["windowTitle"]?.stringValue ?? target["title"]?.stringValue ?? key,
+                                     id: childID, inTab: target["inTab"]?.boolValue != false, parameters: parameters,
+                                     conversationID: parent.conversationID, parentKey: parent.key)
+        if state.metadata == nil, pendingWindows[childID]?.result != nil {
+            await finishWindow(id: childID, payload: nil, reason: "load_failed")
+        }
+        return true
+    }
 }

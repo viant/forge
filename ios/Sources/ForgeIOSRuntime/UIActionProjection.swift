@@ -38,8 +38,26 @@ public enum UIActionProjection {
             "userWrite": .bool(writeText != nil),
             "windowForm": .object(scope.windowForm), "props": .object(props), "authorization": .object(scope.metadata.authorizationSnapshot),
             "windowKey": .string(scope.windowKey), "aliases": .array(scope.metadata.actionNamespaces.map(JSONValue.string))
-        ], snapshot: { scope.actionSnapshot($0, includeFetchFlags: true) }, read: read, writeText: writeText)
+        ], snapshot: { key in
+            // Return a synchronous admission decision to JS. The window owner
+            // rechecks against live state when the projected effect is applied.
+            let prefix = "__forgeWindowReview:"
+            if key.hasPrefix(prefix) {
+                guard let request = try? JSONDecoder().decode(WindowReview.self, from: Data(key.dropFirst(prefix.count).utf8)),
+                      let review = ReviewedDialogPresentation([request.onResult: request.reviewedScope],
+                          authorization: scope.metadata.authorizationSnapshot, arguments: request.parameters ?? [:])
+                else { return .bool(false) }
+                return .bool(scope.admitsReviewed(request.reviewedScope, review: review))
+            }
+            return scope.actionSnapshot(key, includeFetchFlags: true)
+        }, read: read, writeText: writeText)
         return try decode(result?.objectValue ?? [:])
+    }
+
+    private struct WindowReview: Decodable {
+        let onResult: String
+        let reviewedScope: [MutationReviewedScopeDef]
+        let parameters: [String: JSONValue]?
     }
 
     private static func script(_ code: String) -> String {
@@ -139,6 +157,27 @@ public enum UIActionProjection {
                 return true;
               };
             }
+            const openTarget=value=>{
+              const target=value?.target??value;
+              if(target && Object.hasOwn(target,'onResult')){
+                const name=target.onResult;
+                if(target.kind!=='window'||typeof target.windowKey!=='string'||!target.windowKey.trim()||
+                   typeof name!=='string'||!name.includes('.')||target.awaitResult===true||target.outbound!=null)return false;
+                try {
+                  lookupHandler(name);
+                  if(target.reviewedScope!==undefined && (!reads || !__forgeSnapshot('__forgeWindowReview:'+JSON.stringify({
+                    onResult:name,reviewedScope:target.reviewedScope,parameters:target.parameters
+                  }))))return false;
+                } catch { return false; }
+              }
+              effects.push({kind:'openTarget',ref:null,value:value||{}});
+              return true;
+            };
+            const finishWindow=(kind,value)=>{
+              if(value?.windowId!=null || value?.windowID!=null)return false;
+              effects.push({kind,ref:null,value:value?.payload});
+              return true;
+            };
             const contextFor=ref=>{
               if(Object.hasOwn(contexts,ref))return contexts[ref];
               const state=Object.hasOwn(snapshots,ref)?snapshots[ref]:typeof __forgeSnapshot==='function'?__forgeSnapshot(ref):null;
@@ -167,7 +206,7 @@ public enum UIActionProjection {
                   effects.push({kind:'filter',ref,value:filter,resetPage:!!wrapped});return true;
                 },
                 resetSelection:()=>{effects.push({kind:'resetSelection',ref,value:{}});return true;}
-              },window:{...verificationActions,openDialog:value=>{effects.push({kind:'openDialog',ref:null,value:value||{}});return true;},closeDialog:value=>{effects.push({kind:'closeDialog',ref:null,value:value||{}});return true;},openWindow:value=>{effects.push({kind:'openWindow',ref:null,value:value||{}});return true;},openTarget:value=>{effects.push({kind:'openTarget',ref:null,value:value||{}});return true;}}}};
+              },window:{...verificationActions,openDialog:value=>{effects.push({kind:'openDialog',ref:null,value:value||{}});return true;},closeDialog:value=>{effects.push({kind:'closeDialog',ref:null,value:value||{}});return true;},openWindow:value=>{effects.push({kind:'openWindow',ref:null,value:value||{}});return true;},openTarget,commit:value=>finishWindow('commitWindow',value),commitWindow:value=>finishWindow('commitWindow',value),closeWindow:value=>finishWindow('closeWindow',value)}}};
               if(reads){
                 ctx.handlers.dataSource.fetchRecords=options=>reads.fetchRecords(ref,options);
                 ctx.signals.collection=signal(state,'collection','collection',ref);

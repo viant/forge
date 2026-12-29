@@ -5600,6 +5600,7 @@ struct PendingWindow: Sendable {
     let callerWindowID: String
     let callerDataSourceRef: String
     let outbound: [ParameterDef]
+    var result: WindowResultOwner? = nil
 }
 
 private extension KeyedDecodingContainer {

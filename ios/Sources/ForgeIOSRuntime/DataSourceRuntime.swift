@@ -82,6 +82,7 @@ final class FormFileSelections: @unchecked Sendable {
 enum ButtonPredicateInput: Hashable, Sendable {
     case control(String)
     case collection([String])
+    case reviewed(String, [String])
 
     static func dependencies(_ conditions: [DashboardConditionDef?], context: ExecutionContext) -> [String: Set<Self>] {
         let identity = WindowIdentity(windowID: context.windowID)
@@ -107,6 +108,8 @@ enum ButtonPredicateInput: Hashable, Sendable {
 
     func value(in snapshot: RegisteredDataSourceSnapshot?) -> JSONValue? {
         switch self {
+        case .reviewed(let source, let path):
+            return snapshot?.reviewedValue(source, path: path[...])
         case .control(let field):
             return snapshot?.projectedControl.objectValue?[field]
         case .collection(let path):
@@ -177,7 +180,11 @@ public actor DataSourceRuntime {
         let before = snapshotReader()(id)
         update()
         let after = snapshotReader()(id)
-        for field in fields.keys where field.value(in: before) != field.value(in: after) {
+        for field in fields.keys {
+            let old = field.value(in: before), new = field.value(in: after)
+            if case .reviewed = field, let old, let new {
+                guard !reviewedEqual(old, new) else { continue }
+            } else if old == new { continue }
             buttonInputs[id]?[field]?.revision &+= 1
         }
     }
@@ -287,7 +294,9 @@ public actor DataSourceRuntime {
     public func setForm(dataSourceID: String, values: [String: JSONValue]) {
         let prior = formValues[dataSourceID]
         let changed = (prior?.fields ?? [:]) != values
-        formValues[dataSourceID] = (values, (prior?.revision ?? 0) &+ (changed ? 1 : 0))
+        updatingButtonInputs(dataSourceID) {
+            formValues[dataSourceID] = (values, (prior?.revision ?? 0) &+ (changed ? 1 : 0))
+        }
         publishForm(dataSourceID)
     }
 
@@ -325,7 +334,7 @@ public actor DataSourceRuntime {
     }
 
     public func setSelection(dataSourceID: String, selection: SelectionState) {
-        selectionValues[dataSourceID] = selection
+        updatingButtonInputs(dataSourceID) { selectionValues[dataSourceID] = selection }
         guard let active = dialogSelectionFences[dataSourceID] else { return }
         let remaining = active.filter { _, guardState in
             guardState.matches(selection)
@@ -480,7 +489,7 @@ public actor DataSourceRuntime {
     }
 
     public func setMetrics(dataSourceID: String, values: [String: JSONValue]) {
-        metricsValues[dataSourceID] = values
+        updatingButtonInputs(dataSourceID) { metricsValues[dataSourceID] = values }
     }
 
     // MARK: - Mutation helpers (used by built-in handlers)
