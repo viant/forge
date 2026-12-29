@@ -4029,6 +4029,10 @@
           "additionalProperties": {},
           "type": "object"
         },
+        "failureHandler": {
+          "description": "FailureHandler names a namespace-qualified action on a reviewed dialog footer\nwith one writer and an explicit receipt check. Static failure states still apply.",
+          "type": "string"
+        },
         "group": {
           "description": "Group replaces the terminal writer with independently acknowledged writers.\nAn optional root prepare returns parameter maps keyed by member command ID.",
           "items": {
@@ -8299,7 +8303,7 @@
   "$ref": "#/$defs/Window",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "x-forge-provenance": {
-    "baseCommit": "91d168f36667a6b34a5593bf1ecdf87e07747ae0",
+    "baseCommit": "c8e4a45ab56aee0de00474178c3c95374a3087e6",
     "generator": "scripts/window-schema/main.go",
     "sha256": {
       "choice_browser.go": "935cbeddb231dd329374114c5f38454dc7c44c2ab70a45ea3c0f37ce7f3aee26",
@@ -8345,11 +8349,11 @@
       "json_metadata_clone.go": "baa9bde7e567774737f28b87c45a2bb145d9c5b2fadc81da3024578b17c6c09c",
       "local_state_owner.go": "987402ce2487f4b7714a3991c405aab0dda74a573d8690f8f6561d4ce020ab8f",
       "model.go": "bc65412bec8af10a0fd59857180a2c79131f8a9e1ebd9f239caa8c2c9ae0d540",
-      "mutation_preparation.go": "bd7fd0899b11c6a0e92165cb3a5c7908e15abcfc2e34d28f5389a56a3a06f459",
+      "mutation_preparation.go": "6db2d1a65e68aa5a76cb552d688ac9a0f49a7e033cfc3b8e41dc369a659a4e08",
       "mutation_readback.go": "947e63e5bb42d63420a5dbe5d0309d0b88d2722b1149565ed95a409f4e68e0b0",
       "parameter_editor.go": "a176f3b63d74714d216daf57ba5c3c3ee8e12aaf8ccf2c0ee1b663c95a657bf6",
       "predicate_composition_editor.go": "881bcf68a5f5e16cae2f58ef7495ac14582398236cfd263cc8585e89f97cab4b",
-      "prepared_dialog.go": "de2afec3148a12997b85fc7045844eb05ff6d1b0c7498b322c7a412fbf4157c7",
+      "prepared_dialog.go": "c8c7ee9b5694575826fd4b5415bbbc88b1d927ac6e7f675bfcc7fbffa66b2302",
       "presentation_primitives.go": "4b2fdcf0fffb902dd8a8dee7c17d1075faa5d62ab74e1d2551f29935215905aa",
       "preview_workbench.go": "eccac81a142c97d69c2e86be4443a4c79719f57a195ca4270540baa1c15636d6",
       "reader_workbench.go": "6ff2f9e276b1dc7482960d14e8e8ba710374cee49e72efbbdc0dc05c20e32253",
@@ -8357,7 +8361,7 @@
       "resource_field_attributes.go": "fc2ef49fcc4e88a78849581a9ccbdf62d2968023a5c76282e8b42ec488653c70",
       "resource_invariant.go": "9dee76d65b3161d019c6b446c764b54603416fa7bc5927b87d06bc79ca3687d4",
       "resource_model.go": "f04bef9d5a9594a318c3f547ef502ec943287cc09ac9af32d01fd646f0e6a9b5",
-      "resource_model_validation.go": "f298fc1308b1dd4cd98238c16e7d114fc0ac8fb91d3bec267da9c1d581be2489",
+      "resource_model_validation.go": "b1f7a54d37235648c8c0ba52003e8394f1c42efaf2eef8b13d36189baa588cad",
       "resource_policy_editor.go": "6f3a00bf5ac0751a133fe121e727f5aa2671489dfb07b98a29314cc7a380b8c2",
       "result_preview.go": "bd913237174dc663cf40a5cd30bf5e835ec077930e7f0916f7ce906671f3dbff",
       "rule_editor.go": "3eda2833f57c5a64adec603e42213423907151451998fa4ba538fe258273f6e6",
@@ -8369,7 +8373,7 @@
       "window_reference_manifest.go": "e8245d783f99d3a59143fd1e37e364c040389fa409b457207da567d9112ddb5b",
       "window_resource.go": "a991b091b9b4b45a999cca138fa8f6c0fa90b9ed0dc63bfce2ace576700ca872",
       "window_target_proof.go": "53605c132aae2b8c8d6e377daaae416f347e0ff8c48a39fb2a0f15f95ad5faeb",
-      "workflow_primitives.go": "9e4f32a2f45285106649313f61996b81b83419c0e0973ab2ec196b7148c7be06",
+      "workflow_primitives.go": "f74b39c39991b7e32a8729d27244415d2ee90a7432b64ea8b9a82cec8a2274cd",
       "workspace_summary.go": "d9cf3867d3d3bfa3f65c9fdeccad91d21bd9d2602e066823bb36cbff079c86c1"
     },
     "sourceNote": "Generated from committed canonical Forge authored model and Forge-owned public contracts; SHA-256 identifies every parsed source file."
