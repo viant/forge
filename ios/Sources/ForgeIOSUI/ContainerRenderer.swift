@@ -889,6 +889,7 @@ private struct BoundContainerRenderer: View {
             target: table.target,
             targetOverrides: table.targetOverrides
         )
+        result.filterSets = table.filterSets
         result.fillRemainingWidth = table.fillRemainingWidth
         return result
     }

@@ -1530,6 +1530,8 @@ public struct DataSourcePagingDef: Codable, Sendable {
     public let mode: String?
     public let size: Int?
     public let enabled: Bool?
+    public let aggregate: Bool?
+    public let maxPages: Int?
     public let parameters: [String: String]
     public let dataInfoSelectors: [String: String]
 
@@ -1537,12 +1539,16 @@ public struct DataSourcePagingDef: Codable, Sendable {
         mode: String? = nil,
         size: Int? = nil,
         enabled: Bool? = nil,
+        aggregate: Bool? = nil,
+        maxPages: Int? = nil,
         parameters: [String: String] = [:],
         dataInfoSelectors: [String: String] = [:]
     ) {
         self.mode = mode
         self.size = size
         self.enabled = enabled
+        self.aggregate = aggregate
+        self.maxPages = maxPages
         self.parameters = parameters
         self.dataInfoSelectors = dataInfoSelectors
     }
@@ -1551,6 +1557,7 @@ public struct DataSourcePagingDef: Codable, Sendable {
         case mode
         case size
         case enabled
+        case aggregate, maxPages
         case parameters
         case dataInfoSelectors
     }
@@ -1560,6 +1567,8 @@ public struct DataSourcePagingDef: Codable, Sendable {
         mode = try container.decodeIfPresent(String.self, forKey: .mode)
         size = try container.decodeIfPresent(Int.self, forKey: .size)
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled)
+        aggregate = try container.decodeIfPresent(Bool.self, forKey: .aggregate)
+        maxPages = try container.decodeIfPresent(Int.self, forKey: .maxPages)
         parameters = try container.decodeIfPresent([String: String].self, forKey: .parameters) ?? [:]
         dataInfoSelectors = try container.decodeIfPresent([String: String].self, forKey: .dataInfoSelectors) ?? [:]
     }
@@ -4294,6 +4303,7 @@ public struct TableDef: Codable, Sendable {
     public let presentation: String?
     public let columns: [ColumnDef]
     public let toolbar: ToolbarDef?
+    public var filterSets: [TableFilterSetDef]? = nil
     public var operationToolbar: TableOperationToolbarDef? = nil
     public let on: [ExecutionDef]
     public let selectionEnabled: Bool?
@@ -4311,6 +4321,7 @@ public struct TableDef: Codable, Sendable {
         case presentation
         case columns
         case toolbar
+        case filterSets
         case operationToolbar
         case on
         case selectionEnabled
@@ -4390,6 +4401,7 @@ public struct TableDef: Codable, Sendable {
         presentation = try container.decodeIfPresent(String.self, forKey: .presentation)
         columns = try container.decodeIfPresent([ColumnDef].self, forKey: .columns) ?? []
         toolbar = try container.decodeIfPresent(ToolbarDef.self, forKey: .toolbar)
+        filterSets = try container.decodeIfPresent([TableFilterSetDef].self, forKey: .filterSets)
         operationToolbar = try container.decodeIfPresent(TableOperationToolbarDef.self, forKey: .operationToolbar)
         on = try container.decodeIfPresent([ExecutionDef].self, forKey: .on) ?? []
         selectionEnabled = try container.decodeIfPresent(Bool.self, forKey: .selectionEnabled)

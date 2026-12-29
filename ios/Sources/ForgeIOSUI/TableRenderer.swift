@@ -75,6 +75,7 @@ public struct TableRenderer: View {
     @State private var clientPage = 1
     @State private var clientFiltering = false
     @State private var filterDefinition: DataSourceDef?
+    @State private var appliedFields: [TableFilterFieldDef] = []
     @State private var activeFilters: [String: JSONValue] = [:]
     @State private var filterDraft: TableFilterDraft?
     @State private var searchText = ""
@@ -189,7 +190,7 @@ public struct TableRenderer: View {
         .onChange(of: toolbarWindowForm) { _, _ in invalidateDisplayValues() }
         .onChange(of: toolbarForm) { _, _ in invalidateDisplayValues() }
         .onChange(of: toolbarSelection) { _, _ in invalidateDisplayValues() }
-        .onChange(of: authorizationSnapshot) { _, _ in invalidateDisplayValues() }
+        .onChange(of: authorizationSnapshot) { _, _ in filterDraft = nil; invalidateDisplayValues() }
         .onChange(of: input) { _, _ in invalidateDisplayValues() }
         .onChange(of: metrics) { _, _ in invalidateDisplayValues() }
         .onChange(of: controlState) { _, _ in invalidateDisplayValues() }
@@ -200,11 +201,24 @@ public struct TableRenderer: View {
             if case .failure = result { exportError = "The CSV could not be exported." }
         }
         .sheet(item: $filterDraft) { draft in
-            TableFilterSheet(draft: draft) { values in
+            TableFilterSheet(draft: draft, runtime: runtime, context: window.map {
+                ExecutionContext(windowID: $0.windowID, dataSourceRef: resolvedDataSourceRef)
+            }) { set, values in
                 guard let item = table.toolbar?.items.first(where: { $0.id?.lowercased() == "filterlist" }),
-                      toolbarItemIsVisible(item), !toolbarItemIsDisabled(item) else { return }
-                activeFilters = values
-                clientPage = 1
+                      toolbarItemIsVisible(item), !toolbarItemIsDisabled(item), draft.authorization == authorizationSnapshot,
+                      tableToolbarConditionAllows(set.visibleWhen, set.hiddenWhen) else { return }
+                let fields = set.template ?? []
+                if clientFiltering {
+                    appliedFields = fields
+                    activeFilters = values
+                    clientPage = 1
+                } else if let runtime, let window {
+                    let source = resolvedDataSourceRef
+                    Task {
+                        await runtime.applyTableFilters(windowID: window.windowID, source: source, fields: fields,
+                            values: values, authorization: draft.authorization, on: table.on)
+                    }
+                }
             }
         }
         .alert("Export failed", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
@@ -722,11 +736,11 @@ public struct TableRenderer: View {
 
     private func matchesSearch(_ row: [String: JSONValue], index: Int, visibleSearch: Bool) -> Bool {
         if clientFiltering {
-            for definition in filterDefinition?.selectedFilterFields ?? [] {
-                guard let id = definition["id"]?.stringValue, let expected = activeFilters[id] else { continue }
-                let field = definition["field"]?.stringValue ?? id
+            for definition in appliedFields {
+                guard let expected = activeFilters[definition.id] else { continue }
+                let field = definition.field ?? definition.id
                 let actual = row[field] ?? row.first { $0.key.caseInsensitiveCompare(field) == .orderedSame }?.value
-                guard (try? ClientFilterRuntime.matches(actual, expected: expected, operation: definition["operator"]?.stringValue ?? "equal")) == true else { return false }
+                guard (try? ClientFilterRuntime.matches(actual, expected: expected, operation: definition.operator ?? "equal")) == true else { return false }
             }
         }
         if visibleSearch { return true }
@@ -1309,13 +1323,16 @@ public struct TableRenderer: View {
     @ViewBuilder
     private func tableToolbar(_ toolbar: ToolbarDef, filteredRows: [IndexedTableRow]) -> some View {
         HStack(spacing: 4) {
-        if clientFiltering, let fields = filterDefinition?.selectedFilterFields, !fields.isEmpty,
-           let filterItem = toolbar.items.first(where: { $0.id?.lowercased() == "filterlist" }) {
+        if let filterItem = toolbar.items.first(where: { $0.id?.lowercased() == "filterlist" }),
+           (table.filterSets == nil || !filterItem.on.contains(where: { $0.event == "onClick" })), hasFilterFields {
             Button {
                 guard toolbarItemIsVisible(filterItem), !toolbarItemIsDisabled(filterItem) else { return }
-                filterDraft = TableFilterDraft(fields: fields, values: activeFilters)
+                let sets = availableFilters
+                guard !sets.isEmpty else { return }
+                filterDraft = TableFilterDraft(sets: sets, values: clientFiltering ? activeFilters : input.filter,
+                                               authorization: authorizationSnapshot)
             } label: {
-                Image(systemName: activeFilters.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                Image(systemName: hasAppliedFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     .frame(width: 44, height: 44)
             }.accessibilityLabel("Filter rows").disabled(toolbarItemIsDisabled(filterItem))
         }
@@ -1469,7 +1486,8 @@ public struct TableRenderer: View {
     }
 
     private func toolbarMenuCondition(_ condition: DashboardConditionDef?) -> Bool {
-        DashboardRuntime.evaluateDashboardCondition(
+        guard let condition else { return true }
+        return DashboardRuntime.evaluateDashboardCondition(
             condition,
             metrics: metrics.mapValues(tableConditionAnyValue),
             filters: input.filter.mapValues(tableConditionAnyValue),
@@ -1479,6 +1497,46 @@ public struct TableRenderer: View {
             selectionValues: tableSelectionConditionValues(toolbarSelection),
             authorization: authorizationSnapshot.mapValues(tableConditionAnyValue)
         )
+    }
+
+    private func tableToolbarConditionAllows(_ visible: DashboardConditionDef?, _ hidden: DashboardConditionDef?) -> Bool {
+        toolbarMenuCondition(visible) && !(hidden.map(toolbarMenuCondition) ?? false)
+    }
+
+    private var hasAppliedFilters: Bool {
+        if clientFiltering { return !activeFilters.isEmpty }
+        return table.filterSets?.contains { set in
+            set.template?.contains { input.filter[$0.id] != nil } == true
+        } == true
+    }
+
+    private var hasFilterFields: Bool {
+        guard let sets = table.filterSets else {
+            return clientFiltering && filterDefinition?.selectedFilterFields.isEmpty == false
+        }
+        return sets.contains { set in
+            tableToolbarConditionAllows(set.visibleWhen, set.hiddenWhen) &&
+            set.template?.contains { tableToolbarConditionAllows($0.visibleWhen, $0.hiddenWhen) } == true
+        }
+    }
+
+    private var availableFilters: [TableFilterSetDef] {
+        guard let sets = table.filterSets else {
+            guard clientFiltering, let fields = filterDefinition?.selectedFilterFields, !fields.isEmpty else { return [] }
+            return [.legacy(fields)]
+        }
+        return sets.compactMap { definition in
+            guard tableToolbarConditionAllows(definition.visibleWhen, definition.hiddenWhen) else { return nil }
+            var set = definition
+            set.template = definition.template?.compactMap { field in
+                guard tableToolbarConditionAllows(field.visibleWhen, field.hiddenWhen) else { return nil }
+                guard let options = field.options, !options.isEmpty else { return field }
+                var result = field
+                result.options = NativeWidgetContract.visibleOptions(options, evaluate: toolbarMenuCondition)
+                return result.options?.isEmpty == false ? result : nil
+            }
+            return set.template?.isEmpty == false ? set : nil
+        }
     }
 
     private func toolbarItemIsVisible(_ item: ToolbarItemDef) -> Bool {

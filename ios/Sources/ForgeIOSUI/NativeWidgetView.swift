@@ -71,6 +71,21 @@ struct NativeWidgetView: View {
         )
         return (choices, disabledIndices(in: definitions), selection, hasDisablePolicy)
     }
+    // Let a list or form own row virtualization when displaying a large set of choices.
+    static func multipleChoices(_ options: [(JSONValue, String)], value: JSONValue?,
+                                onChange: @escaping (JSONValue) -> Void) -> some View {
+        let selected = value?.arrayValue ?? []
+        return ForEach(options.indices, id: \.self) { index in
+            let option = options[index]
+            let contains = selected.contains { NativeWidgetContract.equivalent($0, option.0) }
+            Toggle(option.1, isOn: Binding(get: { contains }, set: { included in
+                guard included != contains else { return }
+                let updated = included ? selected + [option.0] : selected.filter { !NativeWidgetContract.equivalent($0, option.0) }
+                onChange(.array(updated))
+            }))
+        }
+    }
+
     private var editText: String {
         if let draft { return draft }
         if kind == "percentfraction2input", let number = value?.widgetNumber { return String(format: "%.2f", number * 100) }
@@ -180,13 +195,7 @@ struct NativeWidgetView: View {
         case "treemultiselect":
             NativeTreeChoices(options: staticOptions, selected: value?.arrayValue ?? [], separator: item.properties["separator"]?.stringValue ?? "_", enabled: !unavailable, onChange: { onChange(.array($0)) })
         case "multiselect":
-            let options = staticOptions
-            let selected = value?.arrayValue ?? []
-            ForEach(options.indices, id: \.self) { index in
-                Toggle(options[index].1, isOn: Binding(get: { selected.contains { NativeWidgetContract.equivalent($0, options[index].0) } }, set: { included in
-                    onChange(.array(included ? selected + (selected.contains { NativeWidgetContract.equivalent($0, options[index].0) } ? [] : [options[index].0]) : selected.filter { !NativeWidgetContract.equivalent($0, options[index].0) }))
-                }))
-            }
+            Self.multipleChoices(staticOptions, value: value, onChange: onChange)
         case "chiplist":
             let values = value?.arrayValue ?? []
             ForEach(values.indices, id: \.self) { index in
