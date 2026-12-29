@@ -438,7 +438,7 @@ class ForgeRuntime(
         var grant = clipboard?.takeIf { NativeWidgetContract.kind(item) == "button" }
         for (event in item.on) {
             if (event.event == "onClick" || event.event == "onPress") {
-                execEngine.dispatch(event, source, args, current, grant)
+                execEngine.dispatch(event, source, args, current, grant, item)
                 grant = null
             }
         }
@@ -532,7 +532,8 @@ class ForgeRuntime(
         current: () -> Boolean = { true },
         checkVerificationEdits: Boolean = true,
         sourceSnapshotOnly: Boolean = false,
-        clipboard: UserClipboardWrite? = null
+        clipboard: UserClipboardWrite? = null,
+        button: ItemDef? = null
     ): Any? {
         val metadata = context.window.metadata.peek() ?: return null
         val code = metadata.actions?.code?.trim().orEmpty()
@@ -550,7 +551,7 @@ class ForgeRuntime(
         val projection = try {
             UIActionProjection.project(
                 reads = if (applyEffects && !sourceSnapshotOnly) dataSourceRuntime.HookReads(context, metadata, current,
-                    clipboard?.takeIf { execution.event == "onClick" && execution.async != true && it.liveSurface() }) else null,
+                    clipboard?.takeIf { execution.event == "onClick" && execution.async != true && it.liveSurface() }, button) else null,
                 code = code,
                 functionName = handler,
                 namespace = metadata.actionNamespace(handler),
@@ -992,7 +993,7 @@ class ExecutionEngine(
         current: (() -> Boolean)? = null): Job? = dispatch(execution, context, args, current, null)
 
     internal fun dispatch(execution: ExecutionDef, context: DataSourceContext?, args: Map<String, Any?>,
-        current: (() -> Boolean)?, clipboard: UserClipboardWrite?): Job? {
+        current: (() -> Boolean)?, clipboard: UserClipboardWrite?, button: ItemDef? = null): Job? {
         val handlerName = execution.handler ?: return null
         val handler = handlers.resolve(handlerName) ?: builtIn(handlerName)
         if (handler != null) {
@@ -1003,7 +1004,7 @@ class ExecutionEngine(
         }
         if (context != null && runtime.canProjectMetadataExecution(execution, context)) {
             return scope.launch {
-                projectAction(execution, context, args, true, current ?: { true }, clipboard)
+                projectAction(execution, context, args, true, current ?: { true }, clipboard, button)
             }
         }
         return null
@@ -1035,9 +1036,10 @@ class ExecutionEngine(
 
     private suspend fun projectAction(
         execution: ExecutionDef, context: DataSourceContext, args: Map<String, Any?>, applyEffects: Boolean,
-        current: () -> Boolean, clipboard: UserClipboardWrite?
+        current: () -> Boolean, clipboard: UserClipboardWrite?, button: ItemDef? = null
     ): Any? = try {
-        runtime.evaluateMetadataExecution(execution, context, args, applyEffects = applyEffects, current = current, clipboard = clipboard)
+        runtime.evaluateMetadataExecution(execution, context, args, applyEffects = applyEffects, current = current,
+            clipboard = clipboard, button = button)
     } catch (failure: ClipboardWriteFailure) {
         // A platform exception can include the submitted text. Keep the cause inside the runtime.
         println("Forge clipboard write failed: ${failure.cause?.javaClass?.simpleName}")

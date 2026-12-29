@@ -17,7 +17,8 @@ class ScopedPredicateTest {
         {"source":"control","dataSourceRef":"membership","field":"stale","notEquals":true},
         {"source":"control","dataSourceRef":"membership","field":"loading","notEquals":true},
         {"source":"control","dataSourceRef":"membership","field":"error","empty":true},
-        {"source":"collection","dataSourceRef":"membership","field":"0.active","equals":true}
+        {"source":"collection","dataSourceRef":"membership","field":"0.active","equals":true},
+        {"source":"collection","dataSourceRef":"membership","field":"0.level","in":[1,2]}
     ]}""")
     private val fixture = JsonUtil.json.decodeFromString<WindowMetadata>(
         File("../../testdata/table-source-binding/user-actions.json").readText())
@@ -37,10 +38,10 @@ class ScopedPredicateTest {
     private val command = MutationCommandDef(commandId = "submit", dataSourceRef = "save", validateWhen = policy)
 
     @BeforeTest fun setup() {
-        member.collection.set(listOf(mapOf("active" to true)))
+        member.collection.set(listOf(mapOf("active" to true,"level" to 1)))
         source.control.set(ready)
         source.metrics.set(mapOf("loaded" to true))
-        source.collection.set(listOf(mapOf("active" to true)))
+        source.collection.set(listOf(mapOf("active" to true,"level" to 1)))
         runtime.registerDataSourceLoader {
             calls.add(it.dataSourceRef)
             ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("id" to 1)))
@@ -63,7 +64,7 @@ class ScopedPredicateTest {
         window.metadata.set(actual)
         member.collection.set(emptyList())
         assertFalse(submit().accepted)
-        member.collection.set(listOf(mapOf("active" to true)))
+        member.collection.set(listOf(mapOf("active" to true,"level" to 1)))
         runtime.updatePreviewPrincipal(id, emptySet(), emptySet())
         assertFalse(submit().accepted)
         window.metadata.set(actual.copy(authorizationSnapshot = actual.authorizationSnapshot +
@@ -91,10 +92,10 @@ class ScopedPredicateTest {
             runtime.setWindowFormValues(id, mapOf("key" to 9))
             val button = metadata.view!!.content!!.containers.single().items.last().copy(visibleWhen = policy)
             var copied = 0
-            var invalidate = true
+            var duringRead: () -> Unit = { member.control.set(ready.copy(error = "Unavailable")) }
             runtime.registerDataSourceLoader { request ->
                 calls.add(request.dataSourceRef)
-                if (invalidate) member.control.set(ready.copy(error = "Unavailable"))
+                duringRead()
                 ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("label" to "fixture")))
             }
             suspend fun click() {
@@ -112,11 +113,35 @@ class ScopedPredicateTest {
             click()
             assertEquals(listOf("details"), calls.toList())
             assertEquals(0, copied)
-            invalidate = false
             member.control.set(ready)
+            val rows = member.collection.peek()
+            duringRead = {
+                member.control.set(ControlState(loading = true))
+                member.control.set(ready)
+            }
+            click()
+            duringRead = {
+                member.collection.set(emptyList())
+                member.collection.set(rows)
+            }
+            click()
+            duringRead = { member.collection.set(listOf(rows.single() + ("level" to 2))) }
+            click()
+            assertEquals(0, copied)
+            member.collection.set(rows)
+            duringRead = {
+                member.control.set(ready.copy())
+                member.collection.set(listOf(rows.single().toMap()))
+            }
             click()
             assertEquals(1, copied)
-            assertEquals(listOf("details","details"), calls.toList())
+            duringRead = {
+                member.control.set(ready.copy(requestId = "other"))
+                member.collection.set(listOf(rows.single() + ("description" to "Unrelated edit")))
+            }
+            click()
+            assertEquals(2, copied)
+            assertEquals(List(6) { "details" }, calls.toList())
         } finally {
             ActionHookRuntime.testScriptEvaluator = old
             engine.close()

@@ -24,12 +24,35 @@ private fun DashboardConditionDef.editableStore(caller: String? = null): Editabl
     return EditablePredicateStore(ref, store)
 }
 
+private fun DashboardConditionDef.visitStores(visit: (EditablePredicateStore, DashboardConditionDef) -> Unit) {
+    editableStore()?.let { visit(it, this) }
+    all.forEach { it.visitStores(visit) }
+    any.forEach { it.visitStores(visit) }
+    not?.visitStores(visit)
+}
+
 internal fun MutableSet<EditablePredicateStore>.collectPredicateStores(node: DashboardConditionDef?) {
-    if (node == null) return
-    node.editableStore()?.let(::add)
-    node.all.forEach(::collectPredicateStores)
-    node.any.forEach(::collectPredicateStores)
-    collectPredicateStores(node.not)
+    node?.visitStores { store, _ -> add(store) }
+}
+
+internal fun buttonPredicateFields(item: ItemDef): Map<EditablePredicateStore, List<DashboardConditionDef>> {
+    val result = mutableMapOf<EditablePredicateStore, MutableList<DashboardConditionDef>>()
+    fun collect(store: EditablePredicateStore, field: DashboardConditionDef) {
+        result.getOrPut(store) { mutableListOf() }.add(field)
+    }
+    item.visibleWhen?.visitStores(::collect)
+    item.disablingConditions.forEach { it.visitStores(::collect) }
+    return result
+}
+
+internal fun DashboardConditionDef.scopedValue(state: Any?): Any? {
+    val value = when (state) {
+        is ControlState -> state.bindingValues()
+        is InputState -> if (source.equals("input", true)) state.bindingValues() else state.filter
+        is SelectionState -> mapOf("selected" to state.selected, "selection" to state.selection, "rowIndex" to state.rowIndex)
+        else -> state
+    }
+    return SelectorUtil.resolveParts(value, scopedPath, null)
 }
 
 internal fun editablePredicateStores(spec: EditableCollectionSpec): Set<EditablePredicateStore> = buildSet {
@@ -61,18 +84,21 @@ internal fun Set<EditablePredicateStore>.predicateSignals(window: WindowContext,
             // An unqualified control and an explicit caller reference share one observation.
             val resolved = if (owner.ref.isEmpty()) owner.copy(ref = ref) else owner
             if (resolved in this) continue
-            val id = window.identity.dataSourceId(ref)
-            val flow: kotlinx.coroutines.flow.StateFlow<Any?> = when (owner.store) {
-                "form" -> window.signals.form(id).flow
-                "collection" -> window.signals.collection(id).flow
-                "metrics" -> window.signals.metrics(id).flow
-                "selection" -> window.signals.selection(id, SelectionState()).flow
-                "input" -> window.signals.input(id).flow
-                "control" -> window.signals.control(id).flow
-                else -> continue
-            }
-            put(resolved, flow)
+            resolved.signal(window)?.let { put(resolved, it.flow) }
         }
+    }
+}
+
+internal fun EditablePredicateStore.signal(window: WindowContext): Signal<*>? {
+    val id = window.identity.dataSourceId(ref)
+    return when (store) {
+        "form" -> window.signals.form(id)
+        "collection" -> window.signals.collection(id)
+        "metrics" -> window.signals.metrics(id)
+        "selection" -> window.signals.selection(id, SelectionState())
+        "input" -> window.signals.input(id)
+        "control" -> window.signals.control(id)
+        else -> null
     }
 }
 
@@ -99,16 +125,7 @@ internal class EditableOperationInputs(
         evaluateConditionTree(condition, record = null) { node, path ->
             val owner = node.editableStore(caller)
             when {
-                owner != null && (owner.ref != caller || owner.store == "control") -> {
-                    val state = scoped[owner]
-                    val value = when (state) {
-                        is ControlState -> state.bindingValues()
-                        is InputState -> if (node.source.equals("input", true)) state.bindingValues() else state.filter
-                        is SelectionState -> mapOf("selected" to state.selected, "selection" to state.selection, "rowIndex" to state.rowIndex)
-                        else -> state
-                    }
-                    SelectorUtil.resolve(value, path)
-                }
+                owner != null && (owner.ref != caller || owner.store == "control") -> node.scopedValue(scoped[owner])
                 row != null && node.source.equals("row", true) -> SelectorUtil.resolve(row, path)
                 else -> resolveDashboardValue(node.source, path, metrics, filter, DashboardSelectionState(),
                     row ?: form, windowForm, collection, inputValues, selectionValues, authorization)

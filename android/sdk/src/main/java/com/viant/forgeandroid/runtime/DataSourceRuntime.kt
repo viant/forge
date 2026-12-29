@@ -235,7 +235,8 @@ class DataSourceRuntime(
     internal inner class HookReads(
         private val source: DataSourceContext, val metadata: WindowMetadata,
         private val admitted: () -> Boolean = { true },
-        private val clipboard: UserClipboardWrite? = null
+        private val clipboard: UserClipboardWrite? = null,
+        private val button: ItemDef? = null
     ) {
         private val transport = readTransport
         private val form = source.window.windowFormSignal().peek()
@@ -256,9 +257,16 @@ class DataSourceRuntime(
             if (!current()) throw HookSuperseded()
         }
 
-        private fun <T> watch(signal: Signal<T>, initial: T) {
-            observers += signal.observeChanges { if (it !== initial) invalid.set(true) }
+        private fun <T> watch(signal: Signal<T>, initial: T, fields: List<DashboardConditionDef>? = null) {
+            observers += signal.observeChanges { value ->
+                if (value !== initial && (fields == null || fields.any { it.scopedValue(value) != it.scopedValue(initial) })) {
+                    invalid.set(true)
+                }
+            }
         }
+
+        private fun <T> watchFields(signal: Signal<T>, fields: List<DashboardConditionDef>) =
+            watch(signal, signal.peek(), fields)
 
         fun close() = observers.forEach { it() }
 
@@ -273,6 +281,12 @@ class DataSourceRuntime(
                 if (clipboard != null) {
                     watch(live.form, live.form.peek())
                     watch(live.selection, live.selection.peek())
+                    // Remember intervening changes, even if access returns before the read completes.
+                    for ((owner, fields) in button?.buttonFields.orEmpty()) {
+                        val store = if (owner.ref.isEmpty()) owner.copy(ref = live.dataSourceRef) else owner
+                        if (store.ref !in metadata.dataSources) continue
+                        store.signal(live.window)?.let { watchFields(it, fields) }
+                    }
                 }
             }
         }

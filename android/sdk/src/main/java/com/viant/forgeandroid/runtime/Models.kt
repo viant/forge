@@ -369,6 +369,7 @@ data class DashboardConditionDef(
     @kotlinx.serialization.Transient
     internal var canonicalSelectors: CanonicalInvariantSelectors? = null
     internal val pattern by lazy { matches?.let { runCatching { Regex(it) }.getOrNull() } }
+    internal val scopedPath by lazy { (selector ?: field ?: key)?.takeIf(String::isNotEmpty)?.split('.').orEmpty() }
     internal val predicateStores: Set<EditablePredicateStore> by lazy {
         buildSet { collectPredicateStores(this@DashboardConditionDef) }
     }
@@ -1368,10 +1369,10 @@ data class ItemDef(
         }
         listOfNotNull(condition("readOnlyWhen", readOnlyWhen), condition("disabledWhen", disabledWhen))
     }
+    internal val buttonFields by lazy { buttonPredicateFields(this) }
     internal val predicateStores: Set<EditablePredicateStore> by lazy {
         buildSet {
-            collectPredicateStores(visibleWhen)
-            disablingConditions.forEach { collectPredicateStores(it) }
+            addAll(buttonFields.keys)
             for (option in options) {
                 collectPredicateStores(option.visibleWhen)
                 collectPredicateStores(option.hiddenWhen)
