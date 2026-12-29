@@ -814,11 +814,17 @@ class ForgeRuntime(
         val verifiedSelection = preparedSelection ?: if (caller != null && dialog?.actions?.any { it.mutationCommand?.reconcile?.verify != null } == true)
             VerifiedDialogSelection.capture(caller) else null
         val reviewedScope = ReviewedDialogScope.capture(dialog, sourceRef.takeIf { reviewArguments == null }, reviewArguments ?: args, metadata?.authorizationSnapshot.orEmpty())
+        val explicitRead = dialog?.fetchOnOpen == true && source != null
+        val closeAction = if (dialog == null || dialog.closeHooks.isEmpty()) null else
+            dialogCloseAction(window, metadata, source, dialogId, signal, dialog.closeHooks)
+        var openingRead: Job? = null
         val next = DialogState(open = true, selectionMode = selectionMode, props = args, args = args,
             initializing = hooks.isNotEmpty(), sourceDataSourceRef = sourceRef, verifiedSelection = verifiedSelection,
             reviewedScope = reviewedScope,
-            onDismiss = if (dialog == null || dialog.closeHooks.isEmpty()) null else
-                dialogCloseAction(window, metadata, source, dialogId, signal, dialog.closeHooks))
+            onDismiss = if (!explicitRead) closeAction else { closed ->
+                openingRead?.cancel()
+                if (closeAction != null) closeAction(closed)
+            })
         previous.onDismiss?.invoke(null)
         previous.sourceDataSourceRef?.let { registeredSource(windowId, it)?.sourceForm()?.fileReceipts?.get()?.dismiss(previous) }
         previous.reviewedScope?.settleBeforeClose()
@@ -827,14 +833,32 @@ class ForgeRuntime(
         if (previous.open && pendingDialogResults[key]?.owned == true) {
             pendingDialogResults.remove(key)?.result?.complete(null)
         }
+        // A picker must not expose the last presentation's choices while its new read is pending.
+        if (explicitRead && selectionMode != null && source != null) {
+            source.resetSelection(selectionMode)
+            source.collection.set(emptyList())
+        }
         signal.set(next)
         if (previous.open) scope.launch { mutationCommands.retireReadbacks(windowId, previous) }
         val fetch = dialog?.fetchOnOpen ?: (dialog?.content?.fetchData != false)
         if (source != null) {
             if (args.isNotEmpty()) {
                 val scoped = JsonUtil.asStringMap(args[source.dataSourceRef]).ifEmpty { args }
-                source.setDialogInputParameters(scoped, fetch = fetch)
-            } else if (fetch && !source.control.peek().loading && (dialog?.fetchOnOpen == true || source.collection.peek().isEmpty())) {
+                source.setDialogInputParameters(scoped, fetch = fetch && !explicitRead)
+            }
+            if (explicitRead) {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    if (signal.peek() !== next) return@launch
+                    val owner = checkNotNull(coroutineContext[Job])
+                    openingRead = owner
+                    val release = window.metadata.observeChanges { if (it !== metadata) owner.cancel() }
+                    try {
+                        source.fetchBoundCollection(source.input.peek(), openingDialog = true)
+                    } finally {
+                        release()
+                    }
+                }
+            } else if (args.isEmpty() && fetch && !source.control.peek().loading && source.collection.peek().isEmpty()) {
                 source.fetchCollection()
             }
         }

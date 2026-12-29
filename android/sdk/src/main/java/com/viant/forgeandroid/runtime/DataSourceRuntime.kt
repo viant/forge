@@ -529,10 +529,7 @@ class DataSourceRuntime(
         val rawCommandReceipt = requestedInput.preparedDispatchId != null && requestedInput.rawCommandReceipt
         val reviewed = requestedInput.reviewedWriter.takeIf { requestedInput.preparedDispatchId != null }
         val preparationDispatch = reviewed != null && requestedInput.installReviewedInputAtDispatch
-        fun publishLoading() {
-            ctx.control.set(ctx.control.peek().copy(loading = true, error = null, resolved = false,
-                requestId = requestedInput.preparedDispatchId))
-        }
+        fun publishLoading() = ctx.publishLoading(requestedInput.preparedDispatchId)
         val beginPreparation: (() -> Unit)? = if (preparationDispatch) {
             {
                 checkNotNull(reviewed).begin {
@@ -1542,11 +1539,20 @@ class DataSourceContext(
         fetchBoundCollection(input.peek())
     }
 
-    internal suspend fun fetchBoundCollection(request: InputState) {
+    internal fun publishLoading(requestId: String?) {
+        val previous = control.peek()
+        if (requestId != null && previous.requestId == requestId && previous.loading) return
+        control.set(previous.copy(loading = true, error = null, resolved = false, requestId = requestId))
+    }
+
+    internal suspend fun fetchBoundCollection(request: InputState, openingDialog: Boolean = false) {
         val metadata = window.metadata.peek()
         val owner = currentCoroutineContext()
         owner.ensureActive()
         val id = java.util.UUID.randomUUID().toString()
+        // collectLatest may still be joining a cancelled transport. The new presentation
+        // owns the pending state immediately, including while waiting for that handoff.
+        if (openingDialog) publishLoading(id)
         withOwnedRefresh(id, request.refreshBypassCache, true, {
             owner.isActive && window.signals.ownsMetadata(window.windowId, window.metadata) && window.metadata.peek() === metadata
         }, request) {
