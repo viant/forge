@@ -102,6 +102,7 @@ export function resetCommandState(context, command = {}) {
   const key = commandGuardKey(command);
   const current = getCommandState(context, command);
   if (!key || current.guarded || !['succeeded', 'failed'].includes(current.phase)) return false;
+  stateEntry(context, key).fileRetry?.discard();
   publish(context, key, {phase: 'idle', guarded: false, pending: false, retryAllowed: true, error: null, message: '', invocationId: '', writerStatus: 'idle', syncStatus: 'not_started', warnings: [], ...(command.group && {members: {}})});
   return true;
 }
@@ -833,6 +834,7 @@ function childDefinitionError(part, ids) {
 }
 
 function sequenceDefinitionError(command) {
+  const fields = new Set(command.clearFormFields);
   const ids = new Set([commandGuardKey(command)]);
   for (const entry of command.before) {
     if (entry?.cleanup?.receiptIdentity != null) return 'A cleanup command cannot declare receiptIdentity.';
@@ -841,6 +843,13 @@ function sequenceDefinitionError(command) {
     if (entry?.cleanup?.rejectedWhen != null) return 'A cleanup command cannot declare rejectedWhen.';
     if (!entry?.command) return 'A preparation step requires a command.';
     validateWriterReceipt(entry.command);
+    const field = entry.reuseReceiptForFile;
+    if (field != null && field !== '') {
+      if (!validFormField(field) || fields.has(field)) return 'reuseReceiptForFile requires a distinct top-level field outside clearFormFields.';
+      if (entry.cleanup || !(entry.command.receiptWhen || entry.command.receiptIdentity))
+        return 'reuseReceiptForFile requires a verified writer without cleanup.';
+      fields.add(field);
+    }
     const problem = childDefinitionError(entry.command, ids) || (entry.cleanup && childDefinitionError(entry.cleanup, ids));
     if (problem) return problem;
   }
@@ -1070,7 +1079,79 @@ function dispatchCommandWriter(target, command, input, id, requireRecords, start
   });
 }
 
-async function invokePreparationStep(context, command, key, sequence, current, {eligible = () => true, cleanup = false, reviewed = false} = {}) {
+// One retry belongs to the existing command entry. Observe published edits
+// through the failed attempt, including an edit followed by a change back.
+export function discardFileRetry(context, command, presentationToken) {
+  const retry = stateEntry(context, commandGuardKey(command))?.fileRetry;
+  if (retry?.presentationToken === presentationToken) retry?.discard();
+}
+
+function captureFileRetry(context, command, entry, lifecycle, dialog, origin, scopeCurrent, scope, fields) {
+  const {presentationToken} = lifecycle;
+  const signals = context.signals || {};
+  const submitted = submittedFormFields(context, fields, 'reuseReceiptForFile');
+  const metadata = findMetadataSignal(context.identity?.windowId);
+  const observed = [signals.input, signals.collection, signals.authorization, signals.selection, metadata,
+    origin?.signals?.input, origin?.signals?.form].filter(Boolean);
+  const read = signal => signal.peek?.() ?? signal.value;
+  const values = observed.map(read);
+  const draft = signals.form && read(signals.form);
+  const windowForm = signals.windowForm;
+  let windowValue = windowForm && read(windowForm);
+  let expectedPatch;
+  const sameWindow = () => {
+    if (!windowForm || read(windowForm) === windowValue) return true;
+    if (!expectedPatch || !equal(read(windowForm), expectedPatch)) return false;
+    windowValue = read(windowForm);
+    expectedPatch = undefined;
+    return true;
+  };
+  const previous = entry.fileRetry;
+  const owner = stableContextOwner(context.Context?.(command.dataSourceRef));
+  const candidates = previous?.matches(context, command, presentationToken, owner, scope, dialog, origin)
+    ? previous.receipts : new Map();
+  previous?.discard();
+  let dispose;
+  let stale = false;
+  const retry = {
+    receipts: new Map(), candidates, presentationToken, submitted, used: new Map(),
+    // Only the command's own declared state transition may replace the
+    // window form. A change to any other field ends this submission.
+    applyState(patch) {
+      if (windowForm && patch && sameWindow()) expectedPatch = {...windowValue, ...patch};
+      try { applyPrimitiveState(context, patch); }
+      finally { sameWindow(); expectedPatch = undefined; }
+    },
+    sameScope: () => !stale && sameWindow() && scopeCurrent() && lifecycle.isPresent?.() !== false &&
+      observed.every((signal, i) => Object.is(read(signal), values[i])),
+    current: () => !retry.edited && retry.sameScope() && (!signals.form || read(signals.form) === draft) &&
+      submittedFormFieldsMatch(context, submitted),
+    matches: (next, spec, token, writer, nextScope, nextDialog, nextOrigin) =>
+      presentationToken === token && owner === writer && equal(scope, nextScope) &&
+      dialog === nextDialog && origin?.signals?.form === nextOrigin?.signals?.form &&
+      ['form','input','collection','windowForm','authorization','selection'].every(name => signals[name] === next.signals?.[name]) &&
+      context.identity?.windowId === next.identity?.windowId &&
+      context.identity?.dataSourceRef === next.identity?.dataSourceRef &&
+      (metadata || context.metadata === next.metadata) && equal(command, spec) && retry.current(),
+    discard() {
+      stale = true;
+      dispose?.();
+      if (entry.fileRetry === retry) delete entry.fileRetry;
+    },
+  };
+  dispose = watchCommandScope(context, dialog, origin?.signals, [], () => {
+    if (!retry.sameScope()) retry.discard();
+    else if (!retry.current()) {
+      retry.edited = true;
+      retry.candidates.clear();
+      retry.receipts.clear();
+      if (entry.fileRetry === retry) retry.discard();
+    }
+  }, [...observed, windowForm, signals.form]);
+  return retry;
+}
+
+async function invokePreparationStep(context, command, key, sequence, current, {eligible = () => true, cleanup = false, reviewed = false, fileField} = {}) {
   const id = command.commandId;
   let acquired = false,
     invoked = false,
@@ -1096,9 +1177,23 @@ async function invokePreparationStep(context, command, key, sequence, current, {
     if (!target?.handlers?.dataSource?.setInputParameters || !target?.handlers?.dataSource?.fetchCollection) {
       throw new Error('Preparation writer is unavailable: ' + ref);
     }
+    const files = fileField && sequence.files;
+    const file = files && files.submitted.get(fileField);
+    if (files) {
+      if (!file.present || file.value == null || file.value === '' || (Array.isArray(file.value) && !file.value.length))
+        throw stepError('invalid', id, new Error('The upload requires a selected file.'));
+      files.used.set(fileField, file);
+      const saved = files.candidates.get(id);
+      files.candidates.delete(id);
+      if (file.revision && saved?.owner === stableContextOwner(target) && equal(saved.parameters, parameters)) {
+        files.receipts.set(id, saved);
+        return saved.receipt;
+      }
+    }
     acquired = acquireTransport(target, key);
     if (!acquired) throw stepError('transport_busy', id, new Error('Another command is using this writer.'));
     const invocationId = invocationID();
+    const retained = file?.revision ? snapshotFormValue(parameters) : null;
     const input = verifiedWriterInput(command, parameters, invocationId);
     const response = await dispatchCommandWriter(
       target,
@@ -1110,7 +1205,7 @@ async function invokePreparationStep(context, command, key, sequence, current, {
         invoked = true;
         sequence.attempted = true;
       },
-      true, undefined, reviewed ? () => current() && eligible() && commandValidationPasses(context, command) : undefined
+      true, undefined, reviewed || (!cleanup && sequence.files) ? () => current() && eligible() && commandValidationPasses(context, command) : undefined
     );
     const writer = cleanup ? response : classifyWriterReceipt(response, command, input.expected);
     if (writer.status !== 'succeeded') {
@@ -1121,7 +1216,9 @@ async function invokePreparationStep(context, command, key, sequence, current, {
       }
       throw stepError(unknown ? 'indeterminate' : 'failed', id, writer.error);
     }
-    return Object.freeze({invocationId, rows: frozenCopy(writer.records)});
+    const receipt = Object.freeze({invocationId, rows: frozenCopy(writer.records)});
+    if (retained && current()) files.receipts.set(id, {owner: stableContextOwner(target), parameters: retained, receipt});
+    return receipt;
   } catch (cause) {
     if (cause?.stepStatus) throw cause;
     throw stepError('failed', id, cause);
@@ -1360,6 +1457,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   const windowId = context?.identity?.windowId;
   const authorizationEpoch = protectedWindow ? protectedWindowEpoch(windowId) : null;
   const ordered = Array.isArray(command.before) && command.before.length > 0;
+  const reuseFiles = ordered && command.before.some(step => step?.reuseReceiptForFile);
   const clearFields = Array.isArray(command.clearFormFields) && command.clearFormFields.length > 0;
   const reviewed = command.reviewedScope != null;
   const receiptPatch = command.settledFormPatchSource === 'receipt';
@@ -1387,7 +1485,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   const entry = stateEntry(context, key);
   const peek = signal => signal?.peek?.() ?? signal?.value;
   const authorityOf = candidate => peek(candidate?.signals?.authorization) ?? candidate?.authorization ?? null;
-  const authority = () => JSON.stringify(receiptPatch && origin ? [authorityOf(context), authorityOf(origin)] : authorityOf(context));
+  const authority = () => JSON.stringify((receiptPatch || reuseFiles) && origin ? [authorityOf(context), authorityOf(origin)] : authorityOf(context));
   const selection = () => {
     if (!needsExactReceipt && !command.prepareRead) return null;
     const local = context?.signals?.selection;
@@ -1410,7 +1508,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   const receiptPresentationCurrent = () => !receiptScopeInvalidated && uiIsCurrent() && lifecycle.isPresent?.() !== false;
   const receiptDraftCurrent = () => receiptPresentationCurrent() && submittedFormFieldsMatch(context, receiptFields);
   const originalCurrent = receiptPatch ? receiptDraftCurrent : uiIsCurrent;
-  const admissionCurrent = () => originalCurrent() && (!prepareRead || (!prepareReadStale && prepareRead.current()));
+  const admissionCurrent = () => (!sequence?.files || sequence.files.current()) && originalCurrent() && (!prepareRead || (!prepareReadStale && prepareRead.current()));
   const readbackScopeCurrent = () => {
     if (scopeInvalidated || !uiIsCurrent() || lifecycle.isPresent?.() === false) return false;
     try { return equal(readback.scope, readbackScope(readback.spec, context)); }
@@ -1428,7 +1526,8 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   let priorPending;
   const beginPending = () => {
     if (reviewed && presentationCurrent()) priorPending = trackReviewedPending(context, dialogProps, command.pendingState);
-    applyPrimitiveState(context, command.pendingState);
+    if (sequence?.files) sequence.files.applyState(command.pendingState);
+    else applyPrimitiveState(context, command.pendingState);
   };
   const superseded = (accepted, invocationId = '') => {
     const staleReview = reviewed && !reviewCurrent();
@@ -1466,7 +1565,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     if (lifecycle.dialogId) {
       dialogSignal = findDialogSignal(`${windowId}Dialog${lifecycle.dialogId}`);
       dialogProps = dialogSignal?.peek()?.props;
-      if ((command.reconcile?.verify || receiptPatch || command.prepareRead) && dialogProps?.context?.identity?.windowId === windowId) {
+      if ((command.reconcile?.verify || receiptPatch || reuseFiles || command.prepareRead) && dialogProps?.context?.identity?.windowId === windowId) {
         origin = dialogProps?.context;
       }
     }
@@ -1549,6 +1648,10 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       const problem = sequenceDefinitionError(command);
       if (problem) throw new Error(problem);
     }
+    if (reuseFiles) {
+      const fields = command.before.map(step => step.reuseReceiptForFile).filter(Boolean);
+      sequence.files = captureFileRetry(context, command, entry, lifecycle, dialogSignal, origin, originalCurrent, originalScope, fields);
+    } else entry.fileRetry?.discard();
     const resolved = resolveParameters(command.parameters || [], context) || {};
     if (!commandValidationPasses(context, command)) {
       const error = new Error(command.invalidMessage || 'This action is not currently valid.');
@@ -1600,10 +1703,13 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       beginPending();
       for (const step of command.before) {
         if (!admissionCurrent()) throw stepError('superseded',step.command.commandId,new Error('Command scope changed.'));
-        if (step.when && !evaluatePlainVisibleWhen(step.when,context)) continue;
+        if (step.when && !evaluatePlainVisibleWhen(step.when,context)) {
+          sequence.files?.receipts.delete(step.command.commandId);
+          continue;
+        }
         publish(context,key,{phase:'preparing',guarded:true,pending:true,retryAllowed:false,invocationId:id,writerStatus:'not_invoked',message:step.command.label || 'Preparing…'});
         const stepEligible = () => rootEligible() && (!step.when || evaluatePlainVisibleWhen(step.when, context));
-        const receipt = await invokePreparationStep(context, step.command, key, sequence, admissionCurrent, {eligible: stepEligible, reviewed});
+        const receipt = await invokePreparationStep(context, step.command, key, sequence, admissionCurrent, {eligible: stepEligible, reviewed, fileField: step.reuseReceiptForFile});
         sequence.receipts[step.command.commandId] = receipt;
         if (step.cleanup) sequence.cleanups.push(step.cleanup);
       }
@@ -1657,7 +1763,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       writerInvoked = true;
       releasePrepareRead?.();
       releasePrepareRead = undefined;
-    }, needsExactReceipt, dialogSignal ? presentationCurrent : undefined, reviewed || prepareRead ? () => admissionCurrent() && rootEligible() : undefined);
+    }, needsExactReceipt, dialogSignal ? presentationCurrent : undefined, reviewed || prepareRead || sequence?.files ? () => admissionCurrent() && rootEligible() : undefined);
     let writer = classifyWriterReceipt(response, command, expected);
     if ((reviewed || prepareRead) && writer.status === 'failed' && writer.error?.code === 'reviewed_scope_changed' && !writerInvoked) {
       if (sequence) throw stepError('superseded', '', writer.error);
@@ -1802,7 +1908,10 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
           });
         }
       }
-      if (effectCurrent()) clearSubmittedFields(context, submittedFields, warnings);
+      if (effectCurrent()) {
+        const used = sequence?.files?.sameScope() && sequence.files.used;
+        clearSubmittedFields(context, used?.size ? new Map([...(submittedFields || []), ...used]) : submittedFields, warnings);
+      }
       if (formPatch && effectCurrent()) {
         try { formChanged = !submittedFileChoicesMatch(context, formPatch, submittedFields) || !applyFormPatch(context, formPatch) || formChanged; }
         catch (error) { warnings.push({stage: 'successFormState', error}); }
@@ -1965,9 +2074,16 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       const status = primaryUnknown ? 'indeterminate' : error.stepStatus || 'failed';
       if (!grouped && uiIsCurrent()) {
         if (accepted && !unknown) clearSubmittedFields(context, submittedFields, warnings);
-        try { applyPrimitiveState(context, unknown ? command.indeterminateState : command.errorState); }
+        try {
+          if (sequence?.files && !unknown) sequence.files.applyState(command.errorState);
+          else applyPrimitiveState(context, unknown ? command.indeterminateState : command.errorState);
+        }
         catch (secondary) { warnings.push({stage: 'errorState', error: secondary}); }
       }
+      const files = sequence?.files;
+      files?.candidates.clear();
+      if (files?.receipts.size && !unknown && status === 'failed' && primary?.name !== 'AbortError' &&
+          primary?.code !== 'request_superseded' && files.current()) entry.fileRetry = files;
       const details={error:primary, warnings, invocationId:id, ...(error.failedStepId?{failedStepId:error.failedStepId}:{})};
       const message = [commandErrorMessage(primary)];
       if (warnings.some(warning => warning.stage === 'cleanup')) message.push('Cleanup could not be confirmed.');
@@ -1986,6 +2102,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     if (uiIsCurrent()) notifyLifecycle(lifecycle, 'onSettled', {status: 'failed', error, invocationId: id});
     return {accepted: writerInvoked, status: 'failed', error, invocationId: id};
   } finally {
+    if (sequence?.files && entry.fileRetry !== sequence.files) sequence.files.discard();
     releasePrepareRead?.();
     if (!entry.recovery) disposeReceiptWatch?.();
     const current = getCommandState(context, command);

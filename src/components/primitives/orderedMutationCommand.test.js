@@ -1,6 +1,8 @@
+import {signal} from '@preact/signals-react';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {executeCommand, getCommandState, resolveIndeterminateCommand} from './commandExecutor.js';
+import {executeCommand, getCommandState, resetCommandState, resolveIndeterminateCommand} from './commandExecutor.js';
 import {getDialogSignal} from '../../core/store/signals.js';
 import {beginFileSelection, finishFileRead} from '../../runtime/formFileSelection.js';
 import {captureDialogReview} from './reviewedScope.js';
@@ -504,4 +506,147 @@ test('a generated invocation parameter cannot replace a verified row collection'
   const outcome = await executeCommand(context, command, {items: [{id: 1}]});
   assert.notEqual(outcome.status, 'succeeded');
   assert.equal(calls.length, 0);
+});
+
+const orderedFiles = JSON.parse(readFileSync(new URL('../../../testdata/table-source-binding/ordered-files.json', import.meta.url)));
+
+function fileFixture(reject = 'insert') {
+  const {context, calls} = fixture();
+  const form = signal({cover: {data: 'YQ=='}, insert: {data: 'Yg=='}, title: 'Title'});
+  const authorization = signal({subject: 'user'});
+  Object.assign(context.signals, {form, authorization, input: signal({parent: 1}), selection: signal([1])});
+  context.handlers = {dataSource: {peekFormData: () => form.peek(), setEditedFormData: ({values}) => {form.value = values;}}};
+  const pick = dataField => finishFileRead(beginFileSelection(context, {dataField}));
+  pick('cover');
+  pick('insert');
+  const scenario = {reject, container: 'books', calls, form, context, pick};
+  context.lookupHandler = name => ({extras}) => {
+    if (name === 'Library.prepareSave') return {receipts: extras.steps};
+    const field = name === 'Library.prepareCover' ? 'cover' : 'insert';
+    return {field, file: form.peek()[field], container: scenario.container};
+  };
+  for (const ref of ['upload', 'save']) {
+    const target = context.Context(ref).handlers.dataSource;
+    target.fetchCollection = async options => {
+      scenario.beforeDispatch?.(options.parameters);
+      options.admitWriter();
+      const name = options.parameters.field || ref;
+      calls.push({name, options});
+      if (scenario.reject === name) {
+        scenario.reject = null;
+        throw Object.assign(new Error('Rejected'), {status: 422});
+      }
+      await scenario.afterDispatch?.(name);
+      return [{ok: !scenario.badReceipt, key: name}];
+    };
+    target.fetchCollection.supportsReviewedDispatch = true;
+  }
+  scenario.run = (command = orderedFiles, lifecycle = {}) => executeCommand(context, command, {}, lifecycle);
+  return scenario;
+}
+
+test('a definitive failure retries only the unconfirmed uploads with the original verified rows and invocation', async () => {
+  for (const fail of ['insert', 'save']) {
+    const f = fileFixture(fail);
+    const before = f.form.peek();
+    assert.equal((await f.run()).status, 'failed');
+    assert.equal(f.form.peek(), before);
+    assert.equal((await f.run()).status, 'succeeded');
+    assert.deepEqual(f.calls.map(c => c.name), ['cover', 'insert', fail, 'save']);
+    const {coverUpload} = f.calls.at(-1).options.parameters.receipts;
+    assert.equal(coverUpload.invocationId, f.calls[0].options.invocationId);
+    assert.deepEqual(coverUpload.rows, [{ok: true, key: 'cover'}]);
+    assert.deepEqual(f.form.peek(), {cover: null, insert: null, title: 'Title'});
+    f.form.value = before;
+    assert.equal((await f.run()).status, 'succeeded');
+    assert.deepEqual(f.calls.slice(-3).map(c => c.name), ['cover', 'insert', 'save']);
+  }
+});
+
+test('a failed file sequence is scoped to the unchanged draft, file revision, request and presentation', async () => {
+  const roundTrip = signal => { const first = signal.peek(); signal.value = {}; signal.value = first; };
+  for (const change of [
+    f => roundTrip(f.form),
+    f => roundTrip(f.context.signals.input),
+    f => roundTrip(f.context.signals.authorization),
+    f => roundTrip(f.context.signals.selection),
+    f => f.pick('cover'),
+    f => {f.container = 'archive';},
+    f => {f.token = {};},
+    f => resetCommandState(f.context, orderedFiles),
+  ]) {
+    const f = fileFixture();
+    f.token = {};
+    assert.equal((await f.run(orderedFiles, {presentationToken: f.token})).status, 'failed');
+    change(f);
+    assert.equal((await f.run(orderedFiles, {presentationToken: f.token})).status, 'succeeded');
+    assert.deepEqual(f.calls.map(c => c.name), ['cover', 'insert', 'cover', 'insert', 'save'], String(change));
+  }
+});
+
+test('file edits before admission or during upload prevent all later writes and preserve replacement files', async () => {
+  for (const phase of ['beforeDispatch', 'afterDispatch']) {
+    const f = fileFixture(null);
+    f[phase] = () => f.pick('cover');
+    assert.notEqual((await f.run()).status, 'succeeded');
+    assert.equal(f.calls.length, phase === 'beforeDispatch' ? 0 : 1);
+    assert.ok(f.form.peek().cover);
+  }
+  const f = fileFixture(null);
+  f.afterDispatch = name => {if (name === 'save') f.pick('cover');};
+  assert.equal((await f.run()).status, 'succeeded');
+  assert.ok(f.form.peek().cover);
+  assert.equal(f.form.peek().insert, null);
+});
+
+test('unconfirmed uploads guard retry until resolved and never supply receipts to the next attempt', async () => {
+  const f = fileFixture(null);
+  f.afterDispatch = name => {f.badReceipt = name === 'insert';};
+  assert.equal((await f.run()).status, 'indeterminate');
+  assert.equal((await f.run()).status, 'suppressed');
+  assert.equal(resolveIndeterminateCommand(f.context, orderedFiles), true);
+  f.afterDispatch = null;
+  f.badReceipt = false;
+  assert.equal((await f.run()).status, 'succeeded');
+  assert.deepEqual(f.calls.map(c => c.name), ['cover', 'insert', 'cover', 'insert', 'save']);
+});
+
+test('unsafe reuse definitions reject before the first upload', async () => {
+  for (const change of [
+    c => {c.before[0].reuseReceiptForFile = 'file.path';},
+    c => {c.before[0].reuseReceiptForFile = 'insert';},
+    c => {c.clearFormFields = ['insert'];},
+    c => {delete c.before[0].command.receiptWhen;},
+    c => {c.before[0].cleanup = writer('cleanup');},
+  ]) {
+    const f = fileFixture();
+    const command = structuredClone(orderedFiles);
+    change(command);
+    assert.equal((await f.run(command)).status, 'failed');
+    assert.equal(f.calls.length, 0);
+  }
+});
+
+test('only the command’s own window state transitions preserve the draft across attempts', async () => {
+  const command = {...orderedFiles, pendingState: {busy: true}, errorState: {busy: false}};
+  for (const changeOwner of [false, true]) {
+    const f = fileFixture();
+    f.context.signals.windowForm = signal({id: 12});
+    assert.equal((await f.run(command)).status, 'failed');
+    assert.deepEqual(f.context.signals.windowForm.peek(), {id: 12, busy: false});
+    if (changeOwner) f.context.signals.windowForm.value = {id: 13, busy: false};
+    assert.equal((await f.run(command)).status, 'succeeded');
+    assert.equal(f.calls.filter(c => c.name === 'cover').length, changeOwner ? 2 : 1);
+  }
+});
+
+test('a new principal using a facade for the same form cannot consume another actor’s receipt', async () => {
+  const f = fileFixture();
+  delete f.context.signals.authorization;
+  f.context.signals.control = signal({});
+  f.context.authorization = {subject: 'first'};
+  assert.equal((await f.run()).status, 'failed');
+  const next = {...f.context, authorization: {subject: 'second'}};
+  assert.equal((await executeCommand(next, orderedFiles)).status, 'succeeded');
+  assert.equal(f.calls.filter(c => c.name === 'cover').length, 2);
 });

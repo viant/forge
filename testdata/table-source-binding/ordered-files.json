@@ -1,0 +1,24 @@
+{
+  "commandId": "save",
+  "dataSourceRef": "save",
+  "before": [
+    {
+      "reuseReceiptForFile": "cover",
+      "when": {"source": "form", "field": "cover", "notEmpty": true},
+      "command": {
+        "commandId": "coverUpload", "dataSourceRef": "upload", "prepare": "Library.prepareCover",
+        "receiptWhen": {"source": "collection", "field": "0.ok", "equals": true}
+      }
+    },
+    {
+      "reuseReceiptForFile": "insert",
+      "when": {"source": "form", "field": "insert", "notEmpty": true},
+      "command": {
+        "commandId": "insertUpload", "dataSourceRef": "upload", "prepare": "Library.prepareInsert",
+        "receiptWhen": {"source": "collection", "field": "0.ok", "equals": true}
+      }
+    }
+  ],
+  "prepare": "Library.prepareSave",
+  "receiptWhen": {"source": "collection", "field": "0.ok", "equals": true}
+}

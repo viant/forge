@@ -63,7 +63,7 @@ export default function DraftForm({container, context, children}) {
   }, [editReview, dirty, commandState, dataContext, command]);
   const reset = () => {
     if (!resetDraft(dataContext, retainedDraftBaseline(baselineOwner, baseline), busy)) return false;
-    if (editReview) resetMutationCommandState(dataContext, command);
+    if (editReview || command.before?.some(step => step.reuseReceiptForFile)) resetMutationCommandState(dataContext, command);
     if (spec.onReset && typeof dataContext?.lookupHandler === 'function') {
       const handler = dataContext.lookupHandler(spec.onReset);
       if (typeof handler === 'function') handler({context: dataContext, values: JSON.parse(retainedDraftBaseline(baselineOwner, baseline))});

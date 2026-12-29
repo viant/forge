@@ -8,7 +8,7 @@ import {Button} from '@blueprintjs/core';
 import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
 import {executeCommand, getMutationCommandState, resetMutationCommandState, subscribeMutationCommand} from './primitiveMutation.js';
 import {usePredicateSignals} from './usePredicateSignals.js';
-import {commandGuardKey, discardCommandRecovery, discardCommandVerification, recoverIndeterminateCommand, retryCommandVerification, stableContextOwner} from './commandExecutor.js';
+import {commandGuardKey, discardFileRetry, discardCommandRecovery, discardCommandVerification, recoverIndeterminateCommand, retryCommandVerification, stableContextOwner} from './commandExecutor.js';
 import DisabledActionShell from '../DisabledActionShell.jsx';
 import TableEditReview from '../TableEditReview.jsx';
 import {useInlineDrawerEditor, useTableActionDrawer} from '../table/TableActionDrawer.jsx';
@@ -75,6 +75,7 @@ export default function MutationCommand({command, context, extras = {}, disabled
     liveBinding.current = binding;
     return () => {
       liveBinding.current = null;
+      if (binding.command.before?.length) discardFileRetry(binding.context, binding.command, binding);
       if (binding.command.reconcile?.verify) discardCommandVerification(binding.context, binding.command, binding);
       if (binding.command.recovery) discardCommandRecovery(binding.context, binding.command, binding);
     };
