@@ -34,6 +34,7 @@ class PendingWindowTest {
             form.setFormData({values:{results:[...results,result],source:context.identity.dataSourceRef}});
         }
     })"""), authorizationSnapshot = JsonUtil.json.parseToJsonElement("""{"principal":{"subject":"member"}}""").jsonObject,
+        dialogs = listOf(DialogDef(id="contents", dataSourceRef="books", fetchOnOpen=false)),
         dataSources = mapOf("books" to reader,"other" to reader))
     private val childMetadata = WindowMetadata(namespace = "Chapter", actions = ActionsDef("""({
         finish: ({context, payload}) => context.handlers.window.commit({payload}),
@@ -44,7 +45,7 @@ class PendingWindowTest {
         }
     })"""), dataSources = mapOf("chapter" to reader))
     private val runtime = ForgeRuntime(emptyMap(), scope)
-    private val parent = runtime.windowContext(runtime.openWindowInline("shelf",metadata=parentMetadata).windowId)
+    private val parent = runtime.windowContext(runtime.openWindowInline("shelf",metadata=parentMetadata, conversationId="reading").windowId)
     private val books = parent.context("books")
     private val children get() = runtime.windows.value.filter { it.windowKey == "chapter" }
     private val results get() = (books.peekForm()["results"] as? List<*>).orEmpty()
@@ -94,6 +95,189 @@ class PendingWindowTest {
     }
 
     private fun spec(vararg pairs: Pair<String, JsonElement>) = JsonObject(target + pairs.toMap())
+
+    private val link = JsonObject(target - "onResult" - "reviewedScope" +
+        ("closeDialogOnOpen" to JsonPrimitive("contents")))
+    private val dialog get() = parent.dialogSignal("contents")
+    private fun showContents(): DialogState {
+        assertTrue(runtime.presentDialog(parent.windowId, "contents"))
+        return dialog.peek()
+    }
+
+    private val sourceJobs = scope.coroutineContext.job.children.toSet()
+    private suspend fun settle() = withTimeout(4000) { (scope.coroutineContext.job.children.toSet() - sourceJobs).joinAll() }
+
+    @Test fun pendingLinkKeepsItsPresentationAndLoadsOnceWithParentIdentity() = runBlocking {
+        val shown = showContents()
+        val started = CompletableDeferred<ForgeRuntime.WindowMetadataRequest>()
+        val release = CompletableDeferred<Unit>()
+        runtime.registerWindowMetadataRequestLoader { request ->
+            calls += request.windowKey
+            started.complete(request)
+            release.await()
+            childMetadata
+        }
+        val jobs = List(2) { runtime.execute(ExecutionDef(handler="Library.launch"), books, mapOf("target" to link))!! }
+        withTimeout(4000) { jobs.joinAll(); started.await() }
+        launchTarget(link)
+        assertSame(shown, dialog.peek())
+        assertEquals(1, children.size)
+        release.complete(Unit)
+        settle()
+        assertEquals(listOf("chapter"), calls.toList())
+        assertEquals("reading", started.await().conversationId)
+        assertEquals(mapOf("OwnerId" to 7L), started.await().parameters)
+        val id = children.single().windowId
+        assertSame(childMetadata, runtime.metadataSignal(id).peek())
+        assertNull(runtime.pendingWindow(id))
+        assertFalse(dialog.peek().open)
+        launchTarget(link)
+        settle()
+        assertEquals(1, calls.size)
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test fun failedAndCanceledLinksCanRetryWithoutDisturbingAnExistingChild() = runBlocking {
+        launchTarget(JsonObject(target - "onResult" - "reviewedScope"))
+        settle()
+        val existing = runtime.windowContext(children.single().windowId)
+        val shown = showContents()
+        val denial = SecurityException("Synthetic denial")
+        runtime.registerWindowMetadataRequestLoader { request ->
+            calls += request.windowKey
+            when(calls.size) {
+                2 -> throw denial
+                3 -> null
+                4 -> WindowMetadata()
+                5 -> throw CancellationException("Synthetic cancellation")
+                else -> childMetadata
+            }
+        }
+        repeat(4) {
+            launchTarget(link)
+            settle()
+            assertSame(shown, dialog.peek())
+            assertTrue(runtime.ownsWindow(existing))
+            assertEquals(existing.windowId, children.single().windowId)
+        }
+        assertSame(denial, errors.first())
+        assertEquals(3, errors.size)
+        launchTarget(link)
+        settle()
+        assertEquals(6, calls.size)
+        assertFalse(dialog.peek().open)
+        assertTrue(runtime.ownsWindow(existing))
+        assertEquals(2, children.size)
+    }
+
+    @Test fun linkRejectsLateMetadataAfterParentOrDialogChanges() = runBlocking {
+        for (change in listOf("form", "actor", "selection", "sourceForm", "input", "rows",
+            "reopen", "child", "replaceChild", "inlineChild", "replaceParent")) {
+            val shown = showContents()
+            val original = parent.metadata.peek()!!
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            runtime.registerWindowMetadataLoader {
+                started.complete(Unit)
+                withContext(NonCancellable) { release.await() }
+                childMetadata
+            }
+            launchTarget(link)
+            withTimeout(4000) { started.await() }
+            val child = runtime.windowContext(children.single().windowId)
+            when (change) {
+                "form" -> {
+                    runtime.setWindowFormValues(parent.windowId, mapOf("OwnerId" to 8L))
+                    runtime.setWindowFormValues(parent.windowId, mapOf("OwnerId" to 7L))
+                }
+                "actor" -> {
+                    runtime.updatePreviewPrincipal(parent.windowId, setOf("other"), emptySet())
+                    parent.metadata.set(original)
+                }
+                "selection" -> {
+                    books.setSelection(SelectionState(selected=mapOf("id" to 3)))
+                    books.resetSelection()
+                }
+                "sourceForm" -> books.setFormField("draft", true)
+                "input" -> books.input.update { it.copy(page = 2) }
+                "rows" -> books.collection.set(listOf(mapOf("number" to 5)))
+                "reopen" -> {
+                    runtime.closeDialogPublic(parent.windowId, "contents")
+                    assertNotSame(shown, showContents())
+                }
+                "child" -> runtime.closeWindow(child.windowId)
+                "replaceChild" -> {
+                    runtime.registerWindowMetadataLoader { WindowMetadata(namespace="Replacement") }
+                    runtime.openWindow("replacement", windowIdOverride=child.windowId)
+                }
+                "inlineChild" -> runtime.openWindowInline(child.windowId, metadata=WindowMetadata(namespace="Replacement"))
+                "replaceParent" -> runtime.openWindowInline("shelf",metadata=parentMetadata, conversationId="reading")
+            }
+            release.complete(Unit)
+            settle()
+            assertNull(child.metadata.peek(), change)
+            assertTrue(children.isEmpty(), change)
+            assertTrue(dialog.peek().open, change)
+            if (change == "replaceChild" || change == "inlineChild") {
+                assertNull(runtime.pendingWindow(child.windowId))
+                assertEquals("Replacement", runtime.metadataSignal(child.windowId).peek()?.namespace)
+                runtime.closeWindow(child.windowId)
+            }
+        }
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test fun onlyTheOriginatingDialogCanOwnAnOpenTarget() = runBlocking {
+        val shown = showContents()
+        val unrelated = parent.context("other")
+        val action = ExecutionDef(handler="Library.launch", event="onClick")
+        runtime.execute(action, unrelated, mapOf("target" to link))!!.join()
+        runtime.execute(action, books, mapOf("target" to link, "dialogId" to "different"))!!.join()
+        assertSame(shown, dialog.peek())
+        assertTrue(children.isEmpty())
+        assertTrue(calls.isEmpty())
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test fun cellCannotAdoptTheReplacementDialogWhileItsScriptIsRunning() = runBlocking {
+        val shown = showContents()
+        val evaluate = checkNotNull(ActionHookRuntime.testScriptEvaluator)
+        ActionHookRuntime.testScriptEvaluator = { code ->
+            runtime.closeDialogPublic(parent.windowId, "contents")
+            assertNotSame(shown, showContents())
+            evaluate(code)
+        }
+        launchTarget(link)
+        settle()
+        assertTrue(dialog.peek().open)
+        assertTrue(calls.isEmpty())
+        assertTrue(children.isEmpty())
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test fun closingParentCancelsItsPendingLink() = runBlocking {
+        showContents()
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        runtime.registerWindowMetadataLoader {
+            started.complete(Unit)
+            try { awaitCancellation() } finally { cancelled.complete(Unit) }
+        }
+        launchTarget(link)
+        withTimeout(4000) { started.await() }
+        runtime.closeWindow(parent.windowId)
+        withTimeout(4000) { cancelled.await(); runtime.windows.first { it.isEmpty() } }
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test fun namedResultOwnsTheLinkAndKeepsTheDialog() = runBlocking {
+        val shown = showContents()
+        val child = open(spec("closeDialogOnOpen" to JsonPrimitive("contents")))
+        end(child, "Chapter.finish", 11)
+        awaitResult()
+        assertSame(shown, dialog.peek())
+        assertEquals(11L, SelectorUtil.resolve(results.single(), "payload.number"))
+    }
 
     private suspend fun end(child: DataSourceContext, handler: String, value: Int = 3) {
         runtime.execute(ExecutionDef(handler=handler,event="onClick"), child,

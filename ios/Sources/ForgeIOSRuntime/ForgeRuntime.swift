@@ -67,7 +67,7 @@ public actor ForgeRuntime {
         public let id: String
         public let key: String
         public let title: String
-        public let metadata: WindowMetadata?
+        public fileprivate(set) var metadata: WindowMetadata?
         public let inTab: Bool
         public let parameters: [String: JSONValue]
         public let conversationID: String?
@@ -159,6 +159,7 @@ public actor ForgeRuntime {
         var id: UUID?
         var outbound: PendingDialog?
         var multipleLookup = false
+        var openingWindow = false
         var selectionFence: DialogSelectionFence?
         var waiter: CheckedContinuation<[String: JSONValue]?, Never>?
         var refreshes: [String: [String: DeferredDialogRefresh]] = [:]
@@ -301,6 +302,10 @@ public actor ForgeRuntime {
             parentKey: parentKey,
             isModal: isModal
         )
+        return await openWindow(state)
+    }
+
+    private func openWindow(_ state: WindowState, admit: (() async -> Bool)? = nil) async -> WindowState {
         if let existingIndex = windows.firstIndex(where: { $0.id == state.id }) {
             windows[existingIndex] = state
             if let owner = pendingWindows[state.id]?.result {
@@ -310,7 +315,7 @@ public actor ForgeRuntime {
         } else {
             windows.append(state)
         }
-        await loadWindowMetadata(for: state, forceReload: true)
+        await loadWindowMetadata(for: state, forceReload: true, admit: admit)
         return windows.first(where: { $0.id == state.id }) ?? state
     }
 
@@ -1531,6 +1536,9 @@ public actor ForgeRuntime {
         userWrite: ActionHookRuntime.WriteText? = nil, buttonInputs: [String: Set<ButtonPredicateInput>] = [:],
         dialog: (key: String, presentation: UUID)? = nil
     ) async -> JSONValue? {
+        // Capture presentation identity before the action can suspend. This is a
+        // copy-on-write snapshot, looked up only for an opted-in window target.
+        let dialogs = pendingDialogs
         guard await current?() != false, windowState(id: context.windowID) != nil,
               let scope = await mutationScope(windowID: context.windowID, source: context.dataSourceRef),
               let code = scope.metadata.actions?.code, !code.isEmpty,
@@ -1564,7 +1572,8 @@ public actor ForgeRuntime {
                 projection = try await UIActionProjection.invokeReading(code: code, function: execution.action,
                     namespace: namespace, scope: scope, props: props, read: reader.read, writeText: write)
                 guard !Task.isCancelled, await applyProjectedUIEffects(projection.effects, context: context,
-                    metadata: metadata, current: current, admitRead: projection.usedReader ? reader.admitted : nil) else { return .bool(false) }
+                    metadata: metadata, current: current, admitRead: projection.usedReader ? reader.admitted : nil,
+                    origin: .init(dialogs: dialogs, scope: scope, admitted: reader.admitted)) else { return .bool(false) }
             } else {
                 projection = try UIActionProjection.invoke(code: code, function: execution.action, namespace: namespace,
                     source: context.dataSourceRef, snapshots: [:], windowForm: scope.windowForm, props: props,
@@ -1581,9 +1590,16 @@ public actor ForgeRuntime {
         }
     }
 
+    private struct WindowTargetOrigin {
+        let dialogs: [String: DialogPresentation]
+        let scope: MutationScope
+        let admitted: @Sendable () async -> Bool
+    }
+
     private func applyProjectedUIEffects(_ effects: [JSONValue], context: ExecutionContext, metadata: WindowMetadata,
                                          current: (@Sendable () async -> Bool)? = nil,
-                                         admitRead: (@Sendable () async -> Bool)? = nil) async -> Bool {
+                                         admitRead: (@Sendable () async -> Bool)? = nil,
+                                         origin: WindowTargetOrigin? = nil) async -> Bool {
         if effects.isEmpty, await admitRead?() == false { return false }
         for (index, effect) in effects.enumerated() {
             if let current {
@@ -1650,9 +1666,9 @@ public actor ForgeRuntime {
                 }
             case "openDialog": await applyProjectedOpenDialog(value, context: context, metadata: metadata)
             case "closeDialog": if let dialogID = value?.objectValue?["dialogId"]?.stringValue { await closeDialog(windowID: context.windowID, dialogID: dialogID) }
-            case "openWindow": await applyProjectedOpenWindow(value, context: context)
+            case "openWindow": await applyProjectedOpenWindow(value)
             case "openTarget":
-                guard await applyProjectedOpenTarget(value, context: context, metadata: metadata) else { return false }
+                guard await applyProjectedOpenTarget(value, context: context, metadata: metadata, origin: origin) else { return false }
             case "closeWindow", "commitWindow":
                 guard windowState(id: context.windowID)?.metadata?.parentReaders?.revision == metadata.parentReaders?.revision else { return false }
                 let args = value.map { ["payload": $0] } ?? [:]
@@ -1679,22 +1695,63 @@ public actor ForgeRuntime {
         await openDialog(windowID: context.windowID, dialogID: dialogID, parameters: payload["parameters"]?.objectValue ?? [:])
     }
 
-    private func applyProjectedOpenWindow(_ value: JSONValue?, context: ExecutionContext) async {
-        guard let payload = value?.objectValue else { return }
+    @discardableResult
+    private func applyProjectedOpenWindow(_ value: JSONValue?, origin: WindowTargetOrigin? = nil) async -> Bool {
+        guard let payload = value?.objectValue else { return true }
         let nested = payload["execution"]?.objectValue
         let arguments = nested?["args"]?.arrayValue?.compactMap(\.stringValue) ?? []
-        guard let key = payload["windowKey"]?.stringValue ?? arguments.first else { return }
+        let dialogID = origin == nil ? nil : payload["closeDialogOnOpen"]?.stringValue
+        guard let key = payload["windowKey"]?.stringValue ?? arguments.first else { return dialogID == nil }
         let title = payload["windowTitle"]?.stringValue ?? payload["title"]?.stringValue ?? arguments.dropFirst().first ?? key
-        _ = await openWindow(key: key, title: title, inTab: payload["inTab"]?.boolValue != false, parameters: payload["parameters"]?.objectValue ?? [:])
+        let parentWindow = dialogID?.isEmpty == false ? origin.flatMap { windowState(id: $0.scope.identity.windowID) } : nil
+        let child = WindowState(key: key, title: title, metadata: nil, inTab: payload["inTab"]?.boolValue != false,
+                                parameters: payload["parameters"]?.objectValue ?? [:], conversationID: parentWindow?.conversationID,
+                                parentKey: parentWindow?.key)
+        guard let origin, let dialogID, !dialogID.isEmpty else {
+            _ = await openWindow(child)
+            return true
+        }
+
+        let scope = origin.scope
+        let parent = scope.identity.windowID
+        let owner = "\(parent)Dialog\(dialogID)"
+        guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let presentation = origin.dialogs[owner]?.id, origin.dialogs[owner]?.openingWindow == false,
+              pendingDialogs[owner]?.id == presentation, pendingDialogs[owner]?.openingWindow == false else { return false }
+        pendingDialogs[owner]?.openingWindow = true
+        defer {
+            if pendingDialogs[owner]?.id == presentation { pendingDialogs[owner]?.openingWindow = false }
+        }
+
+        let source = scope.identity.dataSourceID(ref: scope.source)
+        guard let selection = scope.snapshot(scope.source)?.selection,
+              let fence = await dataSourceRuntime.guardDialogSelection(dataSourceID: source, expected: selection) else { return false }
+        func admitted() async -> Bool {
+            guard pendingDialogs[owner]?.id == presentation, await origin.admitted(),
+                  await dataSourceRuntime.dialogSelectionIsCurrent(fence),
+                  !Task.isCancelled, pendingDialogs[owner]?.id == presentation,
+                  windowState(id: parent)?.metadata?.parentReaders?.revision == scope.metadata.parentReaders?.revision else { return false }
+            return windowState(id: child.id)?.instance == child.instance
+        }
+        let loaded = await openWindow(child, admit: admitted)
+        let closed = loaded.metadata != nil && loaded.instance == child.instance
+            ? await closeDialog(windowID: parent, dialogID: dialogID, presentationID: presentation, admit: admitted)
+            : false
+        if !closed, windowState(id: child.id)?.instance == child.instance {
+            await closeWindow(id: child.id)
+        }
+        await dataSourceRuntime.releaseDialogSelection(fence)
+        return closed
     }
 
-    private func applyProjectedOpenTarget(_ value: JSONValue?, context: ExecutionContext, metadata: WindowMetadata) async -> Bool {
+    private func applyProjectedOpenTarget(_ value: JSONValue?, context: ExecutionContext, metadata: WindowMetadata,
+                                          origin: WindowTargetOrigin?) async -> Bool {
         guard let payload = value?.objectValue else { return true }
         let target = payload["target"]?.objectValue ?? payload
         if target["onResult"] != nil { return await openResultWindow(target, context: context, metadata: metadata) }
         switch target["kind"]?.stringValue?.lowercased() {
         case "dialog": await applyProjectedOpenDialog(.object(target), context: context, metadata: metadata)
-        case "window": await applyProjectedOpenWindow(.object(target), context: context)
+        case "window": return await applyProjectedOpenWindow(.object(target), origin: origin)
         case "external", "url", "link":
             let href = target["href"]?.stringValue ?? target["url"]?.stringValue
             if let href, let url = URL(string: href), ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased() ?? "") {
@@ -1883,17 +1940,21 @@ public actor ForgeRuntime {
         return id
     }
 
+    @discardableResult
     func closeDialog(windowID: String, dialogID: String, presentationID: UUID? = nil, payload: [String: JSONValue]? = nil,
-                     footerAction: String? = nil) async {
+                     footerAction: String? = nil, admit: (() async -> Bool)? = nil) async -> Bool {
         let key = "\(windowID)Dialog\(dialogID)"
         let sig = await signals.dialog(dialogID: key)
-        if let presentationID, pendingDialogs[key]?.id != presentationID { return }
+        if let presentationID, pendingDialogs[key]?.id != presentationID { return false }
         // Detach the accepted presentation before yielding to its signal. A new
         // presentation at the same key owns its own caller and result waiter.
         if let previous = pendingDialogs[key], let previousID = previous.id,
            previous.pendingRetirement != nil || previous.review?.pending.isEmpty == false {
             await retirePendingFields(windowID: windowID, key: key, presentationID: previousID)
-            guard pendingDialogs[key]?.id == previousID else { return }
+            guard pendingDialogs[key]?.id == previousID else { return false }
+        }
+        if let admit {
+            guard await admit(), pendingDialogs[key]?.id == presentationID else { return false }
         }
         pendingDialogs[key]?.receiptLifetime?.retire()
         let session = pendingDialogs.removeValue(forKey: key)
@@ -1917,6 +1978,7 @@ public actor ForgeRuntime {
                     bypassCache: refresh.spec.bypassCache, current: current, checkRefreshDependencies: true)
             }
         }
+        return previous?.open == true
     }
 
     private func dispatchDialogLifecycle(_ event: String, windowID: String, dialogID: String,
@@ -1984,20 +2046,23 @@ public actor ForgeRuntime {
         parameters.filter { $0.direction == "out" || $0.direction == "inout" }
     }
 
-    private func loadWindowMetadata(for state: WindowState, forceReload: Bool = false) async {
+    private func loadWindowMetadata(for state: WindowState, forceReload: Bool = false, admit: (() async -> Bool)? = nil) async {
         let named = pendingWindows[state.id]?.result != nil
         let signal = await signals.metadata(windowID: state.id)
         func current() -> Bool {
             windowState(id: state.id)?.instance == state.instance && (!named || pendingWindows[state.id]?.result != nil)
         }
         guard current(), !Task.isCancelled else { return }
+        let started = admit == nil ? nil : ContinuousClock.now
+        func reportTargetFailure(_ phase: String, _ cause: String) {
+            guard let started, current(), !Task.isCancelled else { return }
+            print("ForgeRuntime target metadata [\(state.id)] \(phase) failed after \(started.duration(to: .now)): \(cause)")
+        }
         func publish(_ resolved: WindowMetadata) async {
-            guard !Task.isCancelled, current(), let index = windows.firstIndex(where: { $0.id == state.id }) else { return }
-            windows[index] = WindowState(
-                id: state.id, key: state.key, title: state.title, metadata: resolved,
-                inTab: state.inTab, parameters: state.parameters, conversationID: state.conversationID,
-                presentation: state.presentation, region: state.region, workspaceSharePct: state.workspaceSharePct,
-                workspaceMinHeight: state.workspaceMinHeight, parentKey: state.parentKey, isModal: state.isModal)
+            guard admit == nil || Self.isMeaningfulWindowMetadata(resolved),
+                  await admit?() != false, !Task.isCancelled, current(),
+                  let index = windows.firstIndex(where: { $0.id == state.id }) else { return }
+            windows[index].metadata = resolved
             pendingWindows[state.id]?.result?.childRevision = resolved.parentReaders?.revision
             await signal.set(resolved)
             guard windowState(id: state.id)?.metadata?.parentReaders?.revision == resolved.parentReaders?.revision else { return }
@@ -2009,7 +2074,7 @@ public actor ForgeRuntime {
         if forceReload {
             await signal.set(nil)
         }
-        guard current(), !Task.isCancelled else { return }
+        guard await admit?() != false, current(), !Task.isCancelled else { return }
         if windowMetadataRequestLoader != nil || windowMetadataLoader != nil {
             do {
                 let resolved: WindowMetadata?
@@ -2032,8 +2097,14 @@ public actor ForgeRuntime {
                     return
                 }
             } catch {
-                print("ForgeRuntime metadata loader failed for \(state.key): \(error)")
+                if admit == nil {
+                    print("ForgeRuntime metadata loader failed for \(state.key): \(error)")
+                } else if !isForgeCancellationError(error) {
+                    reportTargetFailure("loader", "\(type(of: error)), code \((error as NSError).code)")
+                }
             }
+            // An owned target must not retry a denied or empty host response through a second transport.
+            if admit != nil { return }
         }
         guard current(), !Task.isCancelled else { return }
         guard let endpoint = metadataURL(for: state.key) else {
@@ -2041,13 +2112,21 @@ public actor ForgeRuntime {
             return
         }
         do {
-            let (data, _) = try await session.data(from: endpoint)
+            let (data, response) = try await session.data(from: endpoint)
+            if admit != nil, let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                reportTargetFailure("request", "HTTP \(http.statusCode)")
+                return
+            }
             let resolved = try Self.decodeWindowMetadata(from: data, targetContext: targetContext).preparingParentReaders()
             await publish(resolved)
         } catch {
             guard current() else { return }
-            print("ForgeRuntime metadata load failed for \(state.key): \(error)")
-            await signal.set(nil)
+            if admit == nil {
+                print("ForgeRuntime metadata load failed for \(state.key): \(error)")
+                await signal.set(nil)
+            } else if !isForgeCancellationError(error) {
+                reportTargetFailure("request", "\(type(of: error)), code \((error as NSError).code)")
+            }
         }
     }
 

@@ -7235,6 +7235,30 @@ final class ForgeIOSTests: XCTestCase {
         }
     }
 
+    func testDialogWindowTargetRequiresSuccessfulWindowMetadataResponse() async {
+        let source = WindowMetadata(namespace: "Picker", dialogs: [.init(id: "choose", dataSourceRef: "items")],
+            dataSources: ["items": .init()], actions: .init(code: #"""
+            ({open: ({context}) => context.handlers.window.openTarget({target:{
+                kind:"window", windowKey:"detail", closeDialogOnOpen:"choose"
+            }})})
+            """#))
+        for mode in ["denied", "empty", "loaded"] {
+            let session = makeMockSession(responseBody: #"{"namespace":"Detail"}"#, statusCode: mode == "denied" ? 403 : 200)
+            let runtime = ForgeRuntime(windowMetadataBaseURL: URL(string: "https://example.test"), session: session)
+            if mode == "empty" { await runtime.registerWindowMetadataLoader { _ in nil } }
+            let parent = await runtime.openWindowInline(key: "picker", title: "Picker", metadata: source)
+            let context = ExecutionContext(windowID: parent.id, dataSourceRef: "items")
+            await runtime.execute(.init(action: "window.openDialog", args: ["choose"]), context: context)
+            let accepted = await runtime.execute(.init(action: "Picker.open", event: "onClick"), context: context)
+            let windows = await runtime.windows
+            let dialog = await runtime.dialogState(windowID: parent.id, dialogID: "choose")
+            XCTAssertEqual(MetadataURLProtocol.lastRequest != nil, mode != "empty", mode)
+            XCTAssertEqual(accepted, .bool(mode == "loaded"), mode)
+            XCTAssertEqual(windows.count, mode == "loaded" ? 2 : 1, mode)
+            XCTAssertEqual(dialog.open, mode != "loaded", mode)
+        }
+    }
+
     private func makeMockSession(responseBody: String, statusCode: Int = 200) -> URLSession {
         MetadataURLProtocol.responseBody = responseBody
         MetadataURLProtocol.statusCode = statusCode

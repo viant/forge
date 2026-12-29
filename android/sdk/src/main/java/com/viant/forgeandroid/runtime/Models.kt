@@ -55,6 +55,9 @@ data class WindowMetadata(
         }
     }
     internal val dialogIndex by lazy { buildMap { dialogs.forEach { dialog -> dialog.id?.let { putIfAbsent(it, dialog) } } } }
+    internal val dialogIdsBySource by lazy {
+        dialogIndex.keys.groupBy { id -> dialogIndex.getValue(id).let { it.content?.dataSourceRef ?: it.dataSourceRef } }
+    }
     internal val reportReadOwners by lazy { collectReportOwnedDataSourceRefs(this) }
     internal val configuredVerificationFields by lazy {
         resourceModels["fieldVerification"]?.fields.orEmpty().mapNotNull { (key, field) ->
@@ -1797,4 +1800,7 @@ data class DialogState(
     internal val verifiedSelection: VerifiedDialogSelection? = null,
     internal val reviewedScope: ReviewedDialogScope? = null,
     internal val onDismiss: ((DialogState?) -> Unit)? = null
-)
+) {
+    // Held under the runtime lock. A new presentation never inherits an in-flight open.
+    internal var pendingTarget: PendingWindowResult? = null
+}

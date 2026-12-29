@@ -250,6 +250,18 @@ class DataSourceRuntime(
         private val live = registeredSource(source.window.windowId, source.instanceRef) ?: source
         private val dialog = dialogId?.let { live.window.dialogSignal(it) }
         private val presentation = dialog?.peek()
+        // Table cells omit the dialog ID. Snapshot presentations declared on the cell's source.
+        private val origins = if (windows == null || dialog != null) null else
+            metadata.dialogIdsBySource[source.dataSourceRef]?.associateWith { live.window.dialogSignal(it).peek() }
+        private val originalSelection = source.selection.peek()
+        private val originalForm = source.form.peek()
+
+        fun ownsPresentation(id: String, shown: DialogState): Boolean {
+            val original = if (dialog === live.window.dialogSignal(id)) presentation else origins?.get(id)
+            return original === shown && current() &&
+                live.selection.peek() === originalSelection && live.form.peek() === originalForm
+        }
+
         private var watchingAbort = false
         @Volatile private var activeRead: Job? = null
         val windowId get() = live.window.windowId
