@@ -6,6 +6,41 @@ Provide a domain-neutral, metadata-driven interaction vocabulary that replaces r
 
 The catalog contains twenty-two primitives: twelve workflow primitives and ten presentation/coordination primitives. The same contracts are intended for web and future native interpreters; renderer implementation details remain platform-specific.
 
+## Returning a result to a parent window
+
+A JavaScript action can open a child and name an exported action on the parent.
+The existing pending window owns this callback. Pass the originating context
+and keep the parent open. The launch returns a boolean immediately.
+
+```js
+function edit({context}) {
+    return context.handlers.window.openTarget({context, target: {
+        kind: 'window', windowKey: 'chapter', windowTitle: 'Chapter',
+        inTab: true, replaceHostedRegion: false,
+        parameters: {OwnerId: 7},
+        reviewedScope: [{parameter:'OwnerId', source:'windowForm', field:'OwnerId'}],
+        onResult: 'Library.returned'
+    }})
+}
+```
+
+Each accepted launch gets a distinct child. In the child, call
+`context.handlers.window.commit({payload})` to return an object or
+`context.handlers.window.closeWindow({})` to cancel. The caller receives
+`{context, result}` at most once. A commit gives `{status:'committed', payload}`.
+Cancellation gives `{status:'canceled', canceled:true, reason:'window_closed'}`.
+A failed initial load uses `reason:'load_failed'`. Check application-specific
+receipt fields before reporting success or requesting a refresh.
+
+A named result cannot be combined with `awaitResult: true` or outbound mappings.
+The original parent, its authorization and launching selection must remain
+current. Optional `reviewedScope` uses the same parameter comparisons as a
+reviewed command. An observed change invalidates the pending return even when
+the field later returns to its old value. A disposed parent receives nothing.
+The child cannot name a different receiver. A return grants no clipboard or
+other user interaction capability. Existing launches without `onResult` keep
+their current behavior.
+
 ## Shared command execution
 
 Mutation behavior has three distinct concepts:

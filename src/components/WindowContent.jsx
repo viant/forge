@@ -1,3 +1,4 @@
+import {failWindowResult} from '../hooks/window.js';
 import {isTransientReadError as isTransientWindowMetadataError} from '../utils/dataSourceError.js';
 import {useWorkspaceRefresh,workspaceRefreshScopeIdentity} from '../runtime/useWorkspaceRefresh.js';
 import {windowFillsAllocatedSpace, showWindowSelectionFooter} from './windowPresentationPolicy.js';
@@ -1850,6 +1851,7 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
     });
 
     useEffect(() => {
+        if (displayState === 'error') failWindowResult(windowId);
         if (!window?.workspaceObject || (displayState !== 'ready' && displayState !== 'error')) return;
         const lifecycleState = displayState === 'ready' ? 'ready' : 'failed';
         const entries = activeWindows.peek();

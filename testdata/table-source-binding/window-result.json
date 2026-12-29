@@ -1,0 +1,10 @@
+{
+  "kind": "window",
+  "windowKey": "chapter",
+  "windowTitle": "Chapter",
+  "inTab": true,
+  "replaceHostedRegion": false,
+  "parameters": {"OwnerId": 7},
+  "reviewedScope": [{"parameter": "OwnerId", "source": "windowForm", "field": "OwnerId"}],
+  "onResult": "Library.returned"
+}

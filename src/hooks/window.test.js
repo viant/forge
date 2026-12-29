@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 
-import {buildWorkspaceNavigationTrail, useDialogHandlers, useWindowHandlers} from './window.js';
+import {readFileSync} from 'node:fs';
+import {signal} from '@preact/signals-react';
+import {buildWorkspaceNavigationTrail, failWindowResult, useDialogHandlers, useWindowHandlers} from './window.js';
 import {setWindowContext, clearWindowContext} from '../core/context/registry.js';
 import {activeWindows, getMetadataSignal, getBusSignal, getDashboardFilterSignal, getDashboardSelectionSignal, getDialogSignal, getInputSignal, removeWindow} from '../core/store/signals.js';
 import {getOperationRevision, assertOperationTarget} from '../core/ui/operationRevision.js';
@@ -326,6 +328,73 @@ console.log('openDialog ✓ isolates owners and cancels pending work on owner te
   activeWindows.value=previous;
 }
 console.log('openTarget ✓ settles direct removal and session cleanup without replacing commit results');
+
+{
+  const previous = activeWindows.peek();
+  const id = 'return-parent', ref = 'books', deliveries = [];
+  const target = JSON.parse(readFileSync(new URL('../../testdata/table-source-binding/window-result.json', import.meta.url)));
+  const metadata = getMetadataSignal(id);
+  metadata.value = {dataSource:{books:{}}};
+  const windowForm = signal({OwnerId:7}), authorization = signal({principal:{subject:'member'}});
+  const selection = signal({selection:[{id:1}]});
+  const actions = {Library:{returned:args => deliveries.push(args)}};
+  const context = {
+    identity:{windowId:id, dataSourceRef:ref}, signals:{windowForm, authorization, selection}, actions,
+    lookupHandler:name => name.split('.').reduce((owner, field) => owner?.[field], actions),
+    Context() { return context; }
+  };
+  activeWindows.value = [{windowId:id, windowKey:'books', presentation:'hosted', region:'chat.top', inTab:true}];
+  setWindowContext(id, context);
+  const parent = useWindowHandlers(id);
+  const open = (spec = target) => {
+    assert.equal(parent.openTarget({context, target:spec}), true);
+    const child = activeWindows.peek().at(-1);
+    assert.equal(child.windowKey, 'chapter');
+    assert.ok(activeWindows.peek().some(w => w.windowId === id));
+    return child.windowId;
+  };
+  const commit = (child, value = 42) => useWindowHandlers(child).commit({payload:{value}});
+  try {
+    for (const invalid of [
+      {awaitResult:true}, {outbound:[]}, {onResult:'constructor.constructor'}, {onResult:'Library.unknown'},
+      {parameters:{OwnerId:8}}, {reviewedScope:[]}, {onResult:''}, {onResult:[]}
+    ]) assert.equal(parent.openTarget({context, target:{...target,...invalid}}), false);
+    assert.equal(activeWindows.peek().length, 1);
+    const first = open(), second = open();
+    assert.notEqual(first, second);
+    windowForm.value = {OwnerId:7, unrelated:true};
+    commit(second);
+    commit(second);
+    removeWindow(first);
+    assert.deepEqual(deliveries.map(item => item.result), [
+      {status:'committed',payload:{value:42}},
+      {status:'canceled',canceled:true,reason:'window_closed'}
+    ]);
+    assert.ok(deliveries.every(item => item.context === context));
+    const failed = open();
+    failWindowResult(failed);
+    failWindowResult(failed);
+    assert.deepEqual(deliveries[2].result, {status:'canceled',canceled:true,reason:'load_failed'});
+    for (const [source, next] of [[windowForm,{OwnerId:9}], [selection,{selection:[{id:2}]}], [authorization,{principal:{subject:'someone'}}], [metadata,{}]]) {
+      const child = open(), before = source.peek();
+      source.value = next;
+      source.value = before;
+      commit(child);
+    }
+    assert.equal(deliveries.length, 3);
+    const pending = open();
+    assert.equal(useWindowHandlers(pending).commit({windowId:id,payload:{value:1}}), false);
+    assert.equal(useWindowHandlers(pending).closeWindow({windowID:id}), false);
+    assert.ok(activeWindows.peek().some(window => window.windowId === pending));
+    removeWindow(id);
+    commit(pending);
+    assert.equal(deliveries.length, 3);
+  } finally {
+    clearWindowContext(id);
+    activeWindows.value = previous;
+  }
+}
+console.log('openTarget ✓ correlates named returns with a single current parent presentation');
 
 let disposeCount = 0;
 setWindowContext('W_dispose', {dispose() { disposeCount += 1; }});

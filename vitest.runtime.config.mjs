@@ -138,6 +138,7 @@ export default defineConfig({
       'src/components/WindowContent.dateRangePreset.render.test.jsx',
       'src/components/WindowContent.lazyOptions.render.test.jsx',
       'src/components/WindowContent.preparedDialog.render.test.jsx',
+      'src/components/WindowContent.windowResult.render.test.jsx',
       'src/components/WindowContent.userActions.render.test.jsx',
       'src/components/WindowContent.tableOperations.render.test.jsx',
       'src/components/dashboard/reportBuilderLazyFilterChoices.render.test.jsx',

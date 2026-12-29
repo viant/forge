@@ -1,15 +1,17 @@
+import equal from 'fast-deep-equal';
+import {snapshotResourceValue} from '../components/primitives/resourceModel.js';
 import {createConfiguredVerification} from '../runtime/configuredVerification.js';
 import {createFieldVerification, runVerificationProbe} from '../runtime/fieldVerification.js';
 // useGenericDataSourceHandlers.js
 import {
-    activeWindows,
+    activeWindows, findMetadataSignal, protectedWindowEpoch,
     addWindow, removeWindow,
     findInputSignal, findSelectionSignal, getDialogSignal, getFormSignal, getViewSignal,
 } from "../core/store/signals.js";
 import { getWindowContext } from "../core/context/registry.js";
 import { resolveSelector } from "../utils/selector.js";
 import { resolveParameters } from './parameters.js';
-import {captureDialogReview, releaseReviewedPending, takeReviewedRefreshes} from '../components/primitives/reviewedScope.js';
+import {captureDialogReview, captureWindowReview, reviewedScopeCurrent, reviewedScopeSignals, releaseReviewedPending, takeReviewedRefreshes} from '../components/primitives/reviewedScope.js';
 import { resolveScopedWindowKey, scopedWindowProviderIdentity } from '../utils/windowResourceKey.js';
 import {buildStandaloneDashboardDocument, downloadDashboardHtml} from "../core/ui/dashboardExport.js";
 import {getBusSignal, getDashboardFilterSignal, getDashboardSelectionSignal} from "../core/store/signals.js";
@@ -230,6 +232,73 @@ export function useDialogHandlers(windowId, dialogId) {
 // Global map of pending dialog resolvers.  Keyed by dialog signal id.
 const pendingDialogResolvers  = new Map();
 const pendingWindowResolvers  = new Map();
+const namedReturn = Symbol('window result');
+
+// Only the opener can name a result action. It is bound once to the
+// originating datasource and never looked up from a child-supplied payload.
+function windowReturn(context, ownerId, target) {
+    const {onResult, parameters} = target;
+    const reviewedScope = target.reviewedScope === undefined ? undefined : cloneNavigationValue(target.reviewedScope);
+    if (typeof onResult !== 'string' || !onResult.trim() || target.awaitResult === true ||
+        target.outbound != null || !onResult.includes('.') || typeof target.windowKey !== 'string' || !target.windowKey.trim() ||
+        context?.identity?.windowId !== ownerId) return null;
+    const parent = getWindowContext(ownerId);
+    if (!parent || !activeWindows.peek().some(item => item.windowId === ownerId)) return null;
+    const action = context.lookupHandler?.(onResult);
+    if (typeof action !== 'function') return null;
+    // lookupHandler can also resolve built-ins. A return may only invoke an
+    // exported action of the original window, never an inherited method.
+    let exported = context.actions;
+    for (const key of onResult.split('.')) {
+        if (!key || !exported || !Object.hasOwn(exported, key)) return null;
+        exported = exported[key];
+    }
+    if (exported !== action) return null;
+    const review = reviewedScope === undefined ? undefined : captureWindowReview(context, reviewedScope, parameters);
+    if (review === null) return null;
+    const epoch = protectedWindowEpoch(ownerId);
+    const metadata = findMetadataSignal(ownerId);
+    const revision = metadata?.peek();
+    const authority = context.signals?.authorization;
+    const actor = authority?.peek();
+    const staticAuthority = authority ? null : snapshotResourceValue(context.authorization);
+    const selection = context.signals?.selection;
+    const selected = selection?.peek();
+    const watched = new Set([metadata, authority, selection, ...(review ? reviewedScopeSignals(context, reviewedScope) : [])]);
+    const releases = [];
+    let invalid = false;
+    const current = () => !invalid && getWindowContext(ownerId) === parent && protectedWindowEpoch(ownerId) === epoch &&
+        metadata?.peek() === revision && equal(selected, selection?.peek()) &&
+        (authority ? authority.peek() === actor : equal(staticAuthority, context.authorization)) &&
+        (!review || reviewedScopeCurrent(context, reviewedScope, review));
+    function dispose() {
+        invalid = true;
+        for (const release of releases.splice(0)) release();
+    }
+    for (const signal of watched) {
+        if (signal?.subscribe) releases.push(signal.subscribe(() => { if (!current()) dispose(); }));
+    }
+    return {
+        dispose,
+        settle(result) {
+            if (!current() || !activeWindows.peek().some(item => item.windowId === ownerId)) return dispose();
+            dispose();
+            const report = () => console.error('Window result action failed', {windowId:ownerId, action:onResult});
+            try {
+                const returned = action({context, result});
+                if (returned?.then) Promise.resolve(returned).catch(report);
+            } catch { report(); }
+        },
+    };
+}
+
+export function failWindowResult(id) {
+    const entry = pendingWindowResolvers.get(id);
+    if (!entry?.returnAction) return;
+    pendingWindowResolvers.delete(id);
+    removeWindow(id);
+    entry.returnAction.settle({status:'canceled', canceled:true, reason:'load_failed'});
+}
 
 // Frame closes and authorization/session cleanup remove windows directly,
 // without passing through commitWindow. Settle their awaiters as cancellations
@@ -237,10 +306,17 @@ const pendingWindowResolvers  = new Map();
 activeWindows.subscribe(windows => {
     const live = new Set((windows || []).map(window => window.windowId));
     for (const [id, entry] of pendingWindowResolvers) {
+        if (entry.returnAction && !live.has(entry.caller.windowId)) {
+            pendingWindowResolvers.delete(id);
+            entry.returnAction.dispose();
+            continue;
+        }
         if (live.has(id)) continue;
         pendingWindowResolvers.delete(id);
         cancelDialogsOwnedByWindow(id);
-        entry.resolve?.({status:'canceled', canceled:true, reason:'window_closed'});
+        const result = {status:'canceled', canceled:true, reason:'window_closed'};
+        if (entry.returnAction) entry.returnAction.settle(result);
+        else entry.resolve?.(result);
     }
 });
 
@@ -475,6 +551,11 @@ export function useWindowHandlers(windowId) {
             },
         };
 
+        if (props[namedReturn]) {
+            if (!winObj || !activeWindows.peek().some(entry => entry.windowId === winObj.windowId)) return false;
+            pendingWindowResolvers.set(winObj.windowId, {...entryBase, returnAction: props[namedReturn]});
+            return true;
+        }
         if (options.awaitResult) {
             return new Promise((resolve) => {
                 pendingWindowResolvers.set(winObj.windowId, {
@@ -490,6 +571,7 @@ export function useWindowHandlers(windowId) {
 
 
     const closeWindow = (props = {}) => {
+        if ((props.windowId != null || props.windowID != null) && pendingWindowResolvers.get(windowId)?.returnAction) return false;
         cancelDialogsOwnedByWindow(windowId);
         removeWindow(windowId);
     }
@@ -582,7 +664,9 @@ export function useWindowHandlers(windowId) {
                 options.navigationTrail = buildWorkspaceNavigationTrail(currentWindow, target);
             }
         }
-        return openWindow({
+        const context = props.context || props.execution?.context;
+        const open = returnAction => openWindow({
+            [namedReturn]: returnAction,
             closeDialogOnOpen: target.closeDialogOnOpen,
             execution: {
                 args: [
@@ -594,8 +678,22 @@ export function useWindowHandlers(windowId) {
                 ],
             },
             parameters: target.parameters || {},
-            context: props?.context || props?.execution?.context || props?.context,
+            context,
         });
+        if (target.onResult === undefined) return open();
+        const receipt = windowReturn(context || getWindowContext(windowId), windowId, target);
+        if (!receipt) return false;
+        // A returning child must not replace its parent or adopt an existing
+        // window and redirect that window's outstanding response.
+        options.newInstance = true;
+        options.replaceHostedRegion = false;
+        let registered = false;
+        try {
+            registered = open(receipt) === true;
+            return registered;
+        } finally {
+            if (!registered) receipt.dispose();
+        }
     }
 
     const exportDashboard = (props = {}) => {
@@ -729,6 +827,15 @@ export function useWindowHandlers(windowId) {
     }
 
     const commitWindow = (props = {}) => {
+        const returning = pendingWindowResolvers.get(windowId)?.returnAction;
+        if (returning) {
+            if (props.windowId != null || props.windowID != null) return false;
+            const payload = snapshotResourceValue(props.payload ?? {});
+            pendingWindowResolvers.delete(windowId);
+            closeWindow();
+            returning.settle({status:'committed', payload});
+            return;
+        }
         let { payload = {} } = props;
 
         if ((!payload || (Array.isArray(payload) ? payload.length === 0 : Object.keys(payload).length === 0))) {
@@ -1008,6 +1115,7 @@ export function useWindowHandlers(windowId) {
         closeDialog,
         callerArgs,
         commit: commitWindow,
+        commitWindow,
     }
 
 }

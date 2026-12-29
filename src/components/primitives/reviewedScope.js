@@ -65,6 +65,18 @@ export function captureDialogReview(context, dialogId, parameters, props, select
     if (!Array.isArray(dialogs)) return;
     const plans = plansFor(dialogs).get(dialogId);
     if (!plans) return;
+    captureReview(context, plans, parameters, props, selectionCurrent);
+}
+
+export function captureWindowReview(context, matches, parameters) {
+    const plan = planFor(matches);
+    if (!plan) return null;
+    const evidence = {};
+    captureReview(context, [plan], parameters, evidence);
+    return reviewedScopeCurrent(context, matches, evidence) ? evidence : null;
+}
+
+function captureReview(context, plans, parameters, props, selectionCurrent) {
     const actor = principal(context);
     if (typeof actor?.subject !== 'string' || !actor.subject.trim()) return;
     const values = new Map(), keys = new Set();
