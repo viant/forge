@@ -705,7 +705,7 @@ public struct ContainerDef: Codable, Sendable, Identifiable {
     public var isHiddenBinding: Bool {
         className?.split(whereSeparator: { $0.isWhitespace }).contains("forge-container-hidden") == true
     }
-    public let id: String?
+    public internal(set) var id: String?
     public let title: String?
     public let subtitle: String?
     public let kind: String?
@@ -758,27 +758,27 @@ public struct ContainerDef: Codable, Sendable, Identifiable {
     public let reportRuntime: JSONValue?
     public let tabs: TabsDef?
     public let dataStateBoundary: DataStateBoundarySpec?
-    public let relationDrill: RelationDrillSpec?
-    public let notificationRules: NotificationRulesSpec?
-    public let metricSummary: MetricSummarySpec?
-    public let detailView: DetailViewSpec?
+    public internal(set) var relationDrill: RelationDrillSpec?
+    public internal(set) var notificationRules: NotificationRulesSpec?
+    public internal(set) var metricSummary: MetricSummarySpec?
+    public internal(set) var detailView: DetailViewSpec?
     public let masterDetail: MasterDetailSpec?
-    public let mutationCommand: MutationCommandDef?
-    public let editableCollection: EditableCollectionSpec?
+    public internal(set) var mutationCommand: MutationCommandDef?
+    public internal(set) var editableCollection: EditableCollectionSpec?
     public let assignmentPicker: AssignmentPickerSpec?
-    public let statusWorkflow: StatusWorkflowSpec?
+    public internal(set) var statusWorkflow: StatusWorkflowSpec?
     public let treeEditor: TreeEditorSpec?
     public let wizard: WizardSpec?
     public let uploadCollection: UploadCollectionSpec?
-    public let derivedDataSource: DerivedDataSourceSpec?
+    public internal(set) var derivedDataSource: DerivedDataSourceSpec?
     public let permissionBoundary: PermissionBoundarySpec?
     public let responsiveDataGrid: ResponsiveDataGridSpec?
-    public let historyDiff: HistoryDiffSpec?
+    public internal(set) var historyDiff: HistoryDiffSpec?
     public let scheduleEditor: ScheduleEditorSpec?
-    public let draftForm: DraftFormSpec?
-    public let queryToolbar: QueryToolbarSpec?
+    public internal(set) var draftForm: DraftFormSpec?
+    public internal(set) var queryToolbar: QueryToolbarSpec?
     public let stableTabs: StableTabsSpec?
-    public let resourceHeader: ResourceHeaderSpec?
+    public internal(set) var resourceHeader: ResourceHeaderSpec?
     public let items: [ItemDef]
     public let chart: ChartDef?
     public let table: TableDef?
@@ -801,7 +801,7 @@ public struct ContainerDef: Codable, Sendable, Identifiable {
     public let on: [ExecutionDef]
     public let reportBuilderRef: String?
     public let reportBuilders: [String: DashboardReportBuilderVariantDef]
-    public let fetchData: Bool?
+    public internal(set) var fetchData: Bool?
     public let target: JSONValue?
     public let targetOverrides: [String: JSONValue]
 

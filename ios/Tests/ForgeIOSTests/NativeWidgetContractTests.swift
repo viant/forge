@@ -417,3 +417,32 @@ extension NativeWidgetContractTests {
         }
     }
 }
+
+extension NativeWidgetContractTests {
+    func testPairingPreservesValidAndRejectedReceiptConditions() throws {
+        let valid: [String: Any] = ["source": "collection", "field": "0.status", "equals": "accepted"]
+        let invalid: [[String: Any]] = [
+            ["any": [valid], "unexpected": true],
+            ["all": [valid], "any": []],
+            ["source": "collection", "field": "0.status", "typo": true],
+            ["source": "collection", "field": "0.status", "equals": "accepted", "exists": true],
+            ["source": "collection", "field": "0.status", "in": []],
+            ["source": "form", "field": "status", "equals": "accepted"]
+        ]
+        for (index, condition) in ([["any": [["all": [valid]], valid]]] + invalid).enumerated() {
+            let stage: [String: Any] = ["commandId": "stage", "dataSourceRef": "asset", "receiptWhen": condition]
+            let container: [String: Any] = ["id": "form", "dataSourceRef": "notes",
+                "draftForm": ["submit": ["dataSourceRef": "save", "before": [["command": stage]]]],
+                "mutationCommand": ["dataSourceRef": "create", "receiptWhen": condition]]
+            let original = try JSONDecoder().decode(ContainerDef.self, from: JSONSerialization.data(withJSONObject: container))
+            let parts = PrimitivePairing.scopedContainers(original)
+            XCTAssertEqual(parts.map(\.id), ["form:draftForm", "form:mutationCommand"])
+            let draft = try XCTUnwrap(parts.first?.draftForm?.submit)
+            let writer = try XCTUnwrap(parts.last?.mutationCommand)
+            XCTAssertEqual(draft.beforeValidationError == nil, index == 0)
+            XCTAssertEqual(writer.beforeValidationError == nil, index == 0)
+            XCTAssertEqual(draft.beforeValidationError, original.draftForm?.submit?.beforeValidationError)
+            XCTAssertEqual(writer.beforeValidationError, original.mutationCommand?.beforeValidationError)
+        }
+    }
+}

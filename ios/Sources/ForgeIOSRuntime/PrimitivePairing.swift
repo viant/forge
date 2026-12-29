@@ -3,24 +3,38 @@ import Foundation
 public enum PrimitivePairing {
     public static let presentationKeys = ["derivedDataSource", "resourceHeader", "queryToolbar", "notificationRules", "editableCollection", "statusWorkflow", "draftForm", "metricSummary", "relationDrill", "detailView", "historyDiff", "mutationCommand"]
 
-    // Each primitive observes its own declared datasource, even when siblings
-    // in the same container read different records.
+    // Split typed values directly. Encoding a condition back to JSON loses its
+    // original key presence, including the strict writer receipt validation.
     public static func scopedContainers(_ container: ContainerDef) -> [ContainerDef] {
-        guard let data = try? JSONEncoder().encode(container),
-              let raw = try? JSONDecoder().decode(JSONValue.self, from: data).objectValue else { return [] }
-        return presentationKeys.compactMap { key in
-            guard let spec = raw[key]?.objectValue else { return nil }
-            var scoped = raw
-            for other in presentationKeys where other != key { scoped.removeValue(forKey: other) }
-            scoped["id"] = .string((container.id ?? "primitive") + ":" + key)
-            if key != "mutationCommand", let ref = spec["dataSourceRef"]?.stringValue, !ref.isEmpty { scoped["dataSourceRef"] = .string(ref) }
-            // The selected table owns its read. Paired controls still observe that
-            // collection, while primitives with independent sources load as declared.
-            if container.hasTableSourceBinding, scoped["dataSourceRef"] == raw["dataSourceRef"] {
-                scoped["fetchData"] = .bool(false)
+        var base = container
+        var parts: [(inout ContainerDef) -> Void] = []
+        func take<T>(_ key: ContainerDef.CodingKeys, _ path: WritableKeyPath<ContainerDef, T?>, source: String? = nil) {
+            guard let spec = base[keyPath: path] else { return }
+            base[keyPath: path] = nil
+            parts.append { part in
+                part[keyPath: path] = spec
+                part.id = (container.id ?? "primitive") + ":" + key.stringValue
+                if let source, !source.isEmpty { part.dataSourceRef = source }
+                if container.hasTableSourceBinding, part.dataSourceRef == container.dataSourceRef { part.fetchData = false }
             }
-            guard let encoded = try? JSONEncoder().encode(JSONValue.object(scoped)) else { return nil }
-            return try? JSONDecoder().decode(ContainerDef.self, from: encoded)
+        }
+        take(.derivedDataSource, \.derivedDataSource)
+        take(.resourceHeader, \.resourceHeader, source: container.resourceHeader?.dataSourceRef)
+        take(.queryToolbar, \.queryToolbar, source: container.queryToolbar?.dataSourceRef)
+        take(.notificationRules, \.notificationRules)
+        take(.editableCollection, \.editableCollection, source: container.editableCollection?.dataSourceRef)
+        take(.statusWorkflow, \.statusWorkflow)
+        take(.draftForm, \.draftForm, source: container.draftForm?.dataSourceRef)
+        take(.metricSummary, \.metricSummary, source: container.metricSummary?.dataSourceRef)
+        take(.relationDrill, \.relationDrill, source: container.relationDrill?.dataSourceRef)
+        take(.detailView, \.detailView, source: container.detailView?.dataSourceRef)
+        take(.historyDiff, \.historyDiff, source: container.historyDiff?.dataSourceRef)
+        // A command observes the originating form, not the target writer.
+        take(.mutationCommand, \.mutationCommand)
+        return parts.map { install in
+            var part = base
+            install(&part)
+            return part
         }
     }
 }
