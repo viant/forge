@@ -1417,6 +1417,7 @@ data class DialogDef(
     val closeDisabledWhen: DashboardConditionDef? = null,
     val fetchOnOpen: Boolean? = null
 ) {
+    internal val closeHooks by lazy { on.filter { it.event == "onClose" } }
     internal val closeCondition by lazy {
         closeDisabledWhen ?: properties["closeDisabledWhen"]?.let {
             JsonUtil.json.decodeFromJsonElement(DashboardConditionDef.serializer(), it)
@@ -1794,5 +1795,6 @@ data class DialogState(
     val initializationError: String? = null,
     val sourceDataSourceRef: String? = null,
     internal val verifiedSelection: VerifiedDialogSelection? = null,
-    internal val reviewedScope: ReviewedDialogScope? = null
+    internal val reviewedScope: ReviewedDialogScope? = null,
+    internal val onDismiss: ((DialogState?) -> Unit)? = null
 )

@@ -401,7 +401,9 @@ class ForgeRuntime(
     private fun removeWindow(windowId: String) {
         metadataSignal(windowId).peek()?.dialogs?.forEach { dialog ->
             val key = "${windowId}Dialog${dialog.id}"
-            signals.dialog(key).peek().verifiedSelection?.dispose()
+            val open = signals.dialog(key).peek()
+            open.verifiedSelection?.dispose()
+            open.onDismiss?.invoke(null)
             synchronized(this) {
                 if (pendingDialogResults[key]?.owned == true) pendingDialogResults.remove(key)?.result?.complete(null)
             }
@@ -601,7 +603,7 @@ class ForgeRuntime(
             return false
         }
         if (applyEffects && current()) applyUIActionEffects(context, projection.effects, metadata,
-            current.takeIf { execution.event == "onResult" })
+            current.takeIf { execution.event == "onResult" || execution.event == "onClose" })
         return projection.result?.let(JsonUtil::elementToAny)
     }
 
@@ -812,7 +814,10 @@ class ForgeRuntime(
         val reviewedScope = ReviewedDialogScope.capture(dialog, sourceRef.takeIf { reviewArguments == null }, reviewArguments ?: args, metadata?.authorizationSnapshot.orEmpty())
         val next = DialogState(open = true, selectionMode = selectionMode, props = args, args = args,
             initializing = hooks.isNotEmpty(), sourceDataSourceRef = sourceRef, verifiedSelection = verifiedSelection,
-            reviewedScope = reviewedScope)
+            reviewedScope = reviewedScope,
+            onDismiss = if (dialog == null || dialog.closeHooks.isEmpty()) null else
+                dialogCloseAction(window, metadata, source, dialogId, signal, dialog.closeHooks))
+        previous.onDismiss?.invoke(null)
         previous.sourceDataSourceRef?.let { registeredSource(windowId, it)?.sourceForm()?.fileReceipts?.get()?.dismiss(previous) }
         previous.reviewedScope?.settleBeforeClose()
         previous.verifiedSelection?.dispose()
@@ -847,6 +852,33 @@ class ForgeRuntime(
         }
     }
 
+    /** A replacement retires its predecessor without running that presentation's close actions. */
+    private fun dialogCloseAction(window: WindowContext, metadata: WindowMetadata, source: DataSourceContext?,
+        dialogId: String, signal: Signal<DialogState>, hooks: List<ExecutionDef>): (DialogState?) -> Unit {
+        val stale = java.util.concurrent.atomic.AtomicBoolean()
+        val release = window.metadata.observeChanges { if (it !== metadata) stale.set(true) }
+        return { closed ->
+            if (closed == null) release()
+            else scope.launch {
+                fun current() = !stale.get() && signal.peek() === closed && ownsWindow(window) &&
+                    window.metadata.peek() === metadata && (source == null ||
+                    registeredSource(window.windowId, source.dataSourceRef)?.form === source.form)
+                try {
+                    val params = mapOf("dialogId" to dialogId, "windowId" to window.windowId, "parameters" to closed.args)
+                    for (hook in hooks) {
+                        currentCoroutineContext().ensureActive()
+                        if (!current()) return@launch
+                        execEngine.evaluate(hook, source, params, applyEffects = true, current = ::current, required = true)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (current()) reportWindowFailure("dialog.onClose", window.windowId, error)
+                }
+            }.invokeOnCompletion { release() }
+        }
+    }
+
     @Synchronized
     internal fun closeDialog(windowId: String, dialogId: String, expected: DialogState? = null, result: Map<String, Any?>? = null,
         footerAction: String? = null) {
@@ -861,10 +893,11 @@ class ForgeRuntime(
         current.reviewedScope?.settleBeforeClose()
         val refreshes = current.reviewedScope?.takeRefreshes(footerAction).orEmpty()
         current.verifiedSelection?.dispose()
-        val closed = current.copy(open = false, verifiedSelection = null, reviewedScope = null)
+        val closed = current.copy(open = false, verifiedSelection = null, reviewedScope = null, onDismiss = null)
         waiter?.closed = closed
         sig.set(closed)
         waiter?.result?.complete(result)
+        if (current.open) current.onDismiss?.invoke(closed)
         if (current.open) scope.launch { mutationCommands.retireReadbacks(windowId, current) }
         if (refreshes.isNotEmpty()) scope.launch {
             for (refresh in refreshes) {
@@ -1112,7 +1145,8 @@ class ExecutionEngine(
     ): Any? {
         val handlerName = execution.handler ?: return null
         val handler = handlers.resolve(handlerName) ?: builtIn(handlerName)
-        if (handler != null) return invokeHandler(execution, context, args, handler, applyState = applyEffects)
+        if (handler != null) return invokeHandler(execution, context, args, handler, applyState = applyEffects,
+            current = current.takeIf { execution.event == "onClose" })
         if (context != null && runtime.canProjectMetadataExecution(execution, context)) {
             return projectAction(execution, context, args, applyEffects, current, clipboard)
         }
