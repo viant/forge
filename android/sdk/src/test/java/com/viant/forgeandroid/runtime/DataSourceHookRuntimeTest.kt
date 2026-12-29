@@ -140,6 +140,45 @@ class DataSourceHookRuntimeTest {
     }
 
     @Test
+    fun lifecycleFailureExposesOnlyTransportStatus() = runBlocking {
+        val metadata = JsonUtil.json.decodeFromString(WindowMetadata.serializer(), """
+            {"namespace":"Test","actions":{"code":"({failed:({context,error})=>{context.signals.form.value={status:error?.status??0,keys:Object.keys(error??{}).join(','),reads:typeof context.handlers.dataSource.fetchRecords}},ok:({context,error})=>{context.signals.form.value={clean:error===undefined}}})"},
+             "dataSource":{"source":{"service":{"endpoint":"appAPI","uri":"/rejected","method":"GET"},"on":[{"event":"onError","handler":"Test.failed"},{"event":"onSuccess","handler":"Test.ok"}]}}}
+        """.trimIndent())
+        server.enqueue(MockResponse().setResponseCode(422).setBody("""{"status":503,"code":"detail","message":"synthetic detail"}"""))
+        server.start()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val runtime = ForgeRuntime(mapOf("appAPI" to EndpointConfig(baseUrl = server.url("/").toString().trimEnd('/'))), scope)
+        val id = runtime.openWindowInline("rejection", metadata = metadata).windowId
+        val source = runtime.windowContext(id).context("source")
+        suspend fun refresh() {
+            withTimeout(5000) { source.refreshAndAwait { true } }
+        }
+        refresh()
+        assertEquals(422L, source.peekForm()["status"])
+        assertEquals("status", source.peekForm()["keys"])
+        assertEquals("undefined", source.peekForm()["reads"])
+        assertEquals(1, server.requestCount)
+        runtime.registerDataSourceLoader { throw java.net.SocketTimeoutException("HTTP 422") }
+        refresh()
+        assertEquals(0L, source.peekForm()["status"])
+        assertEquals("", source.peekForm()["keys"])
+        runtime.registerDataSourceLoader { throw HttpResponseException(409, "POST", "/synthetic", "private", "test") }
+        refresh()
+        assertEquals(409L, source.peekForm()["status"])
+        assertEquals("status", source.peekForm()["keys"])
+        runtime.registerDataSourceLoader { throw kotlinx.coroutines.CancellationException() }
+        val cancelled = assertFailsWith<IllegalStateException> { refresh() }
+        assertEquals("The prepared report query was cancelled.", cancelled.message)
+        assertEquals(409L, source.peekForm()["status"])
+        runtime.registerDataSourceLoader { ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("id" to 1))) }
+        refresh()
+        assertEquals(true, source.peekForm()["clean"])
+        assertEquals(1, server.requestCount)
+        runtime.closeWindow(id)
+    }
+
+    @Test
     fun fetchCollectionAppliesPrepareCollectionHook() = runBlocking {
         server.enqueue(
             MockResponse().setBody(

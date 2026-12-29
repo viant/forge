@@ -704,7 +704,8 @@ class DataSourceRuntime(
             throw e
         } catch (e: Exception) {
             if (!admitEffects(e)) return
-            trigger(ctx, "onError", mapOf("error" to (e.message ?: "Unknown error")), currentPath)
+            trigger(ctx, "onError", mapOf("error" to (e.message ?: "Unknown error")), currentPath,
+                httpStatus = (e as? HttpResponseException)?.status?.takeIf { it in 100..599 })
             if (!admitEffects()) return
             finishFetch(ctx, error = e.message ?: e.javaClass.simpleName, cause = e, recordsConfirmed = !receivedResponse)
         } finally {
@@ -1114,7 +1115,8 @@ class DataSourceRuntime(
         ctx: DataSourceContext,
         event: String,
         args: Map<String, Any?> = emptyMap(),
-        lifecyclePath: List<String> = listOf(ctx.dataSourceRef)
+        lifecyclePath: List<String> = listOf(ctx.dataSourceRef),
+        httpStatus: Int? = null
     ) {
         val metadata = ctx.window.metadata.peek()
         val current = ctx.input.peek().reviewedWriter?.current
@@ -1127,7 +1129,7 @@ class DataSourceRuntime(
                 if (event == "onFetch") {
                     return@forEach
                 } else if (metadata != null && code.isNotBlank() && metadata.actionNamespace(handler) != null) {
-                    runLifecycleHook(ctx, execution, code, metadata, args["collection"] as? List<Map<String, Any?>> ?: ctx.collection.peek(), lifecyclePath)
+                    runLifecycleHook(ctx, execution, code, metadata, args["collection"] as? List<Map<String, Any?>> ?: ctx.collection.peek(), lifecyclePath, httpStatus)
                 } else {
                     executor?.invoke(execution, ctx, args)
                 }
@@ -1140,12 +1142,14 @@ class DataSourceRuntime(
         code: String,
         metadata: WindowMetadata,
         collection: List<Map<String, Any?>>,
-        lifecyclePath: List<String>
+        lifecyclePath: List<String>,
+        httpStatus: Int?
     ) {
         val handler = execution.handler ?: return
         try {
             val projection = DataSourceHookProjection.project(
                 reads = if (execution.event == "onSuccess") HookReads(source, metadata) else null,
+                httpStatus = httpStatus,
                 metadata = metadata,
                 code = code,
                 functionName = handler,

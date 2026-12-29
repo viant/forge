@@ -1038,7 +1038,7 @@ public actor ForgeRuntime {
                 await controlSignal.set(ControlState(error: error.localizedDescription))
                 await applyDataSourceLifecycleHooks(
                     windowID: windowID, dataSourceRef: dataSourceRef, metadata: metadata,
-                    event: "onError", rows: [], generation: fetchGeneration,
+                    event: "onError", rows: [], generation: fetchGeneration, failure: error,
                     path: lifecyclePath + [dataSourceRef], current: current
                 )
                 return .failure(error)
@@ -1117,10 +1117,12 @@ public actor ForgeRuntime {
         let controlSignal = await signals.control(dataSourceID: dataSourceID)
         await controlSignal.set(await dataSourceRuntime.control(dataSourceID: dataSourceID))
         let control = await dataSourceRuntime.control(dataSourceID: dataSourceID)
+        let failure: Error?
+        if case .failure(let error) = receipt { failure = error } else { failure = nil }
         await applyDataSourceLifecycleHooks(
             windowID: windowID, dataSourceRef: dataSourceRef, metadata: metadata,
             event: control.error == nil ? "onSuccess" : "onError", rows: hookedRows,
-            generation: fetchGeneration, path: lifecyclePath + [dataSourceRef], current: current
+            generation: fetchGeneration, failure: failure, path: lifecyclePath + [dataSourceRef], current: current
         )
         // Grid signals contain objects. A command may also receive a scalar
         // acknowledgement from its producer, which must keep its JSON type.
@@ -1207,9 +1209,12 @@ public actor ForgeRuntime {
     private func applyDataSourceLifecycleHooks(windowID: String, dataSourceRef: String,
                                                metadata: WindowMetadata, event: String,
                                                rows: [[String: JSONValue]], generation: UInt64,
-                                               path: [String], current: (@Sendable () async -> Bool)? = nil) async {
+                                               failure: Error? = nil, path: [String], current: (@Sendable () async -> Bool)? = nil) async {
         let hooks = metadata.dataSources[dataSourceRef]?.on.filter { $0.event == event } ?? []
         guard !hooks.isEmpty else { return }
+        let httpStatus = (failure as NSError?).flatMap { error in
+            error.domain == "Forge.DataSource.HTTP" && (100...599).contains(error.code) ? error.code : nil
+        }
         let sourceID = WindowIdentity(windowID: windowID).dataSourceID(ref: dataSourceRef)
         for hook in hooks {
             if FieldVerificationOperation(rawValue: hook.action) != nil {
@@ -1233,7 +1238,7 @@ public actor ForgeRuntime {
                     projection = try DataSourceHookProjection.invoke(code: code, function: hook.action,
                         namespace: metadata.actionNamespace(for: hook.action), source: dataSourceRef, snapshots: [:], collection: rows,
                         windowForm: scope.windowForm, authorization: metadata.authorizationSnapshot, aliases: metadata.actionNamespaces,
-                        snapshot: { scope.actionState($0, includeFetchFlags: true) })
+                        httpStatus: httpStatus, snapshot: { scope.actionState($0, includeFetchFlags: true) })
                 }
                 await applyDataSourceLifecycleEffects(
                     projection.effects, windowID: windowID, metadata: metadata,

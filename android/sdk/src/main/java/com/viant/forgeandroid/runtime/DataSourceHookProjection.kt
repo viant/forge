@@ -38,7 +38,8 @@ object DataSourceHookProjection {
         windowForm: Map<String, Any?> = emptyMap(),
         authorization: Map<String, JsonElement> = emptyMap(),
         reads: DataSourceRuntime.HookReads? = null,
-        metadata: WindowMetadata? = reads?.metadata
+        metadata: WindowMetadata? = reads?.metadata,
+        httpStatus: Int? = null
     ): DataSourceLifecycleProjection {
         val name = namespace?.takeIf { functionName.startsWith("$it.") }
             ?.let { functionName.removePrefix("$it.") } ?: functionName
@@ -52,7 +53,7 @@ object DataSourceHookProjection {
               const module = (
             $code
               );
-              return { run: ({name, source, snapshots, collection, windowForm, authorization, declared, actionNamespaces, windowId, windowKey},records) => {
+              return { run: ({name, source, snapshots, collection, windowForm, authorization, declared, actionNamespaces, windowId, windowKey, httpStatus},records) => {
                 $hookLookup
                 const effects = [];
                 collection ??= snapshots[source]?.collection || [];
@@ -104,7 +105,9 @@ object DataSourceHookProjection {
                 };
                 const fn = module[name];
                 if (typeof fn !== 'function') throw new Error('Missing lifecycle hook: ' + name);
-                const result = fn({context:contextFor(source), collection});
+                const args = {context:contextFor(source), collection};
+                if (httpStatus != null) args.error = {status:httpStatus};
+                const result = fn(args);
                 if (result && typeof result.then === 'function' && !records?.started) throw new Error('Async lifecycle hooks are unsupported');
                 let count = 0;
                 while (timers.length) {
@@ -129,6 +132,7 @@ object DataSourceHookProjection {
                     "declared" to (metadata?.declaredActionSources ?: JsonNull),
                     "windowId" to (reads?.windowId?.let(::JsonPrimitive) ?: JsonNull),
                     "windowKey" to (metadata?.windowKey?.let(::JsonPrimitive) ?: JsonNull),
+                    "httpStatus" to (httpStatus?.let(::JsonPrimitive) ?: JsonNull),
                     "collection" to (collection?.let(JsonUtil::anyToElement) ?: JsonNull)
                 )
             ),

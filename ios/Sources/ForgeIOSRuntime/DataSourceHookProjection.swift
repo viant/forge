@@ -14,10 +14,20 @@ public enum DataSourceHookProjection {
                               windowForm: [String: JSONValue] = [:],
                               authorization: [String: JSONValue] = [:],
                               aliases: [String] = [], snapshot: (@Sendable (String) -> JSONValue?)? = nil) throws -> DataSourceHookProjectionResult {
+        try invoke(code: code, function: function, namespace: namespace, source: source, snapshots: snapshots,
+                   collection: collection, windowForm: windowForm, authorization: authorization, aliases: aliases,
+                   httpStatus: nil, snapshot: snapshot)
+    }
+
+    static func invoke(code: String, function: String, namespace: String?, source: String,
+                       snapshots: [String: JSONValue], collection: [[String: JSONValue]],
+                       windowForm: [String: JSONValue], authorization: [String: JSONValue],
+                       aliases: [String], httpStatus: Int?, snapshot: (@Sendable (String) -> JSONValue?)?) throws -> DataSourceHookProjectionResult {
         var name = function
         if let namespace, name.hasPrefix(namespace + ".") { name.removeFirst(namespace.count + 1) }
         let result = try ActionHookRuntime.invoke(code: script(code), functionName: "run", props: .object([
             "name": .string(name), "source": .string(source), "snapshots": .object(snapshots),
+            "httpStatus": httpStatus.map { .number(Double($0)) } ?? .null,
             "windowForm": .object(windowForm), "collection": .array(collection.map(JSONValue.object)),
             "authorization": .object(authorization), "aliases": .array((aliases.isEmpty ? [namespace].compactMap { $0 } : aliases).map(JSONValue.string))
         ]), snapshot: snapshot)
@@ -55,7 +65,7 @@ public enum DataSourceHookProjection {
           const module = (
         """# + code + #"""
           );
-          return { run: ({name, source, snapshots, collection, windowForm, authorization, windowKey, aliases, readable}) => {
+          return { run: ({name, source, snapshots, collection, windowForm, authorization, windowKey, aliases, readable, httpStatus}) => {
             const runtimeError=message=>new Error(message);
         """# + ActionHookRuntime.readScript + ActionHookRuntime.lookupHandlerScript + ActionHookRuntime.collectionActionScript + #"""
             const effects = [];
@@ -111,7 +121,9 @@ public enum DataSourceHookProjection {
             };
             const fn = module[name];
             if (!Object.hasOwn(module,name) || typeof fn !== 'function') throw new Error('Missing lifecycle hook: ' + name);
-            const result = fn({context:contextFor(source), collection});
+            const args = {context:contextFor(source), collection};
+            if (httpStatus != null) args.error = {status:httpStatus};
+            const result = fn(args);
             if (!reads && result && typeof result.then === 'function') throw new Error('Async lifecycle hooks are unsupported');
             let count = 0;
             while (timers.length) {

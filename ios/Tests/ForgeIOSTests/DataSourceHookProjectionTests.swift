@@ -169,6 +169,45 @@ final class DataSourceHookProjectionTests: XCTestCase {
         XCTAssertEqual(rows.first?["label"], .string("raw"))
     }
 
+    func testLifecycleFailureExposesOnlyTransportStatus() async throws {
+        let payload = #"""
+        {"namespace":"Test","actions":{"code":"({failed:({context,error})=>{context.signals.form.value={status:error?.status??0,keys:Object.keys(error??{}).join(','),reads:typeof context.handlers.dataSource.fetchRecords}},ok:({context,error})=>{context.signals.form.value={clean:error===undefined}}})"},
+         "dataSource":{"source":{"service":{"uri":"/rejected","method":"GET"},"on":[{"event":"onError","handler":"Test.failed"},{"event":"onSuccess","handler":"Test.ok"}]}}}
+        """#
+        let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(payload.utf8))
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HookProjectionURLProtocol.self]
+        let runtime = ForgeRuntime(windowMetadataBaseURL: URL(string: "https://preview.test")!, session: URLSession(configuration: config))
+        let window = await runtime.openWindowInline(key: "rejection", title: "Test", metadata: metadata)
+        func refresh() async -> [String: JSONValue] {
+            await runtime.refreshDataSourceCollection(windowID: window.id, dataSourceRef: "source")
+            return await runtime.dataSourceForm(windowID: window.id, dataSourceRef: "source")
+        }
+        let direct = await refresh()
+        XCTAssertEqual(direct["status"], .number(422))
+        XCTAssertEqual(direct["keys"], .string("status"))
+        XCTAssertEqual(direct["reads"], .string("undefined"))
+        await runtime.registerDataSourceLoader { _ in throw URLError(.timedOut) }
+        let timeout = await refresh()
+        XCTAssertEqual(timeout["status"], .number(0))
+        XCTAssertEqual(timeout["keys"], .string(""))
+        await runtime.registerDataSourceLoader { _ in
+            throw NSError(domain: "Forge.DataSource.HTTP", code: 409, userInfo: [NSLocalizedDescriptionKey: "synthetic detail"])
+        }
+        let typed = await refresh()
+        XCTAssertEqual(typed["status"], .number(409))
+        XCTAssertEqual(typed["keys"], .string("status"))
+        await runtime.registerDataSourceLoader { _ in throw CancellationError() }
+        let cancelled = await refresh()
+        XCTAssertEqual(cancelled, typed)
+        await runtime.registerDataSourceLoader { _ in throw NSError(domain: "other", code: 422) }
+        let unrelated = await refresh()
+        XCTAssertEqual(unrelated["status"], .number(0))
+        await runtime.registerDataSourceLoader { _ in .init(rows: [["id": .number(1)]]) }
+        let success = await refresh()
+        XCTAssertEqual(success["clean"], .bool(true))
+    }
+
     func testDirectFetchPathPublishesOnFetchTransformation() async throws {
         let payload = #"{"namespace":"Test","actions":{"code":"({transform: ({collection}) => collection.map(row => ({...row,label:String(row.label).toUpperCase()}))})"},"dataSource":{"source":{"service":{"uri":"/source","method":"GET"},"on":[{"event":"onFetch","handler":"Test.transform"}]}}}"#
         let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(payload.utf8))
@@ -236,7 +275,7 @@ private final class HookProjectionURLProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        let response = HTTPURLResponse(url: request.url!, statusCode: request.url?.path == "/rejected" ? 422 : 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(Self.body.utf8))
         client?.urlProtocolDidFinishLoading(self)
