@@ -1141,12 +1141,14 @@ public actor ForgeRuntime {
     }
 
     func dependentReader(scope: MutationScope, current: (@Sendable () async -> Bool)? = nil,
+                         dialog: (key: String, presentation: UUID)? = nil,
                          buttonInputs: [String: Set<ButtonPredicateInput>] = [:])
         -> (read: ActionHookRuntime.Reader, admitted: @Sendable () async -> Bool) {
         let id = scope.identity.dataSourceID(ref: scope.source)
         let transport = dataSourceTransportRevision, generation = dataSourceFetchGenerations[id]
         let admitted: @Sendable () async -> Bool = { [weak self] in
             guard !Task.isCancelled, let self, await current?() != false else { return false }
+            if let dialog, await self.pendingDialogScope(dialog.key).id != dialog.presentation { return false }
             return await self.hookReadIsCurrent(scope, transport: transport, generation: generation, buttonInputs: buttonInputs)
         }
         let read: ActionHookRuntime.Reader = { [weak self] ref, options in
@@ -1168,10 +1170,15 @@ public actor ForgeRuntime {
             let input = InputState(filter: filter, parameters: parameters, page: page)
             guard await admitted() else { throw CancellationError() }
             do {
-                let rows = try await self.readPreparedSelection(windowID: scope.identity.windowID, metadata: scope.metadata, ref: ref,
-                    parameters: parameters, invocationId: options["invocationId"]?.stringValue, allowObjectResult: true,
-                    hookInput: input, pageSize: options["pageSize"]?.intValue,
-                    bypassCache: options["cache"]?.objectValue?["bypassCache"] == .bool(true), current: admitted)
+                let load: @Sendable () async throws -> [[String: JSONValue]] = {
+                    try await self.readPreparedSelection(windowID: scope.identity.windowID, metadata: scope.metadata, ref: ref,
+                        parameters: parameters, invocationId: options["invocationId"]?.stringValue, allowObjectResult: true,
+                        hookInput: input, pageSize: options["pageSize"]?.intValue,
+                        bypassCache: options["cache"]?.objectValue?["bypassCache"] == .bool(true), current: admitted)
+                }
+                let rows = try await options["abortable"] == .bool(true)
+                    ? self.readUntilSuperseded(scope: scope, dialog: dialog?.key, current: admitted, load: load)
+                    : load()
                 guard await admitted() else { throw CancellationError() }
                 return .object(["rows": .array(rows.map(JSONValue.object))])
             } catch {
@@ -1432,7 +1439,8 @@ public actor ForgeRuntime {
         let inputs = ButtonPredicateInput.dependencies([visible] + disabled, context: context)
         if !inputs.isEmpty { await dataSourceRuntime.retainButtonInputs(inputs) }
         let result = await executeProjectedMetadataAction(execution, context: context, args: args, applyEffects: true,
-                                                          userWrite: write, buttonInputs: inputs)
+                                                          userWrite: write, buttonInputs: inputs,
+                                                          dialog: dialog.map { ("\(context.windowID)Dialog\($0.id)", $0.presentation) })
         if !inputs.isEmpty { await dataSourceRuntime.releaseButtonInputs(inputs) }
         return result
     }
@@ -1499,7 +1507,8 @@ public actor ForgeRuntime {
         _ execution: ExecutionDef, context: ExecutionContext,
         args: [String: JSONValue], applyEffects: Bool, current: (@Sendable () async -> Bool)? = nil,
         lookupOrigin: (source: RegisteredDataSourceSnapshot, windowForm: [String: JSONValue])? = nil,
-        userWrite: ActionHookRuntime.WriteText? = nil, buttonInputs: [String: Set<ButtonPredicateInput>] = [:]
+        userWrite: ActionHookRuntime.WriteText? = nil, buttonInputs: [String: Set<ButtonPredicateInput>] = [:],
+        dialog: (key: String, presentation: UUID)? = nil
     ) async -> JSONValue? {
         guard await current?() != false, windowState(id: context.windowID) != nil,
               let scope = await mutationScope(windowID: context.windowID, source: context.dataSourceRef),
@@ -1523,7 +1532,7 @@ public actor ForgeRuntime {
             let props = args.merging(["execution": executionValue]) { current, _ in current }
             let projection: UIActionProjectionResult
             if applyEffects {
-                let reader = dependentReader(scope: scope, current: current, buttonInputs: buttonInputs)
+                let reader = dependentReader(scope: scope, current: current, dialog: dialog, buttonInputs: buttonInputs)
                 let write: ActionHookRuntime.WriteText?
                 if let userWrite {
                     write = { text in
@@ -1909,7 +1918,8 @@ public actor ForgeRuntime {
             if handlers[execution.action] != nil {
                 await execute(execution, context: context, args: args)
             } else {
-                _ = await executeProjectedMetadataAction(execution, context: context, args: args, applyEffects: true, current: current)
+                _ = await executeProjectedMetadataAction(execution, context: context, args: args, applyEffects: true,
+                                                          current: current, dialog: (owner, presentation))
             }
         }
     }

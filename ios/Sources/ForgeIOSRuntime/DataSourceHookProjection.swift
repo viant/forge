@@ -46,6 +46,7 @@ public enum DataSourceHookProjection {
     private static func script(_ code: String) -> String {
         return #"""
         (() => {
+          const window = {AbortController, AbortSignal};
           const timers = [];
           const setTimeout = (fn, delay = 0) => {
             if (delay !== 0) throw new Error('Delayed lifecycle timers are unsupported');

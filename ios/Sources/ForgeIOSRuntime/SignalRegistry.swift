@@ -104,8 +104,8 @@ public actor SignalRegistry {
         return signal
     }
 
-    public func removeWindow(windowID: String) {
-        metadataSignals.removeValue(forKey: windowID)
+    public func removeWindow(windowID: String) async {
+        let retired = metadataSignals.removeValue(forKey: windowID)
         collectionSignals.keys.filter { $0.hasPrefix(windowID) }.forEach { collectionSignals.removeValue(forKey: $0) }
         formSignals.keys.filter { $0.hasPrefix(windowID) }.forEach { formSignals.removeValue(forKey: $0) }
         selectionSignals.keys.filter { $0.hasPrefix(windowID) }.forEach { selectionSignals.removeValue(forKey: $0) }
@@ -115,5 +115,7 @@ public actor SignalRegistry {
         dialogSignals.keys.filter { $0.hasPrefix(windowID) }.forEach { dialogSignals.removeValue(forKey: $0) }
         dashboardFilterSignals.keys.filter { $0.hasPrefix("\(windowID):") }.forEach { dashboardFilterSignals.removeValue(forKey: $0) }
         dashboardSelectionSignals.keys.filter { $0.hasPrefix("\(windowID):") }.forEach { dashboardSelectionSignals.removeValue(forKey: $0) }
+        // Wake in-flight projections on the retired signal only, never on a replacement.
+        await retired?.set(nil)
     }
 }

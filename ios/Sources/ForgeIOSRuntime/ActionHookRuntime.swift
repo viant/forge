@@ -102,6 +102,7 @@ public enum ActionHookRuntime {
             let message = exception?.toString() ?? "Unknown JavaScript error"
             capturedError = .exception(message)
         }
+        context.evaluateScript(abortScript)
         guard let module = context.evaluateScript(code) else {
             throw capturedError ?? .invalidModule
         }
@@ -216,7 +217,9 @@ extension ActionHookRuntime {
             return new Promise((resolve,reject)=>{
               const {parameters={},filter={},page,pageSize,cache,invocationId,signal}=options;
               pending.set(id,{resolve,reject,signal});
-              queue.push({id,ref,options:{parameters,filter,page,pageSize,cache,invocationId}});
+              const request={parameters,filter,page,pageSize,cache,invocationId};
+              if(signal)request.abortable=true;
+              queue.push({id,ref,options:request});
             });
           }
           // A timer cannot borrow an activation from its scheduling callback.
