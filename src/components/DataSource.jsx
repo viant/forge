@@ -765,12 +765,14 @@ export default function DataSource({context, hasScheduledFetch}) {
             control.value = { ...control.peek(), loaded: true, error: null, stale: false, failedRequestSignature: null, appended: append };
             if (selectionMode === 'multi') {
                 let reconciledSelection;
-                const selectionToReconcile = retainedFilterScope === null ? currentSelection : selection.peek();
+                // A validated append leaves earlier rows interactive while awaiting the next page.
+                // Reconcile their latest checks against the updated rows, including any refreshed fields.
+                const selectionToReconcile = append || retainedFilterScope !== null ? selection.peek() : currentSelection;
                 if (retainedFilterScope !== null) {
                     reconciledSelection = reconcileMultiSelection(selectionToReconcile, records, getUniqueKeyValue, {retainMissing: true});
                 } else if (dataSource.selectionRetention === 'pages') {
                     const policy = pageSelectionPolicy(prevQuerySig.current, requestSig);
-                    const nextSelection = policy.clear ? {selection: []} : currentSelection;
+                    const nextSelection = policy.clear ? {selection: []} : selectionToReconcile;
                     reconciledSelection = reconcileMultiSelection(nextSelection, records, getUniqueKeyValue,
                         {retainMissing: policy.retainMissing});
                 } else {
@@ -781,7 +783,7 @@ export default function DataSource({context, hasScheduledFetch}) {
                     const scope = JSON.stringify({filter, parameters: selectionParameters, sort});
                     const previous = selectionPageRef.current;
                     const preserve = dataSource.selectionPreserveAcrossPages === true && pagingEnabled && previous?.scope === scope;
-                    const scopedSelection = dataSource.selectionPreserveAcrossPages === true && previous && previous.scope !== scope ? {selection: []} : currentSelection;
+                    const scopedSelection = dataSource.selectionPreserveAcrossPages === true && previous && previous.scope !== scope ? {selection: []} : selectionToReconcile;
                     reconciledSelection = reconcileMultiSelection(scopedSelection, records, getUniqueKeyValue,
                         {preserveOffPage: preserve, pageChanged: previous?.page !== page, previousRecords: previousPageRecords});
                     selectionPageRef.current = {scope, page};

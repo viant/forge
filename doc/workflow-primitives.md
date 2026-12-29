@@ -689,7 +689,10 @@ Each editable operation may override the collection-level `selection` contract. 
 
 For a server-paginated multi-select datasource, opt in to `selectionRetention: pages`
 when a bulk operation may span pages. Only changing `page` retains selected rows
-from earlier pages. Changing the filter, sort, page size, or parent parameters
+from earlier pages. While the next page loads, users can still check or
+uncheck earlier rows. When the page arrives, Forge keeps those choices by
+row key and refreshes the selected row values from the updated collection.
+Changing the filter, sort, page size, or parent parameters
 clears them. A successful mutation should use `clearSelection: true` on its
 list refresh so stale off-page rows cannot be reused after the write. The
 default datasource behavior still reconciles selection to the current page.
