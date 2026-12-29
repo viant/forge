@@ -25,6 +25,17 @@ assert.deepEqual(pageSelectionPolicy(query(1), query(2)), {retainMissing: true, 
 assert.deepEqual(pageSelectionPolicy(query(1), query(1)), {retainMissing: false, clear: false});
 assert.deepEqual(pageSelectionPolicy(query(1), query(2, {Name: 'other'})), {retainMissing: false, clear: true});
 assert.deepEqual(pageSelectionPolicy(query(1), query(2, {}, {OrderId: [8]})), {retainMissing: false, clear: true});
+const firstSort = query(1, {}, {scope: 8, order: ['name:asc', 'id:asc']});
+const reverseSort = query(1, {}, {scope: 8, order: ['name:desc', 'id:desc']});
+assert.deepEqual(pageSelectionPolicy(JSON.stringify({page: 1, sort: []}),
+    JSON.stringify({parameters: {order: ['name:asc']}, page: 1, sort: []}), 'order'),
+    {retainMissing: true, clear: false});
+assert.deepEqual(pageSelectionPolicy(firstSort, reverseSort, 'order'), {retainMissing: true, clear: false});
+assert.deepEqual(pageSelectionPolicy(firstSort, firstSort, 'order'), {retainMissing: false, clear: false});
+assert.deepEqual(pageSelectionPolicy(firstSort, query(1, {}, {scope: 9}), 'order'), {retainMissing: false, clear: true});
+assert.deepEqual(pageSelectionPolicy(firstSort, query(1, {q: 'other'}, {scope: 8}), 'order'), {retainMissing: false, clear: true});
+// The append guard still compares the full ordering, even on a page change.
+assert.deepEqual(pageSelectionPolicy(firstSort, query(2, {}, {scope: 8, order: ['name:desc']})), {retainMissing: false, clear: true});
 const scope = (Field, advertiserId, channelsV2) => filterSelectionScope({Field, Body: {treeModelParam: {advertiserId, channelsV2}}});
 assert.equal(scope('DV_A', 7, ['VIDEO']), filterSelectionScope({Body: {treeModelParam: {channelsV2: ['VIDEO'], advertiserId: 7}}, Field: 'DV_A'}));
 assert.notEqual(scope('DV_A', 7, ['VIDEO']), scope('DV_B', 7, ['VIDEO']));

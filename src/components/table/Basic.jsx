@@ -280,7 +280,9 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         const columnId = known ? savedSort.columnId : initialSortColumnId;
         const direction = known ? savedSort.direction : initialSortDirection;
         if(columnId === sortColumnId && direction === sortDirection) return;
-        if(columnId && String(dataSource?.sortMode || '').toLowerCase() === 'server') requestServerTableSort({dataSource,handlers,columnId,direction});
+        if (columnId && String(dataSource?.sortMode || '').toLowerCase() === 'server') {
+            requestServerTableSort({dataSource, handlers, columnId, direction, restoring: true});
+        }
         setSortColumnId(columnId);setSortDirection(direction);
     }, [tablePreferences.preferences?.sort, initialSortColumnId, initialSortDirection, resolvedColumns, queryDisabled]);
 

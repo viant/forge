@@ -6,6 +6,52 @@ import {SettingProvider} from '../core/context/Setting.jsx';
 import {getWindowContext} from '../core/context/registry.js';
 import {removeSignalsForKey} from '../core/store/signals.js';
 
+it('keeps off-page checks on mapped reorder, updates visible checks and clears them on a new filter', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const windowId = crypto.randomUUID();
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const calls = [];
+    const transport = async ({options}) => {
+        const order = options.inputParameters?.OrderBy;
+        calls.push(order);
+        return {data: order ? [{id: 3}, {id: 2, revision: 2}] : [{id: 1}, {id: 2}]};
+    };
+    const metadata = {
+        dataSource: {items: {
+            service: {uri: '/items'}, autoFetch: false, selectors: {data: 'data'},
+            uniqueKey: [{field: 'id'}], selectionMode: 'multi', selectionRetention: 'pages',
+            sortMode: 'server', sortMapping: {parameter: 'OrderBy', fields: {id:'id'}, template:'{{field}}:{{direction}}'},
+            paginationMode: 'server', paging: {enabled: true, size: 2}
+        }},
+        view: {content: {id: 'root', dataSourceRef: 'items', fetchData: false}}
+    };
+    try {
+        await act(async () => {
+            root.render(<SettingProvider endpoints={{}} connectorConfig={{window: {service: {uri: '/window'}}}}
+                                          services={{dataConnectorTransport: transport}}>
+                <WindowContent window={{windowId, windowKey: 'example'}} selectedMetadata={metadata}/>
+            </SettingProvider>);
+        });
+        const {handlers: {dataSource}, signals} = getWindowContext(windowId).Context('items');
+        const selected = () => signals.selection.peek().selection;
+        await act(async () => { dataSource.fetchCollection(); });
+        await act(async () => {
+            dataSource.toggleSelection({rowIndex: 0});
+            dataSource.toggleSelection({rowIndex: 1});
+            dataSource.setSort({columnId: 'id', direction: 'desc', parameter: 'OrderBy', value: ['id:desc']});
+        });
+        expect(calls).toEqual([undefined, ['id:desc']]);
+        expect(selected()).toEqual([{id: 1}, {id: 2, revision: 2}]);
+        await act(async () => { dataSource.setFilter({filter: {name: 'different'}}); });
+        expect(selected()).toEqual([]);
+    } finally {
+        await act(async () => root.unmount());
+        removeSignalsForKey(windowId);
+        host.remove();
+    }
+});
+
 it.each([
     ['default', {}],
     ['pages', {selectionRetention: 'pages'}],

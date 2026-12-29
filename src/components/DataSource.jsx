@@ -652,6 +652,8 @@ export default function DataSource({context, hasScheduledFetch}) {
             // request/receipt or a writer must always go through its transport.
             const local = !requestId && !inputVal.reviewedRequest && isLocalCollectionBinding(dataSource, context.services);
             const payload = aggregate ? collected.payload : local ? {rows: []} : await fetchPage(page);
+            // A reviewed writer cannot acknowledge rows returned with a transport error.
+            if (reviewedInput && payload?.error) throw payload.error;
             receivedResponse = true;
             if (!authorizationIsCurrent()) return;
             if (!retainedFilterScopeIsCurrent()) {
@@ -771,7 +773,8 @@ export default function DataSource({context, hasScheduledFetch}) {
                 if (retainedFilterScope !== null) {
                     reconciledSelection = reconcileMultiSelection(selectionToReconcile, records, getUniqueKeyValue, {retainMissing: true});
                 } else if (dataSource.selectionRetention === 'pages') {
-                    const policy = pageSelectionPolicy(prevQuerySig.current, requestSig);
+                    const sortParameter = dataSource.sortMode === 'server' ? dataSource.sortMapping?.parameter : undefined;
+                    const policy = pageSelectionPolicy(prevQuerySig.current, requestSig, sortParameter);
                     const nextSelection = policy.clear ? {selection: []} : selectionToReconcile;
                     reconciledSelection = reconcileMultiSelection(nextSelection, records, getUniqueKeyValue,
                         {retainMissing: policy.retainMissing});

@@ -1,4 +1,4 @@
-export function requestServerTableSort({dataSource = {}, handlers = {}, columnId = '', direction = 'asc'} = {}) {
+export function requestServerTableSort({dataSource = {}, handlers = {}, columnId = '', direction = 'asc', restoring = false} = {}) {
     const serverSort = String(dataSource?.sortMode || '').toLowerCase() === 'server';
     const remoteSource = !!dataSource?.service || !!dataSource?.backend;
     if (!serverSort || !remoteSource) return false;
@@ -10,6 +10,13 @@ export function requestServerTableSort({dataSource = {}, handlers = {}, columnId
         if (!parameter || !template || !mappedField) return false;
         const normalizedDirection = String(direction || '').toLowerCase() === 'desc' ? 'desc' : 'asc';
         const mappedValues = serverTableSortValues({template, thenBy: mapping.thenBy}, mappedField, normalizedDirection);
+        // A dialog can already have seeded the complete order for its fresh read.
+        if (restoring) {
+            const input = handlers.dataSource?.peekInput?.();
+            const seeded = input?.parameters?.[parameter];
+            if (!input?.sort?.length && Array.isArray(seeded) && seeded.length === mappedValues.length &&
+                mappedValues.every((value, index) => value === seeded[index])) return true;
+        }
         handlers?.dataSource?.setSort?.({
             columnId,
             direction: normalizedDirection,

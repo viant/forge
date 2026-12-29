@@ -18,7 +18,7 @@ async function until(check) {
     expect(Boolean(check())).toBe(true);
 }
 
-for (const change of ['none', 'before-click', 'during-prepare']) {
+for (const change of ['none', 'before-click', 'during-prepare', 'error-with-rows']) {
     it('binds the prepared footer to its reviewed selection: ' + change, async () => {
         const windowId = 'prepared-review-' + change, dialogId = 'edit';
         const requests = [];
@@ -50,6 +50,9 @@ for (const change of ['none', 'before-click', 'during-prepare']) {
         const transport = async ({dataSourceRef, options, admitWriter}) => {
             admitWriter?.();
             requests.push([dataSourceRef, options.inputParameters]);
+            if (change === 'error-with-rows' && dataSourceRef === 'writer') {
+                return {rows: [{id: 7}], error: Object.assign(new Error('Version changed'), {status: 409})};
+            }
             return {rows: dataSourceRef === 'reader' ? [{id: 7, parent: 5}, {id: 8, parent: 5}] : [{id: 7}]};
         };
         transport.supportsReviewedDispatch = true;
@@ -83,7 +86,9 @@ for (const change of ['none', 'before-click', 'during-prepare']) {
             const draft = owner.Context('draft');
             await until(() => getCommandState(draft, command).phase === (change === 'none' ? 'succeeded' : 'failed'));
             expect(requests[0]).toEqual(['reader', {Parent: 5, Ids: [7, 8], Unreviewed: 90}]);
-            expect(requests.map(([ref]) => ref)).toEqual(change === 'none' ? ['reader', 'writer'] : ['reader']);
+            const written = change === 'none' || change === 'error-with-rows';
+            expect(requests.map(([ref]) => ref)).toEqual(written ? ['reader', 'writer'] : ['reader']);
+            if (change === 'error-with-rows') expect(getCommandState(draft, command).error).toMatchObject({status: 409});
         } finally {await turn(() => root.unmount()); host.remove(); removeSignalsForKey(windowId);}
     });
 }

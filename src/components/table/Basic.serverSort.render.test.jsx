@@ -18,7 +18,7 @@ afterEach(async () => {
     host.remove();
 });
 
-async function fixture(sortMode) {
+async function fixture(sortMode, seededOrder) {
     const collection = signal([{id: 3, rank: 2}, {id: 2, rank: 1}, {id: 1, rank: 2}]);
     const signals = {
         collection, input: signal({fetch: false, page: 1}), control: signal({loaded: true, loading: false}),
@@ -37,7 +37,7 @@ async function fixture(sortMode) {
         });
     });
     const handlers = {dataSource: {
-        setSort, fetchCollection: vi.fn(), getCollection: () => collection.peek(), peekCollection: () => collection.peek(),
+        setSort, peekInput: () => signals.input.peek(), fetchCollection: vi.fn(), getCollection: () => collection.peek(), peekCollection: () => collection.peek(),
         getCollectionInfo: () => ({}), isInactive: () => false, getSelection: () => signals.selection.peek(),
         isSelected: () => false, getPage: () => 1, getFilterSets: () => [], getFilterSet: () => [],
         peekFilter: () => ({}), setAllSelection() {}, resetSelection() {},
@@ -53,6 +53,12 @@ async function fixture(sortMode) {
         {id: 'rank', name: 'Rank', visible: true, sortable: true, width: 100},
     ];
     const services = {tablePreferences: {get: async () => null, set: async () => null, reset: async () => null}};
+    if (seededOrder) {
+        signals.input.value = {...signals.input.peek(), parameters: {OrderBy: seededOrder}};
+        context.dataSource.sortMapping = {parameter: 'OrderBy', template: '{{field}}:{{direction}}',
+            fields: {rank: 'score'}, thenBy: ['id:{{direction}}']};
+        services.tablePreferences.get = async () => ({version: 1, columns: [], sort: {columnId: 'rank', direction: 'asc'}});
+    }
     await act(async () => root.render(
         <SettingProvider endpoints={{}} connectorConfig={{}} services={services}>
             <Basic context={context} container={container} columns={columns}/>
@@ -65,6 +71,21 @@ async function fixture(sortMode) {
         replace: async rows => act(async () => complete(rows)),
     };
 }
+
+it('restores an exact seeded order without refetching and still honors the next header click', async () => {
+    const f = await fixture('server', ['score:asc', 'id:asc']);
+    expect(host.querySelector('th[data-column-id="rank"]').getAttribute('aria-sort')).toBe('ascending');
+    expect(f.setSort).not.toHaveBeenCalled();
+    await f.sort();
+    expect(f.setSort).toHaveBeenCalledTimes(1);
+    expect(f.setSort).toHaveBeenCalledWith(expect.objectContaining({value: ['score:desc', 'id:desc']}));
+});
+
+it('fetches when a restored order has a different tie breaker', async () => {
+    const f = await fixture('server', ['score:asc', 'id:desc']);
+    expect(f.setSort).toHaveBeenCalledTimes(1);
+    expect(f.setSort).toHaveBeenCalledWith(expect.objectContaining({value: ['score:asc', 'id:asc']}));
+});
 
 it('keeps the old page order during a pending server sort and retains the replacement producer order', async () => {
     const f = await fixture('server');

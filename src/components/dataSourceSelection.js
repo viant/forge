@@ -9,13 +9,28 @@ function safeUniqueKey(getUniqueKeyValue, value) {
     }
 }
 
-export function pageSelectionPolicy(previousSignature = '', currentSignature = '') {
-    if (!previousSignature || !currentSignature) return {retainMissing: false, clear: false};
+export function pageSelectionPolicy(previousSignature = '', currentSignature = '', sortParameter = '') {
+    if (!previousSignature || !currentSignature || previousSignature === currentSignature) {
+        return {retainMissing: false, clear: false};
+    }
     const previous = JSON.parse(previousSignature);
     const current = JSON.parse(currentSignature);
+    // A mapped sort can move checked rows off the current page. Keep the
+    // complete request signature for append admission and ordinary refreshes.
+    let reordered = false;
+    if (sortParameter) {
+        const before = previous.parameters || {};
+        const after = current.parameters || {};
+        reordered = JSON.stringify(before[sortParameter]) !== JSON.stringify(after[sortParameter]);
+        delete before[sortParameter];
+        delete after[sortParameter];
+        // Before the first sort there may be no parameters at all.
+        if (!Object.keys(before).length) delete previous.parameters;
+        if (!Object.keys(after).length) delete current.parameters;
+    }
     const sameScope = JSON.stringify({...previous, page: null}) === JSON.stringify({...current, page: null});
     return {
-        retainMissing: sameScope && Number(previous.page || 1) !== Number(current.page || 1),
+        retainMissing: sameScope && (reordered || Number(previous.page || 1) !== Number(current.page || 1)),
         clear: !sameScope,
     };
 }
