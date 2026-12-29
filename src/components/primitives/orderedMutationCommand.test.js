@@ -826,3 +826,72 @@ test('only the declared refresh may clear the original selection and continue to
     }
   }
 });
+
+const selectionRefresh = JSON.parse(readFileSync(new URL('../../../testdata/table-source-binding/selection-refresh.json', import.meta.url)));
+
+function refreshFixture(command = selectionRefresh) {
+  const f = failureFixture(command);
+  const reader = f.context.Context('books');
+  const selection = signal({selection:[{id:1},{id:2}]});
+  reader.identity = {windowId:'test', dataSourceRef:'books'};
+  reader.signals = {selection};
+  const handler = reader.handlers.dataSource;
+  const read = handler.fetchCollection;
+  let page = 3;
+  Object.assign(handler, {
+    setSelected:next => {selection.value = next;},
+    resetSelection:() => {selection.value = {selection:[]};},
+    getPage:() => page,
+    setPage:next => { page = next; },
+    fetchCollection:options => read({...options,page}),
+  });
+  f.dialog.peek().props.context = reader;
+  f.rows = [{ok:true}];
+  f.error = null;
+  f.handler = () => ({refresh:true});
+  return Object.assign(f,{selection,page:handler.getPage});
+}
+
+test('a held write removes only submitted typed IDs and reloads page one once on success', async () => {
+  for (const status of [200,409,503]) for (const scalar of [true,false]) {
+    const command = structuredClone(selectionRefresh);
+    const spec = command.refresh[0];
+    if (!scalar) spec.clearSubmittedSelection = {field:'id',submittedRows:'records',submittedField:'book.id'};
+    const f = refreshFixture(command);
+    if (status !== 200) f.error = Object.assign(new Error('save error'),{status});
+    const submitted = scalar ? {Ids:[1,2]} : {records:[{book:{id:1}},{book:{id:2}}]};
+    f.pending = () => {
+      submitted.Ids?.push(3);
+      f.selection.value = {selection:[{id:2},{id:3},{id:'1'}]};
+    };
+    const result = await executeCommand(f.context, f.command, submitted, {dialogId:'review-save'});
+    assert.equal(result.status, status === 200 ? 'succeeded' : status === 409 ? 'failed' : 'indeterminate');
+    assert.deepEqual(f.calls.map(call => call.ref),['save','books']);
+    const refresh = f.calls[1].options;
+    assert.equal(refresh.page,status === 200 ? 1 : 3);
+    assert.equal(refresh.cache.bypassCache,true);
+    assert.ok(refresh.invocationId);
+    assert.deepEqual(f.selection.peek().selection,[{id:3},{id:'1'}]);
+    if (status === 503) assert.equal(resolveIndeterminateCommand(f.context, f.command),true);
+  }
+});
+
+test('invalid submission proof and changes before admission prevent both requests', async () => {
+  for (const mode of ['missing','duplicate','selection','actor','owner','sameReader','clearBoth','generated','duplicateRead']) {
+    const command = structuredClone(selectionRefresh);
+    const spec = command.refresh[0];
+    if (mode === 'clearBoth') spec.clearSelection = true;
+    if (mode === 'generated') spec.clearSubmittedSelection = {field:'id',generated:true};
+    if (mode === 'sameReader') command.reviewedScope.push({parameter:'ids',dataSourceRef:'books',source:'selection',field:'selection'});
+    if (mode === 'duplicateRead') command.refresh.push({dataSourceRef:'books'});
+    const f = refreshFixture(command);
+    if (mode === 'selection') f.before = () => {f.selection.value = {selection:[{id:2}]};};
+    if (mode === 'actor') f.before = () => {f.context.signals.authorization.value = {};};
+    if (mode === 'owner') f.before = () => {f.context.signals.windowForm.value = {OwnerId:10};};
+    const input = {Ids:mode === 'missing' ? [] : mode === 'duplicate' ? [1,1] : [1,2]};
+    const result = await executeCommand(f.context, f.command, input, {dialogId:'review-save'});
+    assert.equal(result.accepted,false,mode);
+    assert.equal(f.calls.length,0,mode);
+    assert.equal(f.page(),3);
+  }
+});

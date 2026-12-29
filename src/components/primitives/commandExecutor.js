@@ -309,12 +309,12 @@ function awaitWriter(target, invoke, timeoutMs, requireRecords = false, presenta
   });
 }
 
-async function synchronizeUI(context, target, command, writerResponse = null, authorizationIsCurrent = () => true, formSynchronization = null, presentationCurrent = () => true, selectionCleared, ownFormRefresh) {
+async function synchronizeUI(context, target, command, writerResponse = null, authorizationIsCurrent = () => true, formSynchronization = null, presentationCurrent = () => true, selectionCleared, ownFormRefresh, refreshIds) {
   const warnings = [];
   if (!authorizationIsCurrent()) return [{stage: 'authorization', error: new Error('Authorization context changed before UI synchronization.')}];
   const refreshOptions = (destination, bypassCache) => ({
     // A guarded footer must wait for its own refresh before releasing or closing.
-    ...(command.failureHandler ? {invocationId: invocationID()} : {}),
+    ...(command.failureHandler || refreshIds ? {invocationId: invocationID()} : {}),
     ...(bypassCache ? {cache: {bypassCache: true}} : {}),
     ...(formSynchronization && context?.identity?.dataSourceId && destination?.identity?.dataSourceId === context.identity.dataSourceId
       ? {formSynchronization, invocationId: invocationID()} : {}),
@@ -363,7 +363,21 @@ async function synchronizeUI(context, target, command, writerResponse = null, au
         if (command.failureHandler && !authorizationIsCurrent())
           return [...warnings, {stage:'authorization', error:new Error('The reviewed scope changed before refresh.')}];
       }
-      const result = refreshSource(dataContext, refresh.bypassCache);
+      const subset = refreshIds?.get(refresh.dataSourceRef);
+      const resetPage = refresh.resetPageOnSuccess && writerResponse != null;
+      const result = !subset && !resetPage ? refreshSource(dataContext, refresh.bypassCache) : batch(() => {
+        const reader = dataContext.handlers.dataSource;
+        if (subset) {
+          const checked = editableCollectionRows(dataContext.signals.selection.peek() || {});
+          const remaining = checked.filter(row => !subset.ids.has(identityValue(row, subset.path)));
+          if (remaining.length !== checked.length) {
+            if (remaining.length) reader.setSelected({selection:remaining});
+            else reader.resetSelection();
+          }
+        }
+        if (resetPage && reader.getPage() !== 1) reader.setPage(1);
+        return refreshSource(dataContext, refresh.bypassCache);
+      });
       if (result?.then) await result;
       if (!authorizationIsCurrent()) return [...warnings, {stage: 'authorization', error: new Error('Authorization context changed before UI synchronization.')}];
     } catch (error) { warnings.push({stage: 'refresh', dataSourceRef: refresh.dataSourceRef, error}); }
@@ -1458,7 +1472,7 @@ function clearSubmittedFields(context, submitted, warnings) {
 
 // A failed write keeps its original transport error and lease. The action can
 // only project local feedback and request already-declared synchronization.
-async function settleWriterFailure(context, command, action, invocationId, error, unknown, lifecycle, current, warnings, selectionCleared) {
+async function settleWriterFailure(context, command, action, invocationId, error, unknown, lifecycle, current, warnings, selectionCleared, refreshIds) {
   if (!current()) return;
   const status = unknown ? 'indeterminate' : 'failed';
   let result;
@@ -1491,7 +1505,7 @@ async function settleWriterFailure(context, command, action, invocationId, error
   try { applyPrimitiveState(context, result?.state ? {...defaults, ...result.state} : defaults); }
   catch (secondary) { warnings.push({stage:unknown ? 'indeterminateState' : 'errorState', error:secondary}); }
   if (result?.refresh && current()) {
-    try { warnings.push(...await synchronizeUI(context, null, {refresh:command.refresh, failureHandler:command.failureHandler}, null, current, null, current, selectionCleared)); }
+    try { warnings.push(...await synchronizeUI(context, null, {refresh:command.refresh, failureHandler:command.failureHandler}, null, current, null, current, selectionCleared, undefined, refreshIds)); }
     catch (secondary) { warnings.push({stage:'refresh', error:secondary}); }
   }
   if (result?.close && current()) {
@@ -1518,6 +1532,10 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   const reviewed = command.reviewedScope != null;
   const receiptPatch = command.settledFormPatchSource === 'receipt';
   const failurePatch = command.failureHandler != null;
+  const reviewedRefresh = command.refresh?.some(item => item.clearSubmittedSelection != null || item.resetPageOnSuccess === true);
+  const guardedFooter = failurePatch || reviewedRefresh;
+  const refreshIds = reviewedRefresh ? new Map() : null;
+  const selectiveSignals = reviewedRefresh ? new Set() : null;
   let failureAction, failureMetadata, failureRevision, failureForm;
   let failureStale = false;
   const deferredRefreshes = command.refresh?.filter(refresh => refresh.afterDialogAction) || [];
@@ -1544,12 +1562,15 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   const entry = stateEntry(context, key);
   const peek = signal => signal?.peek?.() ?? signal?.value;
   const authorityOf = candidate => peek(candidate?.signals?.authorization) ?? candidate?.authorization ?? null;
-  const authority = () => JSON.stringify((receiptPatch || reuseFiles) && origin ? [authorityOf(context), authorityOf(origin)] : authorityOf(context));
+  const authority = () => JSON.stringify((receiptPatch || reuseFiles || guardedFooter) && origin ? [authorityOf(context), authorityOf(origin)] : authorityOf(context));
   const selection = () => {
     if (!needsExactReceipt && !command.prepareRead) return null;
     const local = context?.signals?.selection;
-    const current = peek(local) ?? null;
-    if (!origin?.signals?.selection) return JSON.stringify(current);
+    // Only a physically admitted writer can stop guarding the implicit
+    // selection on a reader with explicit submitted identities. Declared
+    // review rules and the caller's other signals remain live throughout.
+    const current = writerInvoked && selectiveSignals?.has(local) ? null : peek(local) ?? null;
+    if (!origin?.signals?.selection || (writerInvoked && selectiveSignals?.has(origin.signals.selection))) return JSON.stringify(current);
     const selected = peek(origin.signals.selection) ?? null;
     const keys = selectedRowKeys(origin);
     // Use the same datasource identities as selection itself. When a source
@@ -1568,8 +1589,8 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   const receiptDraftCurrent = () => receiptPresentationCurrent() && submittedFormFieldsMatch(context, receiptFields);
   const failureCurrent = () => !failureStale && receiptDraftCurrent() &&
     (failureMetadata?.peek() ?? context.metadata) === failureRevision && peek(context.signals?.form) === failureForm;
-  const originalCurrent = failurePatch ? failureCurrent : receiptPatch ? receiptDraftCurrent : uiIsCurrent;
-  const acceptClearedSelection = failurePatch ? destination => {
+  const originalCurrent = guardedFooter ? failureCurrent : receiptPatch ? receiptDraftCurrent : uiIsCurrent;
+  const acceptClearedSelection = guardedFooter ? destination => {
     const cleared = destination?.signals?.selection;
     if (!cleared || (cleared !== context.signals?.selection && cleared !== origin?.signals?.selection)) return;
     if (!editableCollectionRows(peek(cleared) || {}).length) originalScope.selection = selection();
@@ -1631,21 +1652,35 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     if (lifecycle.dialogId) {
       dialogSignal = findDialogSignal(`${windowId}Dialog${lifecycle.dialogId}`);
       dialogProps = dialogSignal?.peek()?.props;
-      if ((command.reconcile?.verify || receiptPatch || failurePatch || reuseFiles || command.prepareRead) && dialogProps?.context?.identity?.windowId === windowId) {
+      if ((command.reconcile?.verify || receiptPatch || guardedFooter || reuseFiles || command.prepareRead) && dialogProps?.context?.identity?.windowId === windowId) {
         origin = dialogProps?.context;
       }
     }
-    if (failurePatch) {
-      failureAction = reviewedAction(context, command.failureHandler);
+    if (guardedFooter) {
+      if (failurePatch) failureAction = reviewedAction(context, command.failureHandler);
       const readers = new Set([targetRef]);
-      for (const {dataSourceRef: ref} of command.refresh || []) {
+      for (const refresh of command.refresh || []) {
+        const {dataSourceRef: ref, clearSubmittedSelection: subset} = refresh;
+        if (subset != null || refresh.resetPageOnSuccess) {
+          if (command.reviewedScope?.some(match => match.dataSourceRef === ref && match.source === 'selection') ||
+              (String(command.reconcile?.mode || '').toLowerCase() === 'refetch' && command.reconcile.dataSourceRef === ref))
+            throw new Error('A reviewed refresh cannot replace its selection proof or duplicate a reconciliation read.');
+          if (subset != null) {
+            if (refresh.clearSelection || subset.generated || subset.envelopeField != null)
+              throw new Error('clearSubmittedSelection requires submitted identities without clearSelection.');
+            validateWriterReceipt({receiptIdentity:subset});
+            const signal = context.Context?.(ref)?.signals?.selection;
+            if (!signal) throw new Error('The reviewed refresh selection is unavailable.');
+            selectiveSignals.add(signal);
+          }
+        }
         const source = context.metadata?.dataSource?.[ref];
         const method = String(source?.service?.method || source?.method || 'GET').toUpperCase();
         if (typeof ref !== 'string' || !ref.trim() || ref.trim() !== ref || readers.has(ref) || !['GET','POST'].includes(method))
           throw new Error('failureHandler refreshes require distinct reader references.');
         readers.add(ref);
       }
-      if (!failureAction || !dialogSignal || !presentationCurrent() || !reviewed || ordered || grouped || command.recovery ||
+      if ((failurePatch && !failureAction) || !dialogSignal || !presentationCurrent() || !reviewed || ordered || grouped || command.recovery ||
           command.reconcile?.verify || deferredRefreshes.length || (!command.receiptWhen && !command.receiptIdentity)) {
         throw new Error('failureHandler requires a named action and a single reviewed dialog writer with an explicit receipt.');
       }
@@ -1698,16 +1733,16 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
         throw new Error('settledFormPatch requires a named handler on a live dialog footer with verified readback.');
       }
     }
-    if (receiptPatch || failurePatch) {
+    if (receiptPatch || guardedFooter) {
       const sources = reviewedScopeSignals(context, command.reviewedScope);
-      if (failurePatch) sources.push(failureMetadata, context.signals?.form);
+      if (guardedFooter) sources.push(failureMetadata, context.signals?.form);
       disposeReceiptWatch = watchCommandScope(context, dialogSignal, origin?.signals, [], () => {
         if (!scopeCaptured) return;
         if (!receiptPresentationCurrent()) {
           receiptScopeInvalidated = true;
           entry.recovery?.discard();
         }
-        if (failurePatch && !failureCurrent()) failureStale = true;
+        if (guardedFooter && !failureCurrent()) failureStale = true;
       }, sources);
       scopeCaptured = true;
     }
@@ -1841,6 +1876,9 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     const mapsResult = Object.keys(command.resultState || {}).length > 0;
     const input = verifiedWriterInput(command, preparedSnapshot, id);
     const {expected} = input;
+    if (refreshIds) for (const {dataSourceRef, clearSubmittedSelection: spec} of command.refresh) {
+      if (spec) refreshIds.set(dataSourceRef, {ids:submittedIdentities(spec, input.parameters), path:spec.field.split('.')});
+    }
     const correlation = recoveryReader && input.parameters[recoveryReader.parameter];
     if (recoveryReader && !(Number.isSafeInteger(correlation) || (typeof correlation === 'string' && correlation.trim()))) {
       throw new Error('The final writer requires a correlation value for recovery.');
@@ -1851,6 +1889,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     }
     const response = await dispatchCommandWriter(target,command,input,id,needsExactReceipt || mapsResult,() => {
       writerInvoked = true;
+      if (selectiveSignals?.size) originalScope.selection = selection();
       releasePrepareRead?.();
       releasePrepareRead = undefined;
     }, needsExactReceipt, dialogSignal ? presentationCurrent : undefined, reviewed || prepareRead || sequence?.files ? () => admissionCurrent() && rootEligible() : undefined);
@@ -1961,7 +2000,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       const warnings = [];
       publish(context, key, {phase: 'indeterminate', guarded: true, pending: false, retryAllowed: false, recoveryAvailable, error: null, message: writer.error.message, writerStatus: 'indeterminate', syncStatus: 'not_started', warnings});
       if (failureAction && writerInvoked) {
-        await settleWriterFailure(context, command, failureAction, id, writer.error, true, lifecycle, failureCurrent, warnings, acceptClearedSelection);
+        await settleWriterFailure(context, command, failureAction, id, writer.error, true, lifecycle, failureCurrent, warnings, acceptClearedSelection, refreshIds);
         publish(context, key, {warnings, error:writer.error});
       } else try { if (windowEffectsCurrent()) applyPrimitiveState(context, command.indeterminateState); } catch (error) {
         warnings.push({stage: 'indeterminateState', error});
@@ -2056,7 +2095,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
           if (current && peek(context.signals?.formStatus)?.dirty === false) originalScope.selection = selection();
         }};
       };
-      try { warnings.push(...await synchronizeUI(context, target, command, writerResponse, readback ? effectCurrent : windowEffectsCurrent, formSynchronization, presentationCurrent, acceptClearedSelection, ownFormRefresh)); } catch (error) { warnings.push({stage: 'synchronize', error}); }
+      try { warnings.push(...await synchronizeUI(context, target, command, writerResponse, readback ? effectCurrent : windowEffectsCurrent, formSynchronization, presentationCurrent, acceptClearedSelection, ownFormRefresh, refreshIds)); } catch (error) { warnings.push({stage: 'synchronize', error}); }
       if (!needsExactReceipt && !reviewed && !authorizationIsCurrent()) return superseded(writerInvoked, id);
       // Deliver verified evidence while the caller still owns the presentation.
       // Its successful close may intentionally unmount that presentation.
@@ -2169,7 +2208,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
         if (!failureAction && accepted && !unknown) clearSubmittedFields(context, submittedFields, warnings);
         try {
           if (failureAction && writerInvoked) {
-            await settleWriterFailure(context, command, failureAction, id, primary, unknown, lifecycle, failureCurrent, warnings, acceptClearedSelection);
+            await settleWriterFailure(context, command, failureAction, id, primary, unknown, lifecycle, failureCurrent, warnings, acceptClearedSelection, refreshIds);
             if (!unknown && failureCurrent()) clearSubmittedFields(context, submittedFields, warnings);
           } else if (sequence?.files && !unknown) sequence.files.applyState(command.errorState);
           else applyPrimitiveState(context, unknown ? command.indeterminateState : command.errorState);
