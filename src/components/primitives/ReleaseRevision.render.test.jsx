@@ -55,6 +55,7 @@ function fixture() {
         channel: {
           key: key(input.name),
           description: input.description,
+          public: input.public,
           policies: input.policies,
           revision: input.expectedRevision + 1,
           activeBundleHash: 'saved-' + input.name,
@@ -185,4 +186,89 @@ it('separates distinct verified authors but flags overlapping roles at the same 
   expect(conflictsAtPriority(subject('one'), subject('one'))).toBe(true);
   expect(conflictsAtPriority(subject('one'), role('B', 400))).toBe(true);
   expect(conflictsAtPriority(role('A', 400), role('B', 400))).toBe(true);
+});
+
+it('assigns a component to an active public release without changing its audience or sibling pins', async () => {
+  const f = fixture();
+  f.channels.delete('Production');
+  f.channels.set('Community', {
+    status: 'active', activated: true,
+    channel: { key: { ...key('Community'), scope: 'namespace' }, public: true, revision: 1 },
+    bundle: { roots: [other] },
+  });
+  const d = await open(f);
+  try {
+    await d.click(d.radio('release'));
+    const select = document.querySelector('select');
+    expect([...select.options].map(o => o.value)).toContain('Community');
+    await act(async () => {
+      select.value = 'Community';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(document.body.textContent).toContain('Public');
+    await d.click(d.button('Assign revision'));
+    const writes = f.callTool.mock.calls.filter(([m]) => m === 'releases/publish').map(([, v]) => v);
+    expect(writes[0]).toMatchObject({
+      namespace: 'example', scope: 'namespace', name: 'Community',
+      expectedRevision: 1, roots: [other, root], policies: [], public: true,
+    });
+    expect(f.createNamedPolicy).not.toHaveBeenCalled();
+    expect(d.applied).toHaveBeenCalledWith({ version: 6, audience: 'Community' });
+  } finally {
+    await d.close();
+  }
+});
+
+it('suggests the host tester role only for a new Draft and preserves an edited value', async () => {
+  const f = fixture();
+  f.channels.clear();
+  const d = await open(f, { defaultDraftRole: 'EXAMPLE_TESTERS' });
+  try {
+    await d.click(d.radio('draft'));
+    const tester = () => document.querySelector('input[aria-label="Tester role"]');
+    expect(tester().value).toBe('EXAMPLE_TESTERS');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(tester(), 'CUSTOM_TESTERS');
+      tester().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await d.click(d.radio('release'));
+    const select = document.querySelector('select');
+    await act(async () => {
+      select.value = 'production';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(document.querySelector('input[aria-label="Production role"]').value).toBe('');
+    await d.click(d.radio('draft'));
+    expect(tester().value).toBe('CUSTOM_TESTERS');
+    await d.click(d.button('Assign revision'));
+    expect(f.createNamedPolicy.mock.calls[0][1].policies.execute).toMatchObject({
+      priority: 300, rule: { kind: 'role', value: 'CUSTOM_TESTERS' },
+    });
+  } finally {
+    await d.close();
+  }
+});
+
+it('checks public priority before assigning and never treats a public draft as a tester audience', async () => {
+  const f = fixture();
+  f.channels.set('Draft', {
+    status: 'active', activated: true,
+    channel: { key: key('Draft'), public: true, revision: 1 },
+    bundle: { roots: [other] },
+  });
+  const d = await open(f);
+  try {
+    expect(d.radio('draft').disabled).toBe(true);
+    await d.click(d.radio('release'));
+    const select = document.querySelector('select');
+    await act(async () => {
+      select.value = 'Draft';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await d.click(d.button('Assign revision'));
+    expect(document.body.textContent).toContain('Priority 0 conflicts with Production');
+    expect(f.callTool.mock.calls.some(([method]) => method === 'releases/publish')).toBe(false);
+  } finally {
+    await d.close();
+  }
 });

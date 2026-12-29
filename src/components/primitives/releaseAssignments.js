@@ -4,6 +4,13 @@ export const releaseRootID = (root) => JSON.stringify([root.kind, root.uri, root
 export const releaseArtifactID = (root) => JSON.stringify([root.kind, root.uri]);
 export const releaseName = (channel) => channel.key?.name || '';
 
+// Public is an explicit audience. A missing policy list alone never grants it.
+export function hasReleaseAudience(channel) {
+  if (channel.public === true)
+    return channel.policies == null || (Array.isArray(channel.policies) && channel.policies.length === 0);
+  return !channel.public && Array.isArray(channel.policies) && channel.policies.length > 0;
+}
+
 export function assignmentPlan(channels, root, selectedNames, { allowInactive = false } = {}) {
   if (!root?.uri || !root.kind || !root.version || !root.hash)
     throw new Error('An exact published artifact revision is required.');
@@ -24,6 +31,7 @@ export function assignmentPlan(channels, root, selectedNames, { allowInactive = 
     if ((wants && exact) || (!wants && !exact)) continue;
     const reactivating =
       allowInactive &&
+      !channel.public &&
       wants &&
       channel.releaseStatus === 'inactive' &&
       channel.activated === false &&
@@ -31,11 +39,11 @@ export function assignmentPlan(channels, root, selectedNames, { allowInactive = 
       channel.bundle.roots.length === 0;
     if (!reactivating && (channel.releaseStatus !== 'active' || channel.activated !== true))
       throw new Error(`${name} is not active. Reload its release status before changing assignments.`);
-    if (!Array.isArray(channel.policies) || !channel.policies.length)
+    if (!hasReleaseAudience(channel))
       throw new Error(`${name} has no verified audience. Open Releases to configure it.`);
     const roots = channel.bundle.roots.filter((item) => releaseArtifactID(item) !== releaseArtifactID(root));
     if (wants) roots.push(root);
-    if (!roots.length && !allowInactive)
+    if (!roots.length && (!allowInactive || channel.public))
       throw new Error(
         `Removing this artifact would leave ${name} empty. Edit that release before removing its last artifact.`
       );
@@ -43,7 +51,8 @@ export function assignmentPlan(channels, root, selectedNames, { allowInactive = 
       ...(roots.length ? {} : { inactive: true }),
       key: channel.key,
       description: channel.description || '',
-      policies: channel.policies,
+      ...(channel.public === true ? { public: true } : {}),
+      policies: channel.policies || [],
       roots,
       expectedRevision: channel.revision,
     });
@@ -131,7 +140,7 @@ export async function applyMove(api, plan, scope, onConfirmed) {
       if (
         !readback ||
         readback.revision !== saved.channel.revision ||
-        readback.public === true ||
+        (readback.public === true) !== (item.public === true) ||
         audience.size !== item.policies.length ||
         item.policies.some((p) => !audience.has(policyIdentity(p))) ||
         readback.releaseStatus !== status ||

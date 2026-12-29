@@ -12,6 +12,7 @@ import { createReleaseMCPAdapter } from './releaseMCPAdapter.js';
 import {
   applyMove,
   assignmentPlan,
+  hasReleaseAudience,
   otherAssignments,
   releaseArtifactID,
   releaseName,
@@ -63,11 +64,10 @@ function privatePolicy(head, author) {
 }
 
 const editable = (c) =>
-  !c.public &&
-  c.policies?.length > 0 &&
+  hasReleaseAudience(c) &&
   Array.isArray(c.bundle?.roots) &&
   ((c.activated === true && c.releaseStatus === 'active') ||
-    (c.releaseStatus === 'inactive' && c.activated === false && c.bundle?.inactive));
+    (!c.public && c.releaseStatus === 'inactive' && c.activated === false && c.bundle?.inactive));
 const exact = (c, root) => c.bundle?.roots?.some((r) => releaseRootID(r) === releaseRootID(root));
 const ref = (p) => ({ resource: p.resource, revision: p.revision });
 
@@ -78,6 +78,7 @@ function existingPrivate(heads, channels, author) {
   return channels.find(
     (c) =>
       editable(c) &&
+      !c.public &&
       c.policies.length === 1 &&
       privatePolicy(currentPolicy(heads, c.policies[0]), author) &&
       c.description === 'Author only'
@@ -111,7 +112,7 @@ export async function revisionPlan({ api, candidate, channels, heads, target, na
   if (
     personal &&
     target.revision &&
-    (!privatePolicy(currentPolicy(heads, target.policies[0]), revisionAuthor) || target.policies.length !== 1)
+    (target.public || target.policies?.length !== 1 || !privatePolicy(currentPolicy(heads, target.policies[0]), revisionAuthor))
   )
     throw new Error('The author policy has changed. Reload before assigning this revision.');
   const selected = target.revision
@@ -156,7 +157,7 @@ export async function revisionPlan({ api, candidate, channels, heads, target, na
       others,
       heads,
       selected[0]?.policies || target.policies,
-      false
+      target.public === true
     );
     if (collision)
       throw new Error(
@@ -182,8 +183,10 @@ export default function ReleaseRevision({
   onApplied,
   onBusy,
   onStampOnly,
+  defaultDraftRole = '',
 }) {
-  const [role, setRole] = useState('');
+  const [draftRole, setDraftRole] = useState(defaultDraftRole);
+  const [productionRole, setProductionRole] = useState('');
   const [info, setInfo] = useState(null),
     [choice, setChoice] = useState('author'),
     [destination, setDestination] = useState('');
@@ -221,7 +224,7 @@ export default function ReleaseRevision({
     (c) =>
       editable(c) &&
       c.key.name &&
-      !c.policies.some((r) => !currentPolicy(info.heads, r)) &&
+      (c.public || !c.policies.some((r) => !currentPolicy(info.heads, r))) &&
       c.description !== 'Author only'
   );
   const preset = (name, description) =>
@@ -233,7 +236,7 @@ export default function ReleaseRevision({
           policies: [],
           description,
         };
-  const draft = eligible.find((c) => c.key.name.toLowerCase() === 'draft') || preset('draft', 'Draft');
+  const draft = eligible.find((c) => !c.public && c.key.name.toLowerCase() === 'draft') || preset('draft', 'Draft');
   const targets = eligible.filter((c) => c !== draft);
   const production = preset('production', 'Production');
   if (production) targets.push(production);
@@ -244,6 +247,7 @@ export default function ReleaseRevision({
       ? targets.find((c) => c.key.name === destination)
       : null;
 
+  const role = choice === 'draft' ? draftRole : productionRole;
   const action = onCreate && !created ? 'Create revision' : 'Assign revision';
   const author = info?.candidate?.revisionAuthor;
   const personalTarget = author && existingPrivate(info.heads, channels, author);
@@ -260,6 +264,8 @@ export default function ReleaseRevision({
         : ''
       : !selected
       ? 'Choose an available release.'
+      : previous?.length === 1 && previous[0].public && previous[0].bundle.roots.length === 1
+      ? 'Moving this revision would leave a public release empty. Update that release first.'
       : !selected.revision && !role.trim()
       ? 'Enter a role for this new release.'
       : '';
@@ -353,10 +359,7 @@ export default function ReleaseRevision({
                       name="revision-audience"
                       value={value}
                       checked={choice === value}
-                      onChange={() => {
-                        setChoice(value);
-                        setRole('');
-                      }}
+                      onChange={() => setChoice(value)}
                       disabled={(value === 'draft' && !draft) || (value === 'release' && !targets.length)}
                     />
                     <span>
@@ -390,15 +393,12 @@ export default function ReleaseRevision({
                   <SelectControl
                     value={destination}
                     disabled={busy}
-                    onChange={(e) => {
-                      setDestination(e.target.value);
-                      setRole('');
-                    }}
+                    onChange={(e) => setDestination(e.target.value)}
                   >
                     <option value="">Choose a release</option>
                     {targets.map((c) => (
                       <option value={releaseName(c)} key={releaseName(c)}>
-                        {c.revision ? releaseName(c) : 'New Production release'}
+                        {c.revision ? releaseName(c) + (c.public ? ' · Public' : '') : 'New Production release'}
                       </option>
                     ))}
                   </SelectControl>
@@ -411,7 +411,7 @@ export default function ReleaseRevision({
                     aria-label={choice === 'draft' ? 'Tester role' : 'Production role'}
                     value={role}
                     disabled={busy}
-                    onChange={setRole}
+                    onChange={choice === 'draft' ? setDraftRole : setProductionRole}
                     placeholder="Exact identity provider role"
                   />
                   <small>
@@ -423,7 +423,8 @@ export default function ReleaseRevision({
               {selected && (
                 <div>
                   <strong>{selected.key.name}</strong>
-                  {selected.policies.map((r) => (
+                  {selected.public && <p>Public · Priority 0. Anyone can read the published contents.</p>}
+                  {selected.policies?.map((r) => (
                     <PolicyRules key={r.resource.id} policy={currentPolicy(info.heads, r)} />
                   ))}
                 </div>
@@ -440,7 +441,9 @@ export default function ReleaseRevision({
               {(destinationChannel || choice === 'author') && previous?.length === 1 && (
                 <p>
                   v{info.candidate.root.version} will leave {releaseName(previous[0])}.{' '}
-                  {previous[0].bundle.roots.length === 1
+                  {previous[0].public && previous[0].bundle.roots.length === 1
+                    ? 'A public release must retain at least one resource.'
+                    : previous[0].bundle.roots.length === 1
                     ? 'That release will become inactive and keep its audience and priority.'
                     : 'Other resources in that release stay assigned.'}
                 </p>

@@ -59,3 +59,24 @@ test('moving the final draft item confirms production before deactivating the dr
  await assert.rejects(()=>applyMove({...api,list:async()=>[{...current.get('production'),policies:[]}]},plan,'namespace'),/not confirmed/);
  assert.deepEqual(calls,['production']);
 });
+
+test('public assignments require an explicit audience and verify it before withdrawing the source', async () => {
+ const target = {...channel('community',[connection]),public:true,policies:undefined};
+ const draft = channel('draft',[root]);
+ assert.throws(()=>assignmentPlan([{...target,public:false}],root,['community']),/verified audience/);
+ assert.throws(()=>assignmentPlan([{...target,policies}],root,['community']),/verified audience/);
+ assert.throws(()=>assignmentPlan([{...target,bundle:{roots:[root]}}],root,[],{allowInactive:true}),/empty/);
+ const plan=movePlan(draft,target,root);
+ assert.equal(plan[0].public,true);
+ assert.deepEqual(plan[0].policies,[]);
+ const writes=[];
+ const api={
+   publish:async input=>{
+     writes.push(input.key.name);
+     return {status:'active',activated:true,channel:{...input,revision:7,activeBundleHash:'saved'}};
+   },
+   list:async()=>[{...target,public:false,revision:7,activeBundleHash:'saved',bundle:{roots:[connection,root]}}],
+ };
+ await assert.rejects(()=>applyMove(api,plan,'namespace'),/readback does not match/);
+ assert.deepEqual(writes,['community']);
+});

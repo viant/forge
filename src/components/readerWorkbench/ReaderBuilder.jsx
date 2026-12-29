@@ -722,6 +722,7 @@ function ReaderWorkbenchView({ api, report, openResources = false, resourceActio
     <ReaderPublicationDialog isOpen={publicationDialogOpen} api={api} report={report} version={version} inspection={inspection} onClose={()=>setPublicationDialogOpen(false)} onPublish={publishDraft} onPromote={promoteVersion} onUnpublish={unpublishDraft} onRollback={rollbackDraft}/>
     <ReaderResourcesDialog mode={resourceMode} isOpen={resourcesDialogOpen} initialAction={resourceAction} initialSkillId={report?.resourceSkillId || ''} api={api} report={report} version={version} structure={inspection?.structure} onClose={()=>{setResourcesDialogOpen(false);onResourcesClosed?.();}} onChanged={resourceChanged} onDraftCreated={async(draft)=>{if(onReportUpdated)onReportUpdated({...report,versionNo:draft.versionNo,currentDraftVersion:draft.versionNo});else await load(draft.versionNo,true);await refreshVersions();}}/>
     {assigning&&version&&audienceAPI&&<ReleaseRevision key={JSON.stringify([report.id,version.versionNo])} api={audienceAPI} namespace={releaseNamespace}
+      defaultDraftRole={api.windowServices?.hostWindow?.parameters?.defaultDraftRole}
       title={report.title||report.id} uri={'component://'+releaseNamespace+'/'+report.id} version={version.versionNo} sourceRevision={version.sourceRevision}
       onBusy={setAssigningBusy} onClose={()=>setAssigning(false)} onApplied={result=>{setAssigning(false);setReleaseNote('v'+result.version+' assigned to '+result.audience+'.')}}
       onCreate={version.state==='draft'&&version.compileStatus!=='valid'?async()=>{
