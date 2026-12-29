@@ -6731,6 +6731,14 @@
         "optionLabel": {
           "type": "string"
         },
+        "optionLabelField": {
+          "description": "OptionLabelField selects the display label from each source row (default \"label\").",
+          "type": "string"
+        },
+        "optionValueField": {
+          "description": "OptionValueField selects the value from each source row (default \"value\").",
+          "type": "string"
+        },
         "options": {
           "items": {
             "$ref": "#/$defs/Option"
@@ -6738,7 +6746,7 @@
           "type": "array"
         },
         "optionsDataSourceRef": {
-          "description": "OptionsDataSourceRef names the native source preparing these options.\nA drawer with no authored choices reads its collection of value/label\npairs. The source's fetch state owns loading and retry presentation.",
+          "description": "OptionsDataSourceRef names the native source preparing these options.\nNonempty authored choices take precedence. The source owns loading and retry.",
           "type": "string"
         },
         "placeholder": {
@@ -8287,7 +8295,7 @@
   "$ref": "#/$defs/Window",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "x-forge-provenance": {
-    "baseCommit": "4fb6f83a26188c110b32a6c36597d2bf6feeb55d",
+    "baseCommit": "991e9ca54d65d54da8f765c6d08447afeba8ce62",
     "generator": "scripts/window-schema/main.go",
     "sha256": {
       "choice_browser.go": "935cbeddb231dd329374114c5f38454dc7c44c2ab70a45ea3c0f37ce7f3aee26",
@@ -8332,7 +8340,7 @@
       "host_content.go": "f9f870afe88756eb3abd04b79cc717f60a696a5dc2501dec11ffba0f87dbc0fd",
       "json_metadata_clone.go": "baa9bde7e567774737f28b87c45a2bb145d9c5b2fadc81da3024578b17c6c09c",
       "local_state_owner.go": "987402ce2487f4b7714a3991c405aab0dda74a573d8690f8f6561d4ce020ab8f",
-      "model.go": "c0d2c29c20e1c5e396b6e634851429a2526c8b9974cdcf921cb021b1bef11c4e",
+      "model.go": "bc65412bec8af10a0fd59857180a2c79131f8a9e1ebd9f239caa8c2c9ae0d540",
       "mutation_preparation.go": "7c1922f86ad746071c484d3fdad24683cdbe185f37dd5e9536673f745e8546c4",
       "mutation_readback.go": "947e63e5bb42d63420a5dbe5d0309d0b88d2722b1149565ed95a409f4e68e0b0",
       "parameter_editor.go": "a176f3b63d74714d216daf57ba5c3c3ee8e12aaf8ccf2c0ee1b663c95a657bf6",

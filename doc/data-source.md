@@ -153,12 +153,46 @@ value display and deliberate error retry.
 A table filter drawer can name a source in a filter field's
 `optionsDataSourceRef`. With no authored choices, the drawer uses the source's
 collection of `{value, label}` rows. Selection and Apply use the same values.
-Opening that field requests the existing datasource on demand. Search and Back
-reuse the result within the drawer, and opening a new drawer can read changes
-made since its previous use. The window
-can defer startup fetch for an options-only source with `fetchData: false`.
-The datasource retains ownership of fetching, errors and retries. Nonempty
-authored choices retain precedence.
+Nonempty authored choices take precedence.
+
+Use `optionValueField` and `optionLabelField` to build choices for several
+fields from one reader. In this library inventory example, each source row
+contains a book and its branch.
+
+```yaml
+table:
+  filterSets:
+    - name: inventory
+      default: true
+      template:
+        - id: BookId
+          label: Book
+          type: int[]
+          operator: in
+          optionsDataSourceRef: catalog_choices
+          optionValueField: id
+          optionLabelField: title
+        - id: BranchId
+          label: Branch
+          type: int[]
+          operator: in
+          optionsDataSourceRef: catalog_choices
+          optionValueField: branch.id
+          optionLabelField: branch.name
+```
+
+Either selector opts the field into mapping. An omitted selector defaults to
+`value` or `label`, respectively. The field skips missing or null values and
+uses the value as text when the label is missing or empty. Each field groups
+equal string keys independently, keeps the last label for each key and sorts
+choices by label. Without either selector, existing choices retain their
+original behavior.
+
+Opening a field requests its datasource on demand. Fields sharing a reader,
+Search and Back reuse the result within the drawer. A new drawer can read
+changes made since its previous use. The window can defer startup fetch for
+an options-only source with `fetchData: false`. The datasource retains
+ownership of fetching, errors and retries.
 
 An explicit `fetchData: false` on a container/item datasource binding is also a
 **deferred consumer**, not an instruction to remove its context. It initializes
