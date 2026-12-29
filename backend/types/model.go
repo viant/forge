@@ -1649,10 +1649,13 @@ type TemplateItem struct {
 	Width       int      `json:"width,omitempty" yaml:"width,omitempty"`
 	Options     []Option `json:"options,omitzero" yaml:"options,omitempty"`
 	// OptionsDataSourceRef names the native source preparing these options.
-	// A drawer with no authored choices reads its collection of value/label
-	// pairs. The source's fetch state owns loading and retry presentation.
-	OptionsDataSourceRef string                 `json:"optionsDataSourceRef,omitempty" yaml:"optionsDataSourceRef,omitempty"`
-	VisibleWhen          map[string]interface{} `json:"visibleWhen,omitempty" yaml:"visibleWhen,omitempty"`
+	// Nonempty authored choices take precedence. The source owns loading and retry.
+	OptionsDataSourceRef string `json:"optionsDataSourceRef,omitempty" yaml:"optionsDataSourceRef,omitempty"`
+	// OptionValueField selects the value from each source row (default "value").
+	OptionValueField string `json:"optionValueField,omitempty" yaml:"optionValueField,omitempty"`
+	// OptionLabelField selects the display label from each source row (default "label").
+	OptionLabelField string                 `json:"optionLabelField,omitempty" yaml:"optionLabelField,omitempty"`
+	VisibleWhen      map[string]interface{} `json:"visibleWhen,omitempty" yaml:"visibleWhen,omitempty"`
 }
 
 // Filter represents a filter with a name, a default indicator, and a template.

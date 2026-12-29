@@ -17,6 +17,9 @@ func TestTemplateItemPreservesNativeOptionsSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(string(data), "optionValueField") || strings.Contains(string(data), "optionLabelField") {
+		t.Fatalf("unmapped options acquired field selectors: %s", data)
+	}
 	var roundtrip TemplateItem
 	if err = json.Unmarshal(data, &roundtrip); err != nil {
 		t.Fatal(err)
