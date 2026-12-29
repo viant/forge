@@ -2028,10 +2028,15 @@ extension ForgeRuntime {
     }
 }
 
-private extension RegisteredDataSourceSnapshot {
+extension RegisteredDataSourceSnapshot {
     func replacingInput(_ input: InputState) -> RegisteredDataSourceSnapshot {
         .init(input: input, control: control, form: form, selection: selection, collection: collection, metrics: metrics,
               dataInfo: dataInfo, stale: stale, parentRead: parentRead)
+    }
+
+    func collectionValue(at path: [String]) -> JSONValue? {
+        guard let first = path.first, let index = Int(first), let collection, collection.indices.contains(index) else { return nil }
+        return resourceResolveValue(.object(collection[index]), components: path.dropFirst())
     }
 
     var projectedControl: JSONValue {
@@ -2070,7 +2075,9 @@ package struct MutationScope: Sendable {
                 case "filter", "filters": value = .object(state.input.filter)
                 case "input": value = .object(["filter":.object(state.input.filter),"parameters":.object(state.input.parameters),"page":state.input.page.map{.number(Double($0))} ?? .null])
                 case "metrics": value = .object(state.metrics)
-                case "collection": value = .array((state.collection ?? []).map(JSONValue.object))
+                case "collection":
+                    if !path.isEmpty { return state.collectionValue(at: path.split(separator: ".").map(String.init))?.anyValue }
+                    value = .array((state.collection ?? []).map(JSONValue.object))
                 case "control": value = state.projectedControl
                 default: value = .object(row ?? state.form)
                 }

@@ -260,3 +260,79 @@ extension UserActionClipboardTests {
         XCTAssertEqual(writes.count, 0)
     }
 }
+
+extension UserActionClipboardTests {
+    @MainActor
+    func testPendingButtonChecksOnlyDeclaredCollectionAndControlInputs() async throws {
+        let definition = #"""
+        {"type":"button","id":"copy","on":[{"event":"onClick","handler":"Notes.copyDetail"}],
+         "visibleWhen":{"all":[
+            {"source":"collection","dataSourceRef":"membership","field":"0.access.enabled","equals":true},
+            {"source":"control","dataSourceRef":"membership","field":"loaded","equals":true},
+            {"source":"control","dataSourceRef":"membership","field":"stale","equals":false}
+         ]},
+         "disabledWhen":{"any":[
+            {"source":"control","dataSourceRef":"membership","field":"loading","equals":true},
+            {"source":"control","dataSourceRef":"membership","field":"error","notEmpty":true}
+         ]}}
+        """#
+        let item = try JSONDecoder().decode(ItemDef.self, from: Data(definition.utf8))
+        let member: [String: JSONValue] = ["access": .object(["enabled": .bool(true)])]
+        let granted = [member] + Array(repeating: ["label": JSONValue.string("Other")], count: 1024)
+        let permitted = ["equal", "otherSource", "otherRow", "otherField", "unobservedControl"]
+        for change in permitted + ["denied", "revokeRestore", "reload", "error", "input", "cancel", "failure"] {
+            let (runtime, context, _) = try await fixture()
+            let id = context.windowID
+            let initial = await runtime.windowMetadata(id: id)
+            var sources = try XCTUnwrap(initial?.dataSources)
+            sources["membership"] = DataSourceDef(autoFetch: false)
+            let metadata = WindowMetadata(namespace: "Notes", dataSources: sources, actions: initial?.actions)
+            _ = await runtime.updateWindowInline(id: id, title: "Notes", metadata: metadata)
+            await runtime.setDataSourceCollection(windowID: id, dataSourceRef: "membership", rows: granted)
+            let request = expectation(description: "single detail read")
+            request.assertForOverFulfill = true
+            await runtime.registerDataSourceLoader { [weak runtime] input in
+                request.fulfill()
+                XCTAssertEqual(input.dataSourceRef, "details")
+                guard let runtime else { throw CancellationError() }
+                switch change {
+                case "equal", "otherRow", "otherField":
+                    var rows = granted
+                    if change == "otherRow" { rows[1]["label"] = .string("Edited") }
+                    if change == "otherField" { rows[0]["label"] = .string("Edited") }
+                    await runtime.setDataSourceCollection(windowID: id, dataSourceRef: "membership", rows: rows)
+                case "otherSource":
+                    await runtime.setDataSourceCollection(windowID: id, dataSourceRef: "details", rows: [member])
+                case "unobservedControl":
+                    await runtime.setDataSourceControl(windowID: id, dataSourceRef: "membership", control: .init(inactive: true))
+                case "denied", "revokeRestore":
+                    await runtime.setDataSourceCollection(windowID: id, dataSourceRef: "membership", rows: [])
+                    if change == "revokeRestore" {
+                        await runtime.setDataSourceCollection(windowID: id, dataSourceRef: "membership", rows: granted)
+                    }
+                case "reload", "error":
+                    let changed = change == "reload" ? ControlState(loading: true) : ControlState(error: "Unavailable")
+                    await runtime.setDataSourceControl(windowID: id, dataSourceRef: "membership", control: changed)
+                    await runtime.setDataSourceControl(windowID: id, dataSourceRef: "membership", control: .init())
+                case "input":
+                    await runtime.setDataSourceInputParameters(windowID: id, dataSourceRef: "membership", parameters: ["page": .number(2)])
+                    await runtime.setDataSourceInputParameters(windowID: id, dataSourceRef: "membership", parameters: [:])
+                case "cancel": throw CancellationError()
+                default: throw URLError(.timedOut)
+                }
+                return .init(rows: [["label": .string("Fixture")]])
+            }
+            let writes = FakeTextWriter()
+            _ = await runtime.activateUserButton(item, context: context, dialog: nil, writeText: { writes.write($0) })
+            await fulfillment(of: [request], timeout: 3)
+            XCTAssertEqual(writes.count, permitted.contains(change) ? 1 : 0, change)
+            let released = await runtime.registeredDataSourceSnapshot(windowID: id, dataSourceRef: "membership")
+            XCTAssertEqual(released?.buttonInputs.count, 0, change)
+            await runtime.setDataSourceCollection(windowID: id, dataSourceRef: "membership", rows: granted)
+            await runtime.registerDataSourceLoader { _ in .init(rows: [["label": .string("Fixture")]]) }
+            _ = await runtime.activateUserButton(item, context: context, dialog: nil, writeText: { writes.write($0) })
+            XCTAssertEqual(writes.count, permitted.contains(change) ? 2 : 1, change)
+            XCTAssertTrue(writes.matches)
+        }
+    }
+}

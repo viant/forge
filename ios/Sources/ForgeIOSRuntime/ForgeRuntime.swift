@@ -1077,7 +1077,8 @@ public actor ForgeRuntime {
 
     // A dependent read is detached from the destination's collection. The caller
     // owns the eventual effects, including the original request generation.
-    private func hookReadIsCurrent(_ scope: MutationScope, transport: UUID, generation: UInt64?) async -> Bool {
+    private func hookReadIsCurrent(_ scope: MutationScope, transport: UUID, generation: UInt64?,
+                                   buttonInputs: [String: Set<ButtonPredicateInput>]) async -> Bool {
         let windowID = scope.identity.windowID
         let id = scope.identity.dataSourceID(ref: scope.source)
         let formID = scope.identity.windowFormID()
@@ -1091,16 +1092,22 @@ public actor ForgeRuntime {
               source.input == latest.input, source.collection == latest.collection, source.form == latest.form,
               source.formRevision == latest.formRevision,
               source.selection == latest.selection, !latest.stale, !Task.isCancelled else { return false }
+        for (id, fields) in buttonInputs {
+            let original = scope.read(id)?.buttonInputs
+            let current = live.read(id)?.buttonInputs
+            guard fields.allSatisfy({ original?[$0]?.revision == current?[$0]?.revision }) else { return false }
+        }
         return true
     }
 
-    func dependentReader(scope: MutationScope, current: (@Sendable () async -> Bool)? = nil)
+    func dependentReader(scope: MutationScope, current: (@Sendable () async -> Bool)? = nil,
+                         buttonInputs: [String: Set<ButtonPredicateInput>] = [:])
         -> (read: ActionHookRuntime.Reader, admitted: @Sendable () async -> Bool) {
         let id = scope.identity.dataSourceID(ref: scope.source)
         let transport = dataSourceTransportRevision, generation = dataSourceFetchGenerations[id]
         let admitted: @Sendable () async -> Bool = { [weak self] in
             guard !Task.isCancelled, let self, await current?() != false else { return false }
-            return await self.hookReadIsCurrent(scope, transport: transport, generation: generation)
+            return await self.hookReadIsCurrent(scope, transport: transport, generation: generation, buttonInputs: buttonInputs)
         }
         let read: ActionHookRuntime.Reader = { [weak self] ref, options in
             guard let self, let target = scope.metadata.dataSources[ref],
@@ -1382,8 +1389,12 @@ public actor ForgeRuntime {
                 if !written { throw ActionHookRuntimeError.unsupportedResult("Clipboard write unavailable.") }
             }
         }
-        return await executeProjectedMetadataAction(execution, context: context, args: args, applyEffects: true,
-                                                    userWrite: write)
+        let inputs = ButtonPredicateInput.dependencies([visible] + disabled, context: context)
+        if !inputs.isEmpty { await dataSourceRuntime.retainButtonInputs(inputs) }
+        let result = await executeProjectedMetadataAction(execution, context: context, args: args, applyEffects: true,
+                                                          userWrite: write, buttonInputs: inputs)
+        if !inputs.isEmpty { await dataSourceRuntime.releaseButtonInputs(inputs) }
+        return result
     }
 
     package func executeControlBlur(_ item: ItemDef, context: ExecutionContext) async {
@@ -1448,7 +1459,7 @@ public actor ForgeRuntime {
         _ execution: ExecutionDef, context: ExecutionContext,
         args: [String: JSONValue], applyEffects: Bool, current: (@Sendable () async -> Bool)? = nil,
         lookupOrigin: (source: RegisteredDataSourceSnapshot, windowForm: [String: JSONValue])? = nil,
-        userWrite: ActionHookRuntime.WriteText? = nil
+        userWrite: ActionHookRuntime.WriteText? = nil, buttonInputs: [String: Set<ButtonPredicateInput>] = [:]
     ) async -> JSONValue? {
         guard await current?() != false, windowState(id: context.windowID) != nil,
               let scope = await mutationScope(windowID: context.windowID, source: context.dataSourceRef),
@@ -1472,7 +1483,7 @@ public actor ForgeRuntime {
             let props = args.merging(["execution": executionValue]) { current, _ in current }
             let projection: UIActionProjectionResult
             if applyEffects {
-                let reader = dependentReader(scope: scope, current: current)
+                let reader = dependentReader(scope: scope, current: current, buttonInputs: buttonInputs)
                 let write: ActionHookRuntime.WriteText?
                 if let userWrite {
                     write = { text in

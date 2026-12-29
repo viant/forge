@@ -12,6 +12,7 @@ public struct RegisteredDataSourceSnapshot: Sendable {
     public var stale = false
     var parentRead: ParentCollectionRead?
     var formRevision: UInt64 = 0
+    var buttonInputs: [ButtonPredicateInput: ButtonInputRevision] = [:]
 }
 
 struct PreparedPrimaryFetch: Sendable {

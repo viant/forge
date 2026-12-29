@@ -71,6 +71,51 @@ final class FormFileSelections: @unchecked Sendable {
     }
 }
 
+// Button predicates use the same paths as MutationScope. Only the indexed
+// row fields and control properties of an in-flight action need revisions.
+enum ButtonPredicateInput: Hashable, Sendable {
+    case control(String)
+    case collection([String])
+
+    static func dependencies(_ conditions: [DashboardConditionDef?], context: ExecutionContext) -> [String: Set<Self>] {
+        let identity = WindowIdentity(windowID: context.windowID)
+        var inputs: [String: Set<Self>] = [:]
+        func visit(_ node: DashboardConditionDef?) {
+            guard let node else { return }
+            node.all.forEach(visit)
+            node.any.forEach(visit)
+            visit(node.not)
+            let path = node.field ?? node.selector ?? node.key ?? ""
+            let input: Self
+            switch node.source?.lowercased() {
+            case "control": input = .control(path)
+            case "collection": input = .collection(path.split(separator: ".").map(String.init))
+            default: return
+            }
+            let ref = node.dataSourceRef ?? context.dataSourceRef
+            inputs[identity.dataSourceID(ref: ref), default: []].insert(input)
+        }
+        conditions.forEach(visit)
+        return inputs
+    }
+
+    func value(in snapshot: RegisteredDataSourceSnapshot?) -> JSONValue? {
+        switch self {
+        case .control(let field):
+            return snapshot?.projectedControl.objectValue?[field]
+        case .collection(let path):
+            // An unqualified collection supports presence tests without enumerating rows.
+            if path.isEmpty { return .bool(snapshot?.collection?.isEmpty != false) }
+            return snapshot?.collectionValue(at: path)
+        }
+    }
+}
+
+struct ButtonInputRevision: Sendable {
+    var users = 0
+    var revision: UInt64 = 0
+}
+
 public actor DataSourceRuntime {
     nonisolated let fileSelections = FormFileSelections()
     private struct CollectionInput: Sendable {
@@ -78,6 +123,7 @@ public actor DataSourceRuntime {
         var parentRead: ParentCollectionRead?
     }
     private var collectionInputs: [String: CollectionInput] = [:]
+    private var buttonInputs: [String: [ButtonPredicateInput: ButtonInputRevision]] = [:]
     private var collectionInfo: [String: [String: JSONValue]] = [:]
     private var collectionValues: [String: [[String: JSONValue]]] = [:]
     // Keep change identity with the form itself so snapshot readers see the
@@ -104,6 +150,32 @@ public actor DataSourceRuntime {
 
     public init() {}
 
+    func retainButtonInputs(_ inputs: [String: Set<ButtonPredicateInput>]) {
+        for (id, fields) in inputs {
+            for field in fields { buttonInputs[id, default: [:]][field, default: .init()].users += 1 }
+        }
+    }
+
+    func releaseButtonInputs(_ inputs: [String: Set<ButtonPredicateInput>]) {
+        for (id, fields) in inputs {
+            for field in fields {
+                buttonInputs[id]?[field]?.users -= 1
+                if buttonInputs[id]?[field]?.users == 0 { buttonInputs[id]?[field] = nil }
+            }
+            if buttonInputs[id]?.isEmpty == true { buttonInputs[id] = nil }
+        }
+    }
+
+    private func updatingButtonInputs(_ id: String, _ update: () -> Void) {
+        guard let fields = buttonInputs[id] else { update(); return }
+        let before = snapshotReader()(id)
+        update()
+        let after = snapshotReader()(id)
+        for field in fields.keys where field.value(in: before) != field.value(in: after) {
+            buttonInputs[id]?[field]?.revision &+= 1
+        }
+    }
+
     // MARK: - Accessors
 
     public func collection(dataSourceID: String) -> [[String: JSONValue]] {
@@ -115,8 +187,10 @@ public actor DataSourceRuntime {
     }
 
     func setCollection(dataSourceID: String, rows: [[String: JSONValue]], forInput: InputState?, parentRead: ParentCollectionRead?) {
-        collectionInputs[dataSourceID] = CollectionInput(input: forInput ?? inputValues[dataSourceID] ?? InputState(), parentRead: parentRead)
-        collectionValues[dataSourceID] = rows
+        updatingButtonInputs(dataSourceID) {
+            collectionInputs[dataSourceID] = CollectionInput(input: forInput ?? inputValues[dataSourceID] ?? InputState(), parentRead: parentRead)
+            collectionValues[dataSourceID] = rows
+        }
     }
 
     // The returned input preserves the old collection's provenance if signal
@@ -143,8 +217,10 @@ public actor DataSourceRuntime {
         guard self.input(dataSourceID: id) == input, collectionValues[id] == rows,
               control(dataSourceID: id) == ControlState() else { return false }
         setInput(dataSourceID: id, input: previous.input)
-        collectionValues[id] = previous.collection
-        collectionInputs[id] = previous.collection == nil ? nil : CollectionInput(input: prior, parentRead: previous.parentRead)
+        updatingButtonInputs(id) {
+            collectionValues[id] = previous.collection
+            collectionInputs[id] = previous.collection == nil ? nil : CollectionInput(input: prior, parentRead: previous.parentRead)
+        }
         setControl(dataSourceID: id, control: previous.control)
         setCollectionInfo(dataSourceID: id, values: previous.dataInfo)
         setMetrics(dataSourceID: id, values: previous.metrics)
@@ -299,7 +375,7 @@ public actor DataSourceRuntime {
     }
 
     public func setInput(dataSourceID: String, input: InputState) {
-        inputValues[dataSourceID] = input
+        updatingButtonInputs(dataSourceID) { inputValues[dataSourceID] = input }
     }
 
     public func setInputParameters(dataSourceID: String, parameters: [String: JSONValue], fetch: Bool = false, preservePendingFetch: Bool = true) {
@@ -317,7 +393,7 @@ public actor DataSourceRuntime {
             fetch: fetch || (preservePendingFetch && current.fetch),
             refresh: preservePendingFetch && current.refresh
         )
-        inputValues[dataSourceID] = submitted
+        setInput(dataSourceID: dataSourceID, input: submitted)
         return submitted
     }
 
@@ -345,7 +421,7 @@ public actor DataSourceRuntime {
         if control.loading || control.inactive || control.error != nil, collectionInputs[dataSourceID]?.parentRead != nil {
             collectionInputs[dataSourceID]?.parentRead = nil
         }
-        controlValues[dataSourceID] = control
+        updatingButtonInputs(dataSourceID) { controlValues[dataSourceID] = control }
     }
 
     public func metrics(dataSourceID: String) -> [String: JSONValue] {
@@ -356,29 +432,31 @@ public actor DataSourceRuntime {
     /// Changed inputs must not be paired with rows from an older request.
     public func registerReportInput(dataSourceID: String, parameters: [String: JSONValue]) -> Bool {
         if inputValues[dataSourceID]?.parameters == parameters { return false }
-        inputValues[dataSourceID] = InputState(parameters: parameters)
-        collectionValues.removeValue(forKey: dataSourceID)
-        collectionInputs.removeValue(forKey: dataSourceID)
-        collectionInfo.removeValue(forKey: dataSourceID)
-        formValues.removeValue(forKey: dataSourceID)
-        metricsValues.removeValue(forKey: dataSourceID)
-        selectionValues.removeValue(forKey: dataSourceID)
-        dialogSelectionFences.removeValue(forKey: dataSourceID)
-        controlValues[dataSourceID] = ControlState(inactive: true)
+        updatingButtonInputs(dataSourceID) {
+            inputValues[dataSourceID] = InputState(parameters: parameters)
+            collectionValues.removeValue(forKey: dataSourceID)
+            collectionInputs.removeValue(forKey: dataSourceID)
+            collectionInfo.removeValue(forKey: dataSourceID)
+            formValues.removeValue(forKey: dataSourceID)
+            metricsValues.removeValue(forKey: dataSourceID)
+            selectionValues.removeValue(forKey: dataSourceID)
+            dialogSelectionFences.removeValue(forKey: dataSourceID)
+            controlValues[dataSourceID] = ControlState(inactive: true)
+        }
         return true
     }
 
     // Copy-on-write storage gives one operation a consistent indexed view without
     // walking the window catalog or materializing unused forms and collections.
     func snapshotReader() -> @Sendable (String) -> RegisteredDataSourceSnapshot? {
-        { [inputValues, controlValues, formValues, selectionValues, collectionValues, metricsValues, collectionInputs, collectionInfo] id in
+        { [inputValues, controlValues, formValues, selectionValues, collectionValues, metricsValues, collectionInputs, collectionInfo, buttonInputs] id in
             guard inputValues[id] != nil || controlValues[id] != nil || formValues[id] != nil
                     || selectionValues[id] != nil || collectionValues[id] != nil || metricsValues[id] != nil else { return nil }
             let input = inputValues[id] ?? InputState(), loaded = collectionInputs[id]
             let stale = (loaded?.input).map { $0.parameters != input.parameters || $0.filter != input.filter || $0.page != input.page } ?? false
             return RegisteredDataSourceSnapshot(input: input, control: controlValues[id] ?? ControlState(),
                 form: formValues[id]?.fields ?? [:], selection: selectionValues[id] ?? SelectionState(), collection: collectionValues[id], metrics: metricsValues[id] ?? [:], dataInfo: collectionInfo[id] ?? [:], stale: stale, parentRead: loaded?.parentRead,
-                formRevision: formValues[id]?.revision ?? 0)
+                formRevision: formValues[id]?.revision ?? 0, buttonInputs: buttonInputs[id] ?? [:])
         }
     }
 
@@ -403,9 +481,9 @@ public actor DataSourceRuntime {
 
     public func triggerFetch(dataSourceID: String) {
         let input = inputValues[dataSourceID] ?? InputState()
-        inputValues[dataSourceID] = InputState(
+        setInput(dataSourceID: dataSourceID, input: InputState(
             filter: input.filter, parameters: input.parameters,
-            page: input.page, fetch: true, refresh: input.refresh)
+            page: input.page, fetch: true, refresh: input.refresh))
     }
 
     public func setFilter(dataSourceID: String, filter: [String: JSONValue]) {
@@ -414,9 +492,9 @@ public actor DataSourceRuntime {
 
     func replaceFilter(dataSourceID: String, filter: [String: JSONValue], resetPage: Bool, fetch: Bool = true) {
         let input = inputValues[dataSourceID] ?? InputState()
-        inputValues[dataSourceID] = InputState(
+        setInput(dataSourceID: dataSourceID, input: InputState(
             filter: filter, parameters: input.parameters,
-            page: resetPage ? 1 : input.page, fetch: fetch, refresh: input.refresh)
+            page: resetPage ? 1 : input.page, fetch: fetch, refresh: input.refresh))
     }
 
     public func setPage(dataSourceID: String, page: Int?) {
@@ -425,13 +503,13 @@ public actor DataSourceRuntime {
 
     func setPage(dataSourceID: String, page: Int?, fetch: Bool) {
         let input = inputValues[dataSourceID] ?? InputState()
-        inputValues[dataSourceID] = InputState(
+        setInput(dataSourceID: dataSourceID, input: InputState(
             filter: input.filter,
             parameters: input.parameters,
             page: page,
             fetch: fetch,
             refresh: input.refresh
-        )
+        ))
     }
 
     // MARK: - REST collection fetch
@@ -696,6 +774,7 @@ public actor DataSourceRuntime {
 
     public func detachWindow(_ windowID: String) {
         fileSelections.detach(windowID: windowID)
+        buttonInputs.keys.filter { $0.hasPrefix(windowID) }.forEach { buttonInputs.removeValue(forKey: $0) }
         let keys = Set(collectionValues.keys.filter { $0.hasPrefix(windowID) })
             .union(formValues.keys.filter { $0.hasPrefix(windowID) })
             .union(selectionValues.keys.filter { $0.hasPrefix(windowID) })
