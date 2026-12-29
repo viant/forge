@@ -1465,6 +1465,7 @@ function clearSubmittedFields(context, submitted, warnings) {
     }
     if (!Object.keys(patch).length) return;
     source.setEditedFormData({values: {...form, ...patch}});
+    return patch;
   } catch (error) {
     warnings.push({stage: 'clearFormFields', error});
   }
@@ -1786,7 +1787,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     }
     submittedFields = submittedFormFields(context, command.clearFormFields);
     if (receiptPatch) receiptFields = submittedFormFields(context, command.settledFormPatchFields, 'settledFormPatchFields');
-    const formSynchronization = command.synchronizeForm === true && context?.signals?.form
+    let formSynchronization = command.synchronizeForm === true && context?.signals?.form
       ? {expectedForm: parameterSnapshot(context.signals.form.peek?.() ?? context.signals.form.value)} : null;
     const baseParameters = mutationCommandTargetParameters(resolved, targetRef);
     const groupExtras = grouped ? parameterSnapshot(extras) : null;
@@ -2042,7 +2043,12 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       }
       if (effectCurrent()) {
         const used = sequence?.files?.sameScope() && sequence.files.used;
-        clearSubmittedFields(context, used?.size ? new Map([...(submittedFields || []), ...used]) : submittedFields, warnings);
+        const fields = used?.size ? new Map([...(submittedFields || []), ...used]) : submittedFields;
+        // A replacement can have the same serialized contents as the submitted file.
+        if (formSynchronization && !submittedFormFieldsMatch(context, fields)) formSynchronization = null;
+        const cleared = clearSubmittedFields(context, fields, warnings);
+        // Accept only our own clears. A newer draft must still differ on refresh.
+        if (formSynchronization && cleared) Object.assign(formSynchronization.expectedForm, cleared);
       }
       if (formPatch && effectCurrent()) {
         try { formChanged = !submittedFileChoicesMatch(context, formPatch, submittedFields) || !applyFormPatch(context, formPatch) || formChanged; }

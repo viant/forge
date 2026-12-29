@@ -336,6 +336,37 @@ it.each([[true, 0], [false, 1], [undefined, 1]])('qualifies cleanup receipt %s t
     } finally {await v.close();}
 });
 
+it.each(['unchanged', 'text edit', 'replacement', 'identical replacement', 'single identical replacement'])(
+    'refreshes a save after clearing submitted files with %s', async change => {
+    const v = await mount(metadata => {
+        metadata.view.content.containers[0].draftForm.submit.clearFormFields = ['file', 'files'];
+    });
+    try {
+        const file = {name: 'attachment'};
+        await v.edit(v.properties, {name: 'Submitted', file, files: change === 'single identical replacement' ? [] : [{name: 'other'}]});
+        let finish;
+        v.transport.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+        const save = [...v.host.querySelectorAll('button')].find(button => button.textContent === 'Save');
+        await v.settle(() => save.click());
+        if (change === 'text edit') await v.edit(v.properties, {name: 'Newer'});
+        if (change === 'replacement') await v.edit(v.properties, {file: {name: 'different'}});
+        if (change.endsWith('identical replacement')) await v.edit(v.properties, {file: {...file}});
+        v.setRow({id: 7, name: 'Normalized', location: '/stored'});
+        await v.settle(() => finish({data: [{id: 7}]}));
+        expect(v.transport.mock.calls.map(([request]) => request.dataSourceRef)).toEqual(['record', 'writer', 'record']);
+        expect(v.properties.signals.formStatus.peek().dirty).toBe(change !== 'unchanged');
+        if (change === 'unchanged') {
+            expect(v.properties.signals.form.peek()).toMatchObject({name: 'Normalized', location: '/stored'});
+            expect(v.host.textContent).toContain('No unsaved changes');
+        } else {
+            expect(v.properties.signals.form.peek()).toMatchObject({
+                name: change === 'text edit' ? 'Newer' : 'Submitted', files: [],
+                file: change === 'text edit' ? null : {name: change === 'replacement' ? 'different' : 'attachment'},
+            });
+        }
+    } finally {await v.close();}
+});
+
 it('clears a confirmed submission through its source form owner while retaining newer and sibling edits', async () => {
     const v = await mount();
     try {

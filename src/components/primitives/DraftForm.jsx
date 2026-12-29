@@ -94,7 +94,9 @@ export default function DraftForm({container, context, children}) {
         // A child editor is locked for the full command, including synchronization.
         // Standalone draft toolbars must also preserve programmatic edits made in flight.
         const current = dataContext?.handlers?.dataSource?.getFormData?.() || dataContext?.signals?.form?.value || {};
-        if (draftSnapshot(current) === snapshot) {
+        // A replacement file can serialize exactly like the original. The datasource
+        // owns refreshed baselines, so only settle the untouched submission here.
+        if (current === form && draftSnapshot(current) === snapshot) {
           setBaseline(snapshot);
           dataContext?.handlers?.dataSource?.resetFormDirty?.();
         }
