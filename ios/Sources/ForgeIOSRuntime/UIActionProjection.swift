@@ -13,17 +13,31 @@ struct ReceiptSettlementActionError: Error {
 
 /// Snapshot-only metadata UI execution. JavaScript can describe effects but has no host or network access.
 public enum UIActionProjection {
+    // Resolve the declared exports once per installed window definition. This
+    // evaluates the action module, never the callback or its datasource hooks.
+    static func failureExports(in metadata: WindowMetadata) -> Set<String> {
+        let names = Set(metadata.dialogs.flatMap { $0.actions.compactMap { $0.mutationCommand?.failureHandler } })
+        guard !names.isEmpty, let code = metadata.actions?.code else { return [] }
+        let candidates = names.compactMap { handler -> JSONValue? in
+            guard let namespace = metadata.actionNamespace(for: handler) else { return nil }
+            return .object(["key": .string(handler), "name": .string(String(handler.dropFirst(namespace.count + 1)))])
+        }
+        guard !candidates.isEmpty, let exports = try? ActionHookRuntime.invoke(code: script(code),
+            functionName: "exports", props: .array(candidates))?.arrayValue else { return [] }
+        return Set(exports.compactMap(\.stringValue))
+    }
+
     public static func invoke(code: String, function: String, namespace: String?, source: String,
                               snapshots: [String: JSONValue], windowForm: [String: JSONValue],
                               props: [String: JSONValue], authorization: [String: JSONValue] = [:],
                               windowKey: String = "", aliases: [String] = [], selectionPreparation: Bool = false, requirePlainPatch: Bool = false,
-                              readOnlyResult: Bool = false, snapshot: (@Sendable (String) -> JSONValue?)? = nil) throws -> UIActionProjectionResult {
+                              readOnlyResult: Bool = false, failureAction: Bool = false, snapshot: (@Sendable (String) -> JSONValue?)? = nil) throws -> UIActionProjectionResult {
         var name = function
         if let namespace, name.hasPrefix(namespace + ".") { name.removeFirst(namespace.count + 1) }
         let envelope = try ActionHookRuntime.invoke(code: script(code), functionName: "run", props: .object([
             "name": .string(name), "source": .string(source), "selectionPreparation": .bool(selectionPreparation), "snapshots": .object(snapshots),
             "windowForm": .object(windowForm), "props": .object(props), "requirePlainPatch": .bool(requirePlainPatch),
-            "readOnlyResult": .bool(readOnlyResult),
+            "readOnlyResult": .bool(readOnlyResult), "failureAction": .bool(failureAction),
             "authorization": .object(authorization), "windowKey": .string(windowKey), "aliases": .array(aliases.map(JSONValue.string))
         ]), snapshot: snapshot)?.objectValue ?? [:]
         return try decode(envelope)
@@ -74,7 +88,9 @@ public enum UIActionProjection {
           const module=(
         """# + code + #"""
           );
-          return {run:({name,source,snapshots,windowForm,props,authorization,aliases,windowKey,readable,userWrite,selectionPreparation,requirePlainPatch,readOnlyResult})=>{
+          const ownAction=name=>Object.hasOwn(module,name) && typeof module[name]==='function';
+          return {exports:items=>items.filter(item=>ownAction(item.name)).map(item=>item.key),
+          run:({name,source,snapshots,windowForm,props,authorization,aliases,windowKey,readable,userWrite,selectionPreparation,requirePlainPatch,readOnlyResult,failureAction})=>{
             const effects=[],contexts=Object.create(null);activeEffects=effects;
             const signal=(state,key,kind,ref)=>{const holder={peek:()=>state[key]};Object.defineProperty(holder,'value',{get:()=>state[key],set:value=>{state[key]=value;effects.push({kind,ref,value});}});return holder;};
             const windowState={value:windowForm},windowFormSignal=signal(windowState,'value','windowForm',null);
@@ -213,15 +229,17 @@ public enum UIActionProjection {
               }
               contexts[ref]=ctx;return ctx;
             };
-            const fn=module[name];if(typeof fn!=='function'||(requirePlainPatch&&!Object.hasOwn(module,name)))throw new Error('Missing UI action: '+name);
+            const fn=module[name];if(typeof fn!=='function'||(requirePlainPatch&&!ownAction(name)))throw new Error('Missing UI action: '+name);
             if(readOnlyResult){
               frameworkErrors=new WeakSet();
               const freeze=value=>{
                 if(value!==null&&typeof value==='object'){for(const child of Object.values(value))freeze(child);Object.freeze(value);}
               };
               freeze(props.result);
+              if(failureAction)freeze(props.form);
             }
             const actionProps={...props,context:selectionPreparation?preparationContext():contextFor(source)};
+            if(failureAction)delete actionProps.context.lookupHandler;
             let result;
             try {
               if(userWrite)reads.beginWrite();

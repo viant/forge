@@ -167,6 +167,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
     public let resultState: [String: [String]]
     public let successState: [String: JSONValue]
     public let successFormState: [String: JSONValue]
+    public let failureHandler: String?
     public let settledFormPatch: String?
     public let settledFormPatchSource: String?
     public let settledFormPatchFields: [String]?
@@ -211,6 +212,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         indeterminateState: [String: JSONValue] = [:],
         reconcile: ReconcileSpec? = nil,
         refresh: [RefreshSpec] = [],
+        failureHandler: String? = nil,
         settledFormPatch: String? = nil,
         settledFormPatchSource: String? = nil,
         settledFormPatchFields: [String]? = nil,
@@ -247,6 +249,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         self.resultState = resultState
         self.successState = successState
         self.successFormState = successFormState
+        self.failureHandler = failureHandler
         self.settledFormPatch = settledFormPatch
         self.settledFormPatchSource = settledFormPatchSource
         self.settledFormPatchFields = settledFormPatchFields
@@ -372,12 +375,30 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
                       !child.dataSourceRef.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     return "Pre-save and cleanup commands require distinct, plain command IDs and a writer reference."
                 }
-                guard child.group == nil, child.before?.isEmpty != false, child.confirm?.isEmpty != false, child.confirmSelection == nil,
+                guard child.failureHandler == nil, child.group == nil, child.before?.isEmpty != false, child.confirm?.isEmpty != false, child.confirmSelection == nil,
                       child.serializationGroup?.isEmpty != false, child.reconcile == nil, child.refresh.isEmpty,
                       child.pendingState.isEmpty, child.successState.isEmpty, child.successFormState.isEmpty, child.settledFormPatch == nil, child.settledFormPatchSource == nil, child.settledFormPatchFields == nil, child.recovery == nil, child.resultState.isEmpty, child.errorState.isEmpty,
                       child.clearFormFields.isEmpty, child.cleanupState.isEmpty, child.indeterminateState.isEmpty else {
                     return "The root command owns confirmation, sequencing and UI synchronization."
                 }
+            }
+        }
+        return nil
+    }
+
+    var failureHandlerValidationError: String? {
+        guard let name = failureHandler else { return nil }
+        guard !name.isEmpty, name == name.trimmingCharacters(in: .whitespacesAndNewlines),
+              group == nil, before == nil, recovery == nil, reconcile?.verify == nil, reviewedScope?.isEmpty == false,
+              receiptWhen != nil || receiptIdentity != nil else {
+            return "failureHandler requires a single reviewed writer with a receipt and no recovery."
+        }
+        var readers = Set<String>()
+        for item in refresh {
+            guard item.afterDialogAction == nil, item.dataSourceRef != dataSourceRef,
+                  !item.dataSourceRef.isEmpty, item.dataSourceRef == item.dataSourceRef.trimmingCharacters(in: .whitespacesAndNewlines),
+                  readers.insert(item.dataSourceRef).inserted else {
+                return "failureHandler refreshes require distinct, immediate reader references."
             }
         }
         return nil
@@ -437,7 +458,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
                   !writer.isEmpty, writer == child.dataSourceRef, writers.insert(writer).inserted else {
                 return "Command group members require distinct plain command IDs and writer references."
             }
-            guard child.group == nil, child.before == nil, child.confirm == nil, child.confirmSelection == nil,
+            guard child.failureHandler == nil, child.group == nil, child.before == nil, child.confirm == nil, child.confirmSelection == nil,
                   child.serializationGroup == nil, child.reconcile == nil, child.refresh.isEmpty,
                   child.pendingState.isEmpty, child.successState.isEmpty, child.successFormState.isEmpty, child.settledFormPatch == nil,
                   child.settledFormPatchSource == nil, child.settledFormPatchFields == nil, child.recovery == nil,
@@ -463,7 +484,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
     private enum CodingKeys: String, CodingKey {
         case before, group, commandId, serializationGroup, label, icon, hideLabel, intent, confirm, confirmSelection, invalidMessage, timeoutMs
         case invocationParameter, dataSourceRef, parameters, payload, prepare, prepareRead, validateWhen, receiptWhen, rejectedWhen, receiptIdentity, reviewedScope
-        case settledFormPatch, settledFormPatchSource, settledFormPatchFields, recovery
+        case failureHandler, settledFormPatch, settledFormPatchSource, settledFormPatchFields, recovery
         case clearFormFields, cleanupState, pendingState, resultState, successState, successFormState, errorState, indeterminateState, reconcile, refresh
     }
 
@@ -504,6 +525,7 @@ public final class MutationCommandDef: Codable, @unchecked Sendable {
         pendingState = try values.decodeIfPresent([String: JSONValue].self, forKey: .pendingState) ?? [:]
         resultState = try values.decodeIfPresent([String: [String]].self, forKey: .resultState) ?? [:]
         successState = try values.decodeIfPresent([String: JSONValue].self, forKey: .successState) ?? [:]
+        failureHandler = try values.decodeIfPresent(String.self, forKey: .failureHandler)
         settledFormPatch = try values.decodeIfPresent(String.self, forKey: .settledFormPatch)
         settledFormPatchSource = try values.decodeIfPresent(String.self, forKey: .settledFormPatchSource)
         settledFormPatchFields = try values.decodeIfPresent([String].self, forKey: .settledFormPatchFields)
@@ -530,7 +552,7 @@ extension ActionDef {
             parameters: command.parameters, payload: command.payload, prepare: command.prepare, prepareRead: command.prepareRead, validateWhen: command.validateWhen, receiptWhen: command.receiptWhen, rejectedWhen: command.rejectedWhen, receiptIdentity: command.receiptIdentity, reviewedScope: command.reviewedScope,
             clearFormFields: command.clearFormFields, cleanupState: command.cleanupState, pendingState: command.pendingState, successState: command.successState, successFormState: command.successFormState, resultState: command.resultState,
             errorState: command.errorState, indeterminateState: command.indeterminateState, reconcile: command.reconcile, refresh: command.refresh,
-            settledFormPatch: command.settledFormPatch, settledFormPatchSource: command.settledFormPatchSource,
+            failureHandler: command.failureHandler, settledFormPatch: command.settledFormPatch, settledFormPatchSource: command.settledFormPatchSource,
             settledFormPatchFields: command.settledFormPatchFields, recovery: command.recovery)
     }
 }

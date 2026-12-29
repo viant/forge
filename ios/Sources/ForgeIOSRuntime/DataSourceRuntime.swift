@@ -83,6 +83,7 @@ enum ButtonPredicateInput: Hashable, Sendable {
     case control(String)
     case collection([String])
     case reviewed(String, [String])
+    case input
 
     static func dependencies(_ conditions: [DashboardConditionDef?], context: ExecutionContext) -> [String: Set<Self>] {
         let identity = WindowIdentity(windowID: context.windowID)
@@ -108,6 +109,8 @@ enum ButtonPredicateInput: Hashable, Sendable {
 
     func value(in snapshot: RegisteredDataSourceSnapshot?) -> JSONValue? {
         switch self {
+        case .input:
+            return .object(ParameterResolver.inputObject(snapshot?.input ?? .init()))
         case .reviewed(let source, let path):
             return snapshot?.reviewedValue(source, path: path[...])
         case .control(let field):
@@ -556,6 +559,7 @@ public actor DataSourceRuntime {
         selectors: DataSourceSelectorDef? = nil,
         paging: DataSourcePagingDef? = nil,
         requireInvocationRecords: Bool = false,
+        preserveFailureCause: Bool = false,
         additionalHeaders: [String: String] = [:],
         session: URLSession = .shared,
         bypassCache: Bool = false,
@@ -600,7 +604,7 @@ public actor DataSourceRuntime {
             if let current, await !current() { return nil }
             if Task.isCancelled || (error as? URLError)?.code == .cancelled || error is CancellationError {
                 setControl(dataSourceID: dataSourceID, control: ControlState())
-                return nil
+                return preserveFailureCause ? .failure(error) : nil
             }
             setControl(dataSourceID: dataSourceID,
                        control: ControlState(error: error.localizedDescription))

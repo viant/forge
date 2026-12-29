@@ -50,6 +50,7 @@ extension WindowMetadata {
         dialogs.compactMap(\.content).forEach(collect)
         var installed = self
         installed.parentReaders = ParentPreparationReaders(refs: refs)
+        installed.exportedFailureHandlers = UIActionProjection.failureExports(in: self)
         return installed
     }
 }

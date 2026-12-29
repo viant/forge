@@ -846,6 +846,7 @@ public actor ForgeRuntime {
         additionalHeaders: [String: String] = [:],
         lifecyclePath: [String] = [],
         requireInvocationRecords: Bool = false,
+        preserveFailureCause: Bool = false,
         bypassCache: Bool = false,
         invocationId: String? = nil,
         current: (@Sendable () async -> Bool)? = nil,
@@ -1009,12 +1010,12 @@ public actor ForgeRuntime {
                         let controlSignal = await signals.control(dataSourceID: dataSourceID)
                         await controlSignal.set(idleControl)
                     }
-                    return nil
+                    return preserveFailureCause ? .failure(error) : nil
                 }
                 guard await stillCurrent(), dataSourceFetchGenerations[dataSourceID] == fetchGeneration, await reportFetchFenceIsCurrent(preparationFence, windowID: windowID) else {
                     return nil
                 }
-                print("ForgeRuntime datasource load failed for \(dataSourceRef): \(error)")
+                print("ForgeRuntime datasource load failed for \(dataSourceRef) (\(type(of: error)), code \((error as NSError).code)).")
                 await dataSourceRuntime.setControl(
                     dataSourceID: dataSourceID,
                     control: ControlState(error: error.localizedDescription)
@@ -1058,13 +1059,14 @@ public actor ForgeRuntime {
             selectors: dataSource.selectors,
             paging: dataSource.paging,
             requireInvocationRecords: requireInvocationRecords,
+            preserveFailureCause: preserveFailureCause,
             additionalHeaders: additionalHeaders,
             session: session,
             bypassCache: bypassCache,
             invocationId: invocationId,
             current: requestCurrent, admitTransport: admitTransport, submittedInput: submittedInput
         )
-        if case .failure(let error) = receipt, error is ReviewedScopeChanged {
+        if case .failure(let error) = receipt, error is ReviewedScopeChanged || (preserveFailureCause && isForgeCancellationError(error)) {
             await restoreOriginalControl()
             return receipt
         }
