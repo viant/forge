@@ -369,6 +369,9 @@ data class DashboardConditionDef(
     @kotlinx.serialization.Transient
     internal var canonicalSelectors: CanonicalInvariantSelectors? = null
     internal val pattern by lazy { matches?.let { runCatching { Regex(it) }.getOrNull() } }
+    internal val predicateStores: Set<EditablePredicateStore> by lazy {
+        buildSet { collectPredicateStores(this@DashboardConditionDef) }
+    }
     internal val collectionRefs: Set<String> by lazy {
         buildSet {
             if (source.equals("collection", ignoreCase = true)) {
@@ -1356,18 +1359,23 @@ data class ItemDef(
     val valueMap: Map<String, JsonElement> = emptyMap(),
     val emptyText: String? = null
 ) {
-    internal val conditionCollectionRefs: Set<String> by lazy {
+    // Legacy metadata can put the two editability predicates under properties.
+    internal val disablingConditions by lazy {
+        fun condition(name: String, direct: DashboardConditionDef?): DashboardConditionDef? {
+            if (direct != null) return direct
+            val raw = properties[name] ?: return null
+            return runCatching { JsonUtil.json.decodeFromJsonElement(DashboardConditionDef.serializer(), raw) }.getOrNull()
+        }
+        listOfNotNull(condition("readOnlyWhen", readOnlyWhen), condition("disabledWhen", disabledWhen))
+    }
+    internal val predicateStores: Set<EditablePredicateStore> by lazy {
         buildSet {
-            fun visit(condition: DashboardConditionDef?) {
-                condition?.collectionRefs?.let(::addAll)
-            }
-            visit(visibleWhen)
-            visit(readOnlyWhen)
-            visit(disabledWhen)
-            options.forEach { option ->
-                visit(option.visibleWhen)
-                visit(option.hiddenWhen)
-                visit(option.disabledWhen)
+            collectPredicateStores(visibleWhen)
+            disablingConditions.forEach { collectPredicateStores(it) }
+            for (option in options) {
+                collectPredicateStores(option.visibleWhen)
+                collectPredicateStores(option.hiddenWhen)
+                collectPredicateStores(option.disabledWhen)
             }
         }
     }

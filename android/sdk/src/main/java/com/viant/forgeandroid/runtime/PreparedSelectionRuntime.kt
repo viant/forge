@@ -76,6 +76,16 @@ internal fun Set<EditablePredicateStore>.predicateSignals(window: WindowContext,
     }
 }
 
+/** Sample just the declared signals at action admission. Reading a predicate never mounts a reader. */
+internal fun DataSourceContext.livePredicateInputs(
+    stores: Set<EditablePredicateStore>, windowForm: Map<String, Any?> = window.peekWindowForm()
+): EditableOperationInputs {
+    val scoped = stores.predicateSignals(window, dataSourceRef).mapValues { it.value.value }
+    return EditableOperationInputs(metrics.peek(), form.peek(), windowForm, collection.peek(),
+        window.metadata.peek()?.authorizationSnapshot.orEmpty().mapValues { JsonUtil.elementToAny(it.value) },
+        input.peek(), selection.peek(), dataSourceRef, scoped)
+}
+
 internal class EditableOperationInputs(
     private val metrics: Map<String, Any?>, private val form: Map<String, Any?>, private val windowForm: Map<String, Any?>,
     private val collection: List<Map<String, Any?>>, private val authorization: Map<String, Any?>, input: InputState?, selection: SelectionState?,

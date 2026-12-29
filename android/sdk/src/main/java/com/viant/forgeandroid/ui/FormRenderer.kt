@@ -54,6 +54,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.viant.forgeandroid.runtime.DataSourceContext
+import com.viant.forgeandroid.runtime.DashboardConditionDef
+import com.viant.forgeandroid.runtime.EditableOperationInputs
+import com.viant.forgeandroid.runtime.livePredicateInputs
+import com.viant.forgeandroid.runtime.predicateSignals
 import com.viant.forgeandroid.runtime.ExecutionDef
 import com.viant.forgeandroid.runtime.ForgeRuntime
 import com.viant.forgeandroid.runtime.InputState
@@ -336,16 +340,10 @@ private fun FormItemRenderer(
     val windowFormSignal = context.window.windowFormSignal()
     val windowForm by windowFormSignal.flow.collectAsState(initial = windowFormSignal.peek())
     val collection by dataSourceContext.collection.flow.collectAsState(initial = dataSourceContext.collection.peek())
-    val namedCollections = if (item.conditionCollectionRefs.isEmpty()) emptyMap() else buildMap {
-        for (reference in item.conditionCollectionRefs) {
-            if (metadata?.dataSources?.containsKey(reference) != true) continue
-            key(reference) {
-                val signal = context.window.signals.collection(context.window.identity.dataSourceId(reference))
-                val rows by signal.flow.collectAsState(initial = signal.peek())
-                put(reference, rows)
-            }
-        }
+    val references = remember(item, dataSourceContext.input, metadata) {
+        item.predicateStores.predicateSignals(context.window, dataSourceContext.dataSourceRef)
     }
+    val observed = references.mapValues { (store, signal) -> key(store, signal) { signal.collectAsState().value } }
     val input = dataSourceContext.input.flow.collectAsState(initial = dataSourceContext.input.peek()).value
     val boundInput = remember(input) { input.bindingValues() }
     val selection by dataSourceContext.selection.flow.collectAsState(initial = dataSourceContext.selection.peek())
@@ -364,48 +362,14 @@ private fun FormItemRenderer(
             runtime.evaluate(execution, dataSourceContext, mapOf("item" to item)) as? Boolean ?: true
         }
     }
-    val selectionValues = mapOf("selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex)
-    fun allows(condition: com.viant.forgeandroid.runtime.DashboardConditionDef?) = com.viant.forgeandroid.runtime.evaluateDashboardCondition(
-        condition = condition,
-        metrics = metrics,
-        filters = input.filter,
-        form = form,
-        windowForm = windowForm,
-        collection = collection,
-        input = boundInput,
-        selectionValues = selectionValues,
-        authorization = authorization,
-        namedCollection = namedCollections::get
-    )
-    fun allowsNow(condition: com.viant.forgeandroid.runtime.DashboardConditionDef): Boolean {
-        val currentMetadata = context.window.metadata.peek()
-        val currentAuthorization = if (currentMetadata === metadata) authorization
-            else currentMetadata?.authorizationSnapshot?.mapValues { JsonUtil.elementToAny(it.value) }.orEmpty()
-        val currentInput = dataSourceContext.input.peek()
-        val currentSelection = dataSourceContext.selection.peek()
-        val currentCollections by lazy { mutableMapOf<String, List<Map<String, Any?>>>() }
-        return com.viant.forgeandroid.runtime.evaluateDashboardCondition(
-            condition = condition,
-            metrics = dataSourceContext.metrics.peek(),
-            filters = currentInput.filter,
-            form = dataSourceContext.form.peek(),
-            windowForm = windowFormSignal.peek(),
-            collection = dataSourceContext.collection.peek(),
-            input = if (currentInput === input) boundInput else currentInput.bindingValues(),
-            selectionValues = mapOf("selected" to currentSelection.selected, "selection" to currentSelection.selection, "rowIndex" to currentSelection.rowIndex),
-            authorization = currentAuthorization,
-            namedCollection = { reference ->
-                if (currentMetadata?.dataSources?.containsKey(reference) == true) {
-                    currentCollections.getOrPut(reference) {
-                        context.window.signals.collection(context.window.identity.dataSourceId(reference)).peek()
-                    }
-                } else null
-            }
-        )
-    }
+    val facts = EditableOperationInputs(metrics, form, windowForm, collection, authorization,
+        input, selection, dataSourceContext.dataSourceRef, observed)
+    fun allows(condition: DashboardConditionDef?) = facts.allows(condition)
+    fun allowsNow(condition: DashboardConditionDef) =
+        dataSourceContext.livePredicateInputs(condition.predicateStores).allows(condition)
     if (!callbackVisible || !allows(item.visibleWhen)) return
     val conditionDisabled = item.disabled == true || item.readOnly == true ||
-        itemConditionDisables(item, metrics, input.filter, form, windowForm, collection, selection, authorization, boundInput, namedCollections)
+        item.disablingConditions.any(::allows)
     val options = if (item.options.any { it.visibleWhen != null || it.hiddenWhen != null }) {
         com.viant.forgeandroid.runtime.NativeWidgetContract.visibleOptions(item.options, ::allows)
     } else item.options
@@ -778,13 +742,7 @@ internal fun itemConditionDisables(
     input: Map<String, Any?> = emptyMap(),
     namedCollections: Map<String, List<Map<String, Any?>>>? = null
 ): Boolean {
-    fun decoded(name: String, direct: com.viant.forgeandroid.runtime.DashboardConditionDef?): com.viant.forgeandroid.runtime.DashboardConditionDef? {
-        if (direct != null) return direct
-        val raw = item.properties[name] ?: return null
-        return runCatching { JsonUtil.json.decodeFromJsonElement(com.viant.forgeandroid.runtime.DashboardConditionDef.serializer(), raw) }.getOrNull()
-    }
-    return listOf(decoded("readOnlyWhen", item.readOnlyWhen), decoded("disabledWhen", item.disabledWhen))
-        .filterNotNull()
+    return item.disablingConditions
         .any { condition ->
             com.viant.forgeandroid.runtime.evaluateDashboardCondition(
                 condition,

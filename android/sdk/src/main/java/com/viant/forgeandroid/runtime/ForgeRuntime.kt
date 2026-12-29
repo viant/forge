@@ -425,10 +425,20 @@ class ForgeRuntime(
         args: Map<String, Any?> = mapOf("item" to item)
     ) {
         if (NativeWidgetContract.disabled(item)) return
+        val current: (() -> Boolean)? = if (item.visibleWhen == null && item.disablingConditions.isEmpty()) null else {
+            val owner = source.window.metadata.peek()
+            fun(): Boolean {
+                val facts = source.livePredicateInputs(item.predicateStores)
+                return source.window.signals.ownsMetadata(source.window.windowId, source.window.metadata) &&
+                    source.window.metadata.peek() === owner && facts.allows(item.visibleWhen) &&
+                    item.disablingConditions.none { facts.allows(it) }
+            }
+        }
+        if (current?.invoke() == false) return
         var grant = clipboard?.takeIf { NativeWidgetContract.kind(item) == "button" }
         for (event in item.on) {
             if (event.event == "onClick" || event.event == "onPress") {
-                execEngine.dispatch(event, source, args, null, grant)
+                execEngine.dispatch(event, source, args, current, grant)
                 grant = null
             }
         }

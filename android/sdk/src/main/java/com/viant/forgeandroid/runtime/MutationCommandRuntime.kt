@@ -1679,7 +1679,8 @@ class MutationCommandRuntime {
 
     internal fun predicateAllows(context: DataSourceContext, condition: DashboardConditionDef?,
         windowForm: Map<String, Any?> = context.window.peekWindowForm()): Boolean =
-        context.allowsDashboardCondition(condition, windowForm)
+        if (condition == null) true
+        else context.livePredicateInputs(condition.predicateStores, windowForm).allows(condition)
 
     private fun CommandLease.applyWindowState(runtime: ForgeRuntime, windowId: String, patch: JsonObject) {
         if (patch.isEmpty()) return
