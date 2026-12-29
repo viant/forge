@@ -80,13 +80,35 @@ extension ForgeRuntime {
     }
 
     private func presentDialogSession(windowID: String, dialogID: String, parameters: [String: JSONValue], selectionMode: String?,
-                                      waiter: CheckedContinuation<[String: JSONValue]?, Never>? = nil, multipleLookup: Bool = false) async -> UUID? {
+                                      waiter: CheckedContinuation<[String: JSONValue]?, Never>? = nil, multipleLookup: Bool = false,
+                                      admit: (@Sendable () async -> Bool)? = nil) async -> UUID? {
         guard let metadata = await windowMetadata(id: windowID),
               metadata.dialogs.contains(where: { $0.id == dialogID }) else {
             waiter?.resume(returning:nil)
             return nil
         }
-        return await openDialog(windowID: windowID, dialogID: dialogID, parameters: parameters, selectionMode: selectionMode, waiter: waiter, multipleLookup: multipleLookup)
+        return await openDialog(windowID: windowID, dialogID: dialogID, parameters: parameters, selectionMode: selectionMode, waiter: waiter, multipleLookup: multipleLookup, admit: admit)
+    }
+
+    /// A link uses the table's current visibility and permission boundary, not its row-selection state.
+    package func activateTableDialog(windowID: String, source: String, container: ContainerDef,
+                                     row: [String: JSONValue], dialogID: String, parameters: [String: JSONValue],
+                                     awaitResult: Bool) async -> [String: JSONValue]? {
+        guard !Task.isCancelled, let metadata = await windowMetadata(id: windowID) else { return nil }
+        let admit: @Sendable () async -> Bool = { [weak self] in
+            guard !Task.isCancelled, let scope = await self?.mutationScope(windowID: windowID, source: source),
+                  metadata.authorizationSnapshot == scope.metadata.authorizationSnapshot,
+                  metadata.parentReaders?.revision == scope.metadata.parentReaders?.revision,
+                  scope.allows(container.visibleWhen), scope.editableBoundaryAllows(container.permissionBoundary, rows: [row])
+            else { return false }
+            return true
+        }
+        if awaitResult {
+            return await openDialogAwaitResult(windowID: windowID, dialogID: dialogID, parameters: parameters,
+                                               selectionMode: nil, multipleLookup: false, admit: admit)
+        }
+        _ = await presentDialogSession(windowID: windowID, dialogID: dialogID, parameters: parameters, selectionMode: nil, admit: admit)
+        return nil
     }
 
     public func awaitDialogResult(
@@ -107,11 +129,11 @@ extension ForgeRuntime {
     }
 
     func openDialogAwaitResult(windowID: String, dialogID: String, parameters: [String: JSONValue],
-                               selectionMode: String?, multipleLookup: Bool) async -> [String: JSONValue]? {
+                               selectionMode: String?, multipleLookup: Bool, admit: (@Sendable () async -> Bool)? = nil) async -> [String: JSONValue]? {
         await withCheckedContinuation { waiter in
             Task {
                 _ = await presentDialogSession(windowID: windowID, dialogID: dialogID, parameters: parameters,
-                                               selectionMode: selectionMode, waiter: waiter, multipleLookup: multipleLookup)
+                                               selectionMode: selectionMode, waiter: waiter, multipleLookup: multipleLookup, admit: admit)
             }
         }
     }

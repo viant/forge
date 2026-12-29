@@ -28,16 +28,33 @@ public func reportBuilderAutomaticFetchAllowed(windowForm: [String: JSONValue], 
 extension ForgeRuntime {
     /// Mounted views and reactive observers must use this entry point. Explicit
     /// user/tool refresh actions use refreshDataSourceCollection directly.
-    public func automaticallyRefreshDataSourceCollection(windowID: String, dataSourceRef: String) async {
-        guard let metadata = await windowMetadata(id: windowID), let source = metadata.dataSources[dataSourceRef] else { return }
+    public func automaticallyRefreshDataSourceCollection(windowID: String, dataSourceRef: String, fetchData: Bool? = nil) async {
+        guard fetchData != false, !Task.isCancelled, let metadata = await windowMetadata(id: windowID),
+              let source = metadata.dataSources[dataSourceRef] else { return }
         let form = await windowFormJSONValue(windowID: windowID)
-        guard reportBuilderAutomaticFetchAllowed(windowForm: form, authoredConfig: nil, dataSourceAutoFetch: source.autoFetch) else { return }
+        let automatic = reportBuilderAutomaticFetchAllowed(windowForm: form, authoredConfig: nil, dataSourceAutoFetch: source.autoFetch)
+        guard automatic || fetchData == true else { return }
         if await isReportDataSource(windowID: windowID, dataSourceRef: dataSourceRef) {
+            guard automatic else { return }
             guard let packet = try? await preparedReportRequest(windowID: windowID), packet.dataSourceRef == dataSourceRef else { return }
             try? await fetchPreparedPrimary(packet, automatic: true)
             return
         }
-        await refreshDataSourceCollection(windowID: windowID, dataSourceRef: dataSourceRef)
+        guard fetchData == true else {
+            await refreshDataSourceCollection(windowID: windowID, dataSourceRef: dataSourceRef)
+            return
+        }
+        // A mounted read can explicitly opt in even if the source has no automatic
+        // fetch. A prepared report above still requires its existing admission.
+        let transport = dataSourceTransportRevision
+        let current: @Sendable () async -> Bool = { [weak self] in
+            guard !Task.isCancelled, let self, await self.dataSourceTransportRevision == transport,
+                  let live = await self.windowMetadata(id: windowID) else { return false }
+            return live.parentReaders?.revision == metadata.parentReaders?.revision &&
+                live.authorizationSnapshot == metadata.authorizationSnapshot
+        }
+        _ = await refreshDataSourceRows(windowID: windowID, dataSourceRef: dataSourceRef,
+            current: current, checkRefreshDependencies: true)
     }
 
     public func registeredDataSourceSnapshot(windowID: String, dataSourceRef: String) async -> RegisteredDataSourceSnapshot? {

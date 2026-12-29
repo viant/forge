@@ -1156,7 +1156,7 @@ public actor ForgeRuntime {
                 } else {
                     projection = try DataSourceHookProjection.invoke(code: code, function: hook.action,
                         namespace: metadata.actionNamespace(for: hook.action), source: dataSourceRef, snapshots: [:], collection: rows,
-                        windowForm: scope.windowForm, authorization: metadata.authorizationSnapshot,
+                        windowForm: scope.windowForm, authorization: metadata.authorizationSnapshot, aliases: metadata.actionNamespaces,
                         snapshot: { scope.actionState($0, includeFetchFlags: true) })
                 }
                 await applyDataSourceLifecycleEffects(
@@ -1186,7 +1186,7 @@ public actor ForgeRuntime {
                 let projection = try DataSourceHookProjection.invoke(
                     code: code, function: hook.action, namespace: metadata.actionNamespace(for: hook.action),
                     source: dataSourceRef, snapshots: [:], collection: transformedRows,
-                    windowForm: scope.windowForm, authorization: metadata.authorizationSnapshot,
+                    windowForm: scope.windowForm, authorization: metadata.authorizationSnapshot, aliases: metadata.actionNamespaces,
                     snapshot: { scope.actionState($0, includeFetchFlags: true) }
                 )
                 guard await current?() != false, dataSourceFetchGenerations[sourceID] == generation, !Task.isCancelled else { return rows }
@@ -1727,14 +1727,14 @@ public actor ForgeRuntime {
         let sig = await signals.dialog(dialogID: key)
         let metadata = await windowMetadata(id: windowID)
         let dialog = metadata?.dialogs.first { $0.id == dialogID }
-        if let admit, await !admit() { return nil }
+        if let admit, await !admit() { waiter?.resume(returning: nil); return nil }
         if !parameters.isEmpty, let dialog,
            let ref = dialog.content?.dataSourceRef ?? dialog.dataSourceRef, !ref.isEmpty {
             let scoped = parameters[ref]?.objectValue
             await setDataSourceInputParameters(windowID: windowID, dataSourceRef: ref,
                 parameters: scoped?.isEmpty == false ? scoped! : parameters, preservePendingFetch: false)
         }
-        if let admit, await !admit() { return nil }
+        if let admit, await !admit() { waiter?.resume(returning: nil); return nil }
         if let selectionFence, await !dataSourceRuntime.dialogSelectionIsCurrent(selectionFence) { return nil }
         if let expected, await sig.peek() != expected || pendingDialogs[key]?.id != nil { return nil }
         if let previous = pendingDialogs[key], let previousID = previous.id,
@@ -1774,7 +1774,7 @@ public actor ForgeRuntime {
         if let replacedSelectionFence { await dataSourceRuntime.releaseDialogSelection(replacedSelectionFence) }
         if let replacedID { await releaseAcknowledgedDialogMutations(windowID: windowID, presentationID: replacedID) }
         if !previous.open, pendingDialogs[key]?.id == id {
-            await dispatchDialogLifecycle("onOpen", windowID: windowID, dialogID: dialogID, parameters: parameters)
+            await dispatchDialogLifecycle("onOpen", windowID: windowID, dialogID: dialogID, parameters: parameters, presentation: id)
         }
         return id
     }
@@ -1815,12 +1815,31 @@ public actor ForgeRuntime {
         }
     }
 
-    private func dispatchDialogLifecycle(_ event:String, windowID:String, dialogID:String, parameters:[String:JSONValue]) async {
-        guard let dialog = await windowMetadata(id:windowID)?.dialogs.first(where: { $0.id == dialogID }) else { return }
+    private func dispatchDialogLifecycle(_ event: String, windowID: String, dialogID: String,
+                                         parameters: [String: JSONValue], presentation: UUID? = nil) async {
+        guard let metadata = await windowMetadata(id: windowID),
+              let dialog = metadata.dialogs.first(where: { $0.id == dialogID }) else { return }
         let ref = dialog.content?.dataSourceRef ?? dialog.dataSourceRef ?? ""
-        let context = ExecutionContext(windowID:windowID,dataSourceRef:ref)
+        let context = ExecutionContext(windowID: windowID, dataSourceRef: ref)
+        let args: [String: JSONValue] = ["dialogId": .string(dialogID), "windowId": .string(windowID), "parameters": .object(parameters)]
+        let owner = "\(windowID)Dialog\(dialogID)"
         for execution in dialog.on where execution.event == event {
-            _ = await execute(execution,context:context,args:["dialogId":.string(dialogID),"windowId":.string(windowID),"parameters":.object(parameters)])
+            guard let presentation else {
+                await execute(execution, context: context, args: args)
+                continue
+            }
+            let current: @Sendable () async -> Bool = { [weak self] in
+                guard !Task.isCancelled, let self,
+                      await self.windowMetadata(id: windowID)?.authorizationSnapshot == metadata.authorizationSnapshot else { return false }
+                return await self.pendingDialogScope(owner).id == presentation
+            }
+            guard await current() else { return }
+            if handlers[execution.action] == nil { registerBuiltInHandlers() }
+            if handlers[execution.action] != nil {
+                await execute(execution, context: context, args: args)
+            } else {
+                _ = await executeProjectedMetadataAction(execution, context: context, args: args, applyEffects: true, current: current)
+            }
         }
     }
 

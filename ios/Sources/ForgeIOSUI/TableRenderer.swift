@@ -473,12 +473,14 @@ public struct TableRenderer: View {
             seedPlannerSelectionIfNeeded(rows)
             return
         }
-        if tableShouldAutoFetch(
+        // A visible data-state boundary owns the initial read, including empty results.
+        if container.dataStateBoundary == nil, tableShouldAutoFetch(
             fetchData: container.fetchData,
             usesProvidedRows: providedRows != nil,
             rowsAreEmpty: rows.isEmpty
         ) {
-            await runtime.automaticallyRefreshDataSourceCollection(windowID: window.windowID, dataSourceRef: resolvedDataSourceRef)
+            await runtime.automaticallyRefreshDataSourceCollection(windowID: window.windowID, dataSourceRef: resolvedDataSourceRef,
+                                                                   fetchData: container.fetchData)
             let fetchedRows = await runtime.dataSourceCollection(windowID: window.windowID, dataSourceRef: resolvedDataSourceRef)
             if !fetchedRows.isEmpty {
                 rows = fetchedRows
@@ -1921,6 +1923,17 @@ public struct TableRenderer: View {
                     .font(font)
                     .foregroundStyle(.tint)
                     .lineLimit(2)
+            case .dialog(let id, let parameters, let awaitResult):
+                Button {
+                    guard let runtime, let window else { return }
+                    Task {
+                        _ = await runtime.activateTableDialog(windowID: window.windowID, source: resolvedDataSourceRef,
+                            container: container, row: row, dialogID: id, parameters: parameters, awaitResult: awaitResult)
+                    }
+                } label: {
+                    Text(text).font(font).foregroundStyle(.tint).lineLimit(2)
+                }
+                .buttonStyle(.plain)
             case .window(let link):
                 Button {
                     Task {
@@ -1970,7 +1983,7 @@ public struct TableRenderer: View {
             column: column,
             context: LinkResolutionContext(
                 row: row,
-                value: row[columnKey(column)]
+                value: row[columnKey(column)], form: toolbarForm, metrics: metrics, windowForm: toolbarWindowForm
             )
         )
     }

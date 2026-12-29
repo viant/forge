@@ -13,13 +13,13 @@ public enum DataSourceHookProjection {
                               snapshots: [String: JSONValue], collection: [[String: JSONValue]],
                               windowForm: [String: JSONValue] = [:],
                               authorization: [String: JSONValue] = [:],
-                              snapshot: (@Sendable (String) -> JSONValue?)? = nil) throws -> DataSourceHookProjectionResult {
+                              aliases: [String] = [], snapshot: (@Sendable (String) -> JSONValue?)? = nil) throws -> DataSourceHookProjectionResult {
         var name = function
         if let namespace, name.hasPrefix(namespace + ".") { name.removeFirst(namespace.count + 1) }
         let result = try ActionHookRuntime.invoke(code: script(code), functionName: "run", props: .object([
             "name": .string(name), "source": .string(source), "snapshots": .object(snapshots),
             "windowForm": .object(windowForm), "collection": .array(collection.map(JSONValue.object)),
-            "authorization": .object(authorization), "aliases": .array([namespace].compactMap { $0 }.map(JSONValue.string))
+            "authorization": .object(authorization), "aliases": .array((aliases.isEmpty ? [namespace].compactMap { $0 } : aliases).map(JSONValue.string))
         ]), snapshot: snapshot)
         return decode(result)
     }

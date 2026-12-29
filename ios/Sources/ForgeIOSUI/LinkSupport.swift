@@ -21,6 +21,7 @@ struct WindowLinkTarget {
 enum ResolvedLinkTarget {
     case external(URL)
     case window(WindowLinkTarget)
+    case dialog(id: String, parameters: [String: JSONValue], awaitResult: Bool)
 }
 
 func resolveColumnLinkTargetFromContext(
@@ -32,6 +33,11 @@ func resolveColumnLinkTargetFromContext(
     }
     let windowKey = (link.windowKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     let kind = (link.kind ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if kind == "dialog" {
+        guard let id = link.dialogId?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else { return nil }
+        return .dialog(id: id, parameters: resolveLinkParametersFromContext(link: link, context: context),
+                       awaitResult: link.awaitResult == true)
+    }
     let fallbackTitle = (context.value?.linkDisplayString ?? "")
         .trimmingCharacters(in: .whitespacesAndNewlines)
         .nilIfEmpty

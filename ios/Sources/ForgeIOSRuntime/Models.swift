@@ -4990,6 +4990,7 @@ public struct ColumnDef: Codable, Sendable, Identifiable {
 public struct LinkDef: Codable, Sendable {
     public let href: String?
     public let kind: String?
+    public let dialogId: String?
     public let windowKey: String?
     public let windowTitle: String?
     public let windowTitleSource: String?
@@ -5009,6 +5010,7 @@ public struct LinkDef: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case href
         case kind
+        case dialogId
         case windowKey
         case windowTitle
         case windowTitleSource
@@ -5029,6 +5031,7 @@ public struct LinkDef: Codable, Sendable {
     public init(
         href: String? = nil,
         kind: String? = nil,
+        dialogId: String? = nil,
         windowKey: String? = nil,
         windowTitle: String? = nil,
         windowTitleSource: String? = nil,
@@ -5047,6 +5050,7 @@ public struct LinkDef: Codable, Sendable {
     ) {
         self.href = href
         self.kind = kind
+        self.dialogId = dialogId
         self.windowKey = windowKey
         self.windowTitle = windowTitle
         self.windowTitleSource = windowTitleSource
@@ -5068,6 +5072,7 @@ public struct LinkDef: Codable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         href = try container.decodeIfPresent(String.self, forKey: .href)
         kind = try container.decodeIfPresent(String.self, forKey: .kind)
+        dialogId = try container.decodeIfPresent(String.self, forKey: .dialogId)
         windowKey = try container.decodeIfPresent(String.self, forKey: .windowKey)
         windowTitle = try container.decodeIfPresent(String.self, forKey: .windowTitle)
         windowTitleSource = try container.decodeIfPresent(String.self, forKey: .windowTitleSource)

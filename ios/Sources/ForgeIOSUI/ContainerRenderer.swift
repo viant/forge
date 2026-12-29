@@ -65,6 +65,8 @@ private struct BoundContainerRenderer: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.forgePresentationDensity) private var presentationDensity
     @Environment(\.forgeContainerRendererRegistry) private var rendererRegistry
+    @State private var scopedVisible = false
+    private let scopedVisibility: Bool
     @State private var visibilityWindowForm: [String: JSONValue] = [:]
     @State private var visibilityForm: [String: JSONValue] = [:]
     @State private var visibilityMetrics: [String: JSONValue] = [:]
@@ -94,6 +96,9 @@ private struct BoundContainerRenderer: View {
     ) {
         self.runtime = runtime
         self.window = window
+        self.scopedVisibility = workflowPredicateSources([container.visibleWhen], source: "").contains {
+            !$0.key.isEmpty || $0.value.contains("control")
+        }
         self.container = container
         self.inheritedDataSourceRef = inheritedDataSourceRef
         self.suppressTitle = suppressTitle
@@ -103,6 +108,10 @@ private struct BoundContainerRenderer: View {
         Group {
             if containerIsVisible {
                 permissionAwareBody
+                    .task(id: boundaryDataTaskKey) {
+                        guard permissionAllowed || container.permissionBoundary?.mode?.lowercased() == "selection" else { return }
+                        await observeBoundaryDataSources()
+                    }
             } else {
                 // Keep the observation tasks mounted while the container is
                 // hidden. A true EmptyView is removed from the SwiftUI tree and
@@ -116,8 +125,16 @@ private struct BoundContainerRenderer: View {
         .task(id: visibilityDataTaskKey) {
             await observeVisibilityDataSource()
         }
-        .task(id: boundaryDataTaskKey) {
-            await observeBoundaryDataSources()
+        .task(id: visibilityDataTaskKey) {
+            guard scopedVisibility, let runtime, let window else { return }
+            let ref = visibilityDataSourceRef
+            await observeWorkflowPredicates(runtime: runtime, windowID: window.windowID, source: ref,
+                                             conditions: [container.visibleWhen]) {
+                let allowed = await runtime.mutationPredicateAllows(windowID: window.windowID,
+                    dataSourceRef: ref, condition: container.visibleWhen)
+                guard !Task.isCancelled else { return }
+                await MainActor.run { scopedVisible = allowed }
+            }
         }
         .task(id: permissionTaskKey) {
             await observePermissionState()
@@ -359,7 +376,7 @@ private struct BoundContainerRenderer: View {
 
     private var boundaryDataTaskKey: String {
         guard container.dataStateBoundary != nil else { return "" }
-        return "\(window?.windowID ?? "")#\(boundaryDataSourceRefs.joined(separator: ","))"
+        return "\(window?.windowID ?? "")#\(boundaryDataSourceRefs.joined(separator: ","))#\(permissionAllowed)"
     }
 
     private var boundaryStateControls: [ControlState] {
@@ -383,6 +400,7 @@ private struct BoundContainerRenderer: View {
     private var containerIsVisible: Bool {
         let kind = container.kind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         if kind == "dashboard" || kind.hasPrefix("dashboard.") { return true }
+        if scopedVisibility, runtime != nil, window != nil { return scopedVisible }
         return DashboardRuntime.evaluateDashboardCondition(
             container.visibleWhen,
             metrics: visibilityMetrics.mapValues(containerVisibilityAnyValue),
@@ -493,7 +511,13 @@ private struct BoundContainerRenderer: View {
                boundaryForms[ref]?.isEmpty != false,
                boundaryMetrics[ref]?.isEmpty != false,
                boundaryControls[ref]?.loading != true {
-                await runtime.automaticallyRefreshDataSourceCollection(windowID: window.windowID, dataSourceRef: ref)
+                if container.fetchData == true {
+                    let snapshot = await runtime.registeredDataSourceSnapshot(windowID: window.windowID, dataSourceRef: ref)
+                    if snapshot?.control.error != nil || snapshot?.control.inactive == true ||
+                        (snapshot?.collection != nil && snapshot?.stale != true) { continue }
+                }
+                await runtime.automaticallyRefreshDataSourceCollection(windowID: window.windowID, dataSourceRef: ref,
+                                                                       fetchData: container.fetchData)
                 boundaryCollections[ref] = await runtime.dataSourceCollection(windowID: window.windowID, dataSourceRef: ref)
                 boundaryForms[ref] = await runtime.formJSONValue(windowID: window.windowID, dataSourceRef: ref)
                 boundaryMetrics[ref] = await runtime.dataSourceMetrics(windowID: window.windowID, dataSourceRef: ref)

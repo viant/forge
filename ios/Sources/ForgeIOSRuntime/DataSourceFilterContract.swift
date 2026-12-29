@@ -144,7 +144,7 @@ extension ForgeRuntime {
                 guard let code = scope.metadata.actions?.code else { throw ActionHookRuntimeError.missingFunction(hook.action) }
                 let projection = try DataSourceHookProjection.invoke(
                     code: code, function: hook.action, namespace: scope.metadata.actionNamespace(for: hook.action),
-                    source: ref, snapshots: [:], collection: rows, windowForm: scope.windowForm, authorization: authorization,
+                    source: ref, snapshots: [:], collection: rows, windowForm: scope.windowForm, authorization: authorization, aliases: scope.metadata.actionNamespaces,
                     snapshot: { scope.actionState($0, includeFetchFlags: true) })
                 guard projection.effects.isEmpty, let records = projection.result?.arrayValue else {
                     throw ActionHookRuntimeError.unsupportedResult("A filter choice projection must return records without effects.")
