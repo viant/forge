@@ -3,6 +3,7 @@ package com.viant.forgeandroid.runtime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonPrimitive
@@ -13,6 +14,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class MetadataParameterTest {
     @Test
@@ -65,7 +67,7 @@ class MetadataParameterTest {
     }
 
     @Test
-    fun registeredLoaderReceivesScalarThenOmittedRequiredInputAfterOwnerReplacement() = runBlocking {
+    fun registeredLoaderSkipsMissingRequiredOwnerAndResumesWithReplacement() = runBlocking {
         val metadata = decodeMetadata(
             """
             {
@@ -85,8 +87,14 @@ class MetadataParameterTest {
         }
         val state = runtime.openWindowInline("sample", metadata = metadata)
 
-        suspend fun fetchInputs(): Map<String, Any?> {
+        val source = runtime.windowContext(state.windowId).context("source")
+        suspend fun refresh() {
             runtime.refreshDataSourceCollection(state.windowId, "source")
+            withTimeout(5_000) { source.input.flow.first { !it.fetch } }
+        }
+
+        suspend fun fetchInputs(): Map<String, Any?> {
+            refresh()
             val request = withTimeout(5_000) { requests.receive() }
             assertEquals("source", request.dataSourceRef)
             assertEquals(state.windowId, request.windowId)
@@ -98,7 +106,12 @@ class MetadataParameterTest {
         runtime.metadataSignal(state.windowId).set(metadata.copy(authorizationSnapshot = signed.authorizationSnapshot))
         assertEquals(mapOf("Id" to 71L), fetchInputs())
         runtime.metadataSignal(state.windowId).set(metadata.copy(authorizationSnapshot = emptyMap()))
-        assertEquals(emptyMap(), fetchInputs())
+        refresh()
+        assertTrue(requests.tryReceive().isFailure)
+        val replacement = decodeMetadata("""{"authorizationSnapshot":{"account":{"id":"93"}}}""")
+        runtime.metadataSignal(state.windowId).set(metadata.copy(authorizationSnapshot = replacement.authorizationSnapshot))
+        assertEquals(mapOf("Id" to 93L), fetchInputs())
+        assertTrue(requests.tryReceive().isFailure)
     }
 
     @Test

@@ -264,15 +264,7 @@ class DataSourceRuntime(
 
         val canWriteText get() = clipboard != null
 
-        suspend fun fulfill(request: JsonObject): JsonElement {
-            if ("writeText" in request) {
-                val text = (request["writeText"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-                requireNotNull(text) { "A clipboard write requires text." }
-                checkNotNull(clipboard) { "Clipboard access requires a native click." }.consume(live, text, ::requireCurrent)
-                return kotlinx.serialization.json.JsonNull
-            }
-            currentCoroutineContext().ensureActive()
-            requireCurrent()
+        private fun observeOwner() {
             if (observers.isEmpty()) {
                 watch(live.window.metadata, metadata)
                 watch(live.window.windowFormSignal(), form)
@@ -283,6 +275,72 @@ class DataSourceRuntime(
                     watch(live.selection, live.selection.peek())
                 }
             }
+        }
+
+        /** The table owns the option read. No page replaces the configured reader's live rows or input. */
+        suspend fun filterOptions(ref: String, bypassCache: Boolean): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
+            requireCurrent()
+            observeOwner()
+            val reader = registeredSource(windowId, ref)?.takeIf { metadata.dataSources[ref] === it.dataSource } ?: live.window.context(ref)
+            val initial = reader.input.peek()
+            watch(reader.input, initial)
+            val definition = reader.dataSource
+            require(requestMethod(definition) in setOf("GET", "POST")) { "Filter options require a reader." }
+            val paging = definition.paging
+            val aggregate = paging?.aggregate == true
+            val size = paging?.size ?: 0
+            val limit = if (aggregate) paging?.maxPages ?: 0 else 1
+            if (aggregate) {
+                require(paging?.enabled == true && !definition.paginationMode.equals("client", true) &&
+                    !paging.mode.equals("cursor", true)) { "Aggregate choices require page or offset paging." }
+                require(size > 0 && limit > 0 && (limit - 1L) * size <= Int.MAX_VALUE) {
+                    "Aggregate choices require a positive page size and bounded maxPages."
+                }
+            }
+            val base = resolveReaderInputs(reader)
+            require(parameterResolver.requiredRefreshInputsReady(definition.parameters, base)) { "Filter choice inputs are incomplete." }
+            val records = mutableListOf<Map<String, Any?>>()
+            val identity = if (aggregate) definition.selectionKeyFields.map { it.split('.') } else emptyList()
+            val keys = mutableSetOf<List<String>>()
+            for (page in 1..limit) {
+                val parameters = base.toMutableMap()
+                applyPaging(reader, page) { name, value -> parameters[name] = value }
+                val (request, loaded, response) = detachedRead(live.window, ref, parameters, null, false, ::current,
+                    recordsInput = InputState(parameters = parameters, filter = initial.filter, page = page, refreshBypassCache = bypassCache))
+                val rows = loaded?.rows ?: run {
+                    val data = collectionValue(checkNotNull(response), definition.selectors?.data, requireRecords = true)
+                    require(data is List<*> && data.all { it is Map<*, *> }) { "Expected a list of filter choices." }
+                    normalizeCollection(data)
+                }
+                require(!aggregate || rows.size <= size) { "Invalid aggregate page size." }
+                if (identity.isNotEmpty()) for (row in rows) {
+                    val key = identity.map { path ->
+                        SelectorUtil.resolveParts(row, path, null)?.toString()?.takeIf(String::isNotEmpty)
+                            ?: error("Missing aggregate row identity.")
+                    }
+                    require(keys.add(key)) { "Duplicate aggregate row identity." }
+                }
+                records.addAll(rows)
+                if (!aggregate || rows.size < size) {
+                    val modeled = applyResourceModel(request, records)
+                    val result = applyNamedFetchHooks(request, applyCollectionHook(request, modeled), listOf(ref), this@HookReads)
+                    requireCurrent()
+                    return@withContext result
+                }
+            }
+            error("Aggregate paging exceeded its $limit-page bound.")
+        }
+
+        suspend fun fulfill(request: JsonObject): JsonElement {
+            if ("writeText" in request) {
+                val text = (request["writeText"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                requireNotNull(text) { "A clipboard write requires text." }
+                checkNotNull(clipboard) { "Clipboard access requires a native click." }.consume(live, text, ::requireCurrent)
+                return kotlinx.serialization.json.JsonNull
+            }
+            currentCoroutineContext().ensureActive()
+            requireCurrent()
+            observeOwner()
             val ref = (request["ref"] as? JsonPrimitive)?.contentOrNull ?: error("Missing datasource reference.")
             require(ref in metadata.dataSources) { "The requested datasource is unavailable." }
             val parameters = request.getValue("parameters").jsonObject.mapValues { JsonUtil.elementToAny(it.value) }
@@ -867,10 +925,9 @@ class DataSourceRuntime(
         }
     }
 
-    private inline fun applyPaging(ctx: DataSourceContext, put: (String, Int) -> Unit) {
+    private inline fun applyPaging(ctx: DataSourceContext, page: Int = ctx.input.peek().page ?: 1, put: (String, Int) -> Unit) {
         val paging = ctx.dataSource.paging ?: return
         if (paging.enabled == false || ctx.dataSource.paginationMode.equals("client", true)) return
-        val page = ctx.input.peek().page ?: 1
         val key = paging.parameters["page"]?.takeIf { it.isNotBlank() } ?: "page"
         val size = paging.size?.takeIf { it > 0 }
         val mode = paging.mode?.trim()
@@ -1066,7 +1123,8 @@ class DataSourceRuntime(
     private suspend fun applyNamedFetchHooks(
         source: DataSourceContext,
         rows: List<Map<String, Any?>>,
-        lifecyclePath: List<String>
+        lifecyclePath: List<String>,
+        owner: HookReads? = null
     ): List<Map<String, Any?>> {
         val metadata = source.window.metadata.peek() ?: return rows
         val code = metadata.actions?.code?.trim().orEmpty()
@@ -1090,6 +1148,7 @@ class DataSourceRuntime(
                     collection = current,
                     authorization = metadata.authorizationSnapshot
                 )
+                owner?.requireCurrent()
                 applyLifecycleEffects(source, projection.effects, lifecyclePath)
                 val transformed = projection.result as? JsonArray
                 if (transformed != null) {
@@ -1099,6 +1158,8 @@ class DataSourceRuntime(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                // Detached choices must never publish untransformed rows on a hook failure.
+                if (owner != null) throw error
                 println("Forge datasource onFetch hook failed [$handler] cause=${error.javaClass.simpleName}")
             }
         }

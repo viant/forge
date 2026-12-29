@@ -951,7 +951,8 @@ data class TableDef(
     val emptyState: TableEmptyStateDef? = null,
     val target: JsonElement? = null,
     val targetOverrides: Map<String, JsonElement> = emptyMap(),
-    val operationToolbar: OperationToolbarDef? = null
+    val operationToolbar: OperationToolbarDef? = null,
+    val filterSets: List<FilterSetDef> = emptyList()
 )
 
 @Serializable
@@ -1494,7 +1495,9 @@ data class FilterSetDef(
     val default: Boolean? = null,
     val mode: String? = null,
     val defaultField: String? = null,
-    val template: List<FilterFieldDef> = emptyList()
+    val template: List<FilterFieldDef> = emptyList(),
+    val visibleWhen: DashboardConditionDef? = null,
+    val hiddenWhen: DashboardConditionDef? = null
 )
 
 @Serializable
@@ -1506,8 +1509,17 @@ data class FilterFieldDef(
     val placeholder: String? = null,
     val width: Int? = null,
     val operator: String? = null,
-    val type: String? = null
-)
+    val type: String? = null,
+    val visibleWhen: DashboardConditionDef? = null,
+    val hiddenWhen: DashboardConditionDef? = null,
+    val options: List<OptionDef>? = null,
+    val optionsDataSourceRef: String? = null,
+    val optionValueField: String? = null,
+    val optionLabelField: String? = null
+) {
+    internal val choiceSource get() = optionsDataSourceRef?.trim()?.takeIf { it.isNotBlank() && options.isNullOrEmpty() }
+    internal val multiple get() = type?.endsWith("[]") == true || operator == "in"
+}
 
 @Serializable
 data class ServiceDef(
@@ -1535,7 +1547,9 @@ data class PagingDef(
     val enabled: Boolean? = null,
     val parameters: Map<String, String> = emptyMap(),
     val dataInfoSelectors: Map<String, String> = emptyMap(),
-    val mode: String? = null
+    val mode: String? = null,
+    val aggregate: Boolean = false,
+    val maxPages: Int? = null
 )
 
 @Serializable

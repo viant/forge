@@ -30,11 +30,9 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material3.Button
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
@@ -284,7 +282,7 @@ private fun ToolbarGroup(
                     toolbarItemIsQuickSearch(item) -> QuickFilter(runtime, context, item, itemDisabled(item))
                     item.type.equals("select", ignoreCase = true) -> ToolbarSelect(runtime, context, item, itemDisabled(item))
                     item.id.equals("settings", true) && table != null -> ToolbarColumnCustomizer(item, table, hiddenColumnKeys, onHiddenColumnKeysChange, itemDisabled(item))
-                    item.id.equals("filterList", true) -> ToolbarFilterControl(item, context, itemDisabled(item))
+                    item.id.equals("filterList", true) -> ToolbarFilterControl(runtime, item, context, table, itemDisabled(item), ::conditionMatches)
                     item.type.equals("tableExport", true) && table == null -> Unit
                     item.hasMenuItems -> ToolbarActionMenu(runtime, context, item, windowForm, actionSize, ::itemVisible, ::itemDisabled)
                     toolbarItemIsAction(item) -> ToolbarAction(runtime, context, item, actionSize, itemDisabled(item), filteredRows = filteredRows) { onBuiltInAction(item) }
@@ -302,7 +300,7 @@ private fun ToolbarGroup(
                     toolbarItemIsQuickSearch(item) -> QuickFilter(runtime, context, item, itemDisabled(item))
                     item.type.equals("select", ignoreCase = true) -> ToolbarSelect(runtime, context, item, itemDisabled(item))
                     item.id.equals("settings", true) && table != null -> ToolbarColumnCustomizer(item, table, hiddenColumnKeys, onHiddenColumnKeysChange, itemDisabled(item))
-                    item.id.equals("filterList", true) -> ToolbarFilterControl(item, context, itemDisabled(item))
+                    item.id.equals("filterList", true) -> ToolbarFilterControl(runtime, item, context, table, itemDisabled(item), ::conditionMatches)
                     item.type.equals("tableExport", true) && table == null -> Unit
                     item.hasMenuItems -> ToolbarActionMenu(runtime, context, item, windowForm, actionSize, ::itemVisible, ::itemDisabled)
                     toolbarItemIsAction(item) -> ToolbarAction(runtime, context, item, actionSize, itemDisabled(item), filteredRows = filteredRows) { onBuiltInAction(item) }
@@ -441,87 +439,6 @@ private fun menuEventGuards(
         }
     }
     return result
-}
-
-@Composable
-private fun ToolbarFilterControl(item: ToolbarItemDef, context: DataSourceContext, disabled: Boolean) {
-    val fields = quickFilterSet(context)?.template.orEmpty()
-    if (fields.isEmpty()) return
-    var open by remember(item.id) { mutableStateOf(false) }
-    var draft by remember(item.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
-    IconButton(
-        onClick = {
-            draft = buildMap {
-                fields.forEach { field ->
-                    val key = field.id ?: field.field ?: return@forEach
-                    context.peekFilter()[key]?.let { put(key, filterDraftText(it)) }
-                }
-            }
-            open = true
-        },
-        enabled = !disabled,
-        modifier = Modifier.size(48.dp).semantics { contentDescription = item.ariaLabel ?: item.tooltip ?: item.label ?: "Filter rows" }
-    ) {
-        Icon(Icons.Default.FilterList, contentDescription = null)
-    }
-    if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(item.label ?: "Filter rows") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    fields.forEach { field ->
-                        val key = field.id ?: field.field ?: return@forEach
-                        if (field.type.equals("boolean", true)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = draft[key] == "true",
-                                    onCheckedChange = { checked -> draft = draft + (key to checked.toString()) }
-                                )
-                                Text(field.label ?: key, modifier = Modifier.weight(1f))
-                                if (key in draft) TextButton(onClick = { draft = draft - key }) { Text("Any") }
-                            }
-                        } else {
-                            OutlinedTextField(
-                                value = draft[key].orEmpty(),
-                                onValueChange = { value -> draft = if (value.isBlank()) draft - key else draft + (key to value) },
-                                label = { Text(field.label ?: key) },
-                                placeholder = { Text(field.placeholder ?: if (field.type?.endsWith("[]") == true) "Comma-separated values" else "Value") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val next = context.peekFilter().toMutableMap()
-                    fields.forEach { field ->
-                        val key = field.id ?: field.field ?: return@forEach
-                        next.remove(key)
-                        draft[key]?.takeIf(String::isNotBlank)?.let { next[key] = parseFilterDraft(it, field.type) }
-                    }
-                    setToolbarFilter(context, next)
-                    open = false
-                }) { Text("Apply") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    val next = context.peekFilter().toMutableMap()
-                    fields.forEach { field -> (field.id ?: field.field)?.let(next::remove) }
-                    setToolbarFilter(context, next)
-                    draft = emptyMap()
-                    open = false
-                }) { Text("Clear") }
-            }
-        )
-    }
-}
-
-private fun filterDraftText(value: Any?): String = when (value) {
-    is Iterable<*> -> value.joinToString(", ") { it.toString() }
-    else -> value?.toString().orEmpty()
 }
 
 private fun setToolbarFilter(context: DataSourceContext, filter: Map<String, Any?>) {
@@ -826,7 +743,7 @@ internal fun toolbarValuesEquivalent(left: Any?, right: Any?): Boolean {
     else leftText == rightText
 }
 
-private fun quickFilterSet(context: DataSourceContext): FilterSetDef? {
+internal fun quickFilterSet(context: DataSourceContext): FilterSetDef? {
     val name = context.dataSource.quickFilterSet
     return context.dataSource.filterSet.firstOrNull { it.name == name }
         ?: context.dataSource.filterSet.firstOrNull { it.default == true }

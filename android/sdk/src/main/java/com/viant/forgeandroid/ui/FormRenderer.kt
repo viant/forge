@@ -749,10 +749,18 @@ internal fun loadedNativeWidgetOptions(item: ItemDef, rows: List<Map<String, Any
         ?: (item.properties["optionValueField"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) ?: "value"
     val labelField = item.optionLabelField?.takeIf(String::isNotBlank)
         ?: (item.properties["optionLabelField"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) ?: "label"
+    return projectNativeOptions(rows, valueField, labelField)
+}
+
+internal fun projectNativeOptions(
+    rows: List<Map<String, Any?>>, valueField: String, labelField: String
+): List<Pair<JsonElement, String>> {
+    val values = valueField.split('.')
+    val labels = labelField.split('.')
     return rows.mapNotNull { row ->
-        val raw = SelectorUtil.resolve(row, valueField) ?: return@mapNotNull null
+        val raw = SelectorUtil.resolveParts(row, values, null) ?: return@mapNotNull null
         val value = JsonUtil.anyToElement(raw)
-        val label = SelectorUtil.resolve(row, labelField)?.let(JsonUtil::anyToElement)?.let(com.viant.forgeandroid.runtime.NativeWidgetContract::displayText)
+        val label = SelectorUtil.resolveParts(row, labels, null)?.let(JsonUtil::anyToElement)?.let(com.viant.forgeandroid.runtime.NativeWidgetContract::displayText)
             ?.takeIf(String::isNotBlank) ?: com.viant.forgeandroid.runtime.NativeWidgetContract.displayText(value)
         value to label
     }

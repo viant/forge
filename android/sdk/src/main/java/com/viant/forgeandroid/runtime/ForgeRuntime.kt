@@ -245,6 +245,11 @@ class ForgeRuntime(
         dataSourceRuntime.currentParentRows(window, ref, parameters)
     internal val selectionReadTransport: Any? get() = dataSourceRuntime.readTransport
     internal val preparedSelections = PreparedSelectionRuntime(dataSourceRuntime)
+    internal suspend fun readFilterOptions(source: DataSourceContext, ref: String, bypassCache: Boolean = false): List<Map<String, Any?>> {
+        val read = dataSourceRuntime.HookReads(source, checkNotNull(source.window.metadata.peek()))
+        return try { read.filterOptions(ref, bypassCache) } finally { read.close() }
+    }
+
     internal suspend fun readSelectedRows(window: WindowContext, ref: String, parameters: Map<String, Any?>, invocationId: String) =
         dataSourceRuntime.readSelectionRows(window, ref, parameters, invocationId)
 
