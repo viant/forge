@@ -214,7 +214,7 @@ final class NativeWidgetContractTests: XCTestCase {
         """#
         let original = try JSONDecoder().decode(ItemDef.self, from: Data(json.utf8))
         let item = try JSONDecoder().decode(ItemDef.self, from: JSONEncoder().encode(original))
-        XCTAssertEqual(menuListPredicateCollectionRefs([item]), ["settings"])
+        XCTAssertEqual(menuListPredicateSources([item]) { _ in "form" }["settings"], ["collection"])
         XCTAssertEqual(item.options[2].disabledWhen?.not?.all.map(\.dataSourceRef), ["settings", "settings", "settings"])
 
         func checkPicker(features: [String], setting: String?, current: JSONValue,
@@ -330,4 +330,90 @@ final class NativeWidgetContractTests: XCTestCase {
         XCTAssertEqual(encoded["timeZone"], .string("America/Los_Angeles"))
     }
 
+}
+
+private actor WidgetRequests {
+    private(set) var calls: [String] = []
+    func record(_ ref: String) { calls.append(ref) }
+}
+
+extension NativeWidgetContractTests {
+    @MainActor
+    func testScopedControlUsesSameLiveAccessAsActivationAndSubmission() async throws {
+        let condition = #"""
+            {"all":[
+                {"source":"form","field":"ready","equals":true},
+                {"source":"authorization","field":"principal.roles","contains":"editor"},
+                {"source":"authorization","field":"account.id","equals":7},
+                {"source":"control","dataSourceRef":"membership","field":"loaded","equals":true},
+                {"source":"control","dataSourceRef":"membership","field":"loading","notEquals":true},
+                {"source":"control","dataSourceRef":"membership","field":"stale","notEquals":true},
+                {"source":"control","dataSourceRef":"membership","field":"error","empty":true},
+                {"source":"collection","dataSourceRef":"membership","field":"0.active","equals":true}
+            ]}
+            """#
+        func metadata(_ role: String = "editor", account: Int = 7) throws -> WindowMetadata {
+            let json = #"""
+                {"namespace":"Notes","actions":{"code":"({copy:async()=>{await navigator.clipboard.writeText('sample');return true}})"},
+                 "authorizationSnapshot":{"principal":{"roles":["\#(role)"]},"account":{"id":\#(account)}},
+                 "dataSource":{"draft":{"autoFetch":false},"membership":{"autoFetch":false},"save":{"autoFetch":false}},
+                 "view":{"content":{"containers":[{"id":"form","dataSourceRef":"draft","fetchData":false,"items":[
+                    {"id":"copy","type":"button","label":"Copy","visibleWhen":\#(condition),
+                     "on":[{"event":"onClick","handler":"Notes.copy"}]},
+                    {"id":"edit","type":"text","disabledWhen":{"not":\#(condition)}}
+                 ]}]}},
+                 "dialogs":[{"id":"edit","dataSourceRef":"draft","fetchOnOpen":false,
+                   "actions":[{"id":"save","label":"Save","mutationCommand":{"dataSourceRef":"save","validateWhen":\#(condition)}}]}]}
+                """#
+            return try JSONDecoder().decode(WindowMetadata.self, from: Data(json.utf8))
+        }
+        let runtime = ForgeRuntime(targetContext: .init(platform: "ios", surface: "app"))
+        let definition = try metadata()
+        let id = await runtime.openWindowInline(key: "notes", title: "Notes", metadata: definition).id
+        let requests = WidgetRequests()
+        await runtime.registerDataSourceLoader { request in
+            await requests.record(request.dataSourceRef)
+            return .init(rows: [["id": .number(1)]])
+        }
+        let items = try XCTUnwrap(definition.view?.content?.containers.first?.items)
+        let button = try XCTUnwrap(items.first)
+        let disabled = try XCTUnwrap(NativeWidgetContract.disabledConditions(items[1])?.first)
+        let save = try XCTUnwrap(definition.dialogs.first?.actions.first)
+        let sources = menuListPredicateSources(items) { _ in "draft" }
+        XCTAssertEqual(sources["membership"], ["control", "collection"])
+        let context = ExecutionContext(windowID: id, dataSourceRef: "draft")
+        await runtime.setDataSourceForm(windowID: id, dataSourceRef: "draft", values: ["ready": .bool(true)])
+        await runtime.openDialog(windowID: id, dialogID: "edit", parameters: [:])
+        for state in ["missing", "loading", "error", "stale", "denied", "role", "account", "restored"] {
+            switch state {
+            case "loading":
+                await runtime.setDataSourceCollection(windowID: id, dataSourceRef: "membership", rows: [["active": .bool(true)]])
+                await runtime.setDataSourceControl(windowID: id, dataSourceRef: "membership", control: .init(loading: true))
+            case "error":
+                await runtime.setDataSourceControl(windowID: id, dataSourceRef: "membership", control: .init(error: "Unconfirmed"))
+            case "stale":
+                await runtime.setDataSourceControl(windowID: id, dataSourceRef: "membership", control: .init())
+                await runtime.setDataSourceInputParameters(windowID: id, dataSourceRef: "membership", parameters: ["key": .number(2)])
+            case "denied", "role", "account", "restored":
+                await runtime.setDataSourceCollection(windowID: id, dataSourceRef: "membership", rows: [["active": .bool(state != "denied")]])
+                _ = await runtime.updateWindowInline(id: id, title: "Notes", metadata: try metadata(state == "role" ? "reader" : "editor", account: state == "account" ? 9 : 7))
+            default: break
+            }
+            let expected = state == "restored"
+            let scope = await runtime.workflowPredicateScope(windowID: id, source: "draft", referencedDataSources: Set(sources.keys))
+            XCTAssertEqual(scope?.allows(button.visibleWhen), expected, state)
+            XCTAssertEqual(scope?.allows(disabled), !expected, state)
+            let presentation = await runtime.dialogFooterPresentation(windowID: id, sourceDataSourceRef: "draft", actions: [save])
+            XCTAssertEqual(presentation.first?.disabled, !expected, state)
+            let result = await runtime.activateUserButton(button, context: context, dialog: nil, writeText: { value in
+                XCTAssertTrue(expected)
+                return value == "sample"
+            })
+            XCTAssertEqual(result, .bool(expected), state)
+            let submitted = await runtime.activateDialogFooter(windowID: id, dialogID: "edit", sourceDataSourceRef: "draft", action: save)
+            XCTAssertEqual(submitted?.status, expected ? "succeeded" : "invalid", state)
+            let calls = await requests.calls
+            XCTAssertEqual(calls, expected ? ["save"] : [], state)
+        }
+    }
 }

@@ -626,12 +626,13 @@ func observeWorkflowPredicateSources(runtime: ForgeRuntime, windowID: String, so
             group.addTask { for await _ in await runtime.windowMetadataUpdates(id: windowID) { await refresh() } }
         }
         for (ref, scopes) in sources {
+            // The projected control's loaded and stale values also depend on the collection and input.
             if scopes.contains("form") { group.addTask { for await _ in await runtime.dataSourceFormUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
             if !scopes.isDisjoint(with: ["selection", "selectionvalues"]) { group.addTask { for await _ in await runtime.dataSourceSelectionUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
-            if scopes.contains("collection") { group.addTask { for await _ in await runtime.dataSourceCollectionUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
+            if !scopes.isDisjoint(with: ["collection", "control"]) { group.addTask { for await _ in await runtime.dataSourceCollectionUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
             if scopes.contains("metrics") { group.addTask { for await _ in await runtime.dataSourceMetricsUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
             if scopes.contains("control") { group.addTask { for await _ in await runtime.dataSourceControlUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
-            if !scopes.isDisjoint(with: ["input", "filter", "filters"]) { group.addTask { for await _ in await runtime.dataSourceInputUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
+            if !scopes.isDisjoint(with: ["input", "filter", "filters", "control"]) { group.addTask { for await _ in await runtime.dataSourceInputUpdates(windowID: windowID, dataSourceRef: ref) { await refresh() } } }
         }
     }
 }

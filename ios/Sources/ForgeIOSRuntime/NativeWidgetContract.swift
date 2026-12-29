@@ -35,9 +35,13 @@ public enum NativeWidgetContract {
         return ["multiselect", "treemultiselect", "chiplist"].contains(kind(item)) ? (defaults.isEmpty ? nil : .array(defaults)) : defaults.first
     }
     package static func disabledConditions(_ item: ItemDef) -> [DashboardConditionDef]? {
+        item.controlConditions
+    }
+
+    static func decodeDisabledConditions(_ properties: [String: JSONValue]) -> [DashboardConditionDef]? {
         var result: [DashboardConditionDef] = []
         for key in ["readOnlyWhen", "disabledWhen"] {
-            guard let raw = item.properties[key] else { continue }
+            guard let raw = properties[key] else { continue }
             guard let data = try? JSONEncoder().encode(raw),
                   let condition = try? JSONDecoder().decode(DashboardConditionDef.self, from: data) else { return nil }
             result.append(condition)

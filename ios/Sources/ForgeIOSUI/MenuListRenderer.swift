@@ -15,7 +15,7 @@ public struct MenuListRenderer: View {
     private let window: WindowContext?
     private let container: ContainerDef
     private let items: [ItemDef]
-    private let predicateCollectionRefs: Set<String>
+    @State private var predicateScope: MutationScope?
 
     @State private var pendingBlurEdits: [String: Task<Void, Never>] = [:]
     @State private var windowFormValues: [String: JSONValue] = [:]
@@ -34,7 +34,6 @@ public struct MenuListRenderer: View {
         self.window = window
         self.container = container
         self.items = items
-        self.predicateCollectionRefs = menuListPredicateCollectionRefs(items)
     }
 
     public var body: some View {
@@ -91,6 +90,18 @@ public struct MenuListRenderer: View {
         .task(id: dataSubscriptionKey) {
             await observeDataSources()
         }
+        .task(id: [window?.windowID ?? "": predicateSources]) {
+            predicateScope = nil
+            guard let runtime, let window else { return }
+            let sources = predicateSources
+            let refs = Set(sources.keys)
+            await observeWorkflowPredicateSources(runtime: runtime, windowID: window.windowID, sources: sources) {
+                let snapshot = await runtime.workflowPredicateScope(windowID: window.windowID,
+                    source: container.dataSourceRef ?? "", referencedDataSources: refs)
+                guard !Task.isCancelled else { return }
+                await MainActor.run { predicateScope = snapshot }
+            }
+        }
         .task(id: "authorization:\(window?.windowID ?? "")") {
             if let runtime, let window {
                 authorizationValues = await runtime.windowMetadata(id: window.windowID)?.authorizationSnapshot ?? [:]
@@ -129,9 +140,12 @@ public struct MenuListRenderer: View {
         [
             window?.windowID ?? "",
             relevantDataSourceRefs.joined(separator: "|"),
-            predicateCollectionRefs.sorted().joined(separator: "|"),
             "data"
         ].joined(separator: ":")
+    }
+
+    private var predicateSources: [String: Set<String>] {
+        menuListPredicateSources(items) { resolveItemDataSourceRef($0) ?? "" }
     }
 
     private var visibleItems: [ItemDef] {
@@ -604,7 +618,7 @@ public struct MenuListRenderer: View {
             Task {
                 if canWrite {
                     _ = await runtime.activateUserButton(item, context: context, dialog: presentation, writeText: { writeUserActionText($0) })
-                } else {
+                } else if await controlStillAllows(item, runtime: runtime, window: window, source: context.dataSourceRef) {
                     _ = await runtime.execute(execution, context: context)
                 }
             }
@@ -754,9 +768,7 @@ public struct MenuListRenderer: View {
         await MainActor.run {
             formValuesByDataSource = formsSnapshot
             metricsValuesByDataSource = metricsSnapshot
-            collectionValuesByDataSource = collectionValuesByDataSource
-                .filter { predicateCollectionRefs.contains($0.key) }
-                .merging(collectionsSnapshot) { _, latest in latest }
+            collectionValuesByDataSource = collectionsSnapshot
         }
     }
 
@@ -765,15 +777,13 @@ public struct MenuListRenderer: View {
         let directRefs = Set(relevantDataSourceRefs)
         let inputRefs = Set(items.filter(menuItemObservesInput).compactMap(resolveItemDataSourceRef(_:)))
         await withTaskGroup(of: Void.self) { group in
-            for ref in directRefs.union(predicateCollectionRefs) {
+            for ref in directRefs {
                 group.addTask {
                     let stream = await runtime.dataSourceCollectionUpdates(windowID: window.windowID, dataSourceRef: ref)
                     for await next in stream {
                         await MainActor.run { collectionValuesByDataSource[ref] = next }
                     }
                 }
-                // Explicit predicate references observe the datasource owned by its binding.
-                guard directRefs.contains(ref) else { continue }
                 if inputRefs.contains(ref) {
                     group.addTask {
                         let stream = await runtime.dataSourceInputUpdates(windowID: window.windowID, dataSourceRef: ref)
@@ -1100,11 +1110,16 @@ public struct MenuListRenderer: View {
 
     private func conditionDisables(_ item: ItemDef) -> Bool {
         guard let conditions = NativeWidgetContract.disabledConditions(item) else { return true }
+        if predicateScope == nil, conditions.contains(where: { $0.needsWorkflowScope }) { return true }
         return conditions.contains { evaluateCondition($0, for: item) }
     }
 
     private func evaluateCondition(_ condition: DashboardConditionDef?, for item: ItemDef) -> Bool {
+        guard let condition else { return true }
         let ref = resolveItemDataSourceRef(item) ?? ""
+        if runtime != nil, window != nil, condition.needsWorkflowScope {
+            return predicateScope?.allows(condition, source: ref) ?? false
+        }
         let metrics = metricsValuesByDataSource[ref] ?? [:]
         let rows = collectionValuesByDataSource[ref] ?? []
         let effectiveMetrics = (rows.first ?? [:]).merging(metrics) { _, metric in metric }
@@ -1173,6 +1188,19 @@ public struct MenuListRenderer: View {
         applyItemValue(.string(value), for: item)
     }
 
+    private func controlStillAllows(_ item: ItemDef, runtime: ForgeRuntime, window: WindowContext,
+                                    source: String, value: JSONValue? = nil) async -> Bool {
+        guard let disabled = NativeWidgetContract.disabledConditions(item) else { return false }
+        let option = value.flatMap { value in item.options.first { NativeWidgetContract.equivalent($0.rawValue, value) } }
+        let required = [item.visibleWhen, option?.visibleWhen].compactMap { $0 }.filter(\.needsWorkflowScope)
+        let blocked = ([option?.hiddenWhen, option?.disabledWhen].compactMap { $0 } + disabled).filter(\.needsWorkflowScope)
+        guard !required.isEmpty || !blocked.isEmpty else { return true }
+        let refs = Set(workflowPredicateSources(required + blocked, source: source).keys)
+        guard !Task.isCancelled, let current = await runtime.workflowPredicateScope(windowID: window.windowID,
+            source: source, referencedDataSources: refs) else { return false }
+        return required.allSatisfy { current.allows($0) } && !blocked.contains { current.allows($0) }
+    }
+
     private func applyItemValue(_ value: JSONValue, for item: ItemDef) {
         guard let runtime, let window else {
             return
@@ -1187,6 +1215,7 @@ public struct MenuListRenderer: View {
         let previous = editID.flatMap { pendingBlurEdits[$0] }
         let edit = Task {
             await previous?.value
+            guard await controlStillAllows(item, runtime: runtime, window: window, source: dataSourceRef, value: value) else { return }
             if scope == "windowform" {
                 await runtime.setWindowFormValue(windowID: window.windowID, values: [key: value])
             } else if let binding = MenuInputBinding(item) {
@@ -1359,24 +1388,27 @@ private func menuListConditionCollectionRef(_ condition: DashboardConditionDef) 
     return condition.dataSourceRef?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
 }
 
-func menuListPredicateCollectionRefs(_ items: [ItemDef]) -> Set<String> {
-    var refs = Set<String>()
-    func collect(_ condition: DashboardConditionDef?) {
-        guard let condition else { return }
-        if let ref = menuListConditionCollectionRef(condition) { refs.insert(ref) }
-        condition.all.forEach { collect($0) }
-        condition.any.forEach { collect($0) }
-        collect(condition.not)
+private extension DashboardConditionDef {
+    var needsWorkflowScope: Bool {
+        if dataSourceRef != nil || ["control", "selection", "selectionvalues"].contains(source?.lowercased() ?? "") { return true }
+        return all.contains(where: \.needsWorkflowScope) || any.contains(where: \.needsWorkflowScope)
+            || not?.needsWorkflowScope == true
     }
+}
+
+func menuListPredicateSources(_ items: [ItemDef], source: (ItemDef) -> String) -> [String: Set<String>] {
+    var sources: [String: Set<String>] = [:]
     for item in items {
-        collect(item.visibleWhen)
+        var conditions = [item.visibleWhen]
+        conditions.append(contentsOf: NativeWidgetContract.disabledConditions(item) ?? [])
         for option in item.options {
-            collect(option.visibleWhen)
-            collect(option.hiddenWhen)
-            collect(option.disabledWhen)
+            conditions.append(contentsOf: [option.visibleWhen, option.hiddenWhen, option.disabledWhen])
         }
+        let scoped = conditions.filter { $0?.needsWorkflowScope == true }
+        guard !scoped.isEmpty else { continue }
+        sources.merge(workflowPredicateSources(scoped, source: source(item))) { $0.union($1) }
     }
-    return refs
+    return sources
 }
 
 func evaluateMenuListCondition(

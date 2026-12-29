@@ -2040,7 +2040,7 @@ private extension RegisteredDataSourceSnapshot {
     }
 }
 
-struct MutationScope: Sendable {
+package struct MutationScope: Sendable {
     let windowKey: String
     let identity: WindowIdentity
     let source: String
@@ -2055,7 +2055,7 @@ struct MutationScope: Sendable {
             form: [:], selection: .init(), collection: nil, metrics: [:])
     }
 
-    func allows(_ condition: DashboardConditionDef?, row: [String: JSONValue]? = nil) -> Bool {
+    package func allows(_ condition: DashboardConditionDef?, row: [String: JSONValue]? = nil, source override: String? = nil) -> Bool {
         DashboardRuntime.evaluateDashboardCondition(condition, valueForCondition: { node in
             let path = node.field ?? node.selector ?? node.key ?? ""
             let value: JSONValue
@@ -2063,7 +2063,7 @@ struct MutationScope: Sendable {
             case "authorization": value = .object(metadata.authorizationSnapshot)
             case "windowform": value = .object(windowForm)
             default:
-                guard let state = snapshot(node.dataSourceRef ?? source) else { return nil }
+                guard let state = snapshot(node.dataSourceRef ?? override ?? source) else { return nil }
                 switch (node.source ?? "form").lowercased() {
                 case "selection", "selectionvalues": value = .object(["selected":state.selection.selected.map(JSONValue.object) ?? .null,
                     "selection":.array(state.selection.selection.map(JSONValue.object)), "rowIndex":.number(Double(state.selection.rowIndex))])

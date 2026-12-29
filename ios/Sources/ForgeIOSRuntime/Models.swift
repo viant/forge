@@ -3487,6 +3487,7 @@ public struct ItemDef: Codable, Sendable, Identifiable {
     public let widget: String?
     public let readOnly: Bool?
     public let disabled: Bool?
+    let controlConditions: [DashboardConditionDef]?
     private let nativeRootProperties: [String: JSONValue]
     public let id: String?
     public let label: String?
@@ -3644,6 +3645,7 @@ public struct ItemDef: Codable, Sendable, Identifiable {
         self.visibleWhen = visibleWhen
         self.options = options
         self.properties = properties
+        controlConditions = NativeWidgetContract.decodeDisabledConditions(properties)
         self.lookup = lookup
         self.on = on
         self.target = target
@@ -3693,6 +3695,7 @@ public struct ItemDef: Codable, Sendable, Identifiable {
             if let codingKey = NativeWidgetCodingKey(stringValue: key), let value = try extras.decodeIfPresent(JSONValue.self, forKey: codingKey) { widgetProperties[key] = value; nativeRootProperties[key] = value }
         }
         properties = widgetProperties
+        controlConditions = NativeWidgetContract.decodeDisabledConditions(widgetProperties)
         self.nativeRootProperties = nativeRootProperties
         lookup = try container.decodeIfPresent(JSONValue.self, forKey: .lookup)
         on = try container.decodeIfPresent([ExecutionDef].self, forKey: .on) ?? []

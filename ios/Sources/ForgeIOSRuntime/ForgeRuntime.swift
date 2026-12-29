@@ -535,8 +535,18 @@ public actor ForgeRuntime {
     package func tableSelectionContext(
         windowID: String, dataSourceRef: String, referencedDataSources: Set<String>
     ) async -> TableSelectionContext? {
-        guard let metadata = await windowMetadata(id: windowID),
-              let source = metadata.dataSources[dataSourceRef] else { return nil }
+        guard let scope = await workflowPredicateScope(windowID: windowID, source: dataSourceRef,
+                                                       referencedDataSources: referencedDataSources),
+              let source = scope.metadata.dataSources[dataSourceRef] else { return nil }
+        return TableSelectionContext(mode: source.selectionMode?.lowercased(), uniqueKey: source.uniqueKey,
+                                     allows: { (condition, row) in scope.allows(condition, row: row) })
+    }
+
+    // Retain only the declared signal owners. Observing a predicate must never
+    // register a reader or request a collection.
+    package func workflowPredicateScope(windowID: String, source dataSourceRef: String,
+                                        referencedDataSources: Set<String>) async -> MutationScope? {
+        guard let metadata = await windowMetadata(id: windowID) else { return nil }
         let identity = WindowIdentity(windowID: windowID)
         let read = await dataSourceRuntime.snapshotReader()
         let snapshots = referencedDataSources.union([dataSourceRef]).reduce(into: [String: RegisteredDataSourceSnapshot]()) {
@@ -544,11 +554,9 @@ public actor ForgeRuntime {
             let id = identity.dataSourceID(ref: $1)
             $0[id] = read(id)
         }
-        let scope = MutationScope(windowKey: metadata.windowKey ?? "", identity: identity, source: dataSourceRef,
-                                  metadata: metadata, windowForm: read(identity.windowFormID())?.form ?? [:],
-                                  read: { snapshots[$0] })
-        return TableSelectionContext(mode: source.selectionMode?.lowercased(), uniqueKey: source.uniqueKey,
-                                     allows: { (condition, row) in scope.allows(condition, row: row) })
+        return MutationScope(windowKey: metadata.windowKey ?? "", identity: identity, source: dataSourceRef,
+                             metadata: metadata, windowForm: read(identity.windowFormID())?.form ?? [:],
+                             read: { snapshots[$0] })
     }
 
     package func toggleDataSourceMultiSelection(
