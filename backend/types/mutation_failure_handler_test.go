@@ -26,6 +26,11 @@ actions:
       reviewedScope: [{parameter: bookId, source: collection, dataSourceRef: books, field: '0.id'}]
       receiptWhen: {source: collection, field: '0.saved', equals: true}
       failureHandler: Library.failed
+      refresh:
+        - dataSourceRef: books
+          bypassCache: true
+          resetPageOnSuccess: true
+          clearSubmittedSelection: {field: id, submittedValues: Ids}
       errorState: {status: rejected}
       indeterminateState: {status: unknown}
 `,
@@ -47,6 +52,11 @@ actions:
 			wire, err := json.Marshal(cmd)
 			if err != nil || !strings.Contains(string(wire), `"failureHandler":"Library.failed"`) {
 				t.Fatalf("failure handler lost: %s, %v", wire, err)
+			}
+			if len(cmd.Refresh) != 1 || cmd.Refresh[0].DataSourceRef != "books" || !cmd.Refresh[0].BypassCache ||
+				!cmd.Refresh[0].ResetPageOnSuccess || cmd.Refresh[0].ClearSubmittedSelection == nil ||
+				*cmd.Refresh[0].ClearSubmittedSelection != (types.ReceiptIdentity{Field: "id", SubmittedValues: "Ids"}) {
+				t.Fatalf("submitted refresh lost: %s", wire)
 			}
 			if cmd.ErrorState["status"] != "rejected" || cmd.IndeterminateState["status"] != "unknown" || cmd.ReceiptWhen["field"] != "0.saved" ||
 				len(cmd.ReviewedScope) != 1 || cmd.ReviewedScope[0].DataSourceRef != "books" || len(selected.DataSources) != 3 {

@@ -69,6 +69,22 @@ func validatePrepareReadCheck(window *Window, owner, writer, ref string, paramet
 	return nil
 }
 
+// These options share the same reviewed, single-writer dialog footer lifecycle.
+func (command *MutationCommand) reviewedFooterOption() string {
+	if command.FailureHandler != nil {
+		return "failureHandler"
+	}
+	for _, refresh := range command.Refresh {
+		if refresh.ClearSubmittedSelection != nil {
+			return "refresh.clearSubmittedSelection"
+		}
+		if refresh.ResetPageOnSuccess {
+			return "refresh.resetPageOnSuccess"
+		}
+	}
+	return ""
+}
+
 func validatePreparationSteps(window *Window, owner, fallbackID string, root *MutationCommand, checkSources bool) error {
 	if root == nil {
 		return nil
@@ -80,15 +96,16 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 		return err
 	}
 	verifiedReadback := root.Reconcile != nil && root.Reconcile.Verify != nil
-	if handler := root.FailureHandler; handler != nil {
-		if !validResourceSelector(*handler) || !strings.Contains(*handler, ".") {
-			return fmt.Errorf("%s.failureHandler requires a namespace-qualified action name", owner)
-		}
+	if handler := root.FailureHandler; handler != nil && (!validResourceSelector(*handler) || !strings.Contains(*handler, ".")) {
+		return fmt.Errorf("%s.failureHandler requires a namespace-qualified action name", owner)
+	}
+	option := root.reviewedFooterOption()
+	if option != "" {
 		if len(root.ReviewedScope) == 0 || (root.ReceiptWhen == nil && root.ReceiptIdentity == nil) {
-			return fmt.Errorf("%s.failureHandler requires reviewedScope and receiptWhen or receiptIdentity", owner)
+			return fmt.Errorf("%s.%s requires reviewedScope and receiptWhen or receiptIdentity", owner, option)
 		}
 		if root.Group != nil || len(root.Before) > 0 || root.Recovery != nil || verifiedReadback {
-			return fmt.Errorf("%s.failureHandler requires a single writer without group, before, recovery or reconcile.verify", owner)
+			return fmt.Errorf("%s.%s requires a single writer without group, before, recovery or reconcile.verify", owner, option)
 		}
 		if err := validatePreparationWriter(window, owner, root, checkSources); err != nil {
 			return err
@@ -143,23 +160,39 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 			}
 		}
 	}
-	var failureReaders map[string]bool
-	if root.FailureHandler != nil && len(root.Refresh) > 0 {
-		failureReaders = make(map[string]bool, len(root.Refresh))
+	// Membership detects duplicate readers. The flag marks the readers whose
+	// success effects must not invalidate an explicit selection review.
+	var reviewedReaders map[string]bool
+	var refreshOwner, writer string
+	if option != "" && len(root.Refresh) > 0 {
+		reviewedReaders = make(map[string]bool, len(root.Refresh))
+		refreshOwner, writer = owner+".refresh", strings.TrimSpace(root.DataSourceRef)
 	}
-	for _, refresh := range root.Refresh {
-		if root.FailureHandler != nil {
+	for i, refresh := range root.Refresh {
+		if reviewedReaders != nil {
 			if refresh.AfterDialogAction != "" {
-				return fmt.Errorf("%s.failureHandler cannot be combined with refresh.afterDialogAction", owner)
+				return fmt.Errorf("%s.%s cannot be combined with refresh.afterDialogAction", owner, option)
 			}
 			ref := refresh.DataSourceRef
-			if failureReaders[ref] {
-				return fmt.Errorf("%s.failureHandler requires distinct refresh readers", owner)
+			if _, exists := reviewedReaders[ref]; exists {
+				return fmt.Errorf("%s.%s requires distinct refresh readers", owner, option)
 			}
-			if err := validatePrepareReadCheck(window, owner+".failureHandler refresh", strings.TrimSpace(root.DataSourceRef), ref, nil, checkSources); err != nil {
+			if err := validatePrepareReadCheck(window, refreshOwner, writer, ref, nil, checkSources); err != nil {
 				return err
 			}
-			failureReaders[ref] = true
+			if identity := refresh.ClearSubmittedSelection; identity != nil {
+				if refresh.ClearSelection {
+					return fmt.Errorf("%s.refresh[%d].clearSubmittedSelection cannot be combined with clearSelection", owner, i)
+				}
+				if identity.Generated || identity.EnvelopeField != "" || !identity.validSelectors() {
+					return fmt.Errorf("%s.refresh[%d].clearSubmittedSelection requires a safe field and either submittedValues or submittedRows, without generated or envelopeField", owner, i)
+				}
+			}
+			changed := refresh.ResetPageOnSuccess || refresh.ClearSubmittedSelection != nil
+			if changed && root.Reconcile != nil && strings.EqualFold(root.Reconcile.Mode, "refetch") && root.Reconcile.DataSourceRef == ref {
+				return fmt.Errorf("%s.refresh[%d] duplicates reconcile refetch of %s", owner, i, ref)
+			}
+			reviewedReaders[ref] = changed
 			continue
 		}
 		if refresh.AfterDialogAction == "" {
@@ -173,6 +206,13 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 		if checkSources {
 			if _, ok := window.DataSource[refresh.DataSourceRef]; !ok {
 				return fmt.Errorf("%s.refresh.afterDialogAction references unknown datasource %s", owner, refresh.DataSourceRef)
+			}
+		}
+	}
+	if len(reviewedReaders) > 0 {
+		for i, match := range root.ReviewedScope {
+			if match.Source == "selection" && reviewedReaders[match.DataSourceRef] {
+				return fmt.Errorf("%s.reviewedScope[%d] cannot review selection changed by refresh of %s", owner, i, match.DataSourceRef)
 			}
 		}
 	}
@@ -235,8 +275,8 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 			return fmt.Errorf("%s requires a distinct commandId usable as one selector segment", location)
 		}
 		ids[id] = true
-		if command.FailureHandler != nil {
-			return fmt.Errorf("%s.failureHandler belongs on the root dialog footer", location)
+		if option := command.reviewedFooterOption(); option != "" {
+			return fmt.Errorf("%s.%s belongs on the root dialog footer", location, option)
 		}
 		if command.ReviewedScope != nil {
 			return fmt.Errorf("%s: reviewedScope belongs on the root dialog footer", owner)
@@ -396,6 +436,20 @@ func validatePreparationWriter(window *Window, owner string, command *MutationCo
 	return nil
 }
 
+func (identity *ReceiptIdentity) validSelectors() bool {
+	if !validResourceSelector(identity.Field) {
+		return false
+	}
+	switch {
+	case identity.Generated:
+		return identity.SubmittedRows == "" && identity.SubmittedValues == "" && identity.SubmittedField == ""
+	case identity.SubmittedValues != "":
+		return identity.SubmittedRows == "" && identity.SubmittedField == "" && validResourceSelector(identity.SubmittedValues)
+	default:
+		return validResourceSelector(identity.SubmittedRows) && (identity.SubmittedField == "" || validResourceSelector(identity.SubmittedField))
+	}
+}
+
 func validateWriterReceipt(command *MutationCommand, owner string) error {
 	if identity := command.ReceiptIdentity; identity != nil {
 		if field := identity.EnvelopeField; field != "" {
@@ -406,10 +460,7 @@ func validateWriterReceipt(command *MutationCommand, owner string) error {
 				return fmt.Errorf("%s.receiptIdentity.envelopeField cannot be combined with reconcile.resultPath", owner)
 			}
 		}
-		rows, values := identity.SubmittedRows != "", identity.SubmittedValues != ""
-		if !validResourceSelector(identity.Field) || rows && values || identity.Generated == (rows || values) ||
-			(rows && !validResourceSelector(identity.SubmittedRows)) || (values && !validResourceSelector(identity.SubmittedValues)) ||
-			(identity.SubmittedField != "" && (!rows || !validResourceSelector(identity.SubmittedField))) {
+		if !identity.validSelectors() {
 			return fmt.Errorf("%s.receiptIdentity requires a safe field and exactly one of generated, submittedRows or submittedValues", owner)
 		}
 	}

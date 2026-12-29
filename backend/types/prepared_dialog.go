@@ -107,8 +107,10 @@ func (v *resourceModelValidation) validateDialogActions(c *Container) error {
 func (v *resourceModelValidation) validateDialogItems(items []Item, toolbar bool) error {
 	for i := range items {
 		item := &items[i]
-		if item.MutationCommand != nil && item.MutationCommand.FailureHandler != nil {
-			return fmt.Errorf("item %s: failureHandler requires a root dialog footer command", item.ID)
+		if item.MutationCommand != nil {
+			if option := item.MutationCommand.reviewedFooterOption(); option != "" {
+				return fmt.Errorf("item %s: %s requires a root dialog footer command", item.ID, option)
+			}
 		}
 		if item.MenuItemsFrom != nil && hasPreparedDialog(item.MenuItemsFrom.On) {
 			return fmt.Errorf("item %s: window.openPreparedDialog requires a literal dialog argument", item.ID)

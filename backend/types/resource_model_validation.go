@@ -568,8 +568,8 @@ func (v *resourceModelValidation) validateContainerResourceModels(container *Con
 		if err := validateCommandResultState(command); err != nil {
 			return fmt.Errorf("container %s: %w", container.ID, err)
 		}
-		if command.FailureHandler != nil {
-			return fmt.Errorf("container %s: failureHandler requires a root dialog footer command", container.ID)
+		if option := command.reviewedFooterOption(); option != "" {
+			return fmt.Errorf("container %s: %s requires a root dialog footer command", container.ID, option)
 		}
 		dialogCommand := command == container.MutationCommand ||
 			(container.UploadCollection != nil && command == container.UploadCollection.Upload)

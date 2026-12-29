@@ -164,6 +164,11 @@ type RefreshSpec struct {
 	DataSourceRef  string `json:"dataSourceRef" yaml:"dataSourceRef"`
 	BypassCache    bool   `json:"bypassCache,omitempty" yaml:"bypassCache,omitempty"`
 	ClearSelection bool   `json:"clearSelection,omitempty" yaml:"clearSelection,omitempty"`
+	// ResetPageOnSuccess starts the declared refresh at page one after a confirmed write.
+	ResetPageOnSuccess bool `json:"resetPageOnSuccess,omitempty" yaml:"resetPageOnSuccess,omitempty"`
+	// ClearSubmittedSelection removes only selected identities from the final prepared
+	// writer parameters after success. Use submittedValues or submittedRows.
+	ClearSubmittedSelection *ReceiptIdentity `json:"clearSubmittedSelection,omitempty" yaml:"clearSubmittedSelection,omitempty"`
 	// AfterDialogAction defers this refresh until the named footer dismisses the verified presentation.
 	AfterDialogAction string `json:"afterDialogAction,omitempty" yaml:"afterDialogAction,omitempty"`
 }
