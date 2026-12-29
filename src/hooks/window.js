@@ -11,7 +11,7 @@ import {
 import { getWindowContext } from "../core/context/registry.js";
 import { resolveSelector } from "../utils/selector.js";
 import { resolveParameters } from './parameters.js';
-import {captureDialogReview, captureWindowReview, reviewedScopeCurrent, reviewedScopeSignals, releaseReviewedPending, takeReviewedRefreshes} from '../components/primitives/reviewedScope.js';
+import {captureDialogReview, captureWindowReview, reviewedAction, reviewedScopeCurrent, reviewedScopeSignals, releaseReviewedPending, takeReviewedRefreshes} from '../components/primitives/reviewedScope.js';
 import { resolveScopedWindowKey, scopedWindowProviderIdentity } from '../utils/windowResourceKey.js';
 import {buildStandaloneDashboardDocument, downloadDashboardHtml} from "../core/ui/dashboardExport.js";
 import {getBusSignal, getDashboardFilterSignal, getDashboardSelectionSignal} from "../core/store/signals.js";
@@ -244,16 +244,8 @@ function windowReturn(context, ownerId, target) {
         context?.identity?.windowId !== ownerId) return null;
     const parent = getWindowContext(ownerId);
     if (!parent || !activeWindows.peek().some(item => item.windowId === ownerId)) return null;
-    const action = context.lookupHandler?.(onResult);
-    if (typeof action !== 'function') return null;
-    // lookupHandler can also resolve built-ins. A return may only invoke an
-    // exported action of the original window, never an inherited method.
-    let exported = context.actions;
-    for (const key of onResult.split('.')) {
-        if (!key || !exported || !Object.hasOwn(exported, key)) return null;
-        exported = exported[key];
-    }
-    if (exported !== action) return null;
+    const action = reviewedAction(context, onResult);
+    if (!action) return null;
     const review = reviewedScope === undefined ? undefined : captureWindowReview(context, reviewedScope, parameters);
     if (review === null) return null;
     const epoch = protectedWindowEpoch(ownerId);

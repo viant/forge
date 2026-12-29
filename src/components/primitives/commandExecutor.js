@@ -1,6 +1,7 @@
+import {batch} from '@preact/signals-react';
 import {submittedFileRevision, fileRevisionMatches} from '../../runtime/formFileSelection.js';
 import equal from 'fast-deep-equal';
-import {armReviewedRefresh, trackReviewedPending, reviewedScopeCurrent, reviewedScopeSignals} from './reviewedScope.js';
+import {armReviewedRefresh, trackReviewedPending, reviewedAction, reviewedScopeCurrent, reviewedScopeSignals} from './reviewedScope.js';
 import {extractData, isDeferredCacheHitEnvelope} from '../dataSourceExtract.js';
 import {withoutAuthorizationValidationHints} from '../../runtime/canonicalDelivery.js';
 import {resolveParameters} from '../../hooks/parameters.js';
@@ -312,6 +313,8 @@ async function synchronizeUI(context, target, command, writerResponse = null, au
   const warnings = [];
   if (!authorizationIsCurrent()) return [{stage: 'authorization', error: new Error('Authorization context changed before UI synchronization.')}];
   const refreshOptions = (destination, bypassCache) => ({
+    // A guarded footer must wait for its own refresh before releasing or closing.
+    ...(command.failureHandler ? {invocationId: invocationID()} : {}),
     ...(bypassCache ? {cache: {bypassCache: true}} : {}),
     ...(formSynchronization && context?.identity?.dataSourceId && destination?.identity?.dataSourceId === context.identity.dataSourceId
       ? {formSynchronization, invocationId: invocationID()} : {}),
@@ -350,8 +353,15 @@ async function synchronizeUI(context, target, command, writerResponse = null, au
       const dataContext = context?.Context?.(refresh.dataSourceRef);
       if (!presentationCurrent() && refresh.dataSourceRef === context?.identity?.dataSourceRef) continue;
       if (refresh.clearSelection === true && presentationCurrent() && dataContext?.handlers?.dataSource?.resetSelection) {
-        dataContext.handlers.dataSource.resetSelection();
-        selectionCleared?.(dataContext);
+        // A command's own reset and the corresponding update of its
+        // selection evidence must be observed together.
+        if (selectionCleared) batch(() => {
+          dataContext.handlers.dataSource.resetSelection();
+          selectionCleared(dataContext);
+        });
+        else dataContext.handlers.dataSource.resetSelection();
+        if (command.failureHandler && !authorizationIsCurrent())
+          return [...warnings, {stage:'authorization', error:new Error('The reviewed scope changed before refresh.')}];
       }
       const result = refreshSource(dataContext, refresh.bypassCache);
       if (result?.then) await result;
@@ -809,7 +819,9 @@ function classifyWriterReceipt(writer, command, expected) {
   const rejected = command.rejectedWhen ? receiptCondition(command.rejectedWhen, rows) : false;
   if (rejected === true) {
     const message = rows[0]?.message;
-    return {status: 'failed', error: new Error(typeof message === 'string' && message.trim() ? message : 'The producer rejected the write.')};
+    const error = new Error(typeof message === 'string' && message.trim() ? message : 'The producer rejected the write.');
+    if (command.failureHandler && typeof rows[0]?.code === 'string') error.code = rows[0].code;
+    return {status: 'failed', error};
   }
   if (rejected === false && (!command.receiptWhen || receiptCondition(command.receiptWhen, rows) === true) &&
     receiptIdentitiesMatch(command.receiptIdentity, identityRows, expected)) {
@@ -1444,6 +1456,50 @@ function clearSubmittedFields(context, submitted, warnings) {
   }
 }
 
+// A failed write keeps its original transport error and lease. The action can
+// only project local feedback and request already-declared synchronization.
+async function settleWriterFailure(context, command, action, invocationId, error, unknown, lifecycle, current, warnings, selectionCleared) {
+  if (!current()) return;
+  const status = unknown ? 'indeterminate' : 'failed';
+  let result;
+  if (error?.name !== 'AbortError' && error?.raw?.name !== 'AbortError' && error?.code !== 'request_superseded') {
+    try {
+      const http = Number(error?.status ?? error?.statusCode ?? error?.response?.status);
+      const evidence = Object.freeze({
+        commandId: commandGuardKey(command), invocationId, status,
+        httpStatus: Number.isInteger(http) && http >= 100 && http <= 599 ? http : null,
+        code: typeof error?.code === 'string' && error.code ? error.code : null,
+      });
+      const snapshot = draftHookContext(context);
+      delete snapshot.lookupHandler;
+      const patch = action({context: snapshot, form: frozenCopy(submittingForm(context)), result: evidence});
+      if (patch != null) {
+        if (patch instanceof Promise) patch.catch(() => {});
+        const plain = value => value && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+        if (!plain(patch) || Object.keys(patch).some(key => !['state','refresh','close'].includes(key)) ||
+            ['refresh','close'].some(key => Object.hasOwn(patch, key) && typeof patch[key] !== 'boolean') ||
+            (Object.hasOwn(patch,'state') && (!plain(patch.state) || !Object.keys(patch.state).every(validFormField)))) {
+          throw new Error('failureHandler must return a synchronous state patch and optional refresh or close flags.');
+        }
+        assertSafeAssignmentKeys(patch);
+        result = parameterSnapshot(patch);
+      }
+    } catch (secondary) { warnings.push({stage:'failureHandler', error:secondary}); }
+  }
+  if (!current()) return;
+  const defaults = unknown ? command.indeterminateState : command.errorState;
+  try { applyPrimitiveState(context, result?.state ? {...defaults, ...result.state} : defaults); }
+  catch (secondary) { warnings.push({stage:unknown ? 'indeterminateState' : 'errorState', error:secondary}); }
+  if (result?.refresh && current()) {
+    try { warnings.push(...await synchronizeUI(context, null, {refresh:command.refresh, failureHandler:command.failureHandler}, null, current, null, current, selectionCleared)); }
+    catch (secondary) { warnings.push({stage:'refresh', error:secondary}); }
+  }
+  if (result?.close && current()) {
+    try { await lifecycle.closeOnFailure?.(current); }
+    catch (secondary) { warnings.push({stage:'close', error:secondary}); }
+  }
+}
+
 export async function executeCommand(context, command = {}, extras = {}, lifecycle = {}) {
   const targetRef = String(command.dataSourceRef || '').trim();
   const key = commandGuardKey(command);
@@ -1461,6 +1517,9 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   const clearFields = Array.isArray(command.clearFormFields) && command.clearFormFields.length > 0;
   const reviewed = command.reviewedScope != null;
   const receiptPatch = command.settledFormPatchSource === 'receipt';
+  const failurePatch = command.failureHandler != null;
+  let failureAction, failureMetadata, failureRevision, failureForm;
+  let failureStale = false;
   const deferredRefreshes = command.refresh?.filter(refresh => refresh.afterDialogAction) || [];
   const closesDialog = Boolean(lifecycle.dialogId) && typeof lifecycle.closeOnSuccess === 'function';
   const needsExactReceipt = grouped || ordered || clearFields || closesDialog || command.receiptWhen != null || command.receiptIdentity != null;
@@ -1507,7 +1566,14 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
   const uiIsCurrent = () => reviewCurrent() && authorizationIsCurrent() && presentationCurrent();
   const receiptPresentationCurrent = () => !receiptScopeInvalidated && uiIsCurrent() && lifecycle.isPresent?.() !== false;
   const receiptDraftCurrent = () => receiptPresentationCurrent() && submittedFormFieldsMatch(context, receiptFields);
-  const originalCurrent = receiptPatch ? receiptDraftCurrent : uiIsCurrent;
+  const failureCurrent = () => !failureStale && receiptDraftCurrent() &&
+    (failureMetadata?.peek() ?? context.metadata) === failureRevision && peek(context.signals?.form) === failureForm;
+  const originalCurrent = failurePatch ? failureCurrent : receiptPatch ? receiptDraftCurrent : uiIsCurrent;
+  const acceptClearedSelection = failurePatch ? destination => {
+    const cleared = destination?.signals?.selection;
+    if (!cleared || (cleared !== context.signals?.selection && cleared !== origin?.signals?.selection)) return;
+    if (!editableCollectionRows(peek(cleared) || {}).length) originalScope.selection = selection();
+  } : undefined;
   const admissionCurrent = () => (!sequence?.files || sequence.files.current()) && originalCurrent() && (!prepareRead || (!prepareReadStale && prepareRead.current()));
   const readbackScopeCurrent = () => {
     if (scopeInvalidated || !uiIsCurrent() || lifecycle.isPresent?.() === false) return false;
@@ -1565,9 +1631,27 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     if (lifecycle.dialogId) {
       dialogSignal = findDialogSignal(`${windowId}Dialog${lifecycle.dialogId}`);
       dialogProps = dialogSignal?.peek()?.props;
-      if ((command.reconcile?.verify || receiptPatch || reuseFiles || command.prepareRead) && dialogProps?.context?.identity?.windowId === windowId) {
+      if ((command.reconcile?.verify || receiptPatch || failurePatch || reuseFiles || command.prepareRead) && dialogProps?.context?.identity?.windowId === windowId) {
         origin = dialogProps?.context;
       }
+    }
+    if (failurePatch) {
+      failureAction = reviewedAction(context, command.failureHandler);
+      const readers = new Set([targetRef]);
+      for (const {dataSourceRef: ref} of command.refresh || []) {
+        const source = context.metadata?.dataSource?.[ref];
+        const method = String(source?.service?.method || source?.method || 'GET').toUpperCase();
+        if (typeof ref !== 'string' || !ref.trim() || ref.trim() !== ref || readers.has(ref) || !['GET','POST'].includes(method))
+          throw new Error('failureHandler refreshes require distinct reader references.');
+        readers.add(ref);
+      }
+      if (!failureAction || !dialogSignal || !presentationCurrent() || !reviewed || ordered || grouped || command.recovery ||
+          command.reconcile?.verify || deferredRefreshes.length || (!command.receiptWhen && !command.receiptIdentity)) {
+        throw new Error('failureHandler requires a named action and a single reviewed dialog writer with an explicit receipt.');
+      }
+      failureMetadata = findMetadataSignal(windowId);
+      failureRevision = failureMetadata?.peek() ?? context.metadata;
+      failureForm = peek(context.signals?.form);
     }
     if (reviewed && !reviewCurrent()) return superseded(false);
     if (deferredRefreshes.length && (!command.reconcile?.verify || !reviewed || !dialogSignal || !presentationCurrent())) {
@@ -1607,19 +1691,25 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
           grouped || command.reconcile?.verify || (command.receiptWhen == null && command.receiptIdentity == null)) {
         throw new Error('Receipt settlement requires a named patch on a live dialog and an explicit writer receipt without grouped writes or verified readback.');
       }
-      disposeReceiptWatch = watchCommandScope(context, dialogSignal, origin?.signals, [], () => {
-        if (scopeCaptured && !receiptPresentationCurrent()) {
-          receiptScopeInvalidated = true;
-          entry.recovery?.discard();
-        }
-      }, reviewedScopeSignals(context, command.reviewedScope));
-      scopeCaptured = true;
     } else if (command.settledFormPatch != null) {
       const name = command.settledFormPatch;
       if (typeof name !== 'string' || !name.trim() || !command.reconcile?.verify || !dialogSignal ||
           !presentationCurrent() || typeof context.handlers?.dataSource?.setEditedFormData !== 'function') {
         throw new Error('settledFormPatch requires a named handler on a live dialog footer with verified readback.');
       }
+    }
+    if (receiptPatch || failurePatch) {
+      const sources = reviewedScopeSignals(context, command.reviewedScope);
+      if (failurePatch) sources.push(failureMetadata, context.signals?.form);
+      disposeReceiptWatch = watchCommandScope(context, dialogSignal, origin?.signals, [], () => {
+        if (!scopeCaptured) return;
+        if (!receiptPresentationCurrent()) {
+          receiptScopeInvalidated = true;
+          entry.recovery?.discard();
+        }
+        if (failurePatch && !failureCurrent()) failureStale = true;
+      }, sources);
+      scopeCaptured = true;
     }
     if (command.reconcile?.verify) {
       const spec = command.reconcile;
@@ -1778,7 +1868,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       guardAcknowledgedPresentation(context, key, id, dialogSignal, dialogProps);
       return {accepted:true, status:'superseded', invocationId:id, writerStatus:'succeeded'};
     }
-    if ((needsExactReceipt || dialogSignal) && writer.status === 'failed' && ambiguousWriterFailure(writer.error)) writer.status='indeterminate';
+    if ((needsExactReceipt || dialogSignal) && writer.status === 'failed' && (ambiguousWriterFailure(writer.error) || (failurePatch && writer.error?.raw?.name === 'AbortError'))) writer.status='indeterminate';
     if (!needsExactReceipt && !reviewed && !authorizationIsCurrent()) {
       releaseTransport(target, key);
       transportAcquired = false;
@@ -1870,12 +1960,15 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       }
       const warnings = [];
       publish(context, key, {phase: 'indeterminate', guarded: true, pending: false, retryAllowed: false, recoveryAvailable, error: null, message: writer.error.message, writerStatus: 'indeterminate', syncStatus: 'not_started', warnings});
-      try { if (windowEffectsCurrent()) applyPrimitiveState(context, command.indeterminateState); } catch (error) {
+      if (failureAction && writerInvoked) {
+        await settleWriterFailure(context, command, failureAction, id, writer.error, true, lifecycle, failureCurrent, warnings, acceptClearedSelection);
+        publish(context, key, {warnings, error:writer.error});
+      } else try { if (windowEffectsCurrent()) applyPrimitiveState(context, command.indeterminateState); } catch (error) {
         warnings.push({stage: 'indeterminateState', error});
         publish(context, key, {warnings});
       }
       if (uiIsCurrent()) notifyLifecycle(lifecycle, 'onSettled', {status: 'indeterminate', warnings, invocationId: id});
-      return {accepted: true, status: 'indeterminate', warnings, invocationId: id};
+      return {accepted: true, status: 'indeterminate', warnings, invocationId: id, ...(failureAction && {error:writer.error})};
     }
     writerSucceeded = true;
     async function completeSuccess(readbackRows) {
@@ -1963,7 +2056,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
           if (current && peek(context.signals?.formStatus)?.dirty === false) originalScope.selection = selection();
         }};
       };
-      try { warnings.push(...await synchronizeUI(context, target, command, writerResponse, readback ? effectCurrent : windowEffectsCurrent, formSynchronization, presentationCurrent, undefined, ownFormRefresh)); } catch (error) { warnings.push({stage: 'synchronize', error}); }
+      try { warnings.push(...await synchronizeUI(context, target, command, writerResponse, readback ? effectCurrent : windowEffectsCurrent, formSynchronization, presentationCurrent, acceptClearedSelection, ownFormRefresh)); } catch (error) { warnings.push({stage: 'synchronize', error}); }
       if (!needsExactReceipt && !reviewed && !authorizationIsCurrent()) return superseded(writerInvoked, id);
       // Deliver verified evidence while the caller still owns the presentation.
       // Its successful close may intentionally unmount that presentation.
@@ -2073,9 +2166,12 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
       const unknown = primaryUnknown || cleanupUnknown || (!reviewed && !current && accepted);
       const status = primaryUnknown ? 'indeterminate' : error.stepStatus || 'failed';
       if (!grouped && uiIsCurrent()) {
-        if (accepted && !unknown) clearSubmittedFields(context, submittedFields, warnings);
+        if (!failureAction && accepted && !unknown) clearSubmittedFields(context, submittedFields, warnings);
         try {
-          if (sequence?.files && !unknown) sequence.files.applyState(command.errorState);
+          if (failureAction && writerInvoked) {
+            await settleWriterFailure(context, command, failureAction, id, primary, unknown, lifecycle, failureCurrent, warnings, acceptClearedSelection);
+            if (!unknown && failureCurrent()) clearSubmittedFields(context, submittedFields, warnings);
+          } else if (sequence?.files && !unknown) sequence.files.applyState(command.errorState);
           else applyPrimitiveState(context, unknown ? command.indeterminateState : command.errorState);
         }
         catch (secondary) { warnings.push({stage: 'errorState', error: secondary}); }
@@ -2107,7 +2203,7 @@ export async function executeCommand(context, command = {}, extras = {}, lifecyc
     if (!entry.recovery) disposeReceiptWatch?.();
     const current = getCommandState(context, command);
     if (priorPending) {
-      if (presentationCurrent() && (!uiIsCurrent() || current.writerStatus === 'not_invoked')) priorPending.release();
+      if (presentationCurrent() && (!uiIsCurrent() || current.writerStatus === 'not_invoked' || (failureStale && !writerSucceeded))) priorPending.release();
       else priorPending.disarm();
     }
     if (!entry.verificationRetry) finishReadbackScope();

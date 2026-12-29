@@ -287,6 +287,56 @@ picker resources keep their existing behavior. Use a publisher and
 all clients that support the new field before enabling a consuming workflow.
 [Mounted example and read count](../src/packs/blueprint/MultiLookup.render.test.jsx)
 
+### Handling a failed reviewed write
+
+A single reviewed dialog footer can name a synchronous `failureHandler`.
+Use this when the application needs different feedback or refresh behavior
+for a rejected request and an unconfirmed write. The existing command owns
+the writer, lease, acknowledgement and any refreshes.
+
+```yaml
+mutationCommand:
+  commandId: saveBook
+  dataSourceRef: save
+  reviewedScope: [{parameter: OwnerId, source: windowForm, field: OwnerId}]
+  receiptWhen: {source: collection, field: '0.ok', equals: true}
+  failureHandler: Library.failed
+  errorState: {saving: false}
+  indeterminateState: {saving: false, needsVerification: true}
+  refresh: [{dataSourceRef: books, bypassCache: true}]
+```
+
+The callback receives detached `context` and `form` values and a `result`
+with `commandId`, `invocationId`, `status` (`failed` or `indeterminate`),
+`httpStatus` and `code`. The last two are nullable. Raw transport errors and
+producer response bodies stay outside that evidence. Return null to keep
+the static behavior. A returned object can include a `state` patch of
+top-level window form values, and boolean `refresh` and `close` flags.
+
+```js
+function failed({result}) {
+    if (result.httpStatus === 422) {
+        return {state:{message:'Check the entered values.'}}
+    }
+    return {
+        state:{message:'Check the current record before trying again.'},
+        refresh:true,
+        close:result.httpStatus === 409
+    }
+}
+```
+
+The patch overlays the declared failure state. A requested refresh uses
+only the command's distinct, immediate reader references. A requested close
+applies only to the original dialog after the refresh. The callback cannot
+release an unknown-outcome guard. A successful read does not confirm a
+write. Secondary failures remain separate from the original cause.
+
+An explicit receipt check and a reviewed scope are required. Grouped writes,
+preparation steps, recovery, verified readback and deferred refreshes cannot
+use this option. Success, cancellation, a failure before writer admission,
+or a superseded presentation do not invoke the callback.
+
 ## Resource models and typed marshalling
 
 Resource models are a shared data contract used by primitives; they are not an additional visual primitive and they do not replace ordinary form/datasource binding. Existing windows remain unchanged unless they explicitly declare `resourceModelRef` on a reader or `payload.modelRef` on a `MutationCommand`.

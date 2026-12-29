@@ -650,3 +650,179 @@ test('a new principal using a facade for the same form cannot consume another ac
   assert.equal((await executeCommand(next, orderedFiles)).status, 'succeeded');
   assert.equal(f.calls.filter(c => c.name === 'cover').length, 2);
 });
+
+const guardedFailure = JSON.parse(readFileSync(new URL('../../../testdata/table-source-binding/failure-handler.json', import.meta.url)));
+
+function failureFixture(override = {}) {
+  const {context, calls} = fixture();
+  const command = {...guardedFailure, pendingState:{busy:true}, errorState:{busy:false}, indeterminateState:{busy:false, unknown:true}, ...override};
+  const dialogId = 'review-save', props = {OwnerId:7};
+  const dialog = getDialogSignal('testDialog' + dialogId);
+  const run = {calls, context, command, dialog, events:[], error:Object.assign(new Error('private transport detail'), {status:422})};
+  context.metadata = {dialogs:[{id:dialogId,actions:[{mutationCommand:command}]}]};
+  const auth = signal({principal:{subject:'member'}});
+  const form = signal({title:'original'}), windowForm = signal({OwnerId:7});
+  Object.assign(context.signals, {windowForm, authorization:auth, form});
+  context.actions = {Library:{failed: event => {
+    run.events.push(event);
+    return run.handler?.(event);
+  }}};
+  captureDialogReview(context, dialogId, props, props);
+  dialog.value = {open:true, props};
+  const save = context.Context('save').handlers.dataSource;
+  save.fetchCollection = Object.assign(async options => {
+    run.before?.();
+    options.admitWriter();
+    calls.push({ref:'save'});
+    await run.pending?.();
+    if (run.error) throw run.error;
+    return run.rows;
+  }, {supportsReviewedDispatch:true});
+  context.Context('books').handlers.dataSource.fetchCollection = async options => {
+    calls.push({ref:'books', options});
+    await run.refresh?.();
+  };
+  run.submit = () => executeCommand(context, command, {}, {
+    dialogId, closeOnFailure:current => { if (current()) dialog.value = {open:false}; },
+  });
+  return run;
+}
+
+test('failure actions receive typed evidence only and request a declared read without replaying the write', async () => {
+  for (const status of [400, 422, 401, 403, 409, 503]) {
+    const f = failureFixture();
+    const retry = status === 400 || status === 422;
+    Object.assign(f.error, {status, code:'example', body:{private:true}});
+    f.handler = ({result}) => ({state:{edit:retry}, refresh:!retry, close:result.httpStatus === 409});
+    const response = await f.submit();
+    assert.equal(response.status, status === 503 ? 'indeterminate' : 'failed');
+    assert.equal(response.error, f.error);
+    assert.equal(f.events.length, 1);
+    const {result, context, form} = f.events[0];
+    assert.deepEqual(result, {commandId:'save', invocationId:response.invocationId, status:response.status, httpStatus:status, code:'example'});
+    assert.ok(Object.isFrozen(result));
+    assert.ok(Object.isFrozen(form));
+    assert.equal(context.handlers, undefined);
+    assert.equal(context.lookupHandler, undefined);
+    assert.equal(f.context.signals.windowForm.peek().busy, false);
+    assert.equal(f.context.signals.windowForm.peek().edit, retry);
+    assert.deepEqual(f.calls.map(c => c.ref), retry ? ['save'] : ['save','books']);
+    if (!retry) assert.equal(f.calls[1].options.cache.bypassCache, true);
+    assert.equal(f.dialog.peek().open, status !== 409);
+    if (status === 503) {
+      assert.equal((await f.submit()).status,'suppressed');
+      assert.equal(resolveIndeterminateCommand(f.context, f.command), true);
+    }
+  }
+});
+
+test('a rejected receipt can report its code while malformed receipts remain guarded', async () => {
+  for (const row of [{ok:false, code:'declined'}, {}, {ok:true}]) {
+    const f = failureFixture({rejectedWhen:{source:'collection',field:'0.ok',equals:false}});
+    f.error = null;
+    f.rows = [row];
+    const response = await f.submit();
+    assert.equal(response.status, row.ok === true ? 'succeeded' : row.ok === false ? 'failed' : 'indeterminate');
+    assert.equal(f.events.length, row.ok === true ? 0 : 1);
+    if (row.ok !== true) {
+      assert.equal(f.events[0].result.httpStatus, null);
+      assert.equal(f.events[0].result.code, row.code ?? null);
+    }
+    if (response.status === 'indeterminate') resolveIndeterminateCommand(f.context, f.command);
+  }
+});
+
+test('pre-dispatch changes, cancellation, restored authorization and stale drafts never run failure actions', async () => {
+  for (const mode of ['before','canceled','actor','owner','closed','replaced','form']) {
+    const f = failureFixture();
+    f.handler = () => ({state:{unwanted:true}, refresh:true, close:true});
+    const {windowForm, authorization, form} = f.context.signals;
+    if (mode === 'before') f.before = () => { windowForm.value = {OwnerId:8}; };
+    if (mode === 'canceled') f.error = new DOMException('Canceled','AbortError');
+    f.pending = () => {
+      if (mode === 'closed') f.dialog.value = {open:false};
+      if (mode === 'replaced') f.dialog.value = {open:true,props:{OwnerId:7}};
+      const source = {actor:authorization, owner:windowForm, form}[mode];
+      if (source) {
+        const before = source.peek();
+        source.value = {};
+        source.value = before;
+      }
+    };
+    const response = await f.submit();
+    assert.equal(f.events.length,0,mode);
+    assert.equal(f.calls.length,mode === 'before' ? 0 : 1,mode);
+    assert.equal(windowForm.peek().unwanted,undefined);
+    if (response.status === 'indeterminate') resolveIndeterminateCommand(f.context, f.command);
+  }
+});
+
+test('callback, refresh and close failures are secondary and an in-flight failure refresh retains serialization', async () => {
+  for (const handler of [() => {throw new Error('bad hook');}, () => ({refresh:'yes'}), () => Promise.resolve({refresh:true}), () => ({state:{'x.y':1}})]) {
+    const f = failureFixture();
+    f.handler = handler;
+    const result = await f.submit();
+    assert.equal(result.error, f.error);
+    assert.equal(result.warnings[0].stage, 'failureHandler');
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.context.signals.windowForm.peek().busy, false);
+  }
+  const f = failureFixture();
+  const secondary = new Error('read failed');
+  f.handler = () => ({refresh:true,close:true});
+  f.refresh = async () => {
+    assert.equal((await f.submit()).status, 'suppressed');
+    throw secondary;
+  };
+  const result = await executeCommand(f.context, f.command, {}, {dialogId:'review-save', closeOnFailure:()=>{throw new Error('close failed');}});
+  assert.equal(result.error,f.error);
+  assert.deepEqual(result.warnings.map(w => w.stage), ['refresh','close']);
+  assert.equal(result.warnings[0].error,secondary);
+  assert.equal(f.calls.length,2);
+});
+
+test('failure actions reject malformed declarations before writer admission', async () => {
+  for (const override of [
+    {failureHandler:'save'}, {failureHandler:'Library.missing'}, {reviewedScope:undefined},
+    {receiptWhen:undefined}, {refresh:[{dataSourceRef:'save'}]},
+    {refresh:[{dataSourceRef:'books'},{dataSourceRef:'books'}]},
+    {refresh:[{dataSourceRef:'books',afterDialogAction:'dismiss'}]},
+    {before:[stage('first')]}, {recovery:{dataSourceRef:'books',parameter:'id'}},
+  ]) {
+    const f = failureFixture(override);
+    assert.equal((await f.submit()).accepted, false);
+    assert.deepEqual(f.calls, []);
+    assert.deepEqual(f.events, []);
+  }
+});
+
+test('only the declared refresh may clear the original selection and continue to close', async () => {
+  for (const mode of ['confirmed','rejected','new selection']) {
+    const f = failureFixture({refresh:[{dataSourceRef:'books', clearSelection:true, bypassCache:true}]});
+    const owner = f.context.Context('books');
+    const selection = signal({selection:[{id:7}]});
+    owner.identity = {windowId:'test',dataSourceRef:'books'};
+    owner.signals = {selection};
+    owner.handlers.dataSource.resetSelection = () => {selection.value = {selection:[]};};
+    f.dialog.peek().props.context = owner;
+    if (mode === 'confirmed') {
+      f.error = null;
+      f.rows = [{ok:true}];
+    }
+    if (mode === 'new selection') f.pending = () => {selection.value = {selection:[{id:8}]};};
+    f.handler = () => ({refresh:true,close:true});
+    const close = current => {if (current()) f.dialog.value = {open:false};};
+    const result = await executeCommand(f.context, f.command, {}, {dialogId:'review-save',closeOnSuccess:close,closeOnFailure:close});
+    if (mode === 'new selection') {
+      assert.deepEqual(selection.peek().selection,[{id:8}]);
+      assert.equal(f.dialog.peek().open,true);
+      assert.deepEqual(f.calls.map(c => c.ref),['save']);
+      assert.deepEqual(f.events,[]);
+    } else {
+      assert.equal(result.status,mode === 'confirmed' ? 'succeeded' : 'failed');
+      assert.deepEqual(selection.peek().selection,[]);
+      assert.equal(f.dialog.peek().open,false);
+      assert.deepEqual(f.calls.map(c => c.ref), ['save','books']);
+    }
+  }
+});

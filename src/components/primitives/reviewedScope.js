@@ -68,6 +68,18 @@ export function captureDialogReview(context, dialogId, parameters, props, select
     captureReview(context, plans, parameters, props, selectionCurrent);
 }
 
+// Unlike event bindings, a reviewed callback cannot select a built-in or
+// traverse a prototype. Resolve the export on the original action owner.
+export function reviewedAction(context, name) {
+    if (typeof name !== 'string' || !name.trim() || name.trim() !== name || !name.includes('.')) return null;
+    let exported = context?.actions;
+    for (const key of name.split('.')) {
+        if (!key || !exported || !Object.hasOwn(exported, key)) return null;
+        exported = exported[key];
+    }
+    return typeof exported === 'function' ? exported : null;
+}
+
 export function captureWindowReview(context, matches, parameters) {
     const plan = planFor(matches);
     if (!plan) return null;

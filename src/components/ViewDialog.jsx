@@ -89,6 +89,7 @@ export function ViewDialogFooterAction({action, context, disabled = false, onClo
     if (action?.mutationCommand) {
         return <MutationCommand
             dialogId={dialogId}
+            closeOnFailure={action.mutationCommand.failureHandler ? onClose : undefined}
             closeOnSuccess={action.close === true ? (onConfirmedClose ? async canClose => {
                 const closed = await onClose?.(canClose);
                 if (closed) onConfirmedClose();

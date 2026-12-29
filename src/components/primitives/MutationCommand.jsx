@@ -47,7 +47,7 @@ export function useMutationCommandState(context, command) {
   return useBoundMutationCommandState(context, command).state;
 }
 
-export default function MutationCommand({command, context, extras = {}, disabled = false, children, onSettled, renderTrigger, triggerOwnsExplanation = false, dialogId, closeOnSuccess, onValidate, statusTarget}) {
+export default function MutationCommand({command, context, extras = {}, disabled = false, children, onSettled, renderTrigger, triggerOwnsExplanation = false, dialogId, closeOnSuccess, closeOnFailure, onValidate, statusTarget}) {
   usePredicateSignals(context, [command?.validateWhen]);
   const {state, binding} = useBoundMutationCommandState(context, command);
   const inlineEditor = useInlineDrawerEditor();
@@ -101,7 +101,7 @@ export default function MutationCommand({command, context, extras = {}, disabled
       }
       onSettled?.(result);
     };
-    commandPromise.current = executeCommand(context, command, extras, {onSettled: settle, dialogId, closeOnSuccess, presentationToken: binding, isPresent: () => liveBinding.current === binding, confirm: (message) => new Promise((resolve) => {
+    commandPromise.current = executeCommand(context, command, extras, {onSettled: settle, dialogId, closeOnSuccess, closeOnFailure, presentationToken: binding, isPresent: () => liveBinding.current === binding, confirm: (message) => new Promise((resolve) => {
       confirmResolver.current = resolve;
       setConfirmMessage(message);
       setConfirmOpen(true);

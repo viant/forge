@@ -842,3 +842,72 @@ it('fences distinct caller selection without discarding a harmless row-label ref
         expect(v.invocations.map(r => r.dataSourceRef)).toEqual(['write', 'read', 'write', 'read']);
     } finally {await v.close();}
 });
+
+it.each([422, 409, 503])('keeps the original dialog lease through guarded failure handling for HTTP %i', async status => {
+    const {default: command} = await import('../../testdata/table-source-binding/failure-handler.json');
+    const windowId = 'reviewed-failure-' + status;
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const metadata = {
+        windowKey:'library', namespace:'Library',
+        authorizationSnapshot:{principal:{subject:'member'}},
+        actions:{code:`({failed: ({result}) => ({
+            state:{http:result.httpStatus, outcome:result.status},
+            refresh:result.httpStatus !== 422,
+            close:result.httpStatus === 409
+        })})`},
+        dataSource:Object.fromEntries(['books','draft','save'].map(id => [id, {
+            id,service:{uri:'/' + id, method:id === 'save' ? 'POST' : 'GET'},autoFetch:false,
+            selectionMode:'none',selectors:{data:'rows'}
+        }])),
+        view:{content:{id:'books',dataSourceRef:'books',fetchData:false,containers:[
+            {id:'save-source',dataSourceRef:'save',fetchData:false},
+        ]}},
+        dialogs:[{id:'edit',title:'Edit book',dataSourceRef:'draft',fetchOnOpen:false,
+            content:{id:'fields',dataSourceRef:'draft',fetchData:false,items:[{id:'title',type:'text',dataField:'title'}]},
+            actions:[{id:'save',label:'Save book',mutationCommand:command}]}],
+    };
+    let reject, finishRead;
+    const calls = [];
+    const transport = Object.assign(({dataSourceRef,admitWriter}) => {
+        admitWriter?.();
+        calls.push(dataSourceRef);
+        return new Promise((resolve, fail) => {
+            if (dataSourceRef === 'save') reject = fail;
+            else finishRead = () => resolve({rows:[]});
+        });
+    }, {supportsReviewedDispatch:true});
+    const button = () => [...document.querySelectorAll('[role=dialog] button')].find(node => node.textContent.trim() === 'Save book');
+    try {
+        await turn(() => root.render(<SettingProvider connectorConfig={{window:{service:{uri:'/window'}}}}
+            services={{dataConnectorTransport:transport}}>
+            <WindowContent window={{windowId,windowKey:'library'}} selectedMetadata={metadata}/>
+        </SettingProvider>));
+        const owner = getWindowContext(windowId).Context('books');
+        const dialog = getDialogSignal(windowId + 'Dialogedit');
+        await turn(() => {
+            owner.signals.windowForm.value = {OwnerId:7};
+            owner.handlers.window.openDialog({context:owner, parameters:{OwnerId:7}, execution:{args:['edit']}});
+        });
+        await until(() => button() && !button().disabled);
+        await turn(() => {button().click();button().click();});
+        await until(() => reject);
+        expect(calls).toEqual(['save']);
+        await turn(() => reject(Object.assign(new Error('Rejected'),{status})));
+        await until(() => owner.signals.windowForm.peek().http === status);
+        expect(owner.signals.windowForm.peek().outcome).toBe(status === 503 ? 'indeterminate' : 'failed');
+        if (status !== 422) {
+            await until(() => finishRead);
+            expect(dialog.peek().open).toBe(true);
+            expect(button().disabled).toBe(true);
+            await turn(finishRead);
+        }
+        await until(() => dialog.peek().open === (status !== 409));
+        expect(calls).toEqual(status === 422 ? ['save'] : ['save','books']);
+        if (status !== 409) expect(button().disabled).toBe(status === 503);
+    } finally {
+        await turn(() => root.unmount());
+        host.remove();
+        removeSignalsForKey(windowId);
+    }
+});
