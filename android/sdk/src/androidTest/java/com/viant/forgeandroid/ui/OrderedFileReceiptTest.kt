@@ -73,6 +73,8 @@ class OrderedFileReceiptTest {
                 assertNull(draft.peekForm()["cover"])
                 assertNull(draft.peekForm()["insert"])
             }
+            submit.assertIsNotEnabled()
+            compose.onNodeWithText("Unsaved changes").assertDoesNotExist()
             assertEquals(mapOf("cover" to 1L, "insert" to 3L), runBlocking { withTimeout(1000) { saved.await() } })
         } finally { scope.cancel() }
     }

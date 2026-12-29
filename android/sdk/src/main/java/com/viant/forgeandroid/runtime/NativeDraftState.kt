@@ -28,3 +28,58 @@ internal fun draftSchemaFailure(
         failure
     }
 }
+
+/** Only a draft's own successful refresh may replace its selected row and reset baseline. */
+internal class DraftSubmission(private val source: DataSourceContext, private val command: MutationCommandDef) {
+    private val metadata = source.window.metadata.peek()
+    private val original = source.peekSelection()
+    private val key = original.selected?.let(source::selectionKey)
+    private val submitted = source.peekForm().mapValues { snapshotInputValue(it.value) }
+    private val revisions = source.sourceForm()?.fileRevisions()
+    private var refreshed: SelectionState? = null
+    private var requestId: String? = null
+    private var confirmedFiles: Set<String> = emptySet()
+
+    fun owns(destination: DataSourceContext) = destination.form === source.form &&
+        destination.selection === source.selection && key != null && source.dataSource.selectionMode == "single"
+
+    fun submittedFiles(fields: Set<String>) {
+        confirmedFiles = fields
+    }
+
+    suspend fun refreshed(id: String) {
+        val index = source.collection.peek().withIndex().singleOrNull { source.selectionKey(it.value) == key }
+            ?: error("The refreshed reader did not return the selected record exactly once.")
+        val row = source.prepareDraftRow(index.value, index.index)
+        requestId = id
+        refreshed = SelectionState(selected = row, rowIndex = index.index)
+    }
+
+    fun settle(result: MutationCommandResult, current: () -> Boolean) {
+        if (result.status != "succeeded" || !current() || source.window.metadata.peek() !== metadata ||
+            !source.window.signals.ownsMetadata(source.window.windowId, source.window.metadata)) return
+        val cleared = command.clearFormFields + confirmedFiles
+        val saved = if (cleared.isEmpty()) submitted else submitted.mapValues { (field, value) ->
+            if (field !in cleared || value == null) value else if (value is List<*>) emptyList<Any?>() else null
+        }
+        val next = refreshed
+        if (next == null) {
+            if (result.warnings.none { it.dataSourceRef == source.dataSourceRef && it.stage == "refresh" })
+                result.acceptedDraft = saved
+            return
+        }
+        synchronized(source.form) {
+            if (source.control.peek().requestId != requestId || source.peekSelection() !== original ||
+                source.window.metadata.peek() !== metadata || !current()) return
+            val baseline = checkNotNull(next.selected)
+            // A concurrent edit is still dirty against the acknowledged reader version.
+            source.form.update { live ->
+                if (live == saved && revisions == source.sourceForm()?.fileRevisions()) baseline else live
+            }
+            if (source.peekSelection() === original) {
+                source.setSelection(next)
+                result.acceptedDraft = baseline
+            }
+        }
+    }
+}

@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.yield
 import com.viant.forgeandroid.runtime.MutationCommandResult
+import com.viant.forgeandroid.runtime.DraftSubmission
 
 @Composable
 internal fun WorkflowPresentationPrimitives(
@@ -317,11 +318,12 @@ private fun DraftFormActions(
     dirty: Boolean,
     showSubmit: Boolean
 ) {
-    var draftState by remember(context.dataSourceRef, baseline) { mutableStateOf(com.viant.forgeandroid.runtime.NativeDraftState(form.toMap())) }
+    var draftState by remember(context.dataSourceRef, baseline) { mutableStateOf(com.viant.forgeandroid.runtime.NativeDraftState(baseline.ifEmpty { form }.toMap())) }
     val control by context.control.flow.collectAsState(initial = context.control.peek())
     var wasLoading by remember(context.dataSourceRef) { mutableStateOf(control.loading) }
     androidx.compose.runtime.LaunchedEffect(control.loading, control.error) {
-        if (wasLoading && !control.loading && control.error.isNullOrBlank()) draftState = draftState.accepted(context.form.peek())
+        if (wasLoading && !control.loading && control.error.isNullOrBlank() && !context.isFormDirty())
+            draftState = draftState.accepted(context.form.peek())
         wasLoading = control.loading
     }
     val isDirty = if (spec.dirtyWhen == null) draftState.dirty(form) else dirty
@@ -348,7 +350,7 @@ private fun DraftFormActions(
                 extras = draftState.submitExtras(form),
                 externallyDisabled = !valid || !isDirty || control.loading || schemaFailure != null,
                 draftForm = spec,
-                onSettled = { result -> if (result.status == "succeeded") draftState = draftState.accepted(form) }
+                onSettled = { result -> result.acceptedDraft?.let { draftState = draftState.accepted(it) } }
             )
         }
         if (isDirty) Text("Unsaved changes", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -376,18 +378,18 @@ internal fun startControlMutation(runtime: ForgeRuntime, window: WindowContext, 
     closeOnSuccess: Boolean = false, retryVerificationInvocationId: String? = null, draftForm: DraftFormSpec? = null,
     confirm: suspend (String) -> Boolean): kotlinx.coroutines.Deferred<MutationCommandResult> {
     val composed = command.before.isNotEmpty() || command.group != null || command.reconcile?.verify != null || command.prepareRead != null
-    if (dialogId == null && !composed && command.clearFormFields.isEmpty() && !closeOnSuccess) return controlScope.async {
-        draftForm?.let { validateDraftSubmission(runtime, source, it, extras) } ?:
-            runtime.mutationCommands.execute(runtime, window, source, command, extras, confirm)
-    }
     val dialog = dialogId?.let(window::dialogSignal)
     val presented = dialog?.peek()
     val plainFooter = dialogId != null && command.before.isEmpty() && command.clearFormFields.isEmpty() && !closeOnSuccess
     val owner = if (!composed && !closeOnSuccess && !plainFooter) controlScope else runtime.scope
     return owner.async(controlScope.coroutineContext.minusKey(Job)) {
-        draftForm?.let { validateDraftSubmission(runtime, source, it, extras) } ?: runtime.mutationCommands.executePresented(runtime, window, source, command, extras, presented,
-            { dialog == null || (presented?.open == true && dialog.peek() === presented) }, confirm, dialogId.takeIf { closeOnSuccess },
-            retryVerificationInvocationId, controlScope.coroutineContext[Job])
+        draftForm?.let { validateDraftSubmission(runtime, source, it, extras) }?.let { return@async it }
+        val draft = draftForm?.let { DraftSubmission(source, command) }
+        val current = { dialog == null || (presented?.open == true && dialog.peek() === presented) }
+        val result = runtime.mutationCommands.executePresented(runtime, window, source, command, extras, presented,
+            current, confirm, dialogId.takeIf { closeOnSuccess }, retryVerificationInvocationId, controlScope.coroutineContext[Job], draft)
+        draft?.settle(result, current)
+        result
     }
 }
 

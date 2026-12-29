@@ -1768,7 +1768,8 @@ data class InputState(
     @kotlinx.serialization.Transient internal val installReviewedInputAtDispatch: Boolean = false,
     internal val refreshOwner: (() -> Boolean)? = null,
     internal val refreshBypassCache: Boolean = false,
-    internal val checkRefreshDependencies: Boolean = false
+    internal val checkRefreshDependencies: Boolean = false,
+    internal val synchronizeForm: Boolean = false
 )
 
 data class ControlState(

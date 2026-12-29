@@ -84,6 +84,10 @@ internal class SourceForm {
     private var fileFields: MutableMap<String, FieldFiles>? = null
 
     // A command patches a top-level field; a widget reads one exact path underneath it.
+    fun fileRevisions(): Map<String, Long> = synchronized(values) {
+        fileFields?.mapValues { it.value.revision }.orEmpty()
+    }
+
     fun revision(field: String): Long = synchronized(values) { fileFields?.get(field)?.revision ?: 0L }
     fun completed(field: String, revision: Long) = synchronized(values) {
         val owned = fileFields?.get(field)

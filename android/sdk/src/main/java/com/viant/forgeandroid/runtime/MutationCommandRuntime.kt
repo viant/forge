@@ -75,7 +75,9 @@ data class MutationCommandResult(
     val readbackRows: List<Map<String, Any?>>? = null,
     val writerStatus: MutationWriterStatus? = null,
     val acknowledgedSteps: Map<String, String> = emptyMap()
-)
+) {
+    internal var acceptedDraft: Map<String, Any?>? = null
+}
 
 private sealed interface MutationWriterOutcome {
     data class Succeeded(val records: JsonArray? = null, val identityRows: JsonArray? = null) : MutationWriterOutcome
@@ -124,7 +126,8 @@ class MutationCommandRuntime {
     internal suspend fun executePresented(runtime: ForgeRuntime, window: WindowContext, source: DataSourceContext,
         command: MutationCommandDef, extras: Map<String, Any?>, presentation: DialogState?, presentationCurrent: () -> Boolean,
         confirm: (suspend (String) -> Boolean)?, closeDialogId: String? = null,
-        retryVerificationInvocationId: String? = null, presenter: kotlinx.coroutines.Job? = null): MutationCommandResult {
+        retryVerificationInvocationId: String? = null, presenter: kotlinx.coroutines.Job? = null,
+        draft: DraftSubmission? = null): MutationCommandResult {
         val targetRef = command.dataSourceRef.trim()
         val grouped = command.group != null
         val read = command.prepareRead
@@ -245,6 +248,7 @@ class MutationCommandRuntime {
         val lease = CommandLease(key, window.windowId, command, presentation, currentPresentation, review, closeDialogId, submittedFields, admitted, ownerCurrent) {
             ownerCurrent() && (reviewedCaller?.current() ?: (!selectionSensitive || source.selection.peek() == selection))
         }
+        lease.draft = draft
         val checkDialog = read != null || closing || patchForm || (presentation != null && (!scopeSensitive || command.checksReceipt))
         val eligible = { lease.admitted() && (!checkDialog || presentationCurrent()) && predicateAllows(source, command.validateWhen) }
         if (!scopeSensitive) return executeOne(runtime, window, source, command, extras, confirm, lease, eligible)
@@ -268,6 +272,7 @@ class MutationCommandRuntime {
             lease.files?.let { files ->
                 if (result.status == "succeeded" && lease.rootAcknowledged) {
                     val confirmed = files.confirmedFields()
+                    draft?.submittedFiles(confirmed)
                     source.clearSubmittedFormFields(submittedFields.filterKeys { it in confirmed }) {
                         lease.admitted() && lease.presentationCurrent()
                     }
@@ -314,6 +319,7 @@ class MutationCommandRuntime {
         val authorization: Map<String, JsonElement>, originalOwner: () -> Boolean, originalAdmission: () -> Boolean
     ) {
         var files: OrderedFileReceipts? = null
+        var draft: DraftSubmission? = null
         val reviewed = review != null
         val guardedFormValues = root.settledFormPatchFields.toSet()
         @Volatile private var reviewedAcknowledged = false
@@ -1535,7 +1541,7 @@ class MutationCommandRuntime {
         if (verificationCurrent?.invoke() != false) lease.applyWindowState(runtime, window.windowId, JsonObject(patch))
         try {
             warnings += synchronize(window, target, command, if (lease.ordered || command.checksReceipt) records else null,
-                source.dataSourceRef, lease.presentationCurrent) {
+                source.dataSourceRef, lease.presentationCurrent, draft = lease.draft.takeIf { command === lease.root }) {
                 verificationCurrent?.invoke() ?: (lease.admitted() && (!lease.requiresReceipt || lease.presentationCurrent()))
             }
         } catch (cancelled: CancellationException) {
@@ -1684,6 +1690,7 @@ class MutationCommandRuntime {
         sourceRef: String,
         presentationCurrent: () -> Boolean,
         onSelectionReset: (String) -> Unit = {},
+        draft: DraftSubmission? = null,
         current: () -> Boolean
     ): List<MutationCommandWarning> {
         val warnings = mutableListOf<MutationCommandWarning>()
@@ -1695,7 +1702,7 @@ class MutationCommandRuntime {
                 val destination = window.contextOrNull(destinationRef)
                     ?: error("Reconciliation datasource is unavailable: $destinationRef")
                 if (spec.mode.equals("refetch", ignoreCase = true)) {
-                    awaitRefresh(destination, true, current)
+                    awaitRefresh(destination, true, current, draft = draft)
                 } else {
                     val rows = invocationRows?.map { JsonUtil.asStringMap(JsonUtil.elementToAny(it)) } ?: writer.collection.peek()
                     val incoming = mutationResultRows(rows, spec.resultPath ?: spec.rowsPath)
@@ -1718,7 +1725,7 @@ class MutationCommandRuntime {
                     context.resetSelection()
                     onSelectionReset(refresh.dataSourceRef)
                 }
-                awaitRefresh(context, refresh.bypassCache, current, checkDependencies = true)
+                awaitRefresh(context, refresh.bypassCache, current, checkDependencies = true, draft = draft)
             }.onFailure {
                 if (it is CancellationException) throw it
                 warnings += MutationCommandWarning("refresh", refresh.dataSourceRef, it.message ?: "Refresh failed")
@@ -1727,8 +1734,9 @@ class MutationCommandRuntime {
         return warnings
     }
 
-    private suspend fun awaitRefresh(context: DataSourceContext, bypassCache: Boolean, current: () -> Boolean, checkDependencies: Boolean = false) {
-        val result = withTimeoutOrNull(30_000) { context.refreshAndAwait(bypassCache, checkDependencies, current) } ?: error("Refresh outcome is unknown")
+    private suspend fun awaitRefresh(context: DataSourceContext, bypassCache: Boolean, current: () -> Boolean, checkDependencies: Boolean = false,
+        draft: DraftSubmission? = null) {
+        val result = withTimeoutOrNull(30_000) { context.refreshAndAwait(bypassCache, checkDependencies, draft, current) } ?: error("Refresh outcome is unknown")
         result.cause?.let { throw it }
         result.error?.let { error(it) }
     }
