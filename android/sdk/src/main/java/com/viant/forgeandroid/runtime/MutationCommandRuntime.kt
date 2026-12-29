@@ -124,7 +124,7 @@ class MutationCommandRuntime {
     internal suspend fun executePresented(runtime: ForgeRuntime, window: WindowContext, source: DataSourceContext,
         command: MutationCommandDef, extras: Map<String, Any?>, presentation: DialogState?, presentationCurrent: () -> Boolean,
         confirm: (suspend (String) -> Boolean)?, closeDialogId: String? = null,
-        retryVerificationInvocationId: String? = null): MutationCommandResult {
+        retryVerificationInvocationId: String? = null, presenter: kotlinx.coroutines.Job? = null): MutationCommandResult {
         val targetRef = command.dataSourceRef.trim()
         val grouped = command.group != null
         val read = command.prepareRead
@@ -200,7 +200,11 @@ class MutationCommandRuntime {
         if (patchForm && (presentation?.open != true || !presentationCurrent())) {
             return MutationCommandResult(false, "invalid", error = "successFormState requires a current submitting dialog.")
         }
-        val fields = command.successFormState.keys + command.clearFormFields + command.settledFormPatchFields
+        val fileFields = command.receiptFileFields
+        if (fileFields.isNotEmpty()) command.beforeDefinitionError?.let {
+            return MutationCommandResult(false, "invalid", error = it, writerStatus = MutationWriterStatus.NotInvoked)
+        }
+        val fields = command.successFormState.keys + command.clearFormFields + command.settledFormPatchFields + fileFields
         val submittedFields = source.captureFormFields(fields)
         val submittingActor = if (patchForm) window.metadata.peek()?.authorizationSnapshot.orEmpty() else null
         val group = command.serializationGroup?.trim()?.takeIf(String::isNotEmpty)?.let { "${window.windowId}::$it" }
@@ -245,7 +249,11 @@ class MutationCommandRuntime {
         val eligible = { lease.admitted() && (!checkDialog || presentationCurrent()) && predicateAllows(source, command.validateWhen) }
         if (!scopeSensitive) return executeOne(runtime, window, source, command, extras, confirm, lease, eligible)
         val submitted = submittedFields.filterKeys { it in command.clearFormFields }
+        var retainFiles = false
         return try {
+            if (fileFields.isNotEmpty()) {
+                lease.files = source.sourceForm()?.let { OrderedFileReceipts(it, command, presentation, source, runtime, presenter) }
+            }
             val result = if (grouped) executeGroup(runtime, window, source, command, extras, confirm, lease)
             else if (ordered) {
                 val outcome = executeOrdered(runtime, window, source, command, extras, confirm, lease)
@@ -256,6 +264,16 @@ class MutationCommandRuntime {
                 if (read != null && !lease.attempted && it.writerStatus == null) {
                     it.copy(writerStatus = MutationWriterStatus.NotInvoked)
                 } else it
+            }
+            lease.files?.let { files ->
+                if (result.status == "succeeded" && lease.rootAcknowledged) {
+                    val confirmed = files.confirmedFields()
+                    source.clearSubmittedFormFields(submittedFields.filterKeys { it in confirmed }) {
+                        lease.admitted() && lease.presentationCurrent()
+                    }
+                }
+                retainFiles = result.status == "failed" && lease.last.phase == MutationCommandPhase.Failed &&
+                    !lease.rootAcknowledged && lease.admitted() && lease.presentationCurrent()
             }
             if (command.settlesFromReceipt && result.status == "superseded") lease.restorePending(window)
             if (result.accepted && lease.last.phase != MutationCommandPhase.Indeterminate &&
@@ -282,6 +300,7 @@ class MutationCommandRuntime {
             }
             throw cancelled
         } finally {
+            lease.files?.let { if (retainFiles && currentCoroutineContext().isActive) it.retainFailure() else it.dispose() }
             withContext(NonCancellable) { lease.restoreAbandonedPending(window); lease.finish() }
         }
     }
@@ -294,6 +313,7 @@ class MutationCommandRuntime {
         val submittedFields: Map<String, DataSourceContext.SubmittedField>,
         val authorization: Map<String, JsonElement>, originalOwner: () -> Boolean, originalAdmission: () -> Boolean
     ) {
+        var files: OrderedFileReceipts? = null
         val reviewed = review != null
         val guardedFormValues = root.settledFormPatchFields.toSet()
         @Volatile private var reviewedAcknowledged = false
@@ -377,7 +397,7 @@ class MutationCommandRuntime {
         }
         val rootInvocationId = if (ordered || grouped) UUID.randomUUID().toString() else ""
         val memberResults = java.util.concurrent.ConcurrentHashMap<String, MutationCommandResult>()
-        val acknowledgedSteps = if (reviewed && ordered) mutableMapOf<String, String>() else null
+        val acknowledgedSteps = if ((reviewed || root.receiptFileFields.isNotEmpty()) && ordered) mutableMapOf<String, String>() else null
         @Volatile var attempted = false
         var rootDispatched = false
         var completedStep = false
@@ -687,7 +707,8 @@ class MutationCommandRuntime {
         lease: CommandLease): MutationCommandResult {
         val predicate = PhasePredicate(runtime, window, source, lease)
         fun eligible() = lease.admitted() && predicate.allows(root.validateWhen)
-        fun forwardEligible() = eligible() && lease.presentationCurrent() && lease.receiptDraftCurrent(source)
+        fun forwardEligible() = eligible() && lease.presentationCurrent() && lease.receiptDraftCurrent(source) &&
+            lease.files?.current() != false
         var receipts = emptyMap<String, Map<String, Any?>>()
         // Each confirmed invocation publishes a new receipt view. Later steps and cleanup share that view.
         var stepInputs = extras + ("steps" to receipts)
@@ -762,8 +783,16 @@ class MutationCommandRuntime {
             if (!forwardEligible()) return superseded()
             if (!predicateAllows(source, step.condition)) continue
             val command = step.command
+            val field = step.reuseReceiptForFile
+            if (field != null) {
+                val file = lease.submittedFields[field]?.value
+                if (file == null || file == "" || (file is Collection<*> && file.isEmpty())) {
+                    return failed(reject("The upload requires a selected file.").copy(failedStepId = command.commandId))
+                }
+            }
             val outcome = executeOne(runtime, window, source, command, stepInputs, null, lease,
-                { forwardEligible() && predicateAllows(source, step.condition) && predicateAllows(source, command.validateWhen) }) { invocationId, rows ->
+                { forwardEligible() && predicateAllows(source, step.condition) && predicateAllows(source, command.validateWhen) },
+                fileField = step.reuseReceiptForFile) { invocationId, rows ->
                 lease.completedStep = true
                 val receipt = mapOf("invocationId" to invocationId, "rows" to JsonUtil.elementToAny(rows))
                 receipts = receipts + (command.commandId!!.trim() to receipt)
@@ -832,7 +861,7 @@ class MutationCommandRuntime {
     private suspend fun executeOne(runtime: ForgeRuntime, window: WindowContext, source: DataSourceContext,
         command: MutationCommandDef, extras: Map<String, Any?>, confirm: (suspend (String) -> Boolean)?,
         lease: CommandLease, authorized: () -> Boolean, preparedGroup: PreparedGroupWriter? = null,
-        onReceipt: ((String, JsonArray) -> Unit)? = null): MutationCommandResult {
+        fileField: String? = null, onReceipt: ((String, JsonArray) -> Unit)? = null): MutationCommandResult {
         val targetRef = command.dataSourceRef.trim()
         val groupMember = preparedGroup != null
         suspend fun publish(state: MutationCommandState) { if (!groupMember) lease.publish(state) }
@@ -953,6 +982,25 @@ class MutationCommandRuntime {
             return MutationCommandResult(false, status, error = message, cause = error,
                 writerStatus = MutationWriterStatus.NotInvoked.takeIf { prepareRead != null })
         }
+        // Run preparation and admission normally even on retry. Generated invocation
+        // parameters are added only for a new physical dispatch below.
+        val files = lease.files
+        val uploadedFile = fileField?.let { lease.submittedFields[it] }
+        val reusable = files != null && fileField != null && uploadedFile?.value != null &&
+            source.sourceForm()?.completed(fileField, uploadedFile.fileRevision) == true
+        val fileId = if (reusable) command.commandId!!.trim() else null
+        val preparedFile = if (fileId != null) source.snapshotCommandParameters(parameters) else null
+        if (fileId != null && preparedFile != null && authorized()) {
+            files?.matching(fileId, preparedFile)?.let { previous ->
+                currentCoroutineContext().ensureActive()
+                if (authorized()) {
+                    files.confirm(fileId, previous)
+                    lease.acknowledgedSteps?.put(fileId, previous.invocationId)
+                    onReceipt?.invoke(previous.invocationId, previous.rows)
+                    return MutationCommandResult(false, "succeeded", previous.invocationId)
+                }
+            }
+        }
         val target = preparedGroup?.target ?: window.contextOrNull(targetRef)
         if (target == null) {
             val message = "Command datasource is unavailable: $targetRef"
@@ -1050,12 +1098,15 @@ class MutationCommandRuntime {
         }
         val requiresWriterReceipt = lease.requiresReceipt || command.successFormState.isNotEmpty()
         val hasReviewedDispatch = lease.reviewed || (lease.root.settlesFromReceipt && !lease.cleaningUp)
-        val reviewedDispatch = if (hasReviewedDispatch || usesDetachedRead) {
+        val guardedFiles = files != null && !lease.cleaningUp
+        val reviewedDispatch = if (hasReviewedDispatch || usesDetachedRead || guardedFiles) {
             ReviewedWriterDispatch(
-                { !hasReviewedDispatch || (lease.admitted() && (lease.cleaningUp || lease.receiptDraftCurrent(source))) },
+                { (!hasReviewedDispatch || (lease.admitted() && (lease.cleaningUp || lease.receiptDraftCurrent(source)))) &&
+                    (!guardedFiles || (operationContext.isActive && authorized())) },
                 guardedPreparation?.let { admission ->
                     { if (admission.current()) null else MutationPrepareReadSuperseded() }
-                }
+                },
+                fileOwner = files.takeIf { rootWriter }
             ) {
                 lease.attempted = true
                 if (usesDetachedRead) lease.applyWindowState(runtime, window.windowId, command.pendingState)
@@ -1157,8 +1208,8 @@ class MutationCommandRuntime {
         }
         if (writer is MutationWriterOutcome.Succeeded) {
             lease.acknowledgeReview()
-            if (lease.reviewed && lease.ordered && !rootWriter && !lease.cleaningUp) {
-                lease.acknowledgedSteps?.put(checkNotNull(command.commandId), invocationId)
+            if (lease.acknowledgedSteps != null && lease.ordered && !rootWriter && !lease.cleaningUp) {
+                lease.acknowledgedSteps.put(checkNotNull(command.commandId), invocationId)
             }
         }
         if (groupMember) {
@@ -1231,6 +1282,11 @@ class MutationCommandRuntime {
                 MutationCommandResult(true, "indeterminate", invocationId, error = writer.message, cause = writer.cause)
             }
             is MutationWriterOutcome.Succeeded -> {
+                if (fileField != null && files != null) {
+                    files.confirm(command.commandId!!.trim(), preparedFile?.let {
+                        OrderedFileReceipts.Receipt(it, invocationId, checkNotNull(writer.records))
+                    })
+                }
                 if (onReceipt != null) onReceipt(invocationId, checkNotNull(writer.records))
                 completeWriter(runtime, window, source, target, command, lease, invocationId, writer.records, transport)
             }
@@ -1690,7 +1746,9 @@ class MutationCommandRuntime {
                 if (patch === root.pendingState || patch === root.cleanupState) recordPending(runtime.windowContext(windowId), values)
                 else releasePendingFields(values.keys)
             }
-            runtime.setWindowFormValue(windowId, values, bumpPrefillRevision = false)
+            val owner = files
+            if (owner != null && !rootAcknowledged) owner.applyPatch(values)
+            else runtime.setWindowFormValue(windowId, values, bumpPrefillRevision = false)
         }
     }
 

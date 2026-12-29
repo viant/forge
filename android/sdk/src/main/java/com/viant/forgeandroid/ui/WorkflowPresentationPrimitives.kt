@@ -331,6 +331,7 @@ private fun DraftFormActions(
     }
     var confirmationVisible by remember { mutableStateOf(false) }
     fun reset() {
+        context.sourceForm()?.fileReceipts?.get()?.dispose()
         context.setForm(draftState.baseline)
         spec.onReset?.takeIf(String::isNotBlank)?.let { handler ->
             runtime.execute(com.viant.forgeandroid.runtime.ExecutionDef(handler = handler), context, draftState.resetExtras())
@@ -386,7 +387,7 @@ internal fun startControlMutation(runtime: ForgeRuntime, window: WindowContext, 
     return owner.async(controlScope.coroutineContext.minusKey(Job)) {
         draftForm?.let { validateDraftSubmission(runtime, source, it, extras) } ?: runtime.mutationCommands.executePresented(runtime, window, source, command, extras, presented,
             { dialog == null || (presented?.open == true && dialog.peek() === presented) }, confirm, dialogId.takeIf { closeOnSuccess },
-            retryVerificationInvocationId)
+            retryVerificationInvocationId, controlScope.coroutineContext[Job])
     }
 }
 
@@ -498,7 +499,8 @@ internal fun MutationCommandButton(
                     actor == window.metadata.peek()?.authorizationSnapshot.orEmpty()) onSettled?.invoke(result)
                 return@launch
             }
-            val execution = startControlMutation(runtime, window, source, request, extras, this, dialogId, closeOnSuccess, retry, draftForm) { text ->
+            val control = if (request.receiptFileFields.isEmpty()) this else scope
+            val execution = startControlMutation(runtime, window, source, request, extras, control, dialogId, closeOnSuccess, retry, draftForm) { text ->
                 if (scope.coroutineContext[Job]?.isActive != true) false else {
                     val decision = kotlinx.coroutines.CompletableDeferred<Boolean>()
                     confirmation = text to decision

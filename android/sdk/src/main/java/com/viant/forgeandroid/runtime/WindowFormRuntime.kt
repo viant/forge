@@ -84,7 +84,7 @@ private fun collectInitialWindowFormItemValues(
     }
 }
 
-private fun mergeWindowFormValues(
+internal fun mergeWindowFormValues(
     base: Map<String, Any?>,
     override: Map<String, Any?>
 ): Map<String, Any?> {

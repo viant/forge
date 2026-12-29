@@ -104,6 +104,9 @@ data class MutationCommandDef(
     @kotlinx.serialization.Transient
     internal val beforeDefinitionError: String? = if (before.isEmpty()) null else validateBefore()
     @kotlinx.serialization.Transient
+    internal val receiptFileFields: Set<String> = if (before.isEmpty()) emptySet() else
+        before.mapNotNullTo(mutableSetOf()) { it.reuseReceiptForFile }
+    @kotlinx.serialization.Transient
     internal val groupDefinitionError: String? = group?.let { validateGroup(it) }
 }
 
@@ -199,7 +202,8 @@ private fun MutationCommandDef.hasPrivateLifecycle(): Boolean = !serializationGr
 data class MutationBeforeStepDef(
     @SerialName("when") val condition: DashboardConditionDef? = null,
     val command: MutationCommandDef,
-    val cleanup: MutationCommandDef? = null
+    val cleanup: MutationCommandDef? = null,
+    val reuseReceiptForFile: String? = null
 )
 
 internal fun safeFormField(field: String) = field.isNotBlank() && field == field.trim() &&
@@ -207,6 +211,13 @@ internal fun safeFormField(field: String) = field.isNotBlank() && field == field
 
 private fun MutationCommandDef.validateBefore(): String? {
     val ids = mutableSetOf(commandId?.trim().orEmpty())
+    val files = clearFormFields.toMutableSet()
+    for (step in before) {
+        val field = step.reuseReceiptForFile ?: continue
+        if (!safeFormField(field) || !files.add(field) || !step.command.checksReceipt || step.cleanup != null) {
+            return "reuseReceiptForFile requires a distinct top-level file, a checked receipt, no cleanup and no matching clearFormFields entry."
+        }
+    }
     for (step in before) for (command in listOfNotNull(step.command, step.cleanup)) {
         val id = command.commandId?.trim()
         if (id.isNullOrBlank() || !ids.add(id)) return "Ordered commands require unique explicit command IDs."

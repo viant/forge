@@ -138,9 +138,13 @@ internal class ReviewedWriterNotInvoked(cause: Exception? = null) :
 class ReviewedWriterDispatch internal constructor(
     internal val current: () -> Boolean,
     private val beforeStart: (() -> Exception?)? = null,
+    internal val fileOwner: OrderedFileReceipts? = null,
     private val started: () -> Unit
 ) {
     private var open = true
+    // A reviewed dispatch installs a passive input, distinct from its physical request.
+    // Lifecycle effects still belong to that exact installation.
+    @Volatile internal var visibleFileInput: InputState? = null
     @Volatile internal var dispatched = false
         private set
 

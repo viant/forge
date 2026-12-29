@@ -60,7 +60,7 @@ class SignalRegistry {
         val keys = collectionSignals.keys.filter { it.startsWith(windowId) }
         keys.forEach {
             collectionSignals.remove(it)
-            formSignals.remove(it)
+            formSignals.remove(it)?.fileReceipts?.getAndSet(null)?.dispose()
             selectionSignals.remove(it)
             inputSignals.remove(it)
             controlSignals.remove(it)
@@ -75,11 +75,20 @@ class SignalRegistry {
 /** A datasource instance owns the picker and command state for its form signal. */
 internal class SourceForm {
     val values = Signal<Map<String, Any?>>(emptyMap())
-    private class FieldFiles(var revision: Long = 0, val reads: MutableMap<String, FileSelection> = mutableMapOf())
+    internal val fileReceipts = java.util.concurrent.atomic.AtomicReference<OrderedFileReceipts?>()
+    private class FieldFiles {
+        var revision = 0L
+        var selected: java.lang.ref.WeakReference<Any>? = null
+        val reads = mutableMapOf<String, FileSelection>()
+    }
     private var fileFields: MutableMap<String, FieldFiles>? = null
 
     // A command patches a top-level field; a widget reads one exact path underneath it.
     fun revision(field: String): Long = synchronized(values) { fileFields?.get(field)?.revision ?: 0L }
+    fun completed(field: String, revision: Long) = synchronized(values) {
+        val owned = fileFields?.get(field)
+        revision > 0 && owned?.revision == revision && owned.selected?.get()?.let { it === values.peek()[field] } == true
+    }
     fun reading(field: String): Boolean = synchronized(values) { fileFields?.get(field)?.reads?.values?.any { it.isCurrent() } == true }
 
     internal inner class FileSelection(private val path: String, private val field: String, val isCurrent: () -> Boolean) {
@@ -90,7 +99,12 @@ internal class SourceForm {
             if (file != null) {
                 if (!isCurrent()) return@synchronized false
                 val value = JsonUtil.elementToAny(file)
-                if (path == field) values.update { it + (field to value) }
+                if (path == field) {
+                    val files = fileFields!!.getValue(field)
+                    values.update { it + (field to value) }
+                    // A preloaded replacement cannot inherit a previous picker's revision.
+                    files.selected = values.peek()[field]?.let { java.lang.ref.WeakReference(it) }
+                }
                 else {
                     var updated = false
                     values.update { current ->
@@ -107,9 +121,11 @@ internal class SourceForm {
 
     fun beginSelection(path: String, isCurrent: () -> Boolean = { true }): FileSelection = synchronized(values) {
         val key = path.substringBefore('.')
+        fileReceipts.get()?.let { if (key in it.fields) it.dispose() }
         val fields = fileFields ?: mutableMapOf<String, FieldFiles>().also { fileFields = it }
         val field = fields.getOrPut(key) { FieldFiles() }
         field.revision++
+        field.selected = null
         FileSelection(path, key, isCurrent).also { field.reads[path] = it }
     }
 }

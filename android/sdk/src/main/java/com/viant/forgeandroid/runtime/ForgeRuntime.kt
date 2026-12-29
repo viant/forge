@@ -738,6 +738,7 @@ class ForgeRuntime(
         val next = DialogState(open = true, selectionMode = selectionMode, props = args, args = args,
             initializing = hooks.isNotEmpty(), sourceDataSourceRef = sourceRef, verifiedSelection = verifiedSelection,
             reviewedScope = reviewedScope)
+        previous.sourceDataSourceRef?.let { registeredSource(windowId, it)?.sourceForm()?.fileReceipts?.get()?.dismiss(previous) }
         previous.reviewedScope?.settleBeforeClose()
         previous.verifiedSelection?.dispose()
         val key = "${windowId}Dialog$dialogId"
@@ -781,6 +782,7 @@ class ForgeRuntime(
         val waiter = pendingDialogResults.remove(dialogKey)
         pendingDialogs.remove(dialogKey)
         // Publishing the closed state can synchronously reopen this key and register a new waiter.
+        current.sourceDataSourceRef?.let { registeredSource(windowId, it)?.sourceForm()?.fileReceipts?.get()?.dismiss(current) }
         current.reviewedScope?.settleBeforeClose()
         val refreshes = current.reviewedScope?.takeRefreshes(footerAction).orEmpty()
         current.verifiedSelection?.dispose()

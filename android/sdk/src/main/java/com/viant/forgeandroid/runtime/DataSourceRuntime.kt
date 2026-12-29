@@ -242,6 +242,7 @@ class DataSourceRuntime(
         private val form = source.window.windowFormSignal().peek()
         private val rows = source.collection.peek()
         private val input = source.input.peek()
+        private val observedInput = input.reviewedWriter?.visibleFileInput ?: input
         private val invalid = AtomicBoolean()
         private val observers = mutableListOf<() -> Unit>()
         private val live = registeredSource(source.window.windowId, source.instanceRef) ?: source
@@ -250,7 +251,7 @@ class DataSourceRuntime(
         private fun current(): Boolean = !invalid.get() && admitted() &&
             live.window.signals.ownsMetadata(windowId, live.window.metadata) &&
             live.window.metadata.peek() === metadata && readTransport === transport &&
-            live.window.windowFormSignal().peek() === form && live.collection.peek() === rows && live.input.peek() === input &&
+            live.window.windowFormSignal().peek() === form && live.collection.peek() === rows && live.input.peek() === observedInput &&
             input.refreshOwner?.invoke() != false && input.reviewedWriter?.current?.invoke() != false
 
         fun requireCurrent() {
@@ -277,7 +278,7 @@ class DataSourceRuntime(
                 watch(live.window.metadata, metadata)
                 watch(live.window.windowFormSignal(), form)
                 watch(live.collection, rows)
-                watch(live.input, input)
+                watch(live.input, observedInput)
                 if (clipboard != null) {
                     watch(live.form, live.form.peek())
                     watch(live.selection, live.selection.peek())
@@ -1208,16 +1209,21 @@ class DataSourceRuntime(
         effects: List<DataSourceLifecycleEffect>,
         lifecyclePath: List<String>
     ) {
-        val current = source.input.peek().reviewedWriter?.current
+        val request = source.input.peek()
+        val current = request.reviewedWriter?.current
+        val expected = request.reviewedWriter?.visibleFileInput ?: request
         effects.forEach { effect ->
                 currentCoroutineContext().ensureActive()
                 if (current?.invoke() == false) return
                 if (effect.kind == "windowFormPatch") {
                     val live = registeredSource(source.window.windowId, source.instanceRef) ?: return
-                    if (live.input.peek() !== source.input.peek() ||
+                    if (live.input.peek() !== expected ||
                         live.window.metadata.peek()?.authorizationSnapshot != source.window.metadata.peek()?.authorizationSnapshot) return
                     val values = (JsonUtil.elementToAny(effect.value) as? Map<*, *>) ?: return@forEach
-                    live.window.setWindowFormValue(values.entries.associate { it.key.toString() to it.value }, bumpPrefillRevision = false)
+                    val patch = values.entries.associate { it.key.toString() to it.value }
+                    val files = source.input.peek().reviewedWriter?.fileOwner
+                    if (files != null) files.applyPatch(patch)
+                    else live.window.setWindowFormValue(patch, bumpPrefillRevision = false)
                     return@forEach
                 }
                 val ref = effect.ref ?: return@forEach
@@ -1225,7 +1231,7 @@ class DataSourceRuntime(
                 val target = if (ref == source.dataSourceRef) liveSource else liveSource.window.contextOrNull(ref) ?: return@forEach
                 when (effect.kind) {
                     "collection" -> {
-                        if (liveSource.input.peek() !== source.input.peek() ||
+                        if (liveSource.input.peek() !== expected ||
                             liveSource.window.metadata.peek() !== source.window.metadata.peek()) return
                         target.collection.set(effect.value.jsonArray.map { row ->
                             row.jsonObject.mapValues { JsonUtil.elementToAny(it.value) }
@@ -1233,7 +1239,7 @@ class DataSourceRuntime(
                     }
                     "selection" -> {
                         val live = registeredSource(source.window.windowId, source.instanceRef) ?: return
-                        if (live.input.peek() !== source.input.peek() ||
+                        if (live.input.peek() !== expected ||
                             live.window.metadata.peek()?.authorizationSnapshot != source.window.metadata.peek()?.authorizationSnapshot) return
                         val value = JsonUtil.elementToAny(effect.value) as? Map<*, *> ?: return@forEach
                         target.setSelection(projectedSelection(value))
@@ -1684,8 +1690,13 @@ class DataSourceContext(
     }
 
     internal fun installReviewedInput(request: InputState) {
-        input.set(request.copy(fetch = false, refresh = false, preparedDispatchId = null, requireCommandRecords = false,
-            rawCommandReceipt = false, reviewedWriter = null, installReviewedInputAtDispatch = false))
+        val visible = request.copy(fetch = false, refresh = false, preparedDispatchId = null, requireCommandRecords = false,
+            rawCommandReceipt = false, reviewedWriter = null, installReviewedInputAtDispatch = false)
+        input.set(visible)
+        request.reviewedWriter?.takeIf { it.fileOwner != null }?.let {
+            // StateFlow keeps the previous object when an identical value is installed.
+            it.visibleFileInput = input.peek().takeIf { actual -> actual == visible }
+        }
     }
 
     fun setMetrics(key: String, value: Any?) {
