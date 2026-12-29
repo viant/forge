@@ -4182,6 +4182,10 @@
         "command": {
           "$ref": "#/$defs/MutationCommand"
         },
+        "reuseReceiptForFile": {
+          "description": "ReuseReceiptForFile names a top-level source form file field. A retry may\nreuse the confirmed upload receipt for the same draft, selection and request.\nA confirmed root write clears the matching field.",
+          "type": "string"
+        },
         "when": {
           "additionalProperties": {},
           "type": "object"
@@ -8295,7 +8299,7 @@
   "$ref": "#/$defs/Window",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "x-forge-provenance": {
-    "baseCommit": "991e9ca54d65d54da8f765c6d08447afeba8ce62",
+    "baseCommit": "91d168f36667a6b34a5593bf1ecdf87e07747ae0",
     "generator": "scripts/window-schema/main.go",
     "sha256": {
       "choice_browser.go": "935cbeddb231dd329374114c5f38454dc7c44c2ab70a45ea3c0f37ce7f3aee26",
@@ -8341,7 +8345,7 @@
       "json_metadata_clone.go": "baa9bde7e567774737f28b87c45a2bb145d9c5b2fadc81da3024578b17c6c09c",
       "local_state_owner.go": "987402ce2487f4b7714a3991c405aab0dda74a573d8690f8f6561d4ce020ab8f",
       "model.go": "bc65412bec8af10a0fd59857180a2c79131f8a9e1ebd9f239caa8c2c9ae0d540",
-      "mutation_preparation.go": "7c1922f86ad746071c484d3fdad24683cdbe185f37dd5e9536673f745e8546c4",
+      "mutation_preparation.go": "bd7fd0899b11c6a0e92165cb3a5c7908e15abcfc2e34d28f5389a56a3a06f459",
       "mutation_readback.go": "947e63e5bb42d63420a5dbe5d0309d0b88d2722b1149565ed95a409f4e68e0b0",
       "parameter_editor.go": "a176f3b63d74714d216daf57ba5c3c3ee8e12aaf8ccf2c0ee1b663c95a657bf6",
       "predicate_composition_editor.go": "881bcf68a5f5e16cae2f58ef7495ac14582398236cfd263cc8585e89f97cab4b",
@@ -8365,7 +8369,7 @@
       "window_reference_manifest.go": "e8245d783f99d3a59143fd1e37e364c040389fa409b457207da567d9112ddb5b",
       "window_resource.go": "a991b091b9b4b45a999cca138fa8f6c0fa90b9ed0dc63bfce2ace576700ca872",
       "window_target_proof.go": "53605c132aae2b8c8d6e377daaae416f347e0ff8c48a39fb2a0f15f95ad5faeb",
-      "workflow_primitives.go": "7201893bdffde83554a3c14851c3f858daa526b252c99800505c25a5f138b7f4",
+      "workflow_primitives.go": "9e4f32a2f45285106649313f61996b81b83419c0e0973ab2ec196b7148c7be06",
       "workspace_summary.go": "d9cf3867d3d3bfa3f65c9fdeccad91d21bd9d2602e066823bb36cbff079c86c1"
     },
     "sourceNote": "Generated from committed canonical Forge authored model and Forge-owned public contracts; SHA-256 identifies every parsed source file."

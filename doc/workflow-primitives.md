@@ -1209,8 +1209,8 @@ mutationCommand:
         receiptWhen: {source: collection, field: '0.removed', equals: true}
 ```
 
-Root confirmation precedes every writer. Each eligible step runs once, in
-declaration order. A subsequent preparation handler can read the earlier
+Root confirmation precedes every writer. The executor processes eligible steps
+in declaration order. A subsequent preparation handler can read the earlier
 invocation's ID and normalized rows at `extras.steps.stageAttachment`. The
 executor supplies this map itself and sends only the parameters prepared for
 the current writer. Without a receipt condition, a confirmed empty array is a valid receipt.
@@ -1343,6 +1343,45 @@ failure following dispatch and cleanup, it clears the still-matching fields.
 Lists become empty lists and single values become null. Missing fields, later
 edits and sibling drafts are preserved. An unknown outcome retains the files
 for authoritative recovery. This local edit performs no datasource read.
+
+### Reuse a confirmed upload receipt on retry
+
+Set `reuseReceiptForFile` on a `before` step when the producer allows a
+confirmed upload to be used again after a later writer fails. In this library
+example, if the cover upload succeeds and the book save is rejected, retrying
+the unchanged draft sends only the book save. The save handler reads the
+original upload receipt from `extras.steps.uploadCover`.
+
+```yaml
+mutationCommand:
+  commandId: saveBook
+  dataSourceRef: publish
+  prepare: Library.prepareSave
+  before:
+    - reuseReceiptForFile: cover
+      command:
+        commandId: uploadCover
+        dataSourceRef: upload
+        prepare: Library.prepareCover
+        receiptIdentity: {field: id, generated: true}
+```
+
+Name one top-level file field in the source form. The child command must
+declare `receiptWhen` or `receiptIdentity`. A step with `cleanup` cannot reuse
+its receipt. Give each such step a distinct field and keep it out of the root
+command's `clearFormFields`. Other steps retain their existing cleanup behavior.
+
+The command executor keeps the file on definitive failure. It can reuse a
+confirmed receipt only for the same actor, source, window and presentation,
+with the same draft, file selection revision and prepared upload request.
+Authorization and dispatch checks still apply. A draft edit, reset, file
+reselection, stale or unknown outcome, or closing the presentation ends reuse.
+An unknown write outcome still requires verification before retrying.
+
+After confirmed root success, the executor discards the receipt and clears
+only the still-matching file field. A replacement chosen during the save
+survives. Omitting `reuseReceiptForFile` preserves the usual per-attempt
+upload behavior and the existing `clearFormFields` lifecycle.
 
 ## Opt-in resource mappings
 
