@@ -70,7 +70,9 @@ class DialogLinkTest {
                 return
             }
             compose.waitUntil(15000) { compose.onAllNodesWithText("Tides").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText("Tides").assertHasClickAction().performClick()
+            // The default selection policy may already have selected the first row.
+            val before = compose.runOnIdle { window.context("books").peekSelection() }
+            compose.onNodeWithText("Tides").assertIsDisplayed().assertHasClickAction().performClick()
             val draft = window.context("draft")
             val signal = window.dialogSignal("inspectBook")
             compose.waitUntil(15000) { signal.peek().open && !signal.peek().initializing }
@@ -80,7 +82,7 @@ class DialogLinkTest {
                 assertEquals(listOf("membership", "books", "detail"), calls.map { it.dataSourceRef })
                 assertEquals(mapOf("book" to 19L), calls.last().resolvedInputs)
                 assertEquals(true, calls.last().bypassCache)
-                assertEquals(null, window.context("books").peekSelection().selected)
+                assertEquals(before, window.context("books").peekSelection())
             }
             compose.onNodeWithText("Close").performClick()
             compose.waitUntil(3000) { !signal.peek().open }

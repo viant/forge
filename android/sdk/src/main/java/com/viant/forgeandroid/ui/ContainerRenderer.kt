@@ -179,9 +179,10 @@ fun ContainerRenderer(
     }
 
     val actor = liveMetadata
+    val grants = permissionGrants
     val linkCurrent = {
         permissionAllowed && window.metadata.peek() === actor &&
-            permissionContext?.collection?.peek().orEmpty() == permissionGrants &&
+            permissionContext?.collection?.peek().orEmpty() == grants &&
             predicateRefs.all { (store, signal) -> signal.value == observed[store] }
     }
 

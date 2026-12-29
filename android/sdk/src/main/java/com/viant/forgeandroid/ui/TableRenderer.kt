@@ -84,6 +84,8 @@ import kotlinx.serialization.json.put
 import com.viant.forgeandroid.runtime.TableValueColumn
 import com.viant.forgeandroid.runtime.TableValueFailure
 
+private val wideCellMinimum = 128.dp
+
 @Composable
 fun TableRenderer(
     runtime: ForgeRuntime,
@@ -330,6 +332,10 @@ internal fun BoundTableRenderer(
                 )
             } else {
                 val horizontalScroll = rememberScrollState()
+                // Horizontal scroll measures its child with unbounded width. Give the
+                // weighted header and rows the same finite content width for hit testing.
+                val minimumWidth = wideCellMinimum * effectiveTable.columns.size + 24.dp
+                val contentWidth = if (constraints.hasBoundedWidth) maxOf(maxWidth, minimumWidth) else minimumWidth
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -343,6 +349,7 @@ internal fun BoundTableRenderer(
                         modifier = Modifier
                             .fillMaxSize()
                             .horizontalScroll(horizontalScroll)
+                            .width(contentWidth)
                     ) {
                         DesktopTableHeader(effectiveTable, sortColumnId, sortAscending) { columnId ->
                             if (sortColumnId == columnId) {
@@ -1074,7 +1081,7 @@ private fun RowScope.HeaderColumnCell(
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
             .weight(weight)
-            .widthIn(min = 128.dp)
+            .widthIn(min = wideCellMinimum)
             .padding(end = 12.dp)
             .then(if (sortable && onSort != null) Modifier.clickable { onSort() } else Modifier)
     )
@@ -1088,7 +1095,7 @@ private fun RowScope.ValueColumnCell(
     labels: List<String> = emptyList(),
     weight: Float = 1f
 ) {
-    TableCellWithLabels(labels, Modifier.weight(weight).widthIn(min = 128.dp).padding(end = 12.dp)) {
+    TableCellWithLabels(labels, Modifier.weight(weight).widthIn(min = wideCellMinimum).padding(end = 12.dp)) {
         Text(
             text = value.ifBlank { "-" },
             style = MaterialTheme.typography.bodyMedium,
