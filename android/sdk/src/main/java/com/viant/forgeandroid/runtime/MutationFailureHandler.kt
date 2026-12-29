@@ -3,20 +3,29 @@ package com.viant.forgeandroid.runtime
 import kotlinx.serialization.json.*
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal fun MutationCommandDef.validFailureHandler(metadata: WindowMetadata?, review: ReviewedDialogScope?): Boolean {
-    val handler = failureHandler ?: return true
-    val namespace = metadata?.actionNamespace(handler) ?: return false
-    if (!safeFormField(handler.removePrefix("$namespace.")) || metadata.actions?.code.isNullOrBlank() ||
-        review == null || reviewedScope.isNullOrEmpty() || !checksReceipt || group != null || before.isNotEmpty() ||
+internal fun MutationCommandDef.validReviewedFooter(metadata: WindowMetadata?, review: ReviewedDialogScope?): Boolean {
+    if (metadata == null) return false
+    failureHandler?.let { handler ->
+        val namespace = metadata.actionNamespace(handler) ?: return false
+        if (!safeFormField(handler.removePrefix("$namespace.")) || metadata.actions?.code.isNullOrBlank()) return false
+    }
+    if (review == null || reviewedScope.isNullOrEmpty() || !checksReceipt || group != null || before.isNotEmpty() ||
         recovery != null || reconcile?.verify != null || dataSourceRef.isBlank()) return false
     val readers = mutableSetOf<String>()
     for (item in refresh) {
         val ref = item.dataSourceRef
+        if (item.reviewed) {
+            if (reviewedScope.any { it.source == "selection" && it.dataSourceRef == ref } ||
+                (reconcile?.mode.equals("refetch", true) && reconcile?.dataSourceRef?.trim() == ref)) return false
+            item.clearSubmittedSelection?.let { selector ->
+                if (!selector.valid || selector.generated != null || selector.envelopeField != null || item.clearSelection) return false
+            }
+        }
         if (item.afterDialogAction != null || ref.isBlank() || ref != ref.trim() || ref == dataSourceRef.trim() ||
             !readers.add(ref) || requestMethod(metadata.dataSources[ref] ?: return false) !in setOf("GET", "POST")) return false
     }
     return metadata.dialogIndex[review.dialogId]?.actions?.any {
-        it.mutationCommand?.failureHandler == handler && it.footerCommand() == this
+        it.mutationCommand?.dataSourceRef == dataSourceRef && it.footerCommand() == this
     } == true
 }
 
@@ -27,25 +36,37 @@ internal class MutationFailureHandler(
     private val runtime: ForgeRuntime,
     private val source: DataSourceContext,
     private val command: MutationCommandDef,
-    private val review: ReviewedDialogScope
+    private val review: ReviewedDialogScope,
+    private val submitted: () -> Boolean
 ) {
     private val window = source.window
     private val metadata = window.metadata.peek()
     private val transport = runtime.selectionReadTransport
     private val form = source.form.peek()
     private val selection = source.selection.peek()
-    private val input = source.input.peek()
+    @Volatile private var input = source.input.peek()
+    @Volatile private var refreshOwner: (() -> Boolean)? = null
     private val stale = AtomicBoolean()
     private val observations = mutableListOf<() -> Unit>()
 
     init {
         observations += window.metadata.observeChanges { if (it !== metadata) stale.set(true) }
         observations += source.form.observeChanges { if (it != form) stale.set(true) }
-        observations += source.selection.observeChanges { if (it != selection) stale.set(true) }
+        observations += source.selection.observeChanges {
+            if (it != selection && !(submitted() && source.dataSourceRef in command.submittedSelections)) stale.set(true)
+        }
         if (source.dataSourceRef != command.dataSourceRef) {
-            observations += source.input.observeChanges { if (it != input) stale.set(true) }
+            observations += source.input.observeChanges {
+                if (it.refreshOwner != null && it.refreshOwner === refreshOwner) input = it.finishedRefresh()
+                else if (it != input) stale.set(true)
+            }
         }
         review.observeBindings(runtime, window, command.reviewedScope.orEmpty(), observations) { stale.set(true) }
+    }
+
+    /** Only the command's own declared refresh may install and then release its input. */
+    fun expectRefresh(context: DataSourceContext, owner: () -> Boolean) {
+        if (context.input === source.input) refreshOwner = owner
     }
 
     fun current() = !stale.get() && transport === runtime.selectionReadTransport && metadata === window.metadata.peek()

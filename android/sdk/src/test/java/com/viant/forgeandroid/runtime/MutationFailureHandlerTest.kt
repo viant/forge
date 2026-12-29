@@ -37,7 +37,7 @@ class MutationFailureHandlerTest {
         val runtime = ForgeRuntime(if (server == null) emptyMap() else mapOf("fixture" to EndpointConfig(server.url("/").toString())), scope)
         val metadata = json.decodeFromJsonElement(WindowMetadata.serializer(), normalizeWindowMetadataJson(json.parseToJsonElement("""
             {"windowKey":"books","namespace":"Library","view":{"content":{}},
-              "actions":{"code":${JsonPrimitive("({failed:$handler})")}},
+              "actions":{"code":${JsonPrimitive("({failed:$handler,prepare:({extras})=>({Ids:extras.chosen,Items:extras.items})})")}},
               "authorizationSnapshot":{"principal":{"subject":"reader","roles":["editor"]}},
               "dataSource":{"draft":{"autoFetch":false},
                 "save":{"autoFetch":false,"service":{"endpoint":"fixture","method":"POST","uri":"/save"}},
@@ -69,7 +69,8 @@ class MutationFailureHandlerTest {
         fun open() = runtime.openDialog(id, "edit", mapOf("OwnerId" to 7))
         fun close() = runtime.closeDialogPublic(id, "edit")
         fun owner(value: Int) = runtime.setWindowFormValues(id, mapOf("OwnerId" to value))
-        fun submit() = startControlMutation(runtime, window, draft, command, emptyMap(), scope, "edit") { true }
+        fun submit(extras: Map<String, Any?> = emptyMap(), close: Boolean = false) =
+            startControlMutation(runtime, window, draft, command, extras, scope, "edit", closeOnSuccess = close) { true }
         suspend fun state() = runtime.mutationCommands.state(id, command)
     }
 
@@ -269,5 +270,180 @@ class MutationFailureHandlerTest {
             assertTrue(fixture.shown)
         }
         assertEquals(1, recorded.size)
+    }
+
+    private val sharedRefresh = File("../../testdata/table-source-binding/selection-refresh.json").readText()
+    private val clearIds = """{"field":"id","submittedValues":"Ids"}"""
+    private fun refreshSpec(selector: String = clearIds, additional: String = ""): String {
+        return shared.replace("\"refresh\"", """"prepare":"Library.prepare","refresh"""")
+            .replace("\"bypassCache\": true", """"bypassCache":true,"resetPageOnSuccess":true,
+                "clearSubmittedSelection":$selector$additional""")
+    }
+
+    private fun Fixture.reviewBooks(): DataSourceContext {
+        close()
+        val books = window.context("books")
+        books.input.set(books.input.peek().copy(page = 6, filter = mapOf("search" to "Tides")))
+        val row = mapOf("id" to 7L)
+        books.setSelection(SelectionState(row, listOf(row)))
+        runtime.openDialog(id,"edit",mapOf("OwnerId" to 7),callerDataSourceRef = "books",
+            preparedSelection = VerifiedDialogSelection.capture(books, "id", listOf("7")))
+        return books
+    }
+
+    @Test fun reviewedRefreshUsesOnlyFinalPreparedIdsAndOneReaderOnSuccessAndFailure() = runBlocking {
+        for (outcome in listOf(200, 409, 503)) {
+            val fixture = Fixture(commandJSON = refreshSpec())
+            val books = fixture.reviewBooks()
+            val old = mapOf("id" to 7L)
+            val added = listOf(mapOf("id" to "7"), mapOf("id" to 9L))
+            val other = fixture.window.context("save")
+            other.setSelection(SelectionState(selected = old))
+            val held = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val reads = CopyOnWriteArrayList<ForgeRuntime.DataSourceFetchRequest>()
+            fixture.respond = { request ->
+                if (request.dataSourceRef == "save") {
+                    held.complete(Unit)
+                    release.await()
+                    if (outcome != 200) throw HttpResponseException(outcome, "POST", "/save", "conflict")
+                    ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("ok" to true)))
+                } else {
+                    reads += request
+                    ForgeRuntime.DataSourceFetchResult(rows = listOf(old), selection = old)
+                }
+            }
+            val saving = fixture.submit(mapOf("Ids" to listOf(9L), "chosen" to listOf(7L)), close = true)
+            withTimeout(3000) { held.await() }
+            assertEquals(6, books.input.peek().page)
+            assertEquals(listOf("save"), fixture.calls)
+            books.setSelection(SelectionState(added.last(), listOf(old) + added, 5))
+            release.complete(Unit)
+            val result = saving.await()
+            assertEquals(when (outcome) { 200 -> "succeeded"; 409 -> "failed"; else -> "indeterminate" }, result.status)
+            assertTrue(result.warnings.isEmpty(), result.warnings.toString())
+            assertEquals(listOf("save", "books"), fixture.calls)
+            assertEquals(if (outcome == 200) 1 else 6, reads.single().input.page)
+            assertEquals(reads.single().input.page, books.input.peek().page)
+            assertTrue(reads.single().bypassCache)
+            assertEquals("Tides", reads.single().input.filter["search"])
+            assertEquals(SelectionState(added.last(), added, 5), books.peekSelection())
+            assertEquals(old, other.peekSelection().selected)
+            assertFalse(fixture.shown)
+            assertEquals(outcome == 503, fixture.state().guarded)
+        }
+    }
+
+    @Test fun submittedRowsFromPreparedPayloadDoNotReselectOnRefresh() = runBlocking {
+        val selector = """{"field":"id","submittedRows":"Items","submittedField":"book.key"}"""
+        val fixture = Fixture(commandJSON = refreshSpec(selector))
+        val books = fixture.reviewBooks()
+        fixture.respond = {
+            if (it.dataSourceRef == "save") ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("ok" to true)))
+            else ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("id" to 7L)))
+        }
+        val submitted = listOf(mapOf("book" to mapOf("key" to 7)))
+        val result = fixture.submit(mapOf("items" to submitted), close = true).await()
+        assertEquals("succeeded", result.status)
+        assertEquals(SelectionState(), books.peekSelection())
+        assertEquals(listOf("save","books"), fixture.calls)
+        assertFalse(fixture.shown)
+    }
+
+    @Test fun invalidRefreshAndUnprovenIdsCannotStartWriter() = runBlocking {
+        for (spec in listOf(
+            refreshSpec("""{"field":"id","generated":true}"""),
+            refreshSpec("""{"field":"id","submittedValues":"Ids","envelopeField":"items"}"""),
+            refreshSpec(additional = ""","clearSelection":true"""),
+            refreshSpec().replace("\"books\"", "\"save\""),
+            refreshSpec().replace("\"refresh\"", """"reconcile":{"mode":"refetch","dataSourceRef":"books"},"refresh""""),
+            refreshSpec().replace("\"refresh\": [", """"refresh": [{"dataSourceRef":"books"},"""),
+            refreshSpec().replace("\"source\": \"windowForm\"", """"source":"selection","dataSourceRef":"books"""")
+        )) {
+            val fixture = Fixture(commandJSON = spec)
+            assertEquals("invalid_payload", fixture.submit(mapOf("chosen" to listOf(7L))).await().status)
+            assertTrue(fixture.calls.isEmpty())
+        }
+        for (ids in listOf(emptyList(),listOf(7,7),listOf(""),listOf(1.5))) {
+            val fixture = Fixture(commandJSON = refreshSpec())
+            assertEquals("invalid_payload", fixture.submit(mapOf("chosen" to ids)).await().status)
+            assertTrue(fixture.calls.isEmpty())
+        }
+    }
+
+    @Test fun interveningOwnerOrPreAdmissionSelectionChangeBlocksRefresh() = runBlocking {
+        for (mode in listOf("before", "owner", "replaced", "cancel")) {
+            val fixture = Fixture(commandJSON = refreshSpec())
+            val books = fixture.reviewBooks()
+            val old = books.peekSelection()
+            if (mode == "before") books.resetSelection()
+            val held = CompletableDeferred<Unit>()
+            fixture.respond = {
+                if (mode == "cancel") { held.complete(Unit); awaitCancellation() }
+                if (mode == "owner") { fixture.owner(8); fixture.owner(7) }
+                if (mode == "replaced") { fixture.close(); fixture.open() }
+                ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("ok" to true)))
+            }
+            val task = fixture.submit(mapOf("chosen" to listOf(7L)))
+            if (mode == "cancel") {
+                withTimeout(3000) { held.await(); task.cancelAndJoin() }
+            } else task.await()
+            assertEquals(if (mode == "before") emptyList() else listOf("save"), fixture.calls)
+            assertEquals(6, books.input.peek().page)
+            if (mode != "before") assertEquals(old, books.peekSelection())
+            assertTrue(fixture.shown)
+        }
+    }
+
+    @Test fun sharedSelectionRefreshRetainsInterveningSelectionsWithNoFailureAction() = runBlocking {
+        val command = JsonObject(json.parseToJsonElement(sharedRefresh).jsonObject - "failureHandler")
+        val fixture = Fixture(commandJSON = command.toString())
+        val books = fixture.reviewBooks()
+        val later = mapOf("id" to 8L)
+        fixture.respond = { request ->
+            if (request.dataSourceRef == "save") books.setSelection(SelectionState(later, listOf(later)))
+            ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("ok" to true)))
+        }
+        val result = fixture.submit(mapOf("Ids" to listOf(7L)), close = true).await()
+        assertEquals("succeeded", result.status)
+        assertEquals(1, books.input.peek().page)
+        assertEquals(SelectionState(later, listOf(later)), books.peekSelection())
+        assertEquals(listOf("save", "books"), fixture.calls)
+        assertFalse(fixture.shown)
+        assertTrue(recorded.isEmpty())
+    }
+
+    @Test fun resetPageAloneSupportsLegacyClearSelectionAndPreservesFilter() = runBlocking {
+        val fixture = Fixture(commandJSON = shared.replace("\"bypassCache\": true",
+            """"bypassCache":true,"resetPageOnSuccess":true,"clearSelection":true"""))
+        val books = fixture.window.context("books")
+        books.input.set(books.input.peek().copy(page = 8, filter = mapOf("title" to "Blue")))
+        books.setSelection(SelectionState(selected = mapOf("id" to 8L)))
+        fixture.respond = {
+            if (it.dataSourceRef == "save") ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("ok" to true)))
+            else ForgeRuntime.DataSourceFetchResult()
+        }
+        assertEquals("succeeded", fixture.submit().await().status)
+        assertEquals(1, books.input.peek().page)
+        assertEquals("Blue", books.peekFilter()["title"])
+        assertEquals(SelectionState(), books.peekSelection())
+        assertEquals(listOf("save", "books"), fixture.calls)
+    }
+
+    @Test fun directCallerDraftRetainsNewRowsAtItsOwnRefresh() = runBlocking {
+        val fixture = Fixture(commandJSON = sharedRefresh.replace("\"books\"", "\"draft\""))
+        val old = mapOf("id" to 7L)
+        val new = mapOf("id" to 9L)
+        fixture.draft.setSelection(SelectionState(old, listOf(old)))
+        fixture.respond = { request ->
+            if (request.dataSourceRef == "save") fixture.draft.setSelection(SelectionState(new, listOf(old,new)))
+            ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("ok" to true)))
+        }
+        val result = fixture.submit(mapOf("Ids" to listOf(7L)), close = true).await()
+        assertEquals("succeeded", result.status)
+        assertTrue(result.warnings.isEmpty(), result.warnings.toString())
+        assertEquals(listOf("save", "draft"), fixture.calls)
+        assertEquals(SelectionState(new,listOf(new)), fixture.draft.peekSelection())
+        assertFalse(fixture.shown)
     }
 }

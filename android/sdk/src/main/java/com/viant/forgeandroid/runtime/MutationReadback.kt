@@ -179,6 +179,7 @@ class VerifiedDialogSelection private constructor(private val source: DataSource
     private val invalid = java.util.concurrent.atomic.AtomicBoolean(expected == null)
     private val observation = source.selection.observeChanges { if (identityKeys(it) != expected) invalid.set(true) }
 
+    internal val dataSourceRef get() = source.dataSourceRef
     internal fun reviewCurrent(): Boolean = field == null || current()
     internal fun current(): Boolean = !invalid.get() && identityKeys(source.selection.peek()) == expected
     internal fun dispose() = observation()

@@ -1769,7 +1769,8 @@ data class InputState(
     internal val refreshOwner: (() -> Boolean)? = null,
     internal val refreshBypassCache: Boolean = false,
     internal val checkRefreshDependencies: Boolean = false,
-    internal val synchronizeForm: Boolean = false
+    internal val synchronizeForm: Boolean = false,
+    internal val retainRefreshSelection: Boolean = false
 )
 
 data class ControlState(

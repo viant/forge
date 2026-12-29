@@ -64,6 +64,12 @@ data class MutationCommandDef(
         }
     }
 
+    @kotlinx.serialization.Transient
+    internal val reviewedRefresh = refresh.any { it.reviewed }
+    @kotlinx.serialization.Transient
+    internal val submittedSelections = if (!reviewedRefresh) emptyMap() else buildMap {
+        for (item in refresh) item.clearSubmittedSelection?.let { put(item.dataSourceRef, it) }
+    }
     internal val settlesFromReceipt get() = settledFormPatchSource == "receipt"
     @kotlinx.serialization.Transient
     internal val receiptFormDefinitionError: String? = when {
@@ -280,8 +286,12 @@ data class RefreshSpec(
     val dataSourceRef: String,
     val bypassCache: Boolean = false,
     val clearSelection: Boolean = false,
-    val afterDialogAction: String? = null
-)
+    val afterDialogAction: String? = null,
+    val resetPageOnSuccess: Boolean = false,
+    val clearSubmittedSelection: MutationReceiptIdentityDef? = null
+) {
+    internal val reviewed get() = resetPageOnSuccess || clearSubmittedSelection != null
+}
 
 @Serializable data class PrimitiveSelectionSpec(val mode: String? = null, val min: Int? = null, val max: Int? = null, val disabledWhen: DashboardConditionDef? = null, val every: DashboardConditionDef? = null, val any: DashboardConditionDef? = null, val none: DashboardConditionDef? = null)
 @Serializable data class EditableCollectionSpec(val dataSourceRef: String? = null, val identityFields: List<String> = emptyList(), val selection: PrimitiveSelectionSpec? = null, val selectionStatus: Boolean = false, val selectionPrompt: String? = null, val operations: List<EditableCollectionOperationSpec> = emptyList(), val mutation: MutationCommandDef? = null) {

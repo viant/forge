@@ -525,6 +525,7 @@ class DataSourceRuntime(
         if (reportOwned && reportRequestInspectionOnly) { failPrepared(ctx, "Debug report inspection is active."); return }
         val refreshOwner = requestedInput.refreshOwner
         val deferDraft = refreshOwner != null && requestedInput.synchronizeForm
+        val retainSelection = deferDraft || (refreshOwner != null && requestedInput.retainRefreshSelection)
         val rawCommandReceipt = requestedInput.preparedDispatchId != null && requestedInput.rawCommandReceipt
         val reviewed = requestedInput.reviewedWriter.takeIf { requestedInput.preparedDispatchId != null }
         val preparationDispatch = reviewed != null && requestedInput.installReviewedInputAtDispatch
@@ -612,7 +613,7 @@ class DataSourceRuntime(
                 if (!deferDraft && loaderResult.form != null) {
                     ctx.form.set(loaderResult.form)
                 }
-                if (!deferDraft && loaderResult.selection != null) {
+                if (!retainSelection && loaderResult.selection != null) {
                     val preparedSelection = applySelectionHook(
                         ctx,
                         loaderResult.selection,
@@ -629,7 +630,7 @@ class DataSourceRuntime(
                     if (loaderResult.form == null) {
                         ctx.form.set(preparedSelection)
                     }
-                } else if (!deferDraft && ctx.dataSource.autoSelect != false && data.isNotEmpty() && ctx.peekSelection().selected == null) {
+                } else if (!retainSelection && ctx.dataSource.autoSelect != false && data.isNotEmpty() && ctx.peekSelection().selected == null) {
                     ctx.toggleSelection(data.first(), 0, commitGuard = { canCommit() })
                 }
                 currentCoroutineContext().ensureActive()
@@ -681,7 +682,7 @@ class DataSourceRuntime(
             val dataInfo = normalizeDataInfo(response, ctx.dataSource.selectors?.dataInfo)
             if (!admitEffects()) return
             ctx.collection.set(data)
-            if (!deferDraft && ctx.dataSource.autoSelect != false && data.isNotEmpty() && ctx.peekSelection().selected == null) {
+            if (!retainSelection && ctx.dataSource.autoSelect != false && data.isNotEmpty() && ctx.peekSelection().selected == null) {
                 ctx.toggleSelection(data.first(), 0, commitGuard = { canCommit() })
             }
             currentCoroutineContext().ensureActive()
@@ -1528,13 +1529,15 @@ class DataSourceContext(
 
     /** Use the refresh's own completion even if the reader enters and leaves loading in the same turn. */
     internal suspend fun refreshAndAwait(bypassCache: Boolean = false, checkRefreshDependencies: Boolean = false,
-        draft: DraftSubmission? = null, currentOwner: () -> Boolean): PreparedReportFetchResult = coroutineScope {
+        draft: DraftSubmission? = null, resetPage: Boolean = false, retainSelection: Boolean = false,
+        currentOwner: () -> Boolean): PreparedReportFetchResult = coroutineScope {
         check(currentOwner()) { "The refresh is no longer current." }
         val id = java.util.UUID.randomUUID().toString()
         preparedRegister(id)
         val completion = async(start = CoroutineStart.UNDISPATCHED) { preparedAwait(id) }
         val ownDraft = draft?.takeIf { it.owns(this@DataSourceContext) }
-        withOwnedRefresh(id, bypassCache, checkRefreshDependencies, currentOwner, synchronizeForm = ownDraft != null) {
+        withOwnedRefresh(id, bypassCache, checkRefreshDependencies, currentOwner, synchronizeForm = ownDraft != null,
+            resetPage = resetPage, retainSelection = retainSelection) {
             // A second input can replace this one before collectLatest even observes it.
             val superseded = async(start = CoroutineStart.UNDISPATCHED) { input.flow.first { it.preparedDispatchId != id } }
             try {
@@ -1555,15 +1558,16 @@ class DataSourceContext(
 
     private suspend fun <T> withOwnedRefresh(
         id: String, bypassCache: Boolean, checkDependencies: Boolean, currentOwner: () -> Boolean,
-        request: InputState? = null, synchronizeForm: Boolean = false, awaitResult: suspend () -> T
+        request: InputState? = null, synchronizeForm: Boolean = false, resetPage: Boolean = false,
+        retainSelection: Boolean = false, awaitResult: suspend () -> T
     ): T {
         input.update { original -> (request ?: original).copy(fetch = true, refresh = !original.refresh,
+            page = if (resetPage) 1 else (request ?: original).page, retainRefreshSelection = retainSelection,
             preparedDispatchId = id, requireCommandRecords = false, rawCommandReceipt = false, refreshOwner = currentOwner, refreshBypassCache = bypassCache, checkRefreshDependencies = checkDependencies, synchronizeForm = synchronizeForm) }
         try {
             return awaitResult()
         } finally {
-            input.update { latest -> if (latest.preparedDispatchId != id) latest else
-                latest.copy(fetch = false, refresh = false, preparedDispatchId = null, refreshOwner = null, refreshBypassCache = false, checkRefreshDependencies = false, synchronizeForm = false) }
+            input.update { latest -> if (latest.preparedDispatchId != id) latest else latest.finishedRefresh() }
             control.update { status -> if (status.requestId == id && status.loading)
                 status.copy(loading = false, resolved = false, requestId = null) else status }
         }
@@ -1753,6 +1757,10 @@ class DataSourceContext(
             }
     }
 }
+
+internal fun InputState.finishedRefresh() = copy(fetch = false, refresh = false, preparedDispatchId = null,
+    refreshOwner = null, refreshBypassCache = false, checkRefreshDependencies = false, synchronizeForm = false,
+    retainRefreshSelection = false)
 
 internal fun requestMethod(source: DataSourceDef): String =
     (source.service?.method ?: source.method ?: "GET").trim().uppercase().ifBlank { "GET" }

@@ -51,6 +51,16 @@ data class MutationReceiptIdentityDef(
         return generated == true || actual == submitted
     }
 
+    internal fun clearSubmitted(state: SelectionState, submitted: Set<Any>): SelectionState {
+        fun matches(row: Map<String, Any?>) =
+            receiptId(SelectorUtil.resolveParts(row, returnedPath, null, strictArrayIndex = true)) in submitted
+        val remaining = state.selection.filterNot(::matches)
+        val removed = state.selected?.let(::matches) == true
+        if (!removed && remaining.size == state.selection.size) return state
+        return if (removed) SelectionState(remaining.lastOrNull(), remaining)
+            else state.copy(selection = remaining)
+    }
+
     private fun keys(value: Any?, path: List<String>?): Set<Any>? {
         val rows = value as? List<*> ?: return null
         if (rows.isEmpty()) return null
