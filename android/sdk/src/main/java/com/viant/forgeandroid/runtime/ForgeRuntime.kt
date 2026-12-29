@@ -582,7 +582,8 @@ class ForgeRuntime(
         val projection = try {
             UIActionProjection.project(
                 reads = if (applyEffects && !sourceSnapshotOnly) dataSourceRuntime.HookReads(context, metadata, current,
-                    clipboard?.takeIf { execution.event == "onClick" && execution.async != true && it.liveSurface() }, button) else null,
+                    clipboard?.takeIf { execution.event == "onClick" && execution.async != true && it.liveSurface() }, button,
+                    windowRuntime, args["dialogId"] as? String) else null,
                 code = code,
                 functionName = handler,
                 namespace = metadata.actionNamespace(handler),

@@ -240,4 +240,111 @@ class DependentHookReadTest {
         }
         assertEquals(2,calls.size)
     }
+
+    @Test fun abortSignalsExposeOneEventTheOriginalReasonAndReadOnlyState() = runBlocking {
+        val code = """({test:()=>{
+            const c=new AbortController(), s=c.signal, reason={code:7}, order=[];
+            if(s.aborted || s.reason!==undefined || !(s instanceof AbortSignal) ||
+               window.AbortSignal!==AbortSignal || globalThis.AbortController!==AbortController) return false;
+            s.throwIfAborted();
+            const removed=()=>order.push('removed');
+            const listener=function(e){
+              if(e.target===s && e.currentTarget===s && e.type==='abort' && this===s && s.aborted) order.push('called');
+            };
+            s.addEventListener('abort',listener,{once:true});
+            s.addEventListener('abort',listener);
+            s.addEventListener('abort',removed);
+            s.removeEventListener('abort',removed);
+            s.onabort=()=>order.push('property');
+            c.abort(reason);
+            c.abort('again');
+            if(s.reason!==reason || AbortSignal.abort(null).reason!==null ||
+               AbortSignal.abort().reason.name!=='AbortError') return false;
+            try { s.throwIfAborted(); } catch (e) { return e===reason && order.join(',')==='called,property'; }
+            return false;
+        }})"""
+        assertEquals(JsonPrimitive(true), ActionHookRuntime.invoke(code, "test"))
+        assertEquals(true, runtime.evaluateMetadataExecution(event,source(fixture.copy(actions=ActionsDef(
+            code.replace("test:", "run:")))),emptyMap(),true))
+    }
+
+    @Test fun cancellationBeforeAdmissionDiscardsQueuedEffectsAndStartsNoRead() = runBlocking {
+        for ((i, abort) in listOf("c.abort();", "Promise.resolve().then(()=>c.abort());", "").withIndex()) {
+            val src = ui("""
+                const c = new AbortController();
+                if ($i===2) c.abort('before');
+                const task=api.fetchRecords({signal:c.signal});
+                $abort
+                try { await task; } catch (_) {}
+                context.signals.windowForm.value={late:true};
+            ""","test$i")
+            assertIs<CancellationException>(assertFails { runtime.evaluateMetadataExecution(event,src,emptyMap(),true) })
+            assertNull(src.window.peekWindowForm()["late"])
+        }
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun editorOwnershipCancelsSuspendedReaderWithoutDispatchingFollowup() = runBlocking {
+        val body = """
+            const signal = new AbortController().signal;
+            await api.fetchRecords({signal});
+            await api.fetchRecords({signal});
+            context.signals.form.value={late:true};
+        """
+        for (mode in listOf("close","replace","input","form","actor","dialog")) {
+            val src = ui(body,mode)
+            val id=src.window.windowId
+            val entered=CompletableDeferred<Unit>()
+            val cancelled=CompletableDeferred<Unit>()
+            reader = {
+                entered.complete(Unit)
+                try { awaitCancellation() } finally { cancelled.complete(Unit) }
+            }
+            val args = if (mode=="dialog") {
+                runtime.openDialog(id,"edit",emptyMap())
+                mapOf("dialogId" to "edit")
+            } else emptyMap()
+            val job=runtime.execute(event,src,args)!!
+            withTimeout(3000) { entered.await() }
+            when(mode) {
+                "close" -> runtime.closeWindow(id)
+                "replace" -> runtime.openWindowInline(mode,metadata=fixture)
+                "input" -> src.input.set(src.input.peek().copy(page=2))
+                "form" -> src.setForm(mapOf("name" to "replacement"))
+                "actor" -> runtime.updatePreviewPrincipal(id,setOf("new"),emptySet())
+                "dialog" -> runtime.closeDialogPublic(id,"edit")
+            }
+            withTimeout(3000) { cancelled.await(); job.join() }
+            assertTrue(job.isCancelled,mode)
+            assertNull(src.peekForm()["late"])
+        }
+        assertEquals(6,calls.size)
+    }
+
+    @Test fun closingWindowCancelsTheActualHttpCallAndNeverReplaysIt() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
+            server.start()
+            val cancelled = CompletableDeferred<Unit>()
+            val client = okhttp3.OkHttpClient.Builder().eventListener(object: okhttp3.EventListener(){
+                override fun canceled(call: okhttp3.Call) { cancelled.complete(Unit) }
+            }).build()
+            val host = ForgeRuntime(mapOf("test" to EndpointConfig(server.url("/").toString(),httpClient=client)), scope)
+            val code = """({run:async({context})=>{
+                await context.Context('soundings').handlers.dataSource.fetchRecords({signal:new AbortController().signal});
+                context.signals.form.value={late:true};
+            }})"""
+            val definition = DataSourceDef(autoFetch=false,service=ServiceDef(endpoint="test",uri="/read",method="GET"))
+            val metadata = fixture.copy(actions=ActionsDef(code),dataSources=fixture.dataSources + ("soundings" to definition))
+            val id = host.openWindowInline("sample", metadata=metadata).windowId
+            val src = host.windowContext(id).context("stations")
+            val job = host.execute(event,src)!!
+            assertNotNull(server.takeRequest(3, java.util.concurrent.TimeUnit.SECONDS))
+            host.closeWindow(id)
+            withTimeout(3000) { cancelled.await(); job.join() }
+            assertTrue(job.isCancelled)
+            assertEquals(1,server.requestCount)
+            assertNull(src.peekForm()["late"])
+        }
+    }
 }

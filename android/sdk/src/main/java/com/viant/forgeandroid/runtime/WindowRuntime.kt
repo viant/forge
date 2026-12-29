@@ -87,11 +87,14 @@ class WindowRuntime(
     }
 
     fun closeWindow(windowId: String) {
-        windowList.set(windowList.peek().filterNot { it.windowId == windowId })
         windowContexts.remove(windowId)
+        windowList.set(windowList.peek().filterNot { it.windowId == windowId })
         signals.removeWindow(windowId)
         dataSourceRuntime.detachWindow(windowId)
     }
+
+    internal fun observeRemoval(context: WindowContext, removed: () -> Unit) =
+        windowList.observeChanges { if (!owns(context)) removed() }
 
     internal fun owns(context: WindowContext): Boolean =
         windowContexts[context.windowId] === context && signals.ownsMetadata(context.windowId, context.metadata)

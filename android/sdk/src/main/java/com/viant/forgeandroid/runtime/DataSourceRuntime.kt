@@ -236,7 +236,9 @@ class DataSourceRuntime(
         private val source: DataSourceContext, val metadata: WindowMetadata,
         private val admitted: () -> Boolean = { true },
         private val clipboard: UserClipboardWrite? = null,
-        private val button: ItemDef? = null
+        private val button: ItemDef? = null,
+        private val windows: WindowRuntime? = null,
+        dialogId: String? = null
     ) {
         private val transport = readTransport
         private val form = source.window.windowFormSignal().peek()
@@ -246,7 +248,24 @@ class DataSourceRuntime(
         private val invalid = AtomicBoolean()
         private val observers = mutableListOf<() -> Unit>()
         private val live = registeredSource(source.window.windowId, source.instanceRef) ?: source
+        private val dialog = dialogId?.let { live.window.dialogSignal(it) }
+        private val presentation = dialog?.peek()
+        private var watchingAbort = false
+        @Volatile private var activeRead: Job? = null
         val windowId get() = live.window.windowId
+
+        private fun invalidate() {
+            invalid.set(true)
+            activeRead?.cancel()
+        }
+
+        private fun observeAbort() {
+            if (watchingAbort) return
+            watchingAbort = true
+            if (windows != null) observers += windows.observeRemoval(live.window, ::invalidate)
+            if (dialog != null && presentation != null) watch(dialog, presentation)
+            if (clipboard == null) watch(live.form, live.form.peek())
+        }
 
         private fun current(): Boolean = !invalid.get() && admitted() &&
             live.window.signals.ownsMetadata(windowId, live.window.metadata) &&
@@ -261,7 +280,7 @@ class DataSourceRuntime(
         private fun <T> watch(signal: Signal<T>, initial: T, fields: List<DashboardConditionDef>? = null) {
             observers += signal.observeChanges { value ->
                 if (value !== initial && (fields == null || fields.any { it.scopedValue(value) != it.scopedValue(initial) })) {
-                    invalid.set(true)
+                    invalidate()
                 }
             }
         }
@@ -366,9 +385,17 @@ class DataSourceRuntime(
             val query = InputState(parameters = parameters, filter = filter,
                 page = (request["page"] as? JsonPrimitive)?.intOrNull,
                 refreshBypassCache = ((request["cache"] as? JsonObject)?.get("bypassCache") as? JsonPrimitive)?.booleanOrNull == true)
+            val abortable = (request["abortable"] as? JsonPrimitive)?.booleanOrNull == true
+            if (abortable) observeAbort()
             val (context, loaded, response) = withContext(Dispatchers.IO) {
-                detachedRead(live.window, ref, parameters, invocation, false, ::current, recordsInput = query,
-                    pageSize = (request["pageSize"] as? JsonPrimitive)?.intOrNull)
+                // Only cancel this physical attempt. The caller still owns cleanup and the JS lease.
+                if (abortable) activeRead = currentCoroutineContext()[Job]
+                try {
+                    detachedRead(live.window, ref, parameters, invocation, false, ::current, recordsInput = query,
+                        pageSize = (request["pageSize"] as? JsonPrimitive)?.intOrNull)
+                } finally {
+                    activeRead = null
+                }
             }
             requireCurrent()
             if (loaded != null) return JsonObject(mapOf(

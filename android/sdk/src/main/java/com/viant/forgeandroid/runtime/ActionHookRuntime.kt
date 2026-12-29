@@ -61,8 +61,8 @@ object ActionHookRuntime {
             let suspended = false;
             try {
             const records = ${if (slot != null) "($recordsBridge)($slot,uuid.revoke,${reads?.canWriteText == true})" else "null"};
-            const __forge_module = ((crypto,globalThis,window,navigator) => ($code))(
-                uuid.api,uuid.root,uuid.window,records?.navigator);
+            const __forge_module = ((crypto,globalThis,window,navigator,AbortController,AbortSignal) => ($code))(
+                uuid.api,uuid.root,uuid.window,records?.navigator,uuid.root.AbortController,uuid.root.AbortSignal);
             const __forge_props = $propsJson;
             const __forge_fn_name = $fnNameJson;
             const lookup = name => String(name || "").split(".").filter(Boolean)
@@ -136,6 +136,9 @@ object ActionHookRuntime {
                 if (requests.isNotEmpty()) turn("globalThis[$slot]($replies)")
                 frame = decode(turn("globalThis[$slot]()"))
                 reads.requireCurrent()
+                if ((frame as? JsonObject)?.get("aborted") == JsonPrimitive(true)) {
+                    throw CancellationException("The action read was aborted.")
+                }
                 val rejected = (frame as? JsonObject)?.get("rejected") as? JsonPrimitive
                 if (rejected != null) {
                     val failure = rejected.intOrNull?.let(failures::getOrNull)
@@ -236,7 +239,10 @@ private const val uuidHost = """
         return ids[next++];
       }
     });
-    const root=native ? host : Object.create(host,{crypto:{value:api}});
+    const abort=($abortSignalHost)(host);
+    const root=native && abort===host ? host : Object.create(host,{
+      crypto:{value:api}, AbortController:{value:abort.AbortController}, AbortSignal:{value:abort.AbortSignal}
+    });
     return Object.freeze({api,root,window:host.window||root,revoke});
   }
 """
@@ -284,10 +290,9 @@ private const val recordsBridge = """
       },
       get started() { return pending > 0 || queue.length > 0; },
       fetch(ref, options = {}) {
-        if (options.signal?.aborted) return Promise.reject(new Error('Read cancelled.'));
-        const {parameters = {}, filter = {}, page, pageSize, cache, invocationId} = options;
+        const {parameters = {}, filter = {}, page, pageSize, cache, invocationId, signal} = options;
         return new Promise((resolve,reject) =>
-          queue.push({request:{ref,parameters,filter,page,pageSize,cache,invocationId},resolve,reject}));
+          queue.push({request:{ref,parameters,filter,page,pageSize,cache,invocationId,abortable:!!signal},signal,resolve,reject}));
       },
       finish(result) {
         if (!this.started) return JSON.stringify(result);
@@ -302,6 +307,10 @@ private const val recordsBridge = """
             delete globalThis[slot];
             revoke();
             return JSON.stringify({rejected:-1});
+          }
+          if (queue.some(item=>item.signal?.aborted)) {
+            for (const item of queue.splice(0)) item.reject(item.signal?.reason);
+            return JSON.stringify({aborted:true});
           }
           outstanding = queue.splice(0);
           return JSON.stringify({requests:outstanding.map(entry=>entry.request)});
@@ -327,7 +336,8 @@ private const val recordsBridge = """
           if (pending || rejected !== null) return JSON.stringify({rejected:rejected ?? -1});
           return JSON.stringify(result);
         };
-        return take();
+        // Let already scheduled Promise callbacks abort before admitting transport.
+        return queue.some(item=>item.signal) ? JSON.stringify({requests:[]}) : take();
       }
     };
   }
