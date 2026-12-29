@@ -1,11 +1,14 @@
 package types
 
-// MutationPreparationStep runs one command before the terminal writer. Only
-// records acknowledged by that invocation are available to subsequent steps.
+// MutationPreparationStep supplies an acknowledged receipt before the terminal writer.
 type MutationPreparationStep struct {
 	When    map[string]interface{} `json:"when,omitempty" yaml:"when,omitempty"`
 	Command *MutationCommand       `json:"command" yaml:"command"`
 	Cleanup *MutationCommand       `json:"cleanup,omitempty" yaml:"cleanup,omitempty"`
+	// ReuseReceiptForFile names a top-level source form file field. A retry may
+	// reuse the confirmed upload receipt for the same draft, selection and request.
+	// A confirmed root write clears the matching field.
+	ReuseReceiptForFile string `json:"reuseReceiptForFile,omitempty" yaml:"reuseReceiptForFile,omitempty"`
 }
 
 // MutationGroupMember is an independent writer in a single confirmed operation.

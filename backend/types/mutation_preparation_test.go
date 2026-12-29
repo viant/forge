@@ -101,6 +101,59 @@ resourceModels:
 	}
 }
 
+// This synthetic upload uses a named dialog to exercise compiled dependency
+// discovery, the publication validator and selected-target readback together.
+func TestCompileReusableUploadReceipt(t *testing.T) {
+	const dialog = "extension/forge/dialogs/review.yaml"
+	manifest := window.WindowSourceManifest{Version: 1, Binding: window.ResourceBinding{WindowKey: "library", URI: "window://example/library"}, Files: map[string]string{
+		"extension/forge/windows/library/main.yaml": "windowKey: library\nresources: {dialogs: [review]}\nview: {content: {id: library}}\n",
+		dialog: `id: review
+dataSourceRef: draft
+content: {id: fields}
+actions:
+  - id: save
+    mutationCommand:
+      dataSourceRef: publish
+      clearFormFields: [caption]
+      before:
+        - reuseReceiptForFile: cover
+          command:
+            commandId: uploadCover
+            dataSourceRef: upload
+            prepare: Library.prepareCover
+            receiptIdentity: {field: id, generated: true}
+        - command: {commandId: reserve, dataSourceRef: reserve}
+`,
+	}}
+	for _, id := range []string{"draft", "publish", "upload", "reserve"} {
+		manifest.Files["extension/forge/datasources/"+id+".yaml"] = "id: " + id + "\nbackend: {kind: inline}\n"
+	}
+	raw, err := window.CompileWindowSource(context.Background(), manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []types.WindowTarget{{Platform: "web", FormFactor: "desktop"}, {Platform: "ios", FormFactor: "phone"}, {Platform: "android", FormFactor: "phone"}} {
+		selected, err := types.SelectWindowResource(raw, &target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := selected.Window.Dialogs[0].Actions[0].MutationCommand
+		if cmd == nil || len(cmd.Before) != 2 || cmd.Before[0].ReuseReceiptForFile != "cover" ||
+			cmd.Before[0].Command.ReceiptIdentity == nil || !cmd.Before[0].Command.ReceiptIdentity.Generated ||
+			selected.Window.ResourceDependencies["upload"] == "" || !reflect.DeepEqual(cmd.ClearFormFields, []string{"caption"}) {
+			t.Fatalf("%s: upload receipt binding or root clear policy changed", target.Platform)
+		}
+		wire, err := json.Marshal(cmd.Before[1])
+		if err != nil || strings.Contains(string(wire), "reuseReceiptForFile") {
+			t.Fatalf("%s: unexpected reuse on ordinary step: %s, %v", target.Platform, wire, err)
+		}
+	}
+	manifest.Files[dialog] = strings.Replace(manifest.Files[dialog], "reuseReceiptForFile: cover", "reuseReceiptForFile: caption", 1)
+	if _, err := window.CompileWindowSource(context.Background(), manifest); err == nil || !strings.Contains(err.Error(), "before[0].reuseReceiptForFile") {
+		t.Fatalf("expected a conflict with root clearFormFields, got %v", err)
+	}
+}
+
 func orderedFooter(root *types.MutationCommand) *types.Window {
 	return &types.Window{
 		DataSource:     map[string]types.DataSource{"publish": {}, "stage": {}, "undo": {}, "draft": {}},
@@ -115,6 +168,44 @@ func newOrderedCommand() *types.MutationCommand {
 		Command: &types.MutationCommand{CommandID: "acquire", DataSourceRef: "stage"},
 		Cleanup: &types.MutationCommand{CommandID: "release", DataSourceRef: "undo"},
 	}}}
+}
+
+func TestReusableUploadReceiptValidation(t *testing.T) {
+	upload := func(id, field string) types.MutationPreparationStep {
+		return types.MutationPreparationStep{ReuseReceiptForFile: field, Command: &types.MutationCommand{
+			CommandID: id, DataSourceRef: "stage",
+			ReceiptWhen: map[string]any{"source": "collection", "field": "0.accepted", "equals": true},
+		}}
+	}
+	root := newOrderedCommand()
+	root.Before = append(root.Before, upload("cover", "coverFile"), upload("preview", "previewFile"))
+	if err := types.ValidateResourceModels(orderedFooter(root)); err != nil {
+		t.Fatalf("unrelated cleanup or distinct uploads blocked: %v", err)
+	}
+	for _, tc := range []struct {
+		name, want string
+		edit       func(*types.MutationCommand)
+	}{
+		{"root receipt only", "requires receiptWhen or receiptIdentity", func(c *types.MutationCommand) {
+			c.ReceiptWhen, c.Before[0].Command.ReceiptWhen = c.Before[0].Command.ReceiptWhen, nil
+		}},
+		{"same step cleanup", "cleanup", func(c *types.MutationCommand) { c.Before[0].Cleanup = newOrderedCommand().Before[0].Cleanup }},
+		{"nested field", "top-level", func(c *types.MutationCommand) { c.Before[0].ReuseReceiptForFile = "file.path" }},
+		{"unsafe field", "top-level", func(c *types.MutationCommand) { c.Before[0].ReuseReceiptForFile = "constructor" }},
+		{"blank field", "top-level", func(c *types.MutationCommand) { c.Before[0].ReuseReceiptForFile = " " }},
+		{"shared field", "another preparation step", func(c *types.MutationCommand) {
+			c.Before = append(c.Before, upload("preview", "coverFile"))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := &types.MutationCommand{DataSourceRef: "publish", Before: []types.MutationPreparationStep{upload("cover", "coverFile")}}
+			tc.edit(command)
+			err := types.ValidateResourceModelStructure(orderedFooter(command))
+			if err == nil || !strings.Contains(err.Error(), "reuseReceiptForFile") || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("wanted %q, got %v", tc.want, err)
+			}
+		})
+	}
 }
 
 func TestOrderedMutationValidation(t *testing.T) {

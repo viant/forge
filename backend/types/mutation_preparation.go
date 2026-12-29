@@ -154,16 +154,17 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 			return fmt.Errorf("%s.successFormState requires safe top-level field names", owner)
 		}
 	}
+	var clearFields map[string]bool
 	if len(root.ClearFormFields) > 0 {
-		seen := make(map[string]bool, len(root.ClearFormFields))
+		clearFields = make(map[string]bool, len(root.ClearFormFields))
 		for _, field := range root.ClearFormFields {
-			if !validResourceSelector(field) || strings.Contains(field, ".") || seen[field] {
+			if !topLevelSelectionField(field) || clearFields[field] {
 				return fmt.Errorf("%s.clearFormFields requires distinct, safe top-level field names", owner)
 			}
 			if _, both := root.SuccessFormState[field]; both {
 				return fmt.Errorf("%s field %q occurs in both clearFormFields and successFormState", owner, field)
 			}
-			seen[field] = true
+			clearFields[field] = true
 		}
 	}
 	if len(root.Before) == 0 && root.Group == nil {
@@ -255,6 +256,24 @@ func validatePreparationSteps(window *Window, owner, fallbackID string, root *Mu
 		}
 		if err := validateWriterReceipt(step.Command, location+".command"); err != nil {
 			return err
+		}
+		if field := step.ReuseReceiptForFile; field != "" {
+			if !topLevelSelectionField(field) {
+				return fmt.Errorf("%s.reuseReceiptForFile requires a safe top-level form field", location)
+			}
+			if step.Command.ReceiptWhen == nil && step.Command.ReceiptIdentity == nil {
+				return fmt.Errorf("%s.reuseReceiptForFile requires receiptWhen or receiptIdentity on the preparation command", location)
+			}
+			if step.Cleanup != nil {
+				return fmt.Errorf("%s.reuseReceiptForFile cannot be combined with cleanup on the same step", location)
+			}
+			if clearFields[field] {
+				return fmt.Errorf("%s.reuseReceiptForFile field %q already occurs in clearFormFields or another preparation step", location, field)
+			}
+			if clearFields == nil {
+				clearFields = make(map[string]bool)
+			}
+			clearFields[field] = true
 		}
 		if step.Cleanup != nil {
 			if err := validate(step.Cleanup, location+".cleanup"); err != nil {
