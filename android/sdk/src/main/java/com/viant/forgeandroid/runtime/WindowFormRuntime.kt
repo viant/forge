@@ -38,7 +38,7 @@ internal fun ForgeRuntime.reconcileWindowForm(
     metadata: WindowMetadata,
     parameters: Map<String, Any?>
 ) {
-    val seeded = mergeWindowFormValues(parameters, resolveInitialWindowFormValues(metadata))
+    val seeded = resolveInitialWindowFormValues(metadata) + parameters
     val current = windowFormValue(windowId)
     setWindowFormValue(windowId, mergeWindowFormValues(seeded, current), replace = true, bumpPrefillRevision = false)
 }
@@ -53,11 +53,11 @@ private fun resolveInitialWindowFormValues(metadata: WindowMetadata): Map<String
         .filter { it.event == "onInit" && it.handler == "dataSource.setWindowFormData" }
         .forEach { execution ->
             execution.parameters
-                .filter { it.input == "const" }
+                .filter { it.input == "const" || (it.input == null && it.defaultValue != null) }
                 .forEach { parameter ->
                     val name = parameter.name?.trim().orEmpty()
                     if (name.isNotBlank()) {
-                        initial[name] = parameter.constantValue() ?: parameter.value?.let(JsonUtil::elementToAny)
+                        initial[name] = parameter.constantValue()
                     }
                 }
         }

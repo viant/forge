@@ -1682,7 +1682,8 @@ fun ParameterDef.locationAny(): Any? =
 
 // Constants retain their literal type unless the author explicitly selects a codec.
 internal fun ParameterDef.constantValue(): Any? {
-    val raw = locationAny() ?: return null
+    // JSON null is an explicit literal. Resolve presence before converting to Kotlin.
+    val raw = (locationElement() ?: value ?: defaultValue)?.let(JsonUtil::elementToAny) ?: return null
     val name = when (val spec = codec) {
         is JsonObject -> (spec["name"] as? JsonPrimitive)?.content
         is JsonPrimitive -> spec.content

@@ -205,7 +205,7 @@ extension ForgeRuntime {
             if let direct = args.args["payload"]?.objectValue, !direct.isEmpty {
                 payload = direct
             } else {
-                payload = await buildInboundParameters(runtime: runtime, args: args, windowID: windowID)
+                payload = await buildInboundParameters(runtime: runtime, args: args, windowID: windowID, operationBindings: true)
             }
             guard !payload.isEmpty else { return nil }
             await runtime.setWindowFormValue(windowID: windowID, values: payload)

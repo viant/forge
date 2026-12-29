@@ -9,6 +9,49 @@ import kotlinx.serialization.json.JsonPrimitive
 
 class WindowFormRuntimeTest {
     @Test
+    fun windowDefaultsAreUsedOnlyForMissingValuesOnInitAndDispatch() = kotlinx.coroutines.runBlocking {
+        val runtime = ForgeRuntime(emptyMap(), this)
+        val meta = JsonUtil.json.decodeFromString(WindowMetadata.serializer(), """
+            {"dataSource":{"items":{"autoFetch":false}},
+             "on":[{"event":"onInit","handler":"dataSource.setWindowFormData","parameters":[
+                {"in":"const","name":"scope","default":{"region":"east"}},
+                {"in":"const","name":"enabled","location":false,"default":true},
+                {"in":"const","name":"offset","location":0,"default":2},
+                {"in":"const","name":"empty","location":"","default":"other"},
+                {"in":"const","name":"cleared","location":null,"value":"fallback","default":"other"},
+                {"in":"const","name":"literal","value":"set","default":"other"},
+                {"in":"const","name":"nullable","default":null},
+                {"name":"size","default":7}
+             ]}]}
+        """.trimIndent())
+        val id = runtime.openWindowInline("catalog", metadata = meta).windowId
+        try {
+            fun verify() {
+                val state = runtime.windowFormValue(id)
+                assertEquals(mapOf("region" to "east"), state["scope"])
+                assertEquals(false, state["enabled"])
+                assertEquals(0L, state["offset"])
+                assertEquals("", state["empty"])
+                assertEquals(true, "cleared" in state && state["cleared"] == null)
+                assertEquals(true, "nullable" in state && state["nullable"] == null)
+                assertEquals("set", state["literal"])
+                assertEquals(7L, state["size"])
+            }
+            verify()
+            runtime.setWindowFormValue(id, emptyMap(), replace = true)
+            runtime.execute(meta.on.single(), runtime.windowContext(id).context("items"))?.join()
+            verify()
+            runtime.setWindowFormValue(id, mapOf("enabled" to true, "scope" to null), replace = true)
+            runtime.reconcileWindowForm(id, meta, mapOf("offset" to 4L, "empty" to null))
+            val actual = runtime.windowFormValue(id)
+            assertEquals(true, actual["enabled"])
+            assertEquals(4L, actual["offset"])
+            assertEquals(true, "scope" in actual && actual["scope"] == null)
+            assertEquals(true, "empty" in actual && actual["empty"] == null)
+        } finally { runtime.closeWindow(id) }
+    }
+
+    @Test
     fun successfulExecutionAppliesMetadataStateToWindowForm() {
         val runtime = ForgeRuntime(
             endpoints = emptyMap(),

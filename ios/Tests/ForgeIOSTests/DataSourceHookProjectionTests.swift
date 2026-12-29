@@ -208,6 +208,79 @@ final class DataSourceHookProjectionTests: XCTestCase {
         XCTAssertEqual(success["clean"], .bool(true))
     }
 
+    func testScopedHTTPReceiptsMatchForOnSuccessAndDetachedReads() async throws {
+        let code = #"""
+        ({loaded:({context,payload})=>{
+            context.signals.form.value={payload,metrics:context.signals.metrics.peek()};
+        },read:({context})=>context.Context('sensor').handlers.dataSource.fetchRecords({})})
+        """#
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HookProjectionURLProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let runtime = ForgeRuntime(windowMetadataBaseURL: URL(string: "https://preview.test")!, session: session)
+        typealias Row = [String: JSONValue]
+        let rows: JSONValue = .array([.object(["value": .number(0)])])
+        let cases: [(String, String, String, Row, Row)] = [
+            ("reply.summary", "reply.items.0",
+             #"{"reply":{"items":[{"value":0}],"summary":{"more":true,"count":5}},"private":"ignore"}"#,
+             ["hasMore": .bool(true), "more": .bool(true), "count": .number(5), "totalCount": .number(5)], ["value": .number(0)]),
+            ("reply.summary", "reply.items.0",
+             #"{"reply":{"items":[{"value":0}],"summary":{"more":true}},"dataInfo":{},"metrics":{},"private":"ignore"}"#,
+             [:], [:]),
+            (".", ".",
+             #"{"reply":{"items":[{"value":0}]},"hasMore":false,"private":"ignore"}"#,
+             ["hasMore": .bool(false)], ["hasMore": .bool(false)]),
+            ("", "",
+             #"{"reply":{"items":[{"value":0}]},"dataInfo":{"hasMore":true},"metrics":{"ready":false},"private":"ignore"}"#,
+             ["hasMore": .bool(true)], ["ready": .bool(false)])
+        ]
+        for (infoPath, metricsPath, body, info, metrics) in cases {
+            let document: [String: Any] = [
+                "namespace": "Board", "actions": ["code": code],
+                "dataSource": ["grid": [:], "sensor": [
+                    "service": ["uri": "/sensor", "method": "GET"], "autoSelect": false,
+                    "selectors": ["data": "reply.items", "dataInfo": infoPath, "metrics": metricsPath],
+                    "paging": ["enabled": true, "dataInfoSelectors": ["hasMore": "more", "totalCount": "count"]],
+                    "on": [["event": "onSuccess", "handler": "Board.loaded"]]
+                ]]
+            ]
+            let metadata = try JSONDecoder().decode(WindowMetadata.self, from: JSONSerialization.data(withJSONObject: document))
+            let id = await runtime.openWindowInline(key: "board", title: "Board", metadata: metadata).id
+            let context = ExecutionContext(windowID: id, dataSourceRef: "grid")
+            let receipt: JSONValue = .object(["rows": rows, "dataInfo": .object(info), "metrics": .object(metrics)])
+            HookProjectionURLProtocol.body = body
+            let initialCalls = HookProjectionURLProtocol.calls
+            let result = await runtime.execute(.init(action: "Board.read", event: "onClick"), context: context)
+            XCTAssertEqual(result, receipt)
+            XCTAssertEqual(HookProjectionURLProtocol.calls, initialCalls + 1)
+            await runtime.refreshDataSourceCollection(windowID: id, dataSourceRef: "sensor")
+            let form = await runtime.dataSourceForm(windowID: id, dataSourceRef: "sensor")
+            XCTAssertEqual(form, ["payload": receipt, "metrics": .object(metrics)])
+            XCTAssertEqual(HookProjectionURLProtocol.calls, initialCalls + 2)
+        }
+    }
+
+    func testCancelledHTTPReadCannotPublishAPriorReceipt() async throws {
+        let source = #"""
+        {"namespace":"Board","actions":{"code":"({loaded:({context,payload})=>{context.signals.windowForm.value={ran:true}}})"},
+         "dataSource":{"sensor":{"uri":"/cancelled","on":[{"event":"onSuccess","handler":"Board.loaded"}]}}}
+        """#
+        let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(source.utf8))
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HookProjectionURLProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let runtime = ForgeRuntime(windowMetadataBaseURL: URL(string: "https://preview.test")!, session: session)
+        let id = await runtime.openWindowInline(key: "board", title: "Board", metadata: metadata).id
+        await runtime.setDataSourceMetrics(windowID: id, dataSourceRef: "sensor", values: ["count": .number(5)])
+        let initialCalls = HookProjectionURLProtocol.calls
+        await runtime.refreshDataSourceCollection(windowID: id, dataSourceRef: "sensor")
+        let form = await runtime.windowFormJSONValue(windowID: id)
+        XCTAssertNil(form["ran"])
+        XCTAssertEqual(HookProjectionURLProtocol.calls, initialCalls + 1)
+    }
+
     func testDirectFetchPathPublishesOnFetchTransformation() async throws {
         let payload = #"{"namespace":"Test","actions":{"code":"({transform: ({collection}) => collection.map(row => ({...row,label:String(row.label).toUpperCase()}))})"},"dataSource":{"source":{"service":{"uri":"/source","method":"GET"},"on":[{"event":"onFetch","handler":"Test.transform"}]}}}"#
         let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(payload.utf8))
@@ -272,9 +345,17 @@ final class DataSourceHookProjectionTests: XCTestCase {
 
 private final class HookProjectionURLProtocol: URLProtocol {
     nonisolated(unsafe) static var body = "{}"
+    private static let lock = NSLock()
+    private static var count = 0
+    static var calls: Int { lock.withLock { count } }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        Self.lock.withLock { Self.count += 1 }
+        if request.url?.path == "/cancelled" {
+            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+            return
+        }
         let response = HTTPURLResponse(url: request.url!, statusCode: request.url?.path == "/rejected" ? 422 : 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(Self.body.utf8))

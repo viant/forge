@@ -187,7 +187,11 @@ class ParameterResolver {
             }
             "filter" -> select(sourceContext.peekFilter())
             "input" -> select(sourceContext.input.peek().bindingValues())
-            "const" -> if (!typed) p.constantValue() else if (p.locationElement() == null) SelectorUtil.Missing else p.locationAny()
+            "const" -> if (!typed) p.constantValue() else when {
+                p.locationElement() != null -> p.locationAny()
+                p.value != null -> JsonUtil.elementToAny(p.value)
+                else -> SelectorUtil.Missing
+            }
             else -> {
                 p.value?.let(JsonUtil::elementToAny)
                     ?: p.selector?.let { SelectorUtil.resolve(context.window.peekWindowForm(), it) }

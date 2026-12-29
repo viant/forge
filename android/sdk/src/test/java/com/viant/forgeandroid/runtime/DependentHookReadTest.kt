@@ -49,6 +49,76 @@ class DependentHookReadTest {
     })""")), key)
     private val event = ExecutionDef(handler="Tides.run", event="onChange")
 
+    @Test fun scopedHttpReadCarriesSelectedInfoWithoutOtherResponseFields() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val host = ForgeRuntime(mapOf("test" to EndpointConfig(server.url("/").toString())), scope)
+            val code = """({run:async({context})=>{
+                const page=await context.Context('soundings').handlers.dataSource.fetchRecords();
+                return [page.rows[0].level,page.dataInfo?.hasMore,page.metrics?.rowCount,
+                    Object.keys(page).sort().join(',')];
+            }})"""
+            val definition = DataSourceDef(autoFetch=false, selectors=SelectorDef(data="items",dataInfo="summary"),
+                service=ServiceDef(endpoint="test",uri="/records",method="GET"))
+            val metadata = fixture.copy(actions=ActionsDef(code),dataSources=fixture.dataSources + ("soundings" to definition))
+            val id = host.openWindowInline("site",metadata=metadata).windowId
+            val src = host.windowContext(id).context("stations")
+            suspend fun read() = host.evaluateMetadataExecution(event,src,emptyMap(),applyEffects=true)
+            server.enqueue(MockResponse().setBody("""{"items":[{"level":1}],"summary":{"hasMore":true,"rowCount":2},"unrelated":"omit"}"""))
+            assertEquals(listOf(1L,true,2L,"dataInfo,metrics,rows"),read())
+            server.enqueue(MockResponse().setBody("""{"items":[{"level":2}],"summary":{"hasMore":true,"rowCount":2},"dataInfo":{},"metrics":{"rowCount":1}}"""))
+            assertEquals(listOf(2L,null,1L,"dataInfo,metrics,rows"),read())
+            val nested = definition.copy(selectors=SelectorDef(data="items",dataInfo="summary",metrics="stats"),
+                paging=PagingDef(enabled=true, dataInfoSelectors=mapOf("hasMore" to "paging.next")))
+            val second = host.openWindowInline("other",metadata=metadata.copy(
+                dataSources=fixture.dataSources + ("soundings" to nested)))
+            val other = host.windowContext(second.windowId).context("stations")
+            server.enqueue(MockResponse().setBody("""{"items":[{"level":3}],"stats":{"rowCount":4},"summary":{"paging":{"next":false}}}"""))
+            assertEquals(listOf(3L,false,4L,"dataInfo,metrics,rows"),
+                host.evaluateMetadataExecution(event,other,emptyMap(),applyEffects=true))
+            assertEquals(3,server.requestCount)
+        }
+    }
+
+    @Test fun detachedReadPreservesIncompletePagesAndDoesNotReturnTheLoaderBody() = runBlocking {
+        val src = ui("""
+            const page=await api.fetchRecords();
+            return [page.rows.length,page.dataInfo.hasMore,page.metrics.rowCount,Object.keys(page).sort().join(',')];
+        """)
+        reader = { ForgeRuntime.DataSourceFetchResult(rows=rows.take(1),
+            dataInfo=mapOf("hasMore" to true), metrics=mapOf("rowCount" to 2),
+            response=JsonUtil.json.parseToJsonElement("""{"private":"omit"}""")) }
+        val result = runtime.evaluateMetadataExecution(event,src,emptyMap(),applyEffects=true)
+        assertEquals(listOf(1L,true,2L,"dataInfo,metrics,rows"),result)
+        assertEquals(listOf("soundings"),calls.map { it.dataSourceRef })
+    }
+
+    @Test fun successfulReadExposesOnlyItsOwnScopedSummaryAndMetrics() = runBlocking {
+        val code = """({loaded:({context,payload,collection})=>{
+            context.signals.form.value = {
+                count:context.signals.metrics.peek().rowCount,
+                receipt:payload.dataInfo.reviewed, fromSignal:context.handlers.dataSource.getCollectionInfo().reviewed,
+                measured:payload.metrics.rowCount,
+                rows:payload.rows.length,
+                keys:Object.keys(payload).sort().join(',')
+            };
+        }})"""
+        runtime.registerDataSourceLoader { req ->
+            calls.add(req)
+            ForgeRuntime.DataSourceFetchResult(rows=rows,metrics=mapOf("rowCount" to 2),
+                dataInfo=mapOf("reviewed" to false), response=JsonUtil.json.parseToJsonElement("""{"private":"omit"}"""))
+        }
+        val src = source(fixture.copy(actions=ActionsDef(code)))
+        withTimeout(5000) { src.fetchSelectedCollection() }
+        assertEquals(listOf("stations"),calls.map { it.dataSourceRef })
+        assertEquals(2L, src.peekForm()["count"])
+        assertEquals(false, src.peekForm()["receipt"])
+        assertEquals(false, src.peekForm()["fromSignal"])
+        assertEquals(2L, src.peekForm()["measured"])
+        assertEquals(2L, src.peekForm()["rows"])
+        assertEquals("dataInfo,metrics,rows",src.peekForm()["keys"])
+    }
+
     @Test fun synchronousSuccessTracksVoidedLookupAndMergesReversedRowsByIdentity() = runBlocking {
         val src = source()
         withTimeout(5000) { src.fetchSelectedCollection() }

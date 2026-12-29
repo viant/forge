@@ -47,7 +47,8 @@ class ForgeRuntime(
         val form: Map<String, Any?>? = null,
         val selection: Map<String, Any?>? = null,
         val rowIndex: Int? = null,
-        val response: kotlinx.serialization.json.JsonElement? = null
+        val response: kotlinx.serialization.json.JsonElement? = null,
+        val dataInfo: Map<String, Any?> = emptyMap()
     )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -113,7 +114,8 @@ class ForgeRuntime(
                     form = it.form,
                     selection = it.selection,
                     rowIndex = it.rowIndex,
-                    response = it.response
+                    response = it.response,
+                    dataInfo = it.dataInfo
                 ).also { result -> result.admittedParentInputs = parentInputs }
             }
         }
@@ -1250,7 +1252,8 @@ class ExecutionEngine(
     ): Any? {
         if (current?.invoke() == false) return false
         val params = if (context != null) {
-            if (execution.handler == "dataSource.setFormData") parameterResolver.resolveOperation(execution.parameters, context)
+            if (execution.handler == "dataSource.setFormData" || execution.handler == "dataSource.setWindowFormData")
+                parameterResolver.resolveOperation(execution.parameters, context)
             else parameterResolver.resolve(execution.parameters, context)
         } else {
             ParameterResolution(emptyMap(), emptyList())
@@ -1412,8 +1415,8 @@ class ExecutionEngine(
         "dataSource.setWindowFormData" -> handler@{ args ->
             val windowId = (args.args["windowId"] as? String) ?: args.context?.window?.windowId ?: return@handler null
             val payload = JsonUtil.asStringMap(args.args["payload"]).takeIf { it.isNotEmpty() }
-                ?: args.context?.let { parameterResolver.resolveFlat(args.execution.parameters, it) }
-                ?: emptyMap()
+                ?: args.context?.let { args.parameters[it.dataSourceRef] }
+                ?: args.parameters[""].orEmpty()
             if (payload.isNotEmpty()) {
                 runtime.setWindowFormValue(windowId, payload)
             }

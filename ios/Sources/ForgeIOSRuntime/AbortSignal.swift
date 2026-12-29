@@ -66,9 +66,9 @@ extension ForgeRuntime {
     // immediately, even when the editor can no longer execute JavaScript.
     func readUntilSuperseded(scope: MutationScope, dialog: String?,
                              current: @escaping @Sendable () async -> Bool,
-                             load: @escaping @Sendable () async throws -> [[String: JSONValue]]) async throws -> [[String: JSONValue]] {
+                             load: @escaping @Sendable () async throws -> DataSourceFetchResult) async throws -> DataSourceFetchResult {
         let source = scope.identity.dataSourceID(ref: scope.source)
-        return try await withThrowingTaskGroup(of: [[String: JSONValue]].self) { group in
+        return try await withThrowingTaskGroup(of: DataSourceFetchResult.self) { group in
             defer { group.cancelAll() }
             func watch<Value>(_ signal: Signal<Value>) async {
                 let changes = await signal.stream(includeCurrent: false)
@@ -85,11 +85,12 @@ extension ForgeRuntime {
             await watch(signals.input(dataSourceID: source))
             await watch(signals.selection(dataSourceID: source))
             await watch(signals.collection(dataSourceID: source))
+            await watch(signals.metrics(dataSourceID: source))
             await watch(signals.control(dataSourceID: source))
             if let dialog { await watch(signals.dialog(dialogID: dialog)) }
             group.addTask(operation: load)
-            guard let rows = try await group.next() else { throw CancellationError() }
-            return rows
+            guard let result = try await group.next() else { throw CancellationError() }
+            return result
         }
     }
 }

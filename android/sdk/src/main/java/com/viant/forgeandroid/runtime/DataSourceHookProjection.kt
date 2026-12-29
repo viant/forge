@@ -39,7 +39,8 @@ object DataSourceHookProjection {
         authorization: Map<String, JsonElement> = emptyMap(),
         reads: DataSourceRuntime.HookReads? = null,
         metadata: WindowMetadata? = reads?.metadata,
-        httpStatus: Int? = null
+        httpStatus: Int? = null,
+        dataInfo: Map<String, Any?>? = null
     ): DataSourceLifecycleProjection {
         val name = namespace?.takeIf { functionName.startsWith("$it.") }
             ?.let { functionName.removePrefix("$it.") } ?: functionName
@@ -53,7 +54,7 @@ object DataSourceHookProjection {
               const module = (
             $code
               );
-              return { run: ({name, source, snapshots, collection, windowForm, authorization, declared, actionNamespaces, windowId, windowKey, httpStatus},records) => {
+              return { run: ({name, source, snapshots, collection, windowForm, authorization, declared, actionNamespaces, windowId, windowKey, httpStatus, dataInfo},records) => {
                 $hookLookup
                 const effects = [];
                 collection ??= snapshots[source]?.collection || [];
@@ -88,7 +89,8 @@ object DataSourceHookProjection {
                       collection: {get value() { return state.collection || []; }, peek: () => state.collection || [],
                         set value(rows){state.collection=rows;effects.push({kind:'collection',ref,value:rows});}}},
                     handlers: {dataSource: {
-                      ...(records ? {fetchRecords:options=>records.fetch(ref,options)} : {}),
+                      ...(records ? {fetchRecords:options=>records.fetch(ref,options),
+                        getCollectionInfo:()=>ref===source ? dataInfo : state.metrics||{}} : {}),
                       getFormData: () => state.form || {},
                       ...formActions(state,ref,effects),
                       getCollection: () => state.collection || [],
@@ -101,11 +103,13 @@ object DataSourceHookProjection {
                       ...($projectedInputHandlers)(state,ref,effects)
                     }}
                   };
+                  if (records) ctx.signals.metrics = read('metrics');
                   contexts[ref] = ctx; return ctx;
                 };
                 const fn = module[name];
                 if (typeof fn !== 'function') throw new Error('Missing lifecycle hook: ' + name);
                 const args = {context:contextFor(source), collection};
+                if (dataInfo != null) args.payload = {rows:collection, dataInfo, metrics:args.context.signals.metrics.peek()};
                 if (httpStatus != null) args.error = {status:httpStatus};
                 const result = fn(args);
                 if (result && typeof result.then === 'function' && !records?.started) throw new Error('Async lifecycle hooks are unsupported');
@@ -133,6 +137,7 @@ object DataSourceHookProjection {
                     "windowId" to (reads?.windowId?.let(::JsonPrimitive) ?: JsonNull),
                     "windowKey" to (metadata?.windowKey?.let(::JsonPrimitive) ?: JsonNull),
                     "httpStatus" to (httpStatus?.let(::JsonPrimitive) ?: JsonNull),
+                    "dataInfo" to (dataInfo?.let(JsonUtil::anyToElement) ?: JsonNull),
                     "collection" to (collection?.let(JsonUtil::anyToElement) ?: JsonNull)
                 )
             ),

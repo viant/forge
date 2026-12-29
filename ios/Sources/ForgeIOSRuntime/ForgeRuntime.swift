@@ -736,6 +736,16 @@ public actor ForgeRuntime {
 
     func readPreparedSelection(windowID: String, metadata: WindowMetadata, ref: String, parameters: [String: JSONValue], invocationId: String?, useExactParameters: Bool = false, allowObjectResult: Bool = false, mutationPreparation: Bool = false,
                                hookInput: InputState? = nil, pageSize: Int? = nil, bypassCache: Bool = true, current: (@Sendable () async -> Bool)? = nil) async throws -> [[String: JSONValue]] {
+        try await readDetachedDataSource(windowID: windowID, metadata: metadata, ref: ref, parameters: parameters,
+            invocationId: invocationId, useExactParameters: useExactParameters, allowObjectResult: allowObjectResult,
+            mutationPreparation: mutationPreparation, hookInput: hookInput, pageSize: pageSize, bypassCache: bypassCache, current: current).rows
+    }
+
+    private func readDetachedDataSource(windowID: String, metadata: WindowMetadata, ref: String,
+                                        parameters: [String: JSONValue], invocationId: String?,
+                                        useExactParameters: Bool = false, allowObjectResult: Bool = false,
+                                        mutationPreparation: Bool = false, hookInput: InputState? = nil,
+                                        pageSize: Int? = nil, bypassCache: Bool, current: (@Sendable () async -> Bool)?) async throws -> DataSourceFetchResult {
         guard var source = metadata.dataSources[ref] else { throw SelectionPreparationError("Selection reader is unavailable.") }
         if let pageSize, pageSize != source.paging?.size {
             let paging = source.paging
@@ -778,7 +788,7 @@ public actor ForgeRuntime {
             if !mutationPreparation, await current?() == false {
                 throw SelectionPreparationError("The selection read is no longer authorized.")
             }
-            return result.rows
+            return result
         }
         guard !fence.required else { throw SelectionPreparationError("A prepared report requires its native datasource loader.") }
         guard let baseURL = defaultDataSourceBaseURL, let path = source.service?.uri ?? source.uri else { throw URLError(.resourceUnavailable) }
@@ -800,7 +810,10 @@ public actor ForgeRuntime {
         if hookInput != nil, await !reportFetchFenceIsCurrent(fence, windowID: windowID) { throw ReviewedScopeChanged() }
         guard let records = await dataSourceRuntime.invocationRecordsFromResponse(response, selector: source.selectors?.data, allowObjectResult: allowObjectResult),
               records.allSatisfy({ $0.objectValue != nil }) else { throw SelectionPreparationError("Selection reader returned invalid records.") }
-        return records.compactMap(\.objectValue)
+        let rows = records.compactMap(\.objectValue)
+        guard hookInput != nil else { return .init(rows: rows) }
+        let receipt = DataSourceRuntime.collectionMetadata(response, selectors: source.selectors, paging: source.paging)
+        return .init(rows: rows, metrics: receipt.metrics, dataInfo: receipt.dataInfo)
     }
 
     public func setDataSourceMetrics(windowID: String, dataSourceRef: String, values: [String: JSONValue]) async {
@@ -1090,6 +1103,11 @@ public actor ForgeRuntime {
             return receipt
         }
         guard await stillCurrent(), dataSourceFetchGenerations[dataSourceID] == fetchGeneration, await reportFetchFenceIsCurrent(preparationFence, windowID: windowID) else { return nil }
+        // A cancelled HTTP load has no receipt. Retained rows and metrics
+        // belong to the last completed request, not a new success callback.
+        if receipt == nil, await dataSourceRuntime.control(dataSourceID: dataSourceID).error == nil {
+            return nil
+        }
         let fetchedRows: [[String: JSONValue]]
         if case let .success(rows) = receipt { fetchedRows = rows.compactMap(\.objectValue) }
         else { fetchedRows = await dataSourceRuntime.collection(dataSourceID: dataSourceID) }
@@ -1151,6 +1169,7 @@ public actor ForgeRuntime {
               live.windowForm == scope.windowForm, dataSourceFetchGenerations[id] == generation,
               let source = scope.snapshot(scope.source), let latest = live.snapshot(scope.source),
               source.input == latest.input, source.collection == latest.collection, source.form == latest.form,
+              source.metrics == latest.metrics, source.dataInfo == latest.dataInfo,
               source.formRevision == latest.formRevision,
               source.selection == latest.selection, !latest.stale, !Task.isCancelled else { return false }
         for (id, fields) in buttonInputs {
@@ -1191,17 +1210,18 @@ public actor ForgeRuntime {
             let input = InputState(filter: filter, parameters: parameters, page: page)
             guard await admitted() else { throw CancellationError() }
             do {
-                let load: @Sendable () async throws -> [[String: JSONValue]] = {
-                    try await self.readPreparedSelection(windowID: scope.identity.windowID, metadata: scope.metadata, ref: ref,
+                let load: @Sendable () async throws -> DataSourceFetchResult = {
+                    try await self.readDetachedDataSource(windowID: scope.identity.windowID, metadata: scope.metadata, ref: ref,
                         parameters: parameters, invocationId: options["invocationId"]?.stringValue, allowObjectResult: true,
                         hookInput: input, pageSize: options["pageSize"]?.intValue,
                         bypassCache: options["cache"]?.objectValue?["bypassCache"] == .bool(true), current: admitted)
                 }
-                let rows = try await options["abortable"] == .bool(true)
+                let result = try await options["abortable"] == .bool(true)
                     ? self.readUntilSuperseded(scope: scope, dialog: dialog?.key, current: admitted, load: load)
                     : load()
                 guard await admitted() else { throw CancellationError() }
-                return .object(["rows": .array(rows.map(JSONValue.object))])
+                return .object(["rows": .array(result.rows.map(JSONValue.object)),
+                                "dataInfo": .object(result.dataInfo), "metrics": .object(result.metrics)])
             } catch {
                 guard !isForgeCancellationError(error), !Task.isCancelled else { throw error }
                 guard await admitted() else { throw CancellationError() }

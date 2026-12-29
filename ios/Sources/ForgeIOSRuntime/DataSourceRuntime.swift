@@ -627,16 +627,9 @@ public actor DataSourceRuntime {
             }
             let rows = normalizeCollection(raw, selector: selectors?.data)
             setCollection(dataSourceID: dataSourceID, rows: rows, forInput: input)
-            let selectedMetrics = normalizeDataInfo(raw, selector: selectors?.metrics)
-            let dataInfo = normalizeDataInfo(raw, selector: selectors?.dataInfo)
-            setCollectionInfo(dataSourceID: dataSourceID, values: extractPagingMetrics(raw, paging: paging).merging(dataInfo) { _, selected in selected })
-            if !selectedMetrics.isEmpty {
-                setMetrics(dataSourceID: dataSourceID, values: selectedMetrics)
-            } else if dataInfo.isEmpty {
-                setMetrics(dataSourceID: dataSourceID, values: extractPagingMetrics(raw, paging: paging))
-            } else {
-                setMetrics(dataSourceID: dataSourceID, values: dataInfo)
-            }
+            let receipt = Self.collectionMetadata(raw, selectors: selectors, paging: paging)
+            setCollectionInfo(dataSourceID: dataSourceID, values: receipt.dataInfo)
+            setMetrics(dataSourceID: dataSourceID, values: receipt.metrics)
             setControl(dataSourceID: dataSourceID, control: ControlState())
             return .success(invocationRecords ?? rows.map(JSONValue.object))
         } catch let error as ReviewedScopeChanged {
@@ -805,29 +798,28 @@ public actor DataSourceRuntime {
         return []
     }
 
-    private func extractPagingMetrics(_ value: JSONValue, paging: DataSourcePagingDef?) -> [String: JSONValue] {
-        var output: [String: JSONValue] = [:]
-        for (name, path) in paging?.dataInfoSelectors ?? [:] {
-            if let selected = SelectorUtil.resolveJSON(value, selector: path) {
-                output[name] = selected
-            }
+    // Shared by collection loads and detached reads. Never project the whole
+    // HTTP body as metadata, even when a selector resolves to the root.
+    static func collectionMetadata(_ value: JSONValue, selectors: DataSourceSelectorDef?, paging: DataSourcePagingDef?)
+        -> (dataInfo: [String: JSONValue], metrics: [String: JSONValue]) {
+        func selected(_ path: String?, in source: JSONValue) -> JSONValue? {
+            guard let path, path.contains(where: { $0 != "." && !$0.isWhitespace }) else { return nil }
+            return SelectorUtil.resolveJSON(source, selector: path)
         }
-        for key in ["pageCount", "totalCount", "nextCursor", "prevCursor", "hasMore", "cursor"] {
-            if output[key] == nil, let selected = SelectorUtil.resolveJSON(value, selector: key) {
-                output[key] = selected
-            }
+        let envelope = value.objectValue
+        let summary = envelope?["dataInfo"]?.objectValue ?? selected(selectors?.dataInfo, in: value)?.objectValue
+        let metrics = envelope?["metrics"]?.objectValue ?? selected(selectors?.metrics, in: value)?.objectValue
+        let page = summary ?? envelope?["info"]?.objectValue ?? envelope?["Info"]?.objectValue ?? [:]
+        var info = summary ?? [:]
+        for (name, path) in paging?.dataInfoSelectors ?? [:] where info[name] == nil {
+            info[name] = selected(path, in: .object(page)) ?? selected(path, in: value)
         }
-        return output
-    }
-
-    private func normalizeMap(_ value: JSONValue?) -> [String: JSONValue] {
-        value?.objectValue ?? [:]
-    }
-
-    private func normalizeDataInfo(_ value: JSONValue, selector: String?) -> [String: JSONValue] {
-        let path = selector?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !path.isEmpty else { return [:] }
-        return normalizeMap(SelectorUtil.resolveJSON(value, selector: path))
+        for key in ["pageCount", "totalCount", "nextCursor", "prevCursor", "hasMore", "cursor"] where info[key] == nil {
+            info[key] = page[key] ?? envelope?[key]
+        }
+        if info["totalCount"] == nil { info["totalCount"] = page["recordCount"] ?? envelope?["recordCount"] }
+        // Preserve Swift's summary fallback only when there is no metrics map.
+        return (info, metrics ?? summary ?? info)
     }
 
     // MARK: - Window cleanup

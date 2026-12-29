@@ -6295,6 +6295,38 @@ final class ForgeIOSTests: XCTestCase {
         XCTAssertEqual(windowForm["prefill"]?.objectValue?["accountId"], .number(7))
     }
 
+    func testWindowInitResolvesDefaultsOnlyForMissingValues() async throws {
+        let source = #"""
+        {"dataSource":{"grid":{}},"window":{"on":[
+          {"event":"onInit","handler":"dataSource.setWindowFormData","parameters":[
+            {"name":"service","default":"catalog.lookup"},
+            {"name":"empty","default":null},
+            {"name":"limit","in":"windowForm","location":"missing","default":"10","codec":"int"},
+            {"name":"flag","in":"windowForm","location":"enabled","default":true},
+            {"name":"offset","in":"windowForm","location":"offset","default":1},
+            {"name":"filter","in":"windowForm","location":"filter","default":"all"},
+            {"name":"choice","in":"windowForm","location":"choice","default":"auto"},
+            {"name":"mode","in":"const","location":"manual","default":"auto"}
+          ]}
+        ]}}
+        """#
+        let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(source.utf8))
+        let runtime = ForgeRuntime()
+        let window = await runtime.openWindowInline(key: "grid", title: "Grid", metadata: metadata)
+        await runtime.setWindowFormValue(windowID: window.id, values: [
+            "enabled": .bool(false), "offset": .number(0), "filter": .string(""), "choice": .null
+        ])
+        let context = ExecutionContext(windowID: window.id, dataSourceRef: "grid")
+        let action = try XCTUnwrap(metadata.window?.on.first?.executionDef)
+        await runtime.execute(action, context: context, args: ["windowId": .string(window.id)])
+        let form = await runtime.windowFormJSONValue(windowID: window.id)
+        XCTAssertEqual(form, [
+            "service": .string("catalog.lookup"), "empty": .null, "limit": .number(10),
+            "enabled": .bool(false), "flag": .bool(false), "offset": .number(0),
+            "filter": .string(""), "choice": .null, "mode": .string("manual")
+        ])
+    }
+
     func testOpenWindowSeedsWindowFormFromWindowOnInit() async throws {
         let runtime = ForgeRuntime()
         await runtime.registerWindowMetadataLoader { key in

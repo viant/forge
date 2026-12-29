@@ -44,7 +44,8 @@ class DataSourceRuntime(
         val form: Map<String, Any?>? = null,
         val selection: Map<String, Any?>? = null,
         val rowIndex: Int? = null,
-        val response: JsonElement? = null
+        val response: JsonElement? = null,
+        val dataInfo: Map<String, Any?> = emptyMap()
     ) {
         internal var admittedParentInputs: JsonElement? = null
     }
@@ -411,13 +412,17 @@ class DataSourceRuntime(
             }
             requireCurrent()
             if (loaded != null) return JsonObject(mapOf(
-                "rows" to JsonUtil.anyToElement(loaded.rows), "metrics" to JsonUtil.anyToElement(loaded.metrics)))
+                "rows" to JsonUtil.anyToElement(loaded.rows), "metrics" to JsonUtil.anyToElement(loaded.metrics),
+                "dataInfo" to JsonUtil.anyToElement(loaded.dataInfo)))
             val body = checkNotNull(response)
             val records = collectionValue(body, context.dataSource.selectors?.data, requireRecords = true)
             require(records is Map<*,*> || records is List<*> && records.all { it is Map<*,*> }) {
                 "The requested datasource did not return records."
             }
-            return JsonUtil.anyToElement(body + ("rows" to normalizeCollection(records))).jsonObject
+            val (info, metrics) = collectionMetadata(body, context.dataSource)
+            return JsonObject(mapOf("rows" to JsonUtil.anyToElement(normalizeCollection(records)),
+                "dataInfo" to JsonUtil.anyToElement(info),
+                "metrics" to JsonUtil.anyToElement(metrics)))
         }
     }
 
@@ -645,7 +650,7 @@ class DataSourceRuntime(
                 currentCoroutineContext().ensureActive()
                 if (!admitEffects()) return
                 ctx.metrics.set(loaderResult.metrics)
-                val result = mapOf("collection" to data)
+                val result = mapOf("collection" to data, "dataInfo" to loaderResult.dataInfo)
                 trigger(ctx, "onFetch", result, currentPath)
                 publishSuccessfulFetch(ctx, result, currentPath, current = ::canPublishSuccess) {
                     finishFetch(ctx, rows = data, metrics = loaderResult.metrics, invocationEvidence = evidence)
@@ -688,7 +693,7 @@ class DataSourceRuntime(
             val modeled = applyResourceModel(ctx, normalizeCollection(rawRows))
             val data = applyNamedFetchHooks(ctx, applyCollectionHook(ctx, modeled), currentPath)
             currentCoroutineContext().ensureActive()
-            val dataInfo = normalizeDataInfo(response, ctx.dataSource.selectors?.dataInfo)
+            val (dataInfo, metrics) = collectionMetadata(response, ctx.dataSource)
             if (!admitEffects()) return
             ctx.collection.set(data)
             if (!retainSelection && ctx.dataSource.autoSelect != false && data.isNotEmpty() && ctx.peekSelection().selected == null) {
@@ -696,9 +701,8 @@ class DataSourceRuntime(
             }
             currentCoroutineContext().ensureActive()
             if (!admitEffects()) return
-            val metrics = dataInfo.ifEmpty { extractPagingMetrics(response, ctx.dataSource) }
             ctx.metrics.set(metrics)
-            val result = mapOf("collection" to data, "response" to response)
+            val result = mapOf("collection" to data, "response" to response, "dataInfo" to dataInfo)
             trigger(ctx, "onFetch", result, currentPath)
             // The datasource still exposes object rows. A correlated command receipt may also contain JSON scalars.
             val invocationRows = if (requireRecords && rawRows is List<*> && rawRows.any { it !is Map<*, *> }) rawRows else data
@@ -1084,16 +1088,27 @@ class DataSourceRuntime(
         else -> emptyList()
     }
 
-    private fun extractPagingMetrics(response: Map<String, Any?>, dataSource: DataSourceDef): Map<String, Any?> {
-        val out = linkedMapOf<String, Any?>()
-        val selectors = dataSource.paging?.dataInfoSelectors.orEmpty()
-        selectors.forEach { (name, path) ->
-            selectValue(response, path)?.let { out[name] = it }
+    // Use the same scoped page information for regular and dependent reads.
+    private fun collectionMetadata(response: Map<String, Any?>, dataSource: DataSourceDef):
+        Pair<Map<String, Any?>, Map<String, Any?>> {
+        fun selected(source: Map<String, Any?>, path: String?): Any? =
+            if (path == null || path.none { it != '.' && !it.isWhitespace() }) null else selectValue(source, path)
+        fun summary(name: String, path: String?): Map<String, Any?>? {
+            val value = response[name] as? Map<*, *> ?: selected(response, path) as? Map<*, *> ?: return null
+            return normalizeMap(value)
         }
-        listOf("pageCount", "totalCount", "nextCursor", "prevCursor", "hasMore", "cursor").forEach { key ->
-            selectValue(response, key)?.let { out.putIfAbsent(key, it) }
+        val declared = summary("dataInfo", dataSource.selectors?.dataInfo)
+        val metrics = summary("metrics", dataSource.selectors?.metrics)
+        val page = declared ?: normalizeMap(response["info"] ?: response["Info"])
+        val info = declared?.toMutableMap() ?: linkedMapOf()
+        dataSource.paging?.dataInfoSelectors?.forEach { (name, path) ->
+            if (name !in info) (selected(page, path) ?: selected(response, path))?.let { info[name] = it }
         }
-        return out
+        for (name in listOf("pageCount", "totalCount", "nextCursor", "prevCursor", "hasMore", "cursor")) {
+            if (name !in info) (page[name] ?: response[name])?.let { info[name] = it }
+        }
+        if ("totalCount" !in info) (page["recordCount"] ?: response["recordCount"])?.let { info["totalCount"] = it }
+        return info to (metrics ?: declared ?: info)
     }
 
     private fun selectValue(response: Map<String, Any?>, selector: String?): Any? {
@@ -1102,14 +1117,6 @@ class DataSourceRuntime(
             return response
         }
         return SelectorUtil.resolve(response, path)
-    }
-
-    private fun normalizeDataInfo(response: Map<String, Any?>, selector: String?): Map<String, Any?> {
-        val path = selector?.trim().orEmpty()
-        if (path.isEmpty()) {
-            return emptyMap()
-        }
-        return normalizeMap(selectValue(response, path))
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -1138,7 +1145,8 @@ class DataSourceRuntime(
                 if (event == "onFetch") {
                     return@forEach
                 } else if (metadata != null && code.isNotBlank() && metadata.actionNamespace(handler) != null) {
-                    runLifecycleHook(ctx, execution, code, metadata, args["collection"] as? List<Map<String, Any?>> ?: ctx.collection.peek(), lifecyclePath, httpStatus)
+                    runLifecycleHook(ctx, execution, code, metadata, args["collection"] as? List<Map<String, Any?>> ?: ctx.collection.peek(),
+                        lifecyclePath, httpStatus, args["dataInfo"] as? Map<String, Any?>)
                 } else {
                     executor?.invoke(execution, ctx, args)
                 }
@@ -1152,19 +1160,21 @@ class DataSourceRuntime(
         metadata: WindowMetadata,
         collection: List<Map<String, Any?>>,
         lifecyclePath: List<String>,
-        httpStatus: Int?
+        httpStatus: Int?,
+        dataInfo: Map<String, Any?>?
     ) {
         val handler = execution.handler ?: return
         try {
             val projection = DataSourceHookProjection.project(
                 reads = if (execution.event == "onSuccess") HookReads(source, metadata) else null,
                 httpStatus = httpStatus,
+                dataInfo = dataInfo,
                 metadata = metadata,
                 code = code,
                 functionName = handler,
                 namespace = metadata.actionNamespace(handler),
                 source = source.dataSourceRef,
-                snapshots = lifecycleSnapshots(source, metadata),
+                snapshots = lifecycleSnapshots(source, metadata, includeMetrics = dataInfo != null),
                 windowForm = source.window.windowFormSignal().peek(),
                 collection = collection.takeUnless { it === source.collection.peek() },
                 authorization = metadata.authorizationSnapshot
@@ -1231,12 +1241,13 @@ class DataSourceRuntime(
             put(source.dataSourceRef, source)
         }
 
-    private fun lifecycleSnapshots(source: DataSourceContext, metadata: WindowMetadata): JsonObject =
+    private fun lifecycleSnapshots(source: DataSourceContext, metadata: WindowMetadata, includeMetrics: Boolean = false): JsonObject =
         JsonObject(actionContexts(source, metadata).mapValues { (_, context) ->
             val selection = context.selection.peek()
             JsonObject(buildMap {
                 context.projectForm(this)
                 put("collection", JsonUtil.anyToElement(context.collection.peek()))
+                if (includeMetrics) put("metrics", JsonUtil.anyToElement(context.metrics.peek()))
                 put("input", JsonUtil.anyToElement(context.input.peek().bindingValues()))
                 put("control", JsonUtil.anyToElement(context.control.peek().bindingValues()))
                 put("selection", JsonUtil.anyToElement(mapOf(

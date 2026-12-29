@@ -52,6 +52,50 @@ final class DependentHookReadTests: XCTestCase {
         }
     }
 
+    func testSuccessAndAbortableReadPreserveSeparateScopedReceipts() async throws {
+        let code = #"""
+            ({loaded:async({context,payload,collection})=>{
+              const metrics=context.signals.metrics;
+              const related=context.Context('soundings');
+              const reply=await related.handlers.dataSource.fetchRecords({signal:new AbortController().signal});
+              context.signals.windowForm.value={
+                source:payload, related:reply, same:payload.rows===collection,
+                readOnly:!Object.getOwnPropertyDescriptor(metrics,'value').set,
+                ready:metrics.peek().ready, count:metrics.value.count,
+                info:context.handlers.dataSource.getCollectionInfo(),
+                detached:related.signals.metrics.peek()
+              };
+            }})
+            """#
+        let (runtime, context) = try await fixture(code)
+        let log = HookRequests()
+        let metrics: Row = ["ready": .bool(false), "count": .number(0)]
+        let info: Row = ["hasMore": .bool(false)]
+        let partial: Row = ["hasMore": .bool(true), "totalCount": .number(7), "nextCursor": .null]
+        await runtime.registerDataSourceLoader { request in
+            await log.log(request)
+            if request.dataSourceRef == "stations" {
+                return .init(rows: self.records, metrics: metrics, dataInfo: info)
+            }
+            return .init(rows: self.result, metrics: ["quality": .string("")], dataInfo: partial,
+                         form: ["other": .bool(true)], selection: ["other": .bool(true)])
+        }
+        await runtime.refreshDataSourceCollection(windowID: context.windowID, dataSourceRef: "stations")
+        let form = await runtime.windowFormJSONValue(windowID: context.windowID)
+        XCTAssertEqual(form, [
+            "source": .object(["rows": .array(records.map(JSONValue.object)), "metrics": .object(metrics), "dataInfo": .object(info)]),
+            "related": .object(["rows": .array(result.map(JSONValue.object)), "metrics": .object(["quality": .string("")]), "dataInfo": .object(partial)]),
+            "same": .bool(true), "readOnly": .bool(true), "ready": .bool(false), "count": .number(0),
+            "info": .object(info), "detached": .object([:])
+        ])
+        let calls = await log.calls
+        XCTAssertEqual(calls.map(\.dataSourceRef), ["stations", "soundings"])
+        let detached = await runtime.registeredDataSourceSnapshot(windowID: context.windowID, dataSourceRef: "soundings")
+        XCTAssertNil(detached?.collection)
+        XCTAssertTrue(detached?.dataInfo.isEmpty ?? true)
+        XCTAssertTrue(detached?.metrics.isEmpty ?? true)
+    }
+
     func testBareSuccessStillRunsAndADetachedNoWorkPromiseDoesNotVetoCompletion() async throws {
         for action in ["loaded", "Depth.loaded"] {
             let code = #"""
@@ -172,7 +216,7 @@ final class DependentHookReadTests: XCTestCase {
     }
 
     func testActorInputOrReplacementCollectionSuppressesLateReceipt() async throws {
-        for change in ["window", "rows", "actor", "input", "cancel"] {
+        for change in ["window", "rows", "actor", "input", "metrics", "dataInfo", "cancel"] {
             let (runtime, context) = try await fixture()
             let log = HookRequests()
             let id = context.windowID
@@ -191,6 +235,11 @@ final class DependentHookReadTests: XCTestCase {
                 case "input":
                     await runtime.setDataSourceInputParameters(
                         windowID: id, dataSourceRef: "stations", parameters: ["scope": .number(9)])
+                case "metrics":
+                    await runtime.setDataSourceMetrics(windowID: id, dataSourceRef: "stations", values: ["count": .number(8)])
+                case "dataInfo":
+                    let source = WindowIdentity(windowID: id).dataSourceID(ref: "stations")
+                    await runtime.dataSourceRuntime.setCollectionInfo(dataSourceID: source, values: ["hasMore": .bool(true)])
                 default: throw CancellationError()
                 }
                 return .init(rows: self.result)

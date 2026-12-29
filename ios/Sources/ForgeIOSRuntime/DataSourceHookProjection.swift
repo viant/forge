@@ -109,6 +109,8 @@ public enum DataSourceHookProjection {
                 }}
               };
               if(reads){
+                ctx.signals.metrics=read('metrics');
+                ctx.handlers.dataSource.getCollectionInfo=()=>state.dataInfo||state.metrics||{};
                 ctx.handlers.dataSource.fetchRecords=options=>reads.fetchRecords(ref,options);
                 Object.defineProperty(ctx.signals.collection,'value',{
                   get:()=>state.collection||[],set:value=>{
@@ -122,6 +124,8 @@ public enum DataSourceHookProjection {
             const fn = module[name];
             if (!Object.hasOwn(module,name) || typeof fn !== 'function') throw new Error('Missing lifecycle hook: ' + name);
             const args = {context:contextFor(source), collection};
+            if(reads) args.payload={rows:collection, dataInfo:args.context.handlers.dataSource.getCollectionInfo(),
+                                    metrics:args.context.signals.metrics.peek()};
             if (httpStatus != null) args.error = {status:httpStatus};
             const result = fn(args);
             if (!reads && result && typeof result.then === 'function') throw new Error('Async lifecycle hooks are unsupported');
