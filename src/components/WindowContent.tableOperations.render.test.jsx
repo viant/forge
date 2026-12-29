@@ -7,6 +7,7 @@ import {SettingProvider} from '../core/context/Setting.jsx';
 import {getWindowContext} from '../core/context/registry.js';
 import {removeSignalsForKey} from '../core/store/signals.js';
 import fixture from '../../testdata/table-source-binding/operations.json';
+import links from '../../testdata/table-source-binding/dialog-links.json';
 import '../packs/blueprint/index.jsx';
 
 async function mount(roles, run) {
@@ -97,3 +98,59 @@ it.each([true, false])('checks a nested search against the current lock=%s', loc
         if (!locked) expect(transport.mock.calls[0][0].options.inputParameters)
             .toEqual({branch: 7, query: 'owl', offset: 0, limit: 25});
     }));
+
+it.each([
+    ['visitor', [], 7, []],
+    ['wrong branch', ['librarian'], 8, ['membership']],
+    ['member', ['librarian'], 7, ['membership', 'books']],
+])('gates a table dialog link and reads only the clicked book for a %s', async (name, roles, branch, initial) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const windowId = 'shelf-' + name;
+    const metadata = structuredClone(links);
+    metadata.authorizationSnapshot = {principal: {roles}, account: {id: 7}};
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const requests = [];
+    let resolve;
+    const pending = new Promise(done => { resolve = done; });
+    const transport = async ({dataSourceRef, options}) => {
+        requests.push({ref: dataSourceRef, inputs: options.inputParameters, cache: options.cache});
+        if (dataSourceRef === 'membership') return {rows: [{id: branch}]};
+        if (dataSourceRef === 'books') return {rows: [{id: 18, title: 'Sea'}, {id: 19, title: 'Tides'}]};
+        if (dataSourceRef === 'detail') return pending;
+        throw new Error('Unexpected transport');
+    };
+    const button = title => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === title);
+    const dialog = () => document.querySelector('[role=dialog]');
+    try {
+        await act(async () => root.render(
+            <SettingProvider endpoints={{}} connectorConfig={{window: {service: {uri: '/window'}}}}
+                             services={{dataConnectorTransport: transport}}>
+                <WindowContent window={{windowId, windowKey: metadata.windowKey}} selectedMetadata={metadata}/>
+            </SettingProvider>
+        ));
+        if (initial.length) await vi.waitFor(() => expect(requests).toHaveLength(initial.length));
+        expect(requests.map(r => r.ref)).toEqual(initial);
+        if (initial.length) expect(requests[0].inputs).toEqual({branch: 7});
+        if (!initial.includes('books')) {
+            expect(button('Tides')).toBeUndefined();
+            expect(dialog()).toBeNull();
+            return;
+        }
+        await vi.waitFor(() => expect(button('Tides')).toBeTruthy());
+        await act(async () => button('Tides').click());
+        await vi.waitFor(() => expect(dialog()?.textContent).toContain('Loading'));
+        expect(requests.slice(initial.length)).toEqual([{ref: 'detail', inputs: {book: 19}, cache: {bypassCache: true}}]);
+        await act(async () => resolve({rows: [{id: 19, title: 'High tide'}]}));
+        await vi.waitFor(() => expect(dialog()?.textContent).toContain('High tide'));
+        await act(async () => button('Close').click());
+        await vi.waitFor(() => expect(dialog()).toBeNull());
+        expect(requests).toHaveLength(3);
+    } finally {
+        await act(async () => root.unmount());
+        removeSignalsForKey(windowId);
+        vi.unstubAllGlobals();
+        host.remove();
+    }
+});

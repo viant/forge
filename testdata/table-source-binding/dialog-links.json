@@ -1,0 +1,56 @@
+{
+  "windowKey": "shelfLinks",
+  "namespace": "Shelf",
+  "actionAliases": ["Shelf","Membership","Reader"],
+  "actions": {
+    "code": "({initialize({context}){const form=context.signals.windowForm;form.value={...form.peek(),branch:context.authorization?.account?.id};return true},memberId(context){return context.signals.windowForm.peek().branch},verify({context,collection}){const id=context.lookupHandler('Membership.memberId')(context);return collection.map(row=>({...row,current:id===row.id}))},async load({context}){const {input,form}=context.Context('draft').signals;const id=input.peek().parameters?.book;form.value={message:'Loading'};try{const result=await context.Context('detail').handlers.dataSource.fetchRecords({parameters:{book:id},cache:{bypassCache:true}});const row=result.rows[0];form.value=row?.id===id?{message:row.title,book:id}:{message:'Record changed'}}catch{form.value={message:'Read failed'}}}})"
+  },
+  "window": {"on":[{"event":"onInit","handler":"Shelf.initialize"}]},
+  "dataSource": {
+    "membership": {
+      "id":"membership","autoFetch":false,"selectionMode":"none",
+      "service":{"endpoint":"fixture","uri":"/membership","method":"POST"},
+      "selectors":{"data":"rows"},
+      "parameters":[{"name":"branch","location":"branch","in":"windowForm","required":true}],
+      "on":[{"event":"onFetch","handler":"Reader.verify"}]
+    },
+    "books": {
+      "id":"books","autoFetch":false,"selectionMode":"none",
+      "service":{"endpoint":"fixture","uri":"/books","method":"POST"},
+      "selectors":{"data":"rows"},"uniqueKey":[{"field":"id"}]
+    },
+    "detail": {
+      "id":"detail","autoFetch":false,"selectionMode":"none",
+      "service":{"endpoint":"fixture","uri":"/detail","method":"POST"},
+      "selectors":{"data":"rows"},
+      "parameters":[{"name":"book","location":"detail.parameters.book","in":"input"}]
+    },
+    "draft":{"id":"draft","autoFetch":false,"selectionMode":"none"},
+    "writer":{"id":"writer","autoFetch":false,"replayPendingFetchOnRestore":false,"service":{"endpoint":"fixture","uri":"/writer","method":"POST"}}
+  },
+  "view":{"content":{"id":"root","containers":[
+    {"id":"checkMembership","dataSourceRef":"membership","fetchData":true,
+     "visibleWhen":{"source":"authorization","field":"principal.roles","contains":"librarian"},
+     "dataStateBoundary":{"dataSourceRefs":["membership"],"loadingMessage":"Checking access","emptyMessage":"No membership","errorMessage":"Unable to check access"}},
+    {"id":"catalog","dataSourceRef":"books","fetchData":true,
+     "visibleWhen":{"all":[
+       {"source":"authorization","field":"principal.roles","contains":"librarian"},
+       {"source":"control","dataSourceRef":"membership","field":"loaded","equals":true},
+       {"source":"control","dataSourceRef":"membership","field":"loading","notEquals":true},
+       {"source":"control","dataSourceRef":"membership","field":"stale","notEquals":true},
+       {"source":"control","dataSourceRef":"membership","field":"error","empty":true},
+       {"source":"collection","dataSourceRef":"membership","field":"0.current","equals":true}
+     ]},
+     "dataStateBoundary":{"dataSourceRefs":["books"],"errorMessage":"Unable to load books"},
+     "table":{"title":"Books","presentation":"list-page","selectionEnabled":false,
+       "columns":[
+        {"id":"title","name":"Title","type":"link","link":{"kind":"dialog","dialogId":"inspectBook","awaitResult":true,"parameters":{"book":{"source":"row","selector":"id"}}}},
+        {"id":"author","name":"Author"}
+       ]}},
+    {"id":"save","className":"forge-container-hidden","dataSourceRef":"writer","fetchData":false}
+  ]}},
+  "dialogs":[{"id":"inspectBook","title":"Book details","dataSourceRef":"draft","fetchOnOpen":false,
+    "on":[{"event":"onOpen","handler":"Shelf.load"}],
+    "content":{"id":"bookForm","dataSourceRef":"draft","fetchData":false,"items":[{"id":"message","label":"Result","type":"label","scope":"form","dataField":"message"}]},
+    "actions":[{"id":"cancel","label":"Close","close":true}]}]
+}
