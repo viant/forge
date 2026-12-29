@@ -486,10 +486,23 @@ public actor ForgeRuntime {
     }
 
     public func setDataSourceForm(windowID: String, dataSourceRef: String, values: [String: JSONValue]) async {
+        await setDataSourceForm(windowID: windowID, dataSourceRef: dataSourceRef, values: values, accepting: false)
+    }
+
+    package func setDataSourceForm(windowID: String, dataSourceRef: String, values: [String: JSONValue], accepting: Bool) async {
         let dataSourceID = WindowIdentity(windowID: windowID).dataSourceID(ref: dataSourceRef)
-        await dataSourceRuntime.setForm(dataSourceID: dataSourceID, values: values)
+        await dataSourceRuntime.setForm(dataSourceID: dataSourceID, values: values, accepting: accepting)
         let signal = await signals.form(dataSourceID: dataSourceID)
         await signal.set(values)
+    }
+
+    private func applyProjectedForm(_ kind: String, windowID: String, ref: String, values: [String: JSONValue]) async {
+        if kind == "resetFormDirty" {
+            let id = WindowIdentity(windowID: windowID).dataSourceID(ref: ref)
+            await dataSourceRuntime.acceptForm(id, expected: values)
+        } else {
+            await setDataSourceForm(windowID: windowID, dataSourceRef: ref, values: values, accepting: kind == "seedForm")
+        }
     }
 
     public func setDataSourceSelection(
@@ -531,7 +544,7 @@ public actor ForgeRuntime {
             dataSourceID: dataSourceID,
             selection: selection
         )
-        await dataSourceRuntime.setForm(dataSourceID: dataSourceID, values: form)
+        await dataSourceRuntime.setForm(dataSourceID: dataSourceID, values: form, accepting: true)
         let selectionSignal = await signals.selection(dataSourceID: dataSourceID)
         await selectionSignal.set(selection)
         let formSignal = await signals.form(dataSourceID: dataSourceID)
@@ -969,7 +982,7 @@ public actor ForgeRuntime {
                     let controlSignal = await signals.control(dataSourceID: dataSourceID)
                     await controlSignal.set(ControlState())
                     if let form = result.form {
-                        await dataSourceRuntime.setForm(dataSourceID: dataSourceID, values: form)
+                        await dataSourceRuntime.setForm(dataSourceID: dataSourceID, values: form, accepting: true)
                         let formSignal = await signals.form(dataSourceID: dataSourceID)
                         await formSignal.set(form)
                     }
@@ -986,7 +999,7 @@ public actor ForgeRuntime {
                         let selectionSignal = await signals.selection(dataSourceID: dataSourceID)
                         await selectionSignal.set(SelectionState(selected: preparedSelection, rowIndex: result.rowIndex ?? -1))
                         if result.form == nil {
-                            await dataSourceRuntime.setForm(dataSourceID: dataSourceID, values: preparedSelection)
+                            await dataSourceRuntime.setForm(dataSourceID: dataSourceID, values: preparedSelection, accepting: true)
                             let formSignal = await signals.form(dataSourceID: dataSourceID)
                             await formSignal.set(preparedSelection)
                         }
@@ -1091,7 +1104,7 @@ public actor ForgeRuntime {
             let prepared = applySelectionHook(metadata: metadata, row: first, rowIndex: 0)
             let selection = SelectionState(selected: prepared, rowIndex: 0)
             await dataSourceRuntime.setSelection(dataSourceID: dataSourceID, selection: selection)
-            await dataSourceRuntime.setForm(dataSourceID: dataSourceID, values: prepared)
+            await dataSourceRuntime.setForm(dataSourceID: dataSourceID, values: prepared, accepting: true)
         }
         let collectionSignal = await signals.collection(dataSourceID: dataSourceID)
         await collectionSignal.set(hookedRows)
@@ -1289,17 +1302,13 @@ public actor ForgeRuntime {
             guard let ref = object["ref"]?.stringValue,
                   metadata.dataSources[ref] != nil else { continue }
             switch object["kind"]?.stringValue {
-            case "selection", "collection":
+            case "selection", "collection", "form", "seedForm", "resetFormDirty":
                 let source = ExecutionContext(windowID: windowID, dataSourceRef: ref)
                 guard await applyProjectedUIEffects([effect], context: source, metadata: metadata, current: { [weak self] in
                     guard let self, await current?() != false else { return false }
                     return await self.ownsLifecycleWindowForm(windowID: windowID, sourceID: sourceID,
                                                                generation: generation, authorization: metadata.authorizationSnapshot)
                 }) else { return }
-            case "form":
-                if let value = object["value"]?.objectValue {
-                    await setDataSourceForm(windowID: windowID, dataSourceRef: ref, values: value)
-                }
             case "input":
                 if let value = object["value"]?.objectValue {
                     await setDataSourceInputParameters(windowID: windowID, dataSourceRef: ref, parameters: value, preservePendingFetch: false)
@@ -1454,24 +1463,30 @@ public actor ForgeRuntime {
 
     package func openSelectionOnlyLookup(
         windowID: String, source: String, dialogID: String, parameters: [ParameterDef], valueField: String?,
-        parent: (id: String, presentation: UUID)?, callback: ExecutionDef, multiple: Bool = false
+        parent: (id: String, presentation: UUID)?, callback: ExecutionDef, multiple: Bool = false, item: ItemDef? = nil
     ) async {
         let key = "\(windowID)Dialog\(dialogID)"
         guard parent?.id != dialogID, selectionPreparationOwners[key] == nil,
-              let scope = await mutationScope(windowID: windowID, source: source),
-              let dialog = scope.metadata.dialogs.first(where: { $0.id == dialogID }),
-              scope.metadata.dataSources[source] != nil, selectionPreparationOwners[key] == nil else { return }
+              let metadata = await windowMetadata(id: windowID),
+              let dialog = metadata.dialogs.first(where: { $0.id == dialogID }),
+              metadata.dataSources[source] != nil, selectionPreparationOwners[key] == nil else { return }
         let token = UUID()
         selectionPreparationOwners[key] = token
         defer { selectionPreparationOwners.removeValue(forKey: key) }
 
-        let authorization = scope.metadata.authorizationSnapshot
-        let revision = scope.metadata.parentReaders?.revision
+        let authorization = metadata.authorizationSnapshot
+        let revision = metadata.parentReaders?.revision
         let current: @Sendable () async -> Bool = {
             await self.selectionOnlyLookupIsCurrent(windowID: windowID, parent: parent, authorization: authorization,
                 revision: revision, key: key, token: token)
         }
-        guard await current(), await dialogState(windowID: windowID, dialogID: dialogID).open == false else { return }
+        guard await current(), await dialogState(windowID: windowID, dialogID: dialogID).open == false,
+              let scope = await mutationScope(windowID: windowID, source: source),
+              scope.metadata.authorizationSnapshot == authorization, scope.metadata.parentReaders?.revision == revision else { return }
+        if let item {
+            guard !NativeWidgetContract.disabled(item), let disabled = NativeWidgetContract.disabledConditions(item),
+                  scope.allows(item.visibleWhen), !disabled.contains(where: { scope.allows($0) }) else { return }
+        }
         let destination = dialog.content?.dataSourceRef ?? dialog.dataSourceRef ?? source
         let input = scope.resolvedParameters(parameters, target: destination)
         let origin = multiple ? scope.snapshot(source).map { (source: $0, windowForm: scope.windowForm) } : nil
@@ -1578,7 +1593,10 @@ public actor ForgeRuntime {
             let ref = object["ref"]?.stringValue
             let value = object["value"]
             switch kind {
-            case "form": if let ref, let values = value?.objectValue { await setDataSourceForm(windowID: context.windowID, dataSourceRef: ref, values: values) }
+            case "form", "seedForm", "resetFormDirty":
+                if let ref, let values = value?.objectValue {
+                    await applyProjectedForm(kind, windowID: context.windowID, ref: ref, values: values)
+                }
             case "collection":
                 if let ref, metadata.dataSources[ref] != nil, let rows = value?.arrayValue?.compactMap(\.objectValue) {
                     let id = WindowIdentity(windowID: context.windowID).dataSourceID(ref: ref)

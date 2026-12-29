@@ -615,7 +615,7 @@ class ForgeRuntime(
             put("selection", JsonUtil.anyToElement(mapOf("selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex)))
             put("input", JsonUtil.anyToElement(mapOf("filter" to input.filter, "parameters" to input.parameters, "page" to input.page, "fetch" to input.fetch, "refresh" to input.refresh)))
             if (!draftSnapshot) {
-                put("form", JsonUtil.anyToElement(target.form.peek()))
+                target.projectForm(this)
                 put("collection", if (includeCollection) JsonUtil.anyToElement(target.collection.peek()) else JsonArray(emptyList()))
                 put("metrics", JsonUtil.anyToElement(target.metrics.peek()))
                 put("control", JsonUtil.anyToElement(target.control.peek().bindingValues()))
@@ -631,7 +631,9 @@ class ForgeRuntime(
             val value = JsonUtil.elementToAny(effect.value)
             val target = effect.ref?.let { ref -> if (ref == source.dataSourceRef) source else source.window.contextOrNull(ref) }
             when (effect.kind) {
-                "form" -> (value as? Map<*, *>)?.let { target?.setForm(it.entries.associate { entry -> entry.key.toString() to entry.value }) }
+                "form", "seedForm", "resetFormDirty" -> if (value is Map<*, *>) {
+                    target?.applyProjectedForm(effect.kind, JsonUtil.asStringMap(value))
+                }
                 "collection" -> (value as? List<*>)?.let { rows ->
                     target?.collection?.set(rows.mapNotNull { JsonUtil.asStringMap(it).takeIf { row -> row.isNotEmpty() } })
                 }
@@ -1016,6 +1018,11 @@ class ForgeRuntime(
         val window = context.window
         val metadata = window.metadata.peek() ?: return
         val dialog = metadata.dialogIndex[dialogId] ?: return
+        if (NativeWidgetContract.disabled(item)) return
+        if (item.visibleWhen != null || item.disablingConditions.isNotEmpty()) {
+            val facts = context.livePredicateInputs(item.predicateStores)
+            if (!facts.allows(item.visibleWhen) || item.disablingConditions.any { facts.allows(it) }) return
+        }
         val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
         val draft = if (multiple) context.form.peek() else null
         val input = if (multiple) context.input.peek() else null
@@ -1194,6 +1201,7 @@ class ExecutionEngine(
     fun evaluateReadOnly(execution: ExecutionDef, context: DataSourceContext?): Boolean {
         return when (execution.handler) {
             "dataSource.noSelection" -> !(context?.hasSelection() ?: false)
+            "dataSource.isFormDirty" -> context?.isFormDirty() ?: false
             "dataSource.isFormNotDirty" -> !(context?.isFormDirty() ?: false)
             else -> false
         }
@@ -1329,7 +1337,7 @@ class ExecutionEngine(
             val parameters = JsonUtil.asStringMap(args.args["parameters"]).ifEmpty {
                 args.parameters[context.dataSourceRef] ?: args.parameters[""] ?: emptyMap()
             }
-            context.setForm(explicit.ifEmpty { parameters })
+            context.seedForm(explicit.ifEmpty { parameters })
             null
         }
         "dataSource.setWindowFormData" -> handler@{ args ->
@@ -1345,7 +1353,7 @@ class ExecutionEngine(
         "dataSource.handleAddNew" -> handler@{ args ->
             val context = args.context ?: return@handler null
             context.resetSelection()
-            context.setForm(emptyMap())
+            context.seedForm(emptyMap())
             null
         }
         "dataSource.noSelection" -> handler@{ args ->

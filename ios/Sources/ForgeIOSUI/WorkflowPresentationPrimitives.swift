@@ -557,7 +557,11 @@ private struct DraftFormActions: View {
                     extras: NativeDraftState.submitExtras(form),
                     externallyDisabled: !isValid || !isDirty || reading,
                     draftForm: hasValidation || spec.submitWhen != nil ? spec : nil,
-                    onSettled: { result in if result.status == "succeeded" { draftState.baseline = form } }
+                    onSettled: { result in
+                        guard result.status == "succeeded" else { return }
+                        await runtime.acceptSavedDraft(windowID: window.windowID, source: dataSourceRef, submitted: form, result: result)
+                        draftState.baseline = form
+                    }
                 )
             }
             if isDirty { Text("Unsaved changes").font(.caption).foregroundStyle(.secondary) }
@@ -595,7 +599,7 @@ private struct DraftFormActions: View {
 
     private func reset() {
         Task {
-            await runtime.setDataSourceForm(windowID: window.windowID, dataSourceRef: dataSourceRef, values: draftState.resetValue(form))
+            await runtime.setDataSourceForm(windowID: window.windowID, dataSourceRef: dataSourceRef, values: draftState.resetValue(form), accepting: true)
             if let handler = spec.onReset, !handler.isEmpty {
                 _ = await runtime.execute(
                     ExecutionDef(action: handler),
@@ -619,7 +623,7 @@ struct MutationCommandButton: View {
     var dialogFooter: (id: String, action: ActionDef)? = nil
     var receiptDialog: (id: String, presentation: UUID)? = nil
     var draftForm: DraftFormSpec? = nil
-    var onSettled: ((MutationCommandResult) -> Void)? = nil
+    var onSettled: ((MutationCommandResult) async -> Void)? = nil
 
     @State private var state = MutationCommandState()
     @State private var activatedPresentation: UUID?
@@ -710,7 +714,7 @@ struct MutationCommandButton: View {
                     command: command, invocationId: recoveryInvocation, presentationID: origin)
                 if let scopedDialogID,
                    await runtime.dialogState(windowID: window.windowID, dialogID: scopedDialogID).presentationID == origin {
-                    onSettled?(result)
+                    await onSettled?(result)
                 }
                 return
             }
@@ -723,7 +727,7 @@ struct MutationCommandButton: View {
                await runtime.dialogState(windowID: window.windowID, dialogID: receiptDialog.id).presentationID != origin { return }
             if let dialogFooter, command.group != nil || !dialogFooter.action.close,
                await runtime.dialogState(windowID: window.windowID, dialogID: dialogFooter.id).presentationID != origin { return }
-            onSettled?(result)
+            await onSettled?(result)
         }
     }
 

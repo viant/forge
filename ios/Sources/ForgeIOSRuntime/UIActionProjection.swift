@@ -207,8 +207,8 @@ public enum UIActionProjection {
               },handlers:{dataSource:{
                 peekFormData:()=>state.form||{},getFormData:()=>state.form||{},getCollection:()=>state.collection||[],peekFullCollection:()=>state.collection||[],getCollectionInfo:()=>state.dataInfo||state.metrics||{},
                 getSelection:()=>state.selection||{},peekSelection:()=>state.selection||{},peekFilter:()=>state.input?.filter||{},peekWindowFormData:()=>windowFormSignal.peek(),
-                setFormData:payload=>{const value=payload&&payload.values!==undefined?payload.values:payload;state.form=value||{};effects.push({kind:'form',ref,value:state.form});return true;},
-                setEditedFormData:payload=>{const value=payload&&payload.values!==undefined?payload.values:payload;state.form=value||{};effects.push({kind:'form',ref,value:state.form});return true;},
+                ...formActions(state,ref,effects),
+
                 setCollection:payload=>{const value=Array.isArray(payload)?payload:(payload?.rows||[]);state.collection=value;effects.push({kind:'collection',ref,value});return true;},
                 replaceCollection:payload=>{const value=Array.isArray(payload)?payload:(payload?.rows||[]);state.collection=value;effects.push({kind:'collection',ref,value});return true;},
                 setSelected:payload=>{const value=payload||{};state.selection=value;effects.push({kind:'selection',ref,value});return true;},

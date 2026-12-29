@@ -66,6 +66,7 @@ object DataSourceHookProjection {
                   }
                 };
                 const contexts = Object.create(null);
+                $projectedFormHandlers
                 const contextFor = ref => {
                   if (!Object.hasOwn(snapshots,ref) && !(declared && Object.hasOwn(declared,ref))) return undefined;
                   if (contexts[ref]) return contexts[ref];
@@ -88,7 +89,7 @@ object DataSourceHookProjection {
                     handlers: {dataSource: {
                       ...(records ? {fetchRecords:options=>records.fetch(ref,options)} : {}),
                       getFormData: () => state.form || {},
-                      setFormData: payload => { form.value = payload?.values ?? payload ?? {}; return true; },
+                      ...formActions(state,ref,effects),
                       getCollection: () => state.collection || [],
                       peekSelection: () => state.selection || {},
                       setSelected: value => { state.selection = value || {}; effects.push({kind:'selection', ref, value:state.selection}); return true; },

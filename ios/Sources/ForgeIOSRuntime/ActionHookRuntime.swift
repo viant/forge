@@ -36,6 +36,32 @@ public enum ActionHookRuntime {
     // Page changes and an explicit fetch in one action share the same
     // datasource input signal on Web. Only implicit page reads can be folded.
     static let collectionActionScript = #"""
+            const sameFormValue = (a,b) => {
+              if (a === b) return true;
+              if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+              const keys = Object.keys(a);
+              return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b,k) && sameFormValue(a[k],b[k]));
+            };
+            const formActions = (state,ref,effects) => {
+              let accepted = state.acceptedForm ?? state.form ?? {};
+              const write = (payload,seed) => {
+                const values = payload?.values ?? (payload?.parameters ? {} : payload) ?? {};
+                state.form = Object.keys(values).length ? values : (payload?.parameters ?? {});
+                if (seed) accepted = state.form;
+                effects.push({kind:seed ? 'seedForm' : 'form',ref,value:state.form});
+                return true;
+              };
+              const isFormDirty = () => !sameFormValue(accepted,state.form ?? {});
+              return {
+                isFormDirty, isFormNotDirty:()=>!isFormDirty(),
+                setFormData:payload=>write(payload,true),
+                setEditedFormData:payload=>write(payload,false),
+                resetFormDirty:()=>{
+                  accepted = state.form ?? {};
+                  effects.push({kind:'resetFormDirty',ref,value:accepted});
+                }
+              };
+            };
             const pendingPages = new Map();
             const collectionActions = (ref, state) => ({
               peekInput: () => state.input || {},

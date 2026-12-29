@@ -114,6 +114,63 @@ final class DependentHookReadTests: XCTestCase {
         }
     }
 
+    func testDraftBaselineSurvivesDetachedReadsAndSiblingSelection() async throws {
+        // Synthetic station editor. The sounding draft has no selected row.
+        let code = #"""
+            ({run: ({context, op}) => {
+                const source = context.handlers.dataSource;
+                const draft = context.Context('soundings').handlers.dataSource;
+                const status = () => [source.isFormDirty(), draft.isFormDirty(), draft.isFormNotDirty()];
+                switch (op) {
+                    case 'seed': draft.setFormData({values: {code: 'b', level: 0}}); break;
+                    case 'equal': draft.setEditedFormData({values: {level: 0, code: 'b'}}); break;
+                    case 'edit': draft.setEditedFormData({values: {code: 'b', level: 9}}); break;
+                    case 'reset': draft.resetFormDirty(); break;
+                    case 'local': source.setEditedFormData({values: {code: 'changed'}}); break;
+                    case 'read': return draft.fetchRecords({parameters: {Codes: ['a']}}).then(status);
+                }
+                return status();
+            }})
+            """#
+        let (runtime, context) = try await fixture(code)
+        let log = HookRequests()
+        await runtime.registerDataSourceLoader { request in
+            await log.log(request)
+            return .init(rows: self.result)
+        }
+        let id = context.windowID
+        let draft = ExecutionContext(windowID: id, dataSourceRef: "soundings")
+        let event = ExecutionDef(action: "Tides.run", event: "onChange")
+        let condition = try JSONDecoder().decode(DashboardConditionDef.self, from: Data(
+            #"{"source":"formStatus","field":"dirty","dataSourceRef":"soundings","equals":true}"#.utf8))
+        func check(_ op: String, dirty: Bool, local: Bool = false) async {
+            let result = await runtime.execute(event, context: context, args: ["op": .string(op)])
+            XCTAssertEqual(result, .array([.bool(local), .bool(dirty), .bool(!dirty)]), op)
+            let clean = await runtime.execute(.init(action: "dataSource.isFormNotDirty"), context: draft)
+            XCTAssertEqual(clean, .bool(!dirty), op)
+            let changed = await runtime.execute(.init(action: "dataSource.isFormDirty"), context: draft)
+            XCTAssertEqual(changed, .bool(dirty), op)
+            let scope = await runtime.workflowPredicateScope(windowID: id, source: "stations", referencedDataSources: ["soundings"])
+            XCTAssertEqual(scope?.allows(condition), dirty, op)
+        }
+
+        await runtime.setDataSourceSelection(windowID: id, dataSourceRef: "stations", selected: records[0], rowIndex: 0)
+        await check("seed", dirty: false)
+        await check("equal", dirty: false)
+        await check("edit", dirty: true)
+        await check("read", dirty: true)
+        await check("equal", dirty: false)
+        await check("edit", dirty: true)
+        await check("local", dirty: true, local: true)
+        await runtime.setDataSourceSelection(windowID: id, dataSourceRef: "stations", selected: records[1], rowIndex: 1)
+        await check("inspect", dirty: true)
+        await check("reset", dirty: false)
+        await check("equal", dirty: true)
+        await check("edit", dirty: false)
+        let calls = await log.calls
+        XCTAssertEqual(calls.map(\.dataSourceRef), ["soundings"])
+    }
+
     func testActorInputOrReplacementCollectionSuppressesLateReceipt() async throws {
         for change in ["window", "rows", "actor", "input", "cancel"] {
             let (runtime, context) = try await fixture()

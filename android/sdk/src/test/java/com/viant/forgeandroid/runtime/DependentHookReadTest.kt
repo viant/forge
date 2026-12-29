@@ -106,6 +106,52 @@ class DependentHookReadTest {
         assertNull(runtime.registeredSource(src.window.windowId,"soundings"))
     }
 
+    @Test fun draftBaselineSurvivesDetachedReadsAndSiblingSelection() = runBlocking {
+        // Synthetic station editor. The sounding draft has no selected row.
+        val code = """
+            ({run: ({context, op}) => {
+                const source = context.handlers.dataSource;
+                const draft = context.Context('soundings').handlers.dataSource;
+                const status = () => [source.isFormDirty(), draft.isFormDirty(), draft.isFormNotDirty()];
+                switch (op) {
+                    case 'seed': draft.setFormData({values: {code: 'b', level: 0}}); break;
+                    case 'equal': draft.setEditedFormData({values: {level: 0, code: 'b'}}); break;
+                    case 'edit': draft.setEditedFormData({values: {code: 'b', level: 9}}); break;
+                    case 'reset': draft.resetFormDirty(); break;
+                    case 'local': source.setEditedFormData({values: {code: 'changed'}}); break;
+                    case 'read': return draft.fetchRecords({parameters: {Codes: ['a']}}).then(status);
+                }
+                return status();
+            }})
+        """
+        val src = source(fixture.copy(actions = ActionsDef(code)))
+        val draft = src.window.context("soundings")
+        val condition = DashboardConditionDef(source = "formStatus", field = "dirty", dataSourceRef = "soundings", equals = JsonPrimitive(true))
+        val stores = buildSet { collectPredicateStores(condition) }
+        suspend fun checkState(op: String, dirty: Boolean, local: Boolean = false) {
+            val result = runtime.evaluateMetadataExecution(event, src, mapOf("op" to op), applyEffects = true)
+            assertEquals(listOf(local, dirty, !dirty), result, op)
+            assertEquals(dirty, runtime.evaluate(ExecutionDef(handler = "dataSource.isFormDirty"), draft), op)
+            assertEquals(!dirty, runtime.evaluate(ExecutionDef(handler = "dataSource.isFormNotDirty"), draft), op)
+            assertEquals(dirty, src.livePredicateInputs(stores).allows(condition), op)
+        }
+
+        src.toggleSelection(rows[0], 0)
+        checkState("seed", dirty = false)
+        checkState("equal", dirty = false)
+        checkState("edit", dirty = true)
+        checkState("read", dirty = true)
+        checkState("equal", dirty = false)
+        checkState("edit", dirty = true)
+        checkState("local", dirty = true, local = true)
+        src.toggleSelection(rows[1], 1)
+        checkState("inspect", dirty = true)
+        checkState("reset", dirty = false)
+        checkState("equal", dirty = true)
+        checkState("edit", dirty = false)
+        assertEquals(listOf("soundings"), calls.map { it.dataSourceRef })
+    }
+
     @Test fun failureIdentityBelongsToTheRejectedReadAfterAHandledDenial() = runBlocking {
         val src = ui("""
             try {await api.fetchRecords({parameters:{n:1}});}

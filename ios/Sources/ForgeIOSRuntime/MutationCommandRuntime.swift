@@ -68,7 +68,7 @@ private extension DataSourceRuntime {
             let after = focused ?? kept.last
             setSelection(dataSourceID: id, selection: .init(selected: focused, selection: kept,
                 rowIndex: before == after ? previous.rowIndex : -1))
-            if form(dataSourceID: id) == before { setForm(dataSourceID: id, values: after ?? [:]) }
+            if form(dataSourceID: id) == before { setForm(dataSourceID: id, values: after ?? [:], accepting: true) }
             return true
         }
     }
@@ -2484,6 +2484,7 @@ package struct MutationScope: Sendable {
                 case "collection":
                     if !path.isEmpty { return state.collectionValue(at: path.split(separator: ".").map(String.init))?.anyValue }
                     value = .array((state.collection ?? []).map(JSONValue.object))
+                case "formstatus": value = .object(["dirty": .bool(state.formDirty)])
                 case "control": value = state.projectedControl
                 default: value = .object(row ?? state.form)
                 }
@@ -2501,14 +2502,19 @@ package struct MutationScope: Sendable {
             inputState["fetch"] = .bool(input.fetch)
             inputState["refresh"] = .bool(input.refresh)
         }
-        return .object([
+        var projected: [String: JSONValue] = [
             "form": .object(state.form), "collection": .array(includeCollection ? (state.collection ?? []).map(JSONValue.object) : []),
             "selection": .object(["selected": selection.selected.map(JSONValue.object) ?? .null, "selection": .array(selection.selection.map(JSONValue.object)), "rowIndex": .number(Double(selection.rowIndex))]),
             "input": .object(inputState),
             "pageSize": metadata.dataSources[ref]?.paging?.size.map { .number(Double($0)) } ?? .null,
             "metrics": .object(state.metrics), "dataInfo": .object(state.dataInfo),
             "control": state.projectedControl
-        ])
+        ]
+        // A clean form is its own baseline. Avoid sending it twice.
+        if let accepted = state.draft.baseline, accepted != state.form {
+            projected["acceptedForm"] = .object(accepted)
+        }
+        return .object(projected)
     }
 
     private func preparationSignal(_ key: String) -> JSONValue? {

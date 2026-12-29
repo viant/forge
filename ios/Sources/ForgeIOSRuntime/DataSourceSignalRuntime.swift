@@ -35,6 +35,11 @@ extension ForgeRuntime {
         return completed ? value : nil
     }
 
+    // A reset can change the accepted value without changing the fields.
+    package func draftUpdates(windowID: String, dataSourceRef: String) async -> AsyncStream<[String: JSONValue]> {
+        await dataSourceRuntime.formUpdates(dataSourceID: WindowIdentity(windowID: windowID).dataSourceID(ref: dataSourceRef))
+    }
+
     public func dataSourceFormUpdates(
         windowID: String,
         dataSourceRef: String

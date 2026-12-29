@@ -11,6 +11,14 @@ public struct NativeDraftState: Sendable, Equatable {
 
 
 extension ForgeRuntime {
+    package func acceptSavedDraft(windowID: String, source: String, submitted: [String: JSONValue],
+                                   result: MutationCommandResult) async {
+        guard result.status == "succeeded",
+              !result.warnings.contains(where: { $0.stage == "refresh" && $0.dataSourceRef == source }) else { return }
+        let id = WindowIdentity(windowID: windowID).dataSourceID(ref: source)
+        await dataSourceRuntime.acceptForm(id, expected: submitted)
+    }
+
     package func draftValidationMessage(windowID: String, source: String, spec: DraftFormSpec,
                                        form: [String: JSONValue]) async -> String {
         guard let scope = await mutationScope(windowID: windowID, source: source) else {

@@ -191,7 +191,7 @@ extension ForgeRuntime {
             } else {
                 values = await buildInboundParameters(runtime: runtime, args: args, windowID: windowID, operationBindings: true)
             }
-            await runtime.setDataSourceForm(windowID: windowID, dataSourceRef: source, values: values)
+            await runtime.setDataSourceForm(windowID: windowID, dataSourceRef: source, values: values, accepting: true)
             return nil
         }
 
@@ -220,7 +220,7 @@ extension ForgeRuntime {
                     .dataSourceID(ref: ctx.dataSourceRef)
                 await runtime.dataSourceRuntime.setSelection(
                     dataSourceID: dsID, selection: SelectionState())
-                await runtime.dataSourceRuntime.setForm(dataSourceID: dsID, values: [:])
+                await runtime.dataSourceRuntime.setForm(dataSourceID: dsID, values: [:], accepting: true)
             }
             return nil
         }
@@ -236,15 +236,15 @@ extension ForgeRuntime {
             return .bool(sel.selected == nil)
         }
 
-        // 10. dataSource.isFormNotDirty
-        handlers["dataSource.isFormNotDirty"] = { [weak runtime] args in
-            guard let runtime, let ctx = args.context, !ctx.dataSourceRef.isEmpty else {
-                return .bool(true)
+        for (action, invert) in [("dataSource.isFormDirty", false), ("dataSource.isFormNotDirty", true)] {
+            handlers[action] = { [weak runtime] args in
+                guard let runtime, let ctx = args.context, !ctx.dataSourceRef.isEmpty else {
+                    return .bool(invert)
+                }
+                let id = WindowIdentity(windowID: ctx.windowID).dataSourceID(ref: ctx.dataSourceRef)
+                let dirty = await runtime.dataSourceRuntime.formIsDirty(id)
+                return .bool(invert ? !dirty : dirty)
             }
-            let dsID = WindowIdentity(windowID: ctx.windowID)
-                .dataSourceID(ref: ctx.dataSourceRef)
-            let form = await runtime.dataSourceRuntime.form(dataSourceID: dsID)
-            return .bool(form.isEmpty)
         }
 
         // 11. dataSource.setFilter

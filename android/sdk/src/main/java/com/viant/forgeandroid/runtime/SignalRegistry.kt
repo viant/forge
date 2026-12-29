@@ -30,6 +30,8 @@ class SignalRegistry {
     fun form(dsId: String): Signal<Map<String, Any?>> =
         formSignals.getOrPut(dsId) { SourceForm() }.values
 
+    internal fun formStatus(dsId: String) = formSignals.getOrPut(dsId) { SourceForm() }.status()
+
     internal fun sourceForm(dsId: String, values: Signal<Map<String, Any?>>): SourceForm? =
         formSignals[dsId]?.takeIf { it.values === values }
 
@@ -75,6 +77,32 @@ class SignalRegistry {
 /** A datasource instance owns the picker and command state for its form signal. */
 internal class SourceForm {
     val values = Signal<Map<String, Any?>>(emptyMap())
+    // Guard accepted and live form values with the same instance lock used by file settlement.
+    private var draft: NativeDraftState? = null
+
+    // Observe only instances referenced by a formStatus predicate. The
+    // observation is owned and discarded with the form, including on remount.
+    private var formStatus: Signal<Map<String, Boolean>>? = null
+    fun status(): Signal<Map<String, Boolean>> = synchronized(values) {
+        formStatus ?: Signal(mapOf("dirty" to false)).also { signal ->
+            formStatus = signal
+            values.observeChanges { publishStatus() }
+        }
+    }
+
+    private fun publishStatus() = synchronized(values) {
+        formStatus?.let { signal ->
+            val dirty = values.peek() != draft?.baseline.orEmpty()
+            if (signal.peek()["dirty"] != dirty) signal.set(mapOf("dirty" to dirty))
+        }
+    }
+
+    fun accept(value: Map<String, Any?>, replace: Boolean = false) = synchronized(values) {
+        draft = NativeDraftState(value)
+        if (replace) values.set(value) else publishStatus()
+    }
+
+    fun baseline(): Map<String, Any?>? = synchronized(values) { draft?.baseline }
     internal val fileReceipts = java.util.concurrent.atomic.AtomicReference<OrderedFileReceipts?>()
     private class FieldFiles {
         var revision = 0L

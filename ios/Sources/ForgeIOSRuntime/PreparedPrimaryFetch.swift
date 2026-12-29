@@ -12,6 +12,8 @@ public struct RegisteredDataSourceSnapshot: Sendable {
     public var stale = false
     var parentRead: ParentCollectionRead?
     var formRevision: UInt64 = 0
+    var draft = NativeDraftState()
+    var formDirty: Bool { draft.dirty(form) }
     var buttonInputs: [ButtonPredicateInput: ButtonInputRevision] = [:]
 }
 

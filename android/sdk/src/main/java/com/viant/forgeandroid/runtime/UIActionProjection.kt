@@ -203,6 +203,7 @@ object UIActionProjection {
                   effects.push({kind,ref:null,value:{payload:value?.payload??{}}});
                   return true;
                 };
+                $projectedFormHandlers
                 const contextFor = ref => {
                   const available = display?.declared || declared;
                   if (!Object.hasOwn(snapshots,ref) && !(available && Object.hasOwn(available,ref))) return undefined;
@@ -226,8 +227,8 @@ object UIActionProjection {
                         ...(records ? {fetchRecords:options=>records.fetch(ref,options)} : {}),
                         getFormData:()=>state.form||{}, getCollection:()=>state.collection||[], peekFullCollection:()=>state.collection||[], getCollectionInfo:()=>state.metrics||{}, getPage:()=>state.input?.page ?? 1, getPageSize:()=>state.pageSize,
                         getSelection:()=>state.selection||{},peekSelection:()=>state.selection||{},peekInput:()=>state.input||{},getInputParameters:()=>state.input?.parameters||{},peekFilter:()=>state.input?.filter||{},peekWindowFormData:()=>windowFormSignal.peek(),
-                        setFormData: payload=>{const value=payload&&payload.values!==undefined?payload.values:payload;state.form=value||{};effects.push({kind:'form',ref,value:state.form});return true;},
-                        setEditedFormData:payload=>{const value=payload&&payload.values!==undefined?payload.values:payload;state.form=value||{};effects.push({kind:'form',ref,value:state.form});return true;},
+                        ...formActions(state,ref,effects),
+
                         setCollection:payload=>{const value=Array.isArray(payload)?payload:(payload?.rows||[]);state.collection=value;effects.push({kind:'collection',ref,value});return true;},
                         replaceCollection:payload=>{const value=Array.isArray(payload)?payload:(payload?.rows||[]);state.collection=value;effects.push({kind:'collection',ref,value});return true;},
                         setSelected:payload=>{const value=payload||{};state.selection=value;effects.push({kind:'selection',ref,value});return true;},

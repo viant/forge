@@ -405,6 +405,10 @@ extension ForgeRuntime {
                 }
                 throw SupersededSelection()
             }
+            // Only the admitted presentation owns this seed. A superseded
+            // prepare restores its old values without rebasing the user's edits.
+            let draftID = WindowIdentity(windowID: windowID).dataSourceID(ref: draft)
+            await dataSourceRuntime.acceptForm(draftID, expected: values)
             transferredSelectionFence = true
             result = .init(accepted: true, status: "opened", invocationId: invocation.uuidString)
         } catch {

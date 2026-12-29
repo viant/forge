@@ -81,6 +81,7 @@ final class FormFileSelections: @unchecked Sendable {
 // row fields and control properties of an in-flight action need revisions.
 enum ButtonPredicateInput: Hashable, Sendable {
     case control(String)
+    case formStatus
     case collection([String])
     case reviewed(String, [String])
     case input
@@ -97,6 +98,7 @@ enum ButtonPredicateInput: Hashable, Sendable {
             let input: Self
             switch node.source?.lowercased() {
             case "control": input = .control(path)
+            case "formstatus": input = .formStatus
             case "collection": input = .collection(path.split(separator: ".").map(String.init))
             default: return
             }
@@ -113,6 +115,8 @@ enum ButtonPredicateInput: Hashable, Sendable {
             return .object(ParameterResolver.inputObject(snapshot?.input ?? .init()))
         case .reviewed(let source, let path):
             return snapshot?.reviewedValue(source, path: path[...])
+        case .formStatus:
+            return .bool(snapshot?.formDirty ?? false)
         case .control(let field):
             return snapshot?.projectedControl.objectValue?[field]
         case .collection(let path):
@@ -140,7 +144,12 @@ public actor DataSourceRuntime {
     private var collectionValues: [String: [[String: JSONValue]]] = [:]
     // Keep change identity with the form itself so snapshot readers see the
     // matching revision, including compare-and-set commits and restorations.
-    private var formValues: [String: (fields: [String: JSONValue], revision: UInt64)] = [:]
+    private struct FormState: Sendable {
+        var fields: [String: JSONValue] = [:]
+        var revision: UInt64 = 0
+        var draft = NativeDraftState(baseline: [:])
+    }
+    private var formValues: [String: FormState] = [:]
     private enum DialogSelection {
         case keys(identityPath: [String], keys: [String])
         case exact(SelectionState)
@@ -278,7 +287,7 @@ public actor DataSourceRuntime {
                 let decision = submittedFormPatchDisposition(formValues[dataSourceID]?.fields ?? [:], submitted: submitted, patch: patch, guardedValueFields: guardedValueFields)
                 if decision == .apply {
                     // The disposition already checked that at least one field changed.
-                    formValues[dataSourceID, default: ([:], 0)].fields.merge(patch) { _, value in value }
+                    formValues[dataSourceID, default: FormState()].fields.merge(patch) { _, value in value }
                     formValues[dataSourceID]?.revision &+= 1
                     publishForm(dataSourceID)
                 }
@@ -295,12 +304,28 @@ public actor DataSourceRuntime {
     }
 
     public func setForm(dataSourceID: String, values: [String: JSONValue]) {
-        let prior = formValues[dataSourceID]
-        let changed = (prior?.fields ?? [:]) != values
-        updatingButtonInputs(dataSourceID) {
-            formValues[dataSourceID] = (values, (prior?.revision ?? 0) &+ (changed ? 1 : 0))
-        }
+        setForm(dataSourceID: dataSourceID, values: values, accepting: false)
+    }
+
+    func setForm(dataSourceID: String, values: [String: JSONValue], accepting: Bool) {
+        var state = formValues[dataSourceID] ?? FormState()
+        if state.fields != values { state.revision &+= 1 }
+        state.fields = values
+        if accepting { state.draft.baseline = values }
+        updatingButtonInputs(dataSourceID) { formValues[dataSourceID] = state }
         publishForm(dataSourceID)
+    }
+
+    func formIsDirty(_ id: String) -> Bool {
+        guard let state = formValues[id] else { return false }
+        return state.draft.dirty(state.fields)
+    }
+
+    // An awaited hook can only accept the form it observed, never a newer edit.
+    func acceptForm(_ id: String, expected: [String: JSONValue]) {
+        guard formValues[id]?.fields == expected, formIsDirty(id) else { return }
+        updatingButtonInputs(id) { formValues[id]?.draft.baseline = expected }
+        publishForm(id)
     }
 
     private func publishForm(_ dataSourceID: String) {
@@ -356,7 +381,7 @@ public actor DataSourceRuntime {
                 dialogSelectionFences[id]?[fence.token] = .exact(empty)
             }
             setSelection(dataSourceID: id, selection: empty)
-            setForm(dataSourceID: id, values: [:])
+            setForm(dataSourceID: id, values: [:], accepting: true)
             return true
         }
     }
@@ -373,7 +398,7 @@ public actor DataSourceRuntime {
         }
         let state = SelectionState(selection: rows, rowIndex: rows.isEmpty ? -1 : rowIndex)
         setSelection(dataSourceID: dataSourceID, selection: state)
-        setForm(dataSourceID: dataSourceID, values: rows.last ?? [:])
+        setForm(dataSourceID: dataSourceID, values: rows.last ?? [:], accepting: true)
         return state
     }
 
@@ -490,7 +515,7 @@ public actor DataSourceRuntime {
             let stale = (loaded?.input).map { $0.parameters != input.parameters || $0.filter != input.filter || $0.page != input.page } ?? false
             return RegisteredDataSourceSnapshot(input: input, control: controlValues[id] ?? ControlState(),
                 form: formValues[id]?.fields ?? [:], selection: selectionValues[id] ?? SelectionState(), collection: collectionValues[id], metrics: metricsValues[id] ?? [:], dataInfo: collectionInfo[id] ?? [:], stale: stale, parentRead: loaded?.parentRead,
-                formRevision: formValues[id]?.revision ?? 0, buttonInputs: buttonInputs[id] ?? [:])
+                formRevision: formValues[id]?.revision ?? 0, draft: formValues[id]?.draft ?? NativeDraftState(), buttonInputs: buttonInputs[id] ?? [:])
         }
     }
 

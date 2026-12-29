@@ -611,7 +611,7 @@ class DataSourceRuntime(
                 if (!admitEffects()) return
                 ctx.collection.set(data)
                 if (!deferDraft && loaderResult.form != null) {
-                    ctx.form.set(loaderResult.form)
+                    ctx.seedForm(loaderResult.form)
                 }
                 if (!retainSelection && loaderResult.selection != null) {
                     val preparedSelection = applySelectionHook(
@@ -628,7 +628,7 @@ class DataSourceRuntime(
                         )
                     )
                     if (loaderResult.form == null) {
-                        ctx.form.set(preparedSelection)
+                        ctx.seedForm(preparedSelection)
                     }
                 } else if (!retainSelection && ctx.dataSource.autoSelect != false && data.isNotEmpty() && ctx.peekSelection().selected == null) {
                     ctx.toggleSelection(data.first(), 0, commitGuard = { canCommit() })
@@ -1221,16 +1221,14 @@ class DataSourceRuntime(
     private fun lifecycleSnapshots(source: DataSourceContext, metadata: WindowMetadata): JsonObject =
         JsonObject(actionContexts(source, metadata).mapValues { (_, context) ->
             val selection = context.selection.peek()
-            JsonObject(
-                mapOf(
-                    "form" to JsonUtil.anyToElement(context.form.peek()),
-                    "collection" to JsonUtil.anyToElement(context.collection.peek()),
-                    "input" to JsonUtil.anyToElement(context.input.peek().bindingValues()),
-                    "control" to JsonUtil.anyToElement(context.control.peek().bindingValues()),
-                    "selection" to JsonUtil.anyToElement(mapOf(
-                        "selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex))
-                )
-            )
+            JsonObject(buildMap {
+                context.projectForm(this)
+                put("collection", JsonUtil.anyToElement(context.collection.peek()))
+                put("input", JsonUtil.anyToElement(context.input.peek().bindingValues()))
+                put("control", JsonUtil.anyToElement(context.control.peek().bindingValues()))
+                put("selection", JsonUtil.anyToElement(mapOf(
+                    "selected" to selection.selected, "selection" to selection.selection, "rowIndex" to selection.rowIndex)))
+            })
         })
 
     private suspend fun applyLifecycleEffects(
@@ -1273,8 +1271,8 @@ class DataSourceRuntime(
                         val value = JsonUtil.elementToAny(effect.value) as? Map<*, *> ?: return@forEach
                         target.setSelection(projectedSelection(value))
                     }
-                    "form" -> (JsonUtil.elementToAny(effect.value) as? Map<*, *>)?.let { value ->
-                        target.setForm(value.entries.associate { it.key.toString() to it.value })
+                    "form", "seedForm", "resetFormDirty" -> if (effect.value is JsonObject) {
+                        target.applyProjectedForm(effect.kind, JsonUtil.asStringMap(JsonUtil.elementToAny(effect.value)))
                     }
                     "request" -> applyProjectedRequest(target, JsonUtil.asStringMap(JsonUtil.elementToAny(effect.value)), lifecyclePath)
                 }
@@ -1350,7 +1348,7 @@ class DataSourceRuntime(
             .filterKeys { it != "input" && it != "page" && it != "selection" && it != "selected" }
             .filterValues { it !is Map<*, *> || it.keys.none { key -> key in setOf("query", "path", "headers", "body") } }
         if (formSeed.isNotEmpty() && ctx.peekForm().isEmpty()) {
-            ctx.setForm(formSeed)
+            ctx.seedForm(formSeed)
         }
 
         applyInitialSelection(ctx, payload)
@@ -1465,7 +1463,14 @@ class DataSourceContext(
     }
 
     fun peekSelection(): SelectionState = selection.peek()
-    fun setSelection(state: SelectionState) = selection.set(state)
+    fun setSelection(state: SelectionState) {
+        // Use the selected row as a seed only for a form without an accepted value.
+        synchronized(form) {
+            selection.set(state)
+            val owner = sourceForm()
+            if (owner != null && owner.baseline() == null) state.selected?.let { owner.accept(it) }
+        }
+    }
 
     fun resetSelection(selectionModeOverride: String? = null) {
         val mode = selectionModeOverride?.takeIf { it.isNotBlank() } ?: dataSource.selectionMode ?: "single"
@@ -1488,14 +1493,32 @@ class DataSourceContext(
         }
     }
 
-    fun isFormDirty(): Boolean {
-        val currentForm = peekForm()
-        val selected = peekSelection().selected
-        return if (selected == null) {
-            currentForm.isNotEmpty()
-        } else {
-            currentForm != selected
+    private fun acceptedForm() = sourceForm()?.baseline() ?: peekSelection().selected.orEmpty()
+
+    fun isFormDirty(): Boolean = synchronized(form) { peekForm() != acceptedForm() }
+
+    internal fun seedForm(values: Map<String, Any?>) = synchronized(form) {
+        val owner = sourceForm()
+        if (owner == null) setForm(values) else owner.accept(values, replace = true)
+    }
+
+    // A delayed action must not make a replacement draft clean.
+    internal fun acceptIfCurrent(values: Map<String, Any?>) = synchronized(form) {
+        if (peekForm() == values) sourceForm()?.accept(values)
+    }
+
+    internal fun applyProjectedForm(kind: String, values: Map<String, Any?>) {
+        when (kind) {
+            "seedForm" -> seedForm(values)
+            "resetFormDirty" -> acceptIfCurrent(values)
+            "form" -> setForm(values)
         }
+    }
+
+    internal fun projectForm(target: MutableMap<String, JsonElement>) {
+        val (current, accepted) = synchronized(form) { peekForm() to acceptedForm() }
+        target["form"] = JsonUtil.anyToElement(current)
+        if (current != accepted) target["acceptedForm"] = JsonUtil.anyToElement(accepted)
     }
 
     fun setFilterValue(key: String, value: Any?) {
@@ -1608,10 +1631,10 @@ class DataSourceContext(
             val current = selection.peek()
             if (current.rowIndex == rowIndex || current.selected == preparedRow) {
                 resetSelection(selectionModeOverride)
-                form.set(emptyMap())
+                seedForm(emptyMap())
             } else {
                 selection.set(SelectionState(selected = preparedRow, rowIndex = rowIndex))
-                form.set(preparedRow)
+                seedForm(preparedRow)
                 trigger(
                     "onSelection",
                     mapOf(

@@ -14,11 +14,11 @@ internal data class EditablePredicateStore(val ref: String, val store: String)
 
 private fun DashboardConditionDef.editableStore(caller: String? = null): EditablePredicateStore? {
     val kind = source?.lowercase()
-    val ref = dataSourceRef?.takeIf { it.isNotBlank() } ?: if (kind == "control") caller.orEmpty() else return null
+    val ref = dataSourceRef?.takeIf { it.isNotBlank() } ?: if (kind == "control" || kind == "formstatus") caller.orEmpty() else return null
     val store = when (kind) {
         "filter", "filters", "input" -> "input"
         null, "form" -> "form"
-        "collection", "metrics", "selection", "control" -> kind
+        "collection", "metrics", "selection", "control", "formstatus" -> kind
         else -> return null
     }
     return EditablePredicateStore(ref, store)
@@ -80,7 +80,7 @@ internal fun Set<EditablePredicateStore>.predicateSignals(window: WindowContext,
     return buildMap {
         for (owner in this@predicateSignals) {
             val ref = if (owner.ref.isEmpty()) caller ?: continue else owner.ref
-            if ((ref == caller && owner.store != "control") || ref !in sources) continue
+            if ((ref == caller && owner.store != "control" && owner.store != "formstatus") || ref !in sources) continue
             // An unqualified control and an explicit caller reference share one observation.
             val resolved = if (owner.ref.isEmpty()) owner.copy(ref = ref) else owner
             if (resolved in this) continue
@@ -93,6 +93,7 @@ internal fun EditablePredicateStore.signal(window: WindowContext): Signal<*>? {
     val id = window.identity.dataSourceId(ref)
     return when (store) {
         "form" -> window.signals.form(id)
+        "formstatus" -> window.signals.formStatus(id)
         "collection" -> window.signals.collection(id)
         "metrics" -> window.signals.metrics(id)
         "selection" -> window.signals.selection(id, SelectionState())
@@ -125,7 +126,7 @@ internal class EditableOperationInputs(
         evaluateConditionTree(condition, record = null) { node, path ->
             val owner = node.editableStore(caller)
             when {
-                owner != null && (owner.ref != caller || owner.store == "control") -> node.scopedValue(scoped[owner])
+                owner != null && (owner.ref != caller || owner.store == "control" || owner.store == "formstatus") -> node.scopedValue(scoped[owner])
                 row != null && node.source.equals("row", true) -> SelectorUtil.resolve(row, path)
                 else -> resolveDashboardValue(node.source, path, metrics, filter, DashboardSelectionState(),
                     row ?: form, windowForm, collection, inputValues, selectionValues, authorization)
@@ -465,6 +466,7 @@ internal class PreparedSelectionRuntime(private val dataSources: DataSourceRunti
                         runtime.openDialog(window.windowId, dialogId, emptyMap(), callerDataSourceRef = source.dataSourceRef,
                             reviewArguments = reviewArguments.takeIf { it.isNotEmpty() }, preparedSelection = reviewedSelection)
                         transferredSelection = dialog.peek().verifiedSelection === reviewedSelection
+                        if (transferredSelection) draft.acceptIfCurrent(prepared)
                         Result.success(true)
                     }
                 }

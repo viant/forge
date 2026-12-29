@@ -1315,7 +1315,7 @@ public struct MenuListRenderer: View {
             let parent = dialogPresentation
             Task {
                 await runtime.openSelectionOnlyLookup(windowID: window.windowID, source: dataSourceRef, dialogID: dialogID,
-                    parameters: menuLookupParameters(lookup), valueField: item.valueKey, parent: parent, callback: callback, multiple: multiple)
+                    parameters: menuLookupParameters(lookup), valueField: item.valueKey, parent: parent, callback: callback, multiple: multiple, item: item)
             }
             return
         }
@@ -1390,7 +1390,7 @@ private func menuListConditionCollectionRef(_ condition: DashboardConditionDef) 
 
 private extension DashboardConditionDef {
     var needsWorkflowScope: Bool {
-        if dataSourceRef != nil || ["control", "selection", "selectionvalues"].contains(source?.lowercased() ?? "") { return true }
+        if dataSourceRef != nil || ["control", "formstatus", "selection", "selectionvalues"].contains(source?.lowercased() ?? "") { return true }
         return all.contains(where: \.needsWorkflowScope) || any.contains(where: \.needsWorkflowScope)
             || not?.needsWorkflowScope == true
     }

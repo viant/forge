@@ -64,8 +64,10 @@ internal class DraftSubmission(private val source: DataSourceContext, private va
         }
         val next = refreshed
         if (next == null) {
-            if (result.warnings.none { it.dataSourceRef == source.dataSourceRef && it.stage == "refresh" })
+            if (result.warnings.none { it.dataSourceRef == source.dataSourceRef && it.stage == "refresh" }) {
+                source.sourceForm()?.accept(saved)
                 result.acceptedDraft = saved
+            }
             return
         }
         synchronized(source.form) {
@@ -78,6 +80,7 @@ internal class DraftSubmission(private val source: DataSourceContext, private va
             }
             if (source.peekSelection() === original) {
                 source.setSelection(next)
+                source.sourceForm()?.accept(baseline)
                 result.acceptedDraft = baseline
             }
         }
