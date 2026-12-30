@@ -21,12 +21,13 @@ class WindowFormRuntimeTest {
                 {"in":"const","name":"cleared","location":null,"value":"fallback","default":"other"},
                 {"in":"const","name":"literal","value":"set","default":"other"},
                 {"in":"const","name":"nullable","default":null},
+                {"in":"const","name":"limit","default":"12","codec":"int"},
                 {"name":"size","default":7}
              ]}]}
         """.trimIndent())
         val id = runtime.openWindowInline("catalog", metadata = meta).windowId
         try {
-            fun verify() {
+            fun verify(dispatched: Boolean = true) {
                 val state = runtime.windowFormValue(id)
                 assertEquals(mapOf("region" to "east"), state["scope"])
                 assertEquals(false, state["enabled"])
@@ -35,19 +36,25 @@ class WindowFormRuntimeTest {
                 assertEquals(true, "cleared" in state && state["cleared"] == null)
                 assertEquals(true, "nullable" in state && state["nullable"] == null)
                 assertEquals("set", state["literal"])
-                assertEquals(7L, state["size"])
+                assertEquals(12L, state["limit"])
+                if (dispatched) assertEquals(7L, state["size"])
             }
-            verify()
+            verify(dispatched = false)
             runtime.setWindowFormValue(id, emptyMap(), replace = true)
             runtime.execute(meta.on.single(), runtime.windowContext(id).context("items"))?.join()
             verify()
             runtime.setWindowFormValue(id, mapOf("enabled" to true, "scope" to null), replace = true)
             runtime.reconcileWindowForm(id, meta, mapOf("offset" to 4L, "empty" to null))
+            // WindowContentView dispatches the onInit event after the cold seed.
+            val ctx = runtime.windowContext(id).context("items")
+            runtime.execute(meta.on.single(), ctx)?.join()
             val actual = runtime.windowFormValue(id)
             assertEquals(true, actual["enabled"])
             assertEquals(4L, actual["offset"])
             assertEquals(true, "scope" in actual && actual["scope"] == null)
             assertEquals(true, "empty" in actual && actual["empty"] == null)
+            runtime.execute(meta.on.single().copy(event = "onOpen"), ctx)?.join()
+            verify()
         } finally { runtime.closeWindow(id) }
     }
 

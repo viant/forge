@@ -1252,9 +1252,14 @@ class ExecutionEngine(
     ): Any? {
         if (current?.invoke() == false) return false
         val params = if (context != null) {
-            if (execution.handler == "dataSource.setFormData" || execution.handler == "dataSource.setWindowFormData")
+            if (execution.handler == "dataSource.setWindowFormData" && execution.event == "onInit") {
+                // A caller or a restored draft can supply a value, including explicit null.
+                val present = context.window.peekWindowForm()
+                val parameters = execution.parameters.filterNot { it.input == "const" && it.name in present }
+                parameterResolver.resolveOperation(parameters, context)
+            } else if (execution.handler == "dataSource.setFormData" || execution.handler == "dataSource.setWindowFormData") {
                 parameterResolver.resolveOperation(execution.parameters, context)
-            else parameterResolver.resolve(execution.parameters, context)
+            } else parameterResolver.resolve(execution.parameters, context)
         } else {
             ParameterResolution(emptyMap(), emptyList())
         }

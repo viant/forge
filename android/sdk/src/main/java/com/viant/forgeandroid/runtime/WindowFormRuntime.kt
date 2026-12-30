@@ -43,7 +43,7 @@ internal fun ForgeRuntime.reconcileWindowForm(
     setWindowFormValue(windowId, mergeWindowFormValues(seeded, current), replace = true, bumpPrefillRevision = false)
 }
 
-private fun resolveInitialWindowFormValues(metadata: WindowMetadata): Map<String, Any?> {
+private fun ForgeRuntime.resolveInitialWindowFormValues(metadata: WindowMetadata): Map<String, Any?> {
     val initial = linkedMapOf<String, Any?>()
     val entries = buildList {
         addAll(metadata.on)
@@ -51,16 +51,7 @@ private fun resolveInitialWindowFormValues(metadata: WindowMetadata): Map<String
     }
     entries
         .filter { it.event == "onInit" && it.handler == "dataSource.setWindowFormData" }
-        .forEach { execution ->
-            execution.parameters
-                .filter { it.input == "const" || (it.input == null && it.defaultValue != null) }
-                .forEach { parameter ->
-                    val name = parameter.name?.trim().orEmpty()
-                    if (name.isNotBlank()) {
-                        initial[name] = parameter.constantValue()
-                    }
-                }
-        }
+        .forEach { execution -> parameterResolver.seedWindowConstants(execution.parameters, initial) }
     metadata.view?.content?.containers.orEmpty().forEach { container ->
         collectInitialWindowFormItemValues(container, initial)
     }

@@ -369,6 +369,15 @@ extension ForgeRuntime {
             metadata: metadata,
             identityDataSourceRef: args.context?.dataSourceRef ?? ""
         )
-        return ParameterResolver.resolve(parameters: args.execution.parameters, context: context, operationBindings: operationBindings)
+        var parameters = args.execution.parameters
+        if args.execution.action == "dataSource.setWindowFormData", args.execution.event == "onInit" {
+            // A caller or restored form can explicitly supply null. Only
+            // missing keys need constant initialization on lifecycle replay.
+            parameters.removeAll { parameter in
+                parameter.input == "const" &&
+                    context.windowForm[parameter.name.trimmingCharacters(in: .whitespacesAndNewlines)] != nil
+            }
+        }
+        return ParameterResolver.resolve(parameters: parameters, context: context, operationBindings: operationBindings)
     }
 }

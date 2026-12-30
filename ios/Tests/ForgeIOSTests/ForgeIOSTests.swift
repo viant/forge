@@ -6327,6 +6327,60 @@ final class ForgeIOSTests: XCTestCase {
         ])
     }
 
+    func testColdWindowPreservesCallerConstantsWhenInitRunsAndAllowsLaterEdits() async throws {
+        let source = #"""
+        {"dataSource":{"grid":{}},"window":{"on":[
+          {"event":"onInit","handler":"dataSource.setWindowFormData","parameters":[
+            {"name":"service","in":"const","location":"catalog.lookup"},
+            {"name":"choice","in":"const","location":"auto"},
+            {"name":"flag","in":"const","location":true},
+            {"name":"index","in":"const","location":3},
+            {"name":"filter","in":"const","location":"all"},
+            {"name":"unit","in":"const","default":"cm"},
+            {"name":"empty","in":"const","default":null},
+            {"name":"limit","in":"const","default":"10","codec":"int"},
+            {"name":"scale","in":"const","location":"1.5","codec":"float"},
+            {"name":"copy","in":"windowForm","location":"service"},
+            {"name":"bare","default":"dynamic"}
+          ]},
+          {"event":"onOpen","handler":"dataSource.setWindowFormData","parameters":[
+            {"name":"unit","in":"const","location":"m"}
+          ]}
+        ]}}
+        """#
+        let metadata = try JSONDecoder().decode(WindowMetadata.self, from: Data(source.utf8))
+        let runtime = ForgeRuntime()
+        await runtime.registerWindowMetadataLoader { _ in metadata }
+        let caller: [String: JSONValue] = [
+            "service": .string("custom.lookup"), "choice": .null, "flag": .bool(false),
+            "index": .number(0), "filter": .string(""), "unit": .null, "copy": .null
+        ]
+        let window = await runtime.openWindow(key: "board", title: "Board", parameters: caller)
+        let context = ExecutionContext(windowID: window.id, dataSourceRef: "grid")
+        let events = try XCTUnwrap(window.metadata?.window?.on)
+        let seed = await runtime.windowFormJSONValue(windowID: window.id)
+        var expected = caller
+        expected["empty"] = .null
+        expected["limit"] = .number(10)
+        expected["scale"] = .number(1.5)
+        XCTAssertEqual(seed, expected)
+
+        func dispatch(_ event: String) async throws -> [String: JSONValue] {
+            let execution = try XCTUnwrap(events.first { $0.event == event }?.executionDef)
+            await runtime.execute(execution, context: context, args: ["windowId": .string(window.id)])
+            return await runtime.windowFormJSONValue(windowID: window.id)
+        }
+        expected["copy"] = caller["service"]
+        expected["bare"] = .string("dynamic")
+        let initialized = try await dispatch("onInit")
+        XCTAssertEqual(initialized, expected)
+        expected["unit"] = .string("m")
+        let opened = try await dispatch("onOpen")
+        XCTAssertEqual(opened, expected)
+        let replayed = try await dispatch("onInit")
+        XCTAssertEqual(replayed, expected)
+    }
+
     func testOpenWindowSeedsWindowFormFromWindowOnInit() async throws {
         let runtime = ForgeRuntime()
         await runtime.registerWindowMetadataLoader { key in

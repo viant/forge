@@ -577,7 +577,7 @@ public struct EventExecutionDef: Codable, Sendable {
         guard let handler, !handler.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return nil
         }
-        return ExecutionDef(action: handler, args: args, parameters: parameters, prepareRead: prepareRead)
+        return ExecutionDef(action: handler, event: event, args: args, parameters: parameters, prepareRead: prepareRead)
     }
 }
 

@@ -39,7 +39,7 @@ extension ForgeRuntime {
         parameters: [String: JSONValue]
     ) async {
         let initialValues = resolveInitialWindowFormValues(metadata: metadata)
-        let seeded = mergeWindowFormValues(base: parameters, override: initialValues)
+        let seeded = initialValues.merging(parameters) { _, supplied in supplied }
         let current = await windowFormJSONValue(windowID: windowID)
         let reconciled = mergeWindowFormValues(base: seeded, override: current)
         await setWindowFormValue(
@@ -82,11 +82,11 @@ private func resolveInitialWindowFormValues(metadata: WindowMetadata) -> [String
     var initial: [String: JSONValue] = [:]
     let entries = metadata.on + (metadata.window?.on ?? [])
     for entry in entries where entry.event == "onInit" && entry.handler == "dataSource.setWindowFormData" {
-        for parameter in entry.parameters where parameter.input == "const" {
-            let name = parameter.name.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
-            guard !name.isEmpty else { continue }
-            if let value = parameter.constantValue { initial[name] = value }
-        }
+        // Use the handler's typed constants before any mounted views can read
+        // the form. Dynamic bindings still run at lifecycle dispatch.
+        let constants = ParameterResolver.resolve(parameters: entry.parameters.filter { $0.input == "const" },
+            context: .init(identityDataSourceRef: ""), operationBindings: true)
+        initial.merge(constants) { _, next in next }
     }
     for container in metadata.view?.content?.containers ?? [] {
         collectInitialWindowFormItemValues(container: container, initial: &initial)

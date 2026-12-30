@@ -65,6 +65,17 @@ class ParameterResolver {
         return ParameterResolution(inbound, outbound)
     }
 
+    internal fun seedWindowConstants(parameters: List<ParameterDef>, target: MutableMap<String, Any?>) {
+        for (p in parameters) {
+            if (p.input != "const" || isOutbound(p) || isCompact(p)) continue
+            val name = p.name?.takeIf { it.isNotBlank() } ?: continue
+            val literal = p.locationElement() ?: p.value ?: p.defaultValue ?: continue
+            val value = decode(p, JsonUtil.elementToAny(literal))
+            if (name == "...") requireSafeParameterKeys(value)
+            applyResolvedValue(target, name, value)
+        }
+    }
+
     private fun decode(parameter: ParameterDef, raw: Any?): Any? {
         val codec = parameter.codec ?: return raw
         val name = (if (codec is JsonObject) codec["name"] else codec) as? JsonPrimitive
