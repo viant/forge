@@ -4,6 +4,8 @@ import {readVisibleReport} from "../../core/ui/reportVisible.js";
 import Popover from '../Popover.jsx';
 import AnchoredSubmenu from '../AnchoredSubmenu.jsx';
 import RegisteredPopover from '../RegisteredPopover.jsx';
+import { ToolbarMenuItems, toolbarHasSelection } from "../table/basic/Toolbar.jsx";
+import { resolveChildContext } from "../visibleWhen.js";
 import {dropdownMenuPopoverProps, menuTriggerMinWidthModifier} from '../anchoredPopoverProps.js';
 import {updateReportChartTableSwitch} from '../../reporting/reportViewerSettings.js';
 import {reportDatasetReadContextIdentity} from './reportBuilderConcurrentRead.js';
@@ -7886,14 +7888,27 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     <div className="toolbar-left">
                         <RegisteredPopover context={builderContext} placement="bottom-start"
                             item={{id: 'report-list:actions', type: 'menu', label: 'Actions'}}
-                            renderContent={close => <Menu className="forge-toolbar-select-menu" aria-label="Actions menu">
-                                <AnchoredSubmenu text="Export" openOnClick className="forge-toolbar-export-submenu"
-                                    labelElement={<StudioIcon name="lucide:chevron-right"/>}
-                                    popoverProps={exportSubmenuPopover}
-                                    submenuProps={{className: 'forge-toolbar-select-menu', 'aria-label': 'Export formats'}}>
-                                    {renderDraftExportMenuItems({onClose: close})}
-                                </AnchoredSubmenu>
-                            </Menu>}>
+                            renderContent={close => {
+                                const exportOption = (
+                                    <AnchoredSubmenu key="export" text="Export" openOnClick className="forge-toolbar-export-submenu"
+                                        labelElement={<StudioIcon name="lucide:chevron-right"/>}
+                                        popoverProps={exportSubmenuPopover}
+                                        submenuProps={{className: 'forge-toolbar-select-menu', 'aria-label': 'Export formats'}}>
+                                        {renderDraftExportMenuItems({onClose: close})}
+                                    </AnchoredSubmenu>
+                                );
+                                const toolbar = container.toolbar;
+                                const actionContext = toolbar?.placement === 'actions' && toolbar.items?.length
+                                    ? resolveChildContext(context, toolbar.dataSourceRef)
+                                    : null;
+                                return <Menu className="forge-toolbar-select-menu" aria-label="Actions menu">
+                                    {actionContext ? <ToolbarMenuItems context={actionContext} items={toolbar.items}
+                                        owner="report-list:actions" close={close} enforceGuards textOnly alphabetical
+                                        hasSelection={toolbarHasSelection(actionContext.signals?.selection?.value)}
+                                        disabled={Boolean(actionContext.signals?.control?.value?.inactive)}
+                                        additionalItems={[{label: 'Export', element: exportOption}]}/> : exportOption}
+                                </Menu>;
+                            }}>
                             <Button type="button" className="forge-toolbar-action forge-button forge-dropdown-trigger"
                                 rightIcon={<StudioIcon name="lucide:chevron-down"/>}>Actions</Button>
                         </RegisteredPopover>

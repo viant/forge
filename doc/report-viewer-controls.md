@@ -25,3 +25,25 @@ changes presentation only; it grants no data or export permission. Metric contro
 and the existing host permission boundary are unchanged. Persist the report-level
 setting through reportDocumentViewer in builder state; compilation emits viewer
 in ReportSpec. The shared Go materializer bundle must be rebuilt with compiler changes.
+
+## Hosted List Page actions
+
+A hosted report with the List Page presentation can add existing window actions
+under **Actions**. Set `placement: actions` on the report builder container’s
+`toolbar`. Use its `items` and optional `dataSourceRef` as for other authored
+toolbars. For example
+
+```yaml
+toolbar:
+  placement: actions
+  items:
+    - id: saveView
+      label: Save View
+      visibleWhen: {source: windowForm, field: canSave, equals: true}
+      on: [{event: onClick, handler: Report.saveView}]
+```
+
+The shared menu renders the admitted commands with the existing **Export**
+submenu. The native toolbar evaluates visibility, disabled states and callbacks
+against the authored datasource and window context. Hosted reports without this
+placement keep their standard menu.
