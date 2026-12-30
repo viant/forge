@@ -1833,7 +1833,7 @@ class MutationCommandRuntime {
     private suspend fun awaitRefresh(context: DataSourceContext, bypassCache: Boolean, current: () -> Boolean, checkDependencies: Boolean = false,
         draft: DraftSubmission? = null, resetPage: Boolean = false, retainSelection: Boolean = false) {
         val result = withTimeoutOrNull(30_000) {
-            context.refreshAndAwait(bypassCache, checkDependencies, draft, resetPage, retainSelection, current)
+            context.refreshAndAwait(bypassCache, checkDependencies, draft, resetPage, retainSelection, currentOwner = current)
         } ?: error("Refresh outcome is unknown")
         result.cause?.let { throw it }
         result.error?.let { error(it) }

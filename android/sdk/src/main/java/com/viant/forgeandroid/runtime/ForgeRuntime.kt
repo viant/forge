@@ -609,7 +609,8 @@ class ForgeRuntime(
             return false
         }
         if (applyEffects && current()) applyUIActionEffects(context, projection.effects, metadata, reads,
-            current.takeIf { execution.event == "onResult" || execution.event == "onClose" })
+            current.takeIf { execution.event == "onResult" || execution.event == "onClose" },
+            requireRefresh = execution.event == "onResult")
         return projection.result?.let(JsonUtil::elementToAny)
     }
 
@@ -631,7 +632,8 @@ class ForgeRuntime(
     })
 
     private suspend fun applyUIActionEffects(source: DataSourceContext, effects: List<UIActionEffect>,
-        metadata: WindowMetadata, reads: DataSourceRuntime.HookReads?, current: (() -> Boolean)? = null) {
+        metadata: WindowMetadata, reads: DataSourceRuntime.HookReads?, current: (() -> Boolean)? = null,
+        requireRefresh: Boolean = false) {
         effects.forEach { effect ->
             if (current?.invoke() == false) return
             val value = JsonUtil.elementToAny(effect.value)
@@ -648,7 +650,18 @@ class ForgeRuntime(
                 }
                 "windowForm" -> (value as? Map<*, *>)?.let { setWindowFormValues(source.window.windowId, it.entries.associate { entry -> entry.key.toString() to entry.value }, bumpPrefillRevision = false) }
                 "windowFormPatch" -> (value as? Map<*, *>)?.let { setWindowFormValues(source.window.windowId, it.entries.associate { entry -> entry.key.toString() to entry.value }, bumpPrefillRevision = false) }
-                "request" -> if (target != null) dataSourceRuntime.applyProjectedRequest(target, JsonUtil.asStringMap(value))
+                "request" -> {
+                    if (target == null) {
+                        if (requireRefresh) return
+                    } else {
+                        val receipt = dataSourceRuntime.applyProjectedRequest(target, JsonUtil.asStringMap(value),
+                            resultOwner = current.takeIf { requireRefresh })
+                        if (receipt != null && (!receipt.recordsConfirmed || receipt.error != null || receipt.cause != null)) {
+                            // The reader already reported this attempt's error. Later result effects depend on its success.
+                            return
+                        }
+                    }
+                }
                 "resetSelection" -> target?.resetSelection()
                 "configuredField" -> if (source.window.metadata.peek() === metadata) {
                     val request = JsonUtil.asStringMap(value)

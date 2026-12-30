@@ -751,7 +751,7 @@ extension ForgeRuntime {
             observed[id] = [.input]
             for rule in command.reviewedScope ?? [] {
                 let ref = rule.source == "windowForm" ? identity.windowFormID() : identity.dataSourceID(ref: rule.dataSourceRef ?? "")
-                observed[ref, default: []].insert(.reviewed(rule.source, rule.fieldPath))
+                observed[ref, default: []].insert(rule.observedInput)
             }
             await dataSourceRuntime.retainButtonInputs(observed)
             let read = await dataSourceRuntime.snapshotReader()

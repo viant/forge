@@ -23,7 +23,8 @@ function planFor(matches) {
         const fields = matches.map(({parameter, source, field, dataSourceRef}) => {
             const argument = selectorParts(parameter), path = selectorParts(field);
             const validSource = source === 'windowForm' ? !dataSourceRef
-                : Boolean(dataSourceRef) && ['collection', 'selection', 'metrics'].includes(source);
+                : Boolean(dataSourceRef) && (['collection', 'selection', 'metrics'].includes(source)
+                    || (source === 'formStatus' && field === 'dirty'));
             return validSource && argument && path ? {parameter, argument, path, source, dataSourceRef} : null;
         });
         if (fields.every(Boolean)) plan = {fields, key: JSON.stringify(fields)};

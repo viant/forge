@@ -382,13 +382,52 @@ console.log('openTarget ✓ settles direct removal and session cleanup without r
       commit(child);
     }
     assert.equal(deliveries.length, 3);
+    const edited = signal({dirty:false}), unrelated = signal({dirty:false});
+    const sources = {books: context, draft: {identity:{dataSourceRef:'draft'}, signals:{formStatus:edited}},
+        extra: {identity:{dataSourceRef:'extra'}, signals:{formStatus:unrelated}}};
+    context.Context = source => sources[source];
+    const scope = {source:'formStatus', dataSourceRef:'draft', field:'dirty', parameter:'edited'};
+    const review = {...target, parameters:{...target.parameters, edited:false}, reviewedScope:[...target.reviewedScope, scope]};
+    const stays = open(review);
+    unrelated.value = {dirty:true};
+    edited.value = {dirty:false, version:1};
+    commit(stays);
+    assert.equal(deliveries.length, 4);
+    const changed = open(review);
+    edited.value = {dirty:true};
+    assert.equal(parent.openTarget({context, target:review}), false);
+    edited.value = {dirty:false};
+    commit(changed);
+    assert.equal(deliveries.length, 4);
+    for (const invalid of [{field:'version'}, {dataSourceRef:'missing'}, {dataSourceRef:''}]) {
+      assert.equal(parent.openTarget({context, target:{...review, reviewedScope:[{...scope,...invalid}]}}), false);
+    }
+
+    for (const changedDuringRead of [false, true]) {
+      let resume, ready, admitted;
+      const refresh = new Promise(done => { resume = done; });
+      const returned = new Promise(done => { ready = done; });
+      actions.Library.afterRefresh = async ({current}) => {
+        await refresh;
+        admitted = current();
+        ready();
+      };
+      const child = open({...review, onResult:'Library.afterRefresh'});
+      commit(child);
+      const status = changedDuringRead ? edited : unrelated;
+      status.value = {dirty:true};
+      status.value = {dirty:false};
+      resume();
+      await returned;
+      assert.equal(admitted,!changedDuringRead);
+    }
     const pending = open();
     assert.equal(useWindowHandlers(pending).commit({windowId:id,payload:{value:1}}), false);
     assert.equal(useWindowHandlers(pending).closeWindow({windowID:id}), false);
     assert.ok(activeWindows.peek().some(window => window.windowId === pending));
     removeWindow(id);
     commit(pending);
-    assert.equal(deliveries.length, 3);
+    assert.equal(deliveries.length, 4);
   } finally {
     clearWindowContext(id);
     activeWindows.value = previous;

@@ -216,6 +216,27 @@ final class ReviewedMutationScopeTests: XCTestCase {
         XCTAssertEqual(replay?.status,"verification_failed"); XCTAssertEqual(refs,["save"]); XCTAssertEqual(state.writerStatus,.succeeded)
     }
 
+    func testReviewedFormStatusUsesTheDeclaredDraftBaseline() async throws {
+        for mode in ["unmounted", "prefill", "edited", "undeclared"] {
+            let rule = ["source": "formStatus", "field": "dirty", "parameter": "clean",
+                        "dataSourceRef": mode == "undeclared" ? "unknown" : "parent"]
+            let (runtime, id, action, calls) = try await setup(["reviewedScope": [rule]])
+            _ = await runtime.presentDialog(windowID: id, dialogID: "edit", parameters: ["clean": .bool(false)])
+            if mode == "prefill" || mode == "edited" {
+                await runtime.setDataSourceForm(windowID: id, dataSourceRef: "parent",
+                                                values: ["name": .string("Original")], accepting: true)
+            }
+            if mode == "edited" {
+                await runtime.setDataSourceForm(windowID: id, dataSourceRef: "parent", values: ["name": .string("Edit")])
+            }
+            let result = await send(runtime, id, action)
+            let refs = await calls.refs
+            let allowed = mode == "unmounted" || mode == "prefill"
+            XCTAssertEqual(result?.status, allowed ? "succeeded" : "invalid_payload", mode)
+            XCTAssertEqual(refs, allowed ? ["save"] : [], mode)
+        }
+    }
+
     func testInvalidRuleAndNestedReviewNeverReachWriter() async throws {
         for invalid in [["parameter":"record.owner","source":"metrics","field":"value"],
                         ["parameter":"record..owner","source":"windowForm","field":"parent.ids.0"],

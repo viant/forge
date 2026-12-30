@@ -1305,8 +1305,9 @@ class DataSourceRuntime(
 
     /** Commit one projected input, page and filter snapshot, with at most one physical read. */
     internal suspend fun applyProjectedRequest(
-        target: DataSourceContext, change: Map<String, Any?>, lifecyclePath: List<String>? = null
-    ) {
+        target: DataSourceContext, change: Map<String, Any?>, lifecyclePath: List<String>? = null,
+        resultOwner: (() -> Boolean)? = null
+    ): PreparedReportFetchResult? {
         val previous = target.input.peek()
         val parameters = change["parameters"]?.let { target.snapshotCommandParameters(JsonUtil.asStringMap(it)) }
         val fetch = when (change["trigger"]) {
@@ -1315,7 +1316,7 @@ class DataSourceRuntime(
             "fetch", "rawFilter" -> true
             else -> {
                 if (parameters != null) target.setInputParameters(parameters)
-                return
+                return null
             }
         }
         val next = InputState(
@@ -1329,13 +1330,18 @@ class DataSourceRuntime(
         } else if (lifecyclePath != null) {
             if (target.dataSourceRef in lifecyclePath || lifecyclePath.size >= 16) {
                 println("Forge datasource hook cycle rejected: $lifecyclePath -> ${target.dataSourceRef}")
-                return
+                return null
             }
             target.input.set(next)
             fetchCollection(target, lifecyclePath)
+        } else if (resultOwner != null) {
+            val owner = currentCoroutineContext()
+            return target.refreshAndAwait(bypassCache = next.refreshBypassCache, checkRefreshDependencies = true,
+                currentOwner = { owner.isActive && resultOwner() }, request = next)
         } else {
             target.fetchBoundCollection(next)
         }
+        return null
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -1586,13 +1592,13 @@ class DataSourceContext(
     /** Use the refresh's own completion even if the reader enters and leaves loading in the same turn. */
     internal suspend fun refreshAndAwait(bypassCache: Boolean = false, checkRefreshDependencies: Boolean = false,
         draft: DraftSubmission? = null, resetPage: Boolean = false, retainSelection: Boolean = false,
-        currentOwner: () -> Boolean): PreparedReportFetchResult = coroutineScope {
+        request: InputState? = null, currentOwner: () -> Boolean): PreparedReportFetchResult = coroutineScope {
         check(currentOwner()) { "The refresh is no longer current." }
         val id = java.util.UUID.randomUUID().toString()
         preparedRegister(id)
         val completion = async(start = CoroutineStart.UNDISPATCHED) { preparedAwait(id) }
         val ownDraft = draft?.takeIf { it.owns(this@DataSourceContext) }
-        withOwnedRefresh(id, bypassCache, checkRefreshDependencies, currentOwner, synchronizeForm = ownDraft != null,
+        withOwnedRefresh(id, bypassCache, checkRefreshDependencies, currentOwner, request, synchronizeForm = ownDraft != null,
             resetPage = resetPage, retainSelection = retainSelection) {
             // A second input can replace this one before collectLatest even observes it.
             val superseded = async(start = CoroutineStart.UNDISPATCHED) { input.flow.first { it.preparedDispatchId != id } }

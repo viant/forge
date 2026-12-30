@@ -544,7 +544,10 @@ func validateReviewedScope(window *Window, matches []ReviewedScopeMatch, checkSo
 			if match.DataSourceRef != "" {
 				return fmt.Errorf("reviewedScope[%d]: windowForm cannot reference a datasource", i)
 			}
-		case "collection", "metrics", "selection":
+		case "collection", "metrics", "selection", "formStatus":
+			if match.Source == "formStatus" && match.Field != "dirty" {
+				return fmt.Errorf("reviewedScope[%d]: formStatus requires the dirty field", i)
+			}
 			if strings.TrimSpace(match.DataSourceRef) == "" {
 				return fmt.Errorf("reviewedScope[%d]: %s requires a datasource", i, match.Source)
 			}

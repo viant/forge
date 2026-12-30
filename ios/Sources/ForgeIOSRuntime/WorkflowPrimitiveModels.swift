@@ -54,8 +54,9 @@ public struct MutationReviewedScopeDef: Codable, Sendable, Equatable {
         self.field = field
         parameterPath = parameter.components(separatedBy: ".")
         fieldPath = field.components(separatedBy: ".")
+        let readerField = ["collection", "metrics", "selection"].contains(source) || (source == "formStatus" && field == "dirty")
         let sourceValid = source == "windowForm" ? dataSourceRef?.isEmpty != false
-            : ["collection", "metrics", "selection"].contains(source) && dataSourceRef?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            : readerField && dataSourceRef?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         valid = sourceValid && parameterPath.allSatisfy(MutationCommandDef.isPlainID) && fieldPath.allSatisfy(MutationCommandDef.isPlainID)
     }
 

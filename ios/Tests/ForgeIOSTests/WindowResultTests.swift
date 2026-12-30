@@ -218,3 +218,349 @@ extension WindowResultTests {
         XCTAssertEqual(count, 1)
     }
 }
+
+extension WindowResultTests {
+    // Synthetic chapter editor. Exercise the declared dialog lifecycle through
+    // window.openTarget and observe the actual caller's named result.
+    private func editor(_ hooks: [String], code: String,
+                        load: (@Sendable (ForgeRuntime.DataSourceFetchRequest) async throws -> ForgeRuntime.DataSourceFetchResult?)? = nil
+    ) async throws -> (ForgeRuntime, String, String, UUID) {
+        let (runtime, parent) = await setup()
+        if let load { await runtime.registerDataSourceLoader(load) }
+        let metadata = WindowMetadata(namespace: "Chapter",
+            dialogs: [.init(id: "editor", dataSourceRef: "draft",
+                on: hooks.map { .init(action: $0, event: "onClose") })],
+            dataSources: ["draft": .init(), "detail": .init()], actions: .init(code: code))
+        await runtime.registerWindowMetadataRequestLoader { _ in metadata }
+        let id = try await open(runtime, parent, target()).windowID
+        let presentation = await runtime.openDialog(windowID: id, dialogID: "editor", parameters: ["page": .number(7)])
+        return (runtime, parent.windowID, id, try XCTUnwrap(presentation))
+    }
+
+    func testOnlyTheDismissedEditorMayCompleteItsWindow() async throws {
+        for change in ["current", "reopen", "replaceWindow", "replaceBeforeClose", "revoked", "restoreBeforeClose",
+                       "restoreBetweenHooks", "effects"] {
+            let (runtime, parent, child, first) = try await editor(["Test.before", "Chapter.dismiss", "Test.after"], code: #"""
+                ({dismiss: ({context,parameters}) => {
+                    if (parameters.page !== 7) return;
+                    if (context.signals.windowForm.peek().reopen)
+                        context.handlers.window.openDialog({dialogId:"editor",parameters:{page:8}});
+                    context.handlers.window.closeWindow({});
+                }})
+                """#)
+            let metadata = await runtime.windowMetadata(id: child)
+            let original = try XCTUnwrap(metadata)
+            if change == "replaceBeforeClose" {
+                await runtime.updateWindowInline(id: child, title: "Other", metadata: original)
+            } else if change == "restoreBeforeClose" {
+                let signal = await runtime.signals.metadata(windowID: child)
+                await signal.set(nil)
+                await signal.set(original)
+            }
+            await runtime.registerHandler("Test.before") { [weak runtime] args in
+                guard let runtime else { return nil }
+                XCTAssertEqual(args.args["parameters"], .object(["page": .number(7)]))
+                switch change {
+                case "reopen":
+                    await runtime.openDialog(windowID: child, dialogID: "editor", parameters: ["page": .number(8)])
+                case "replaceWindow":
+                    await runtime.updateWindowInline(id: child, title: "Other", metadata: original)
+                case "replaceBeforeClose", "restoreBeforeClose":
+                    XCTFail("An obsolete editor dispatched a close hook")
+                case "revoked", "restoreBetweenHooks":
+                    let signal = await runtime.signals.metadata(windowID: child)
+                    await signal.set(nil)
+                    if change == "restoreBetweenHooks" { await signal.set(original) }
+                case "effects":
+                    await runtime.setWindowFormValue(windowID: child, values: ["reopen": .bool(true)])
+                default: break
+                }
+                return nil
+            }
+            await runtime.registerHandler("Test.after") { _ in
+                XCTFail("Close dispatch continued after ownership changed: \(change)")
+                return nil
+            }
+            let closed = await runtime.closeDialog(windowID: child, dialogID: "editor", presentationID: first)
+            let duplicate = await runtime.closeDialog(windowID: child, dialogID: "editor", presentationID: first)
+            let result = await runtime.windowFormJSONValue(windowID: parent)
+            let window = await runtime.windowState(id: child)
+            XCTAssertTrue(closed, change)
+            XCTAssertFalse(duplicate, change)
+            XCTAssertEqual(window == nil, change == "current", change)
+            XCTAssertEqual(result["deliveries"], change == "current" ? .number(1) : nil, change)
+            if change == "reopen" || change == "effects" {
+                let next = await runtime.dialogState(windowID: child, dialogID: "editor")
+                XCTAssertTrue(next.open, change)
+                XCTAssertNotEqual(next.presentationID, first)
+                XCTAssertEqual(next.args["page"], .number(8), change)
+            }
+        }
+    }
+
+    private actor CloseRead {
+        var calls = 0
+        private var pending: CheckedContinuation<Void, Never>?
+
+        func pause(_ started: XCTestExpectation) async {
+            calls += 1
+            guard calls == 1 else { return XCTFail("Duplicate close read") }
+            await withCheckedContinuation { pending = $0; started.fulfill() }
+        }
+
+        func release() { pending?.resume(); pending = nil }
+    }
+
+    func testSuspendedCloseBelongsToOneDismissal() async throws {
+        for change in ["current", "cancel", "reopen", "reopenAndDismiss", "authorization", "restoreDuringRead", "replaceWindow"] {
+            let read = CloseRead()
+            let started = expectation(description: change)
+            let (runtime, parent, child, first) = try await editor(["Chapter.finish", "Chapter.after"], code: #"""
+                ({
+                    finish: ({context,parameters}) => {
+                        if (parameters.page !== 7) return;
+                        return context.Context("detail").handlers.dataSource.fetchRecords({parameters:{page:7}})
+                            .then(() => { context.signals.windowForm.value = {finished:true}; });
+                    },
+                    after: ({context,parameters}) => {
+                        if (parameters.page === 7)
+                            context.handlers.window.commit({payload:{done:context.signals.windowForm.peek().finished}});
+                    }
+                })
+                """#) { request in
+                XCTAssertEqual(request.dataSourceRef, "detail")
+                XCTAssertEqual(request.resolvedInputs["page"], .number(7))
+                await read.pause(started)
+                return .init(rows: [])
+            }
+            let close = Task { await runtime.closeDialog(windowID: child, dialogID: "editor", presentationID: first) }
+            await fulfillment(of: [started], timeout: 5)
+            let metadata = await runtime.windowMetadata(id: child)
+            let original = try XCTUnwrap(metadata)
+            switch change {
+            case "cancel": close.cancel()
+            case "reopen", "reopenAndDismiss":
+                let next = await runtime.openDialog(windowID: child, dialogID: "editor", parameters: ["page": .number(8)])
+                let stale = await runtime.closeDialog(windowID: child, dialogID: "editor", presentationID: first)
+                XCTAssertFalse(stale)
+                if change == "reopenAndDismiss" {
+                    await runtime.closeDialog(windowID: child, dialogID: "editor", presentationID: next)
+                }
+            case "restoreDuringRead":
+                let signal = await runtime.signals.metadata(windowID: child)
+                await signal.set(nil)
+                await signal.set(original)
+            case "authorization":
+                await runtime.updateWindowInline(id: child, title: "Revoked", metadata: .init())
+                await runtime.updateWindowInline(id: child, title: "Restored", metadata: original)
+            case "replaceWindow":
+                await runtime.updateWindowInline(id: child, title: "Other", metadata: original)
+            default:
+                let duplicate = await runtime.closeDialog(windowID: child, dialogID: "editor", presentationID: first)
+                XCTAssertFalse(duplicate)
+            }
+            await read.release()
+            let closed = await close.value
+            let calls = await read.calls
+            let result = await runtime.windowFormJSONValue(windowID: parent)
+            let window = await runtime.windowState(id: child)
+            XCTAssertTrue(closed, change)
+            XCTAssertEqual(calls, 1, change)
+            XCTAssertEqual(window == nil, change == "current", change)
+            XCTAssertEqual(result["deliveries"], change == "current" ? .number(1) : nil, change)
+            if change == "current" {
+                XCTAssertEqual(result["returned"], .object(["status": .string("committed"), "payload": .object(["done": .bool(true)])]))
+            } else {
+                let form = await runtime.windowFormJSONValue(windowID: child)
+                let dialog = await runtime.dialogState(windowID: child, dialogID: "editor")
+                XCTAssertNil(form["finished"], change)
+                XCTAssertEqual(dialog.open, change == "reopen", change)
+            }
+        }
+    }
+}
+
+extension WindowResultTests {
+    private actor RefreshLog {
+        var events: [String] = []
+        func record(_ event: String) { events.append(event) }
+    }
+
+    func testNamedReturnNavigatesOnlyAfterAnAdmittedRefresh() async throws {
+        let code = #"""
+            ({
+                open: ({context,target}) => context.handlers.window.openTarget({target}),
+                returned: ({context,result}) => {
+                    if (result.status !== 'committed') return;
+                    context.Context('chapters').handlers.dataSource.fetchCollection({cache:{bypassCache:true}});
+                    context.handlers.window.openTarget({target:{kind:'window',windowKey:'reader'}});
+                },
+                failed: ({context,error}) => { context.signals.form.value = {status:error?.status??0}; }
+            })
+            """#
+        let chapters = DataSourceDef(autoSelect: false, parameters: [
+            .init(name: "branch", input: "windowForm", location: .string("branch"), required: true)
+        ], on: [.init(action: "Library.failed", event: "onError")])
+        let metadata = WindowMetadata(namespace: "Library", dataSources: ["shelf": .init(), "chapters": chapters],
+            actions: .init(code: code), authorizationSnapshot: ["principal": .object(["subject": .string("reader")])])
+        for mode in ["loaded", "empty", "skipped", "denied", "timeout", "cancel", "input", "form", "actor",
+                     "restoreMetadata", "transport", "disposed", "cancelChild", "ordinary"] {
+            let runtime = ForgeRuntime(), log = RefreshLog()
+            let id = await runtime.openWindowInline(key: "library", title: "Library", metadata: metadata).id
+            let parent = ExecutionContext(windowID: id, dataSourceRef: "shelf")
+            await runtime.setWindowFormValue(windowID: id, values: ["OwnerId": .number(7),
+                "branch": mode == "skipped" ? .null : .number(3)])
+            await runtime.registerWindowMetadataLoader { key in
+                await log.record(key)
+                return WindowMetadata(namespace: "Chapter", dataSources: ["draft": .init()])
+            }
+            await runtime.registerDataSourceLoader { [weak runtime] request in
+                await log.record(request.dataSourceRef)
+                XCTAssertEqual(request.resolvedInputs, ["branch": .number(3)])
+                XCTAssertTrue(request.bypassCache)
+                switch mode {
+                case "denied", "ordinary": throw NSError(domain: "Forge.DataSource.HTTP", code: 403)
+                case "timeout": throw URLError(.timedOut)
+                case "cancel": throw CancellationError()
+                case "input":
+                    await runtime?.setDataSourceInputParameters(windowID: id, dataSourceRef: "chapters", parameters: ["q": .string("new")])
+                case "form": await runtime?.setWindowFormValue(windowID: id, values: ["branch": .number(4)])
+                case "restoreMetadata":
+                    let signal = await runtime?.signals.metadata(windowID: id)
+                    let original = await signal?.peek()
+                    await signal?.set(nil)
+                    await signal?.set(original)
+                case "actor": await runtime?.updateWindowInline(id: id, title: "Other", metadata: .init())
+                case "transport": await runtime?.registerDataSourceLoader { _ in nil }
+                case "disposed": await runtime?.closeWindow(id: id)
+                default: break
+                }
+                return .init(rows: mode == "empty" ? [] : [["id": .number(8)]])
+            }
+            if mode == "ordinary" {
+                await runtime.execute(.init(action: "Library.returned", event: "onClick"), context: parent,
+                                      args: ["result": .object(["status": .string("committed")])])
+            } else {
+                let child = try await open(runtime, parent, target())
+                await runtime.execute(.init(action: mode == "cancelChild" ? "window.closeWindow" : "window.commit"), context: child)
+                await runtime.closeWindow(id: child.windowID)
+            }
+            var expected = mode == "ordinary" ? [] : ["chapter"]
+            if mode != "skipped" && mode != "cancelChild" { expected.append("chapters") }
+            if ["loaded", "empty", "ordinary"].contains(mode) { expected.append("reader") }
+            let events = await log.events
+            XCTAssertEqual(events, expected, mode)
+            if mode == "disposed" { continue }
+            let control = await runtime.dataSourceControl(windowID: id, dataSourceRef: "chapters")
+            let failure = await runtime.dataSourceForm(windowID: id, dataSourceRef: "chapters")
+            XCTAssertFalse(control.loading, mode)
+            if mode == "denied" || mode == "ordinary" || mode == "timeout" {
+                XCTAssertNotNil(control.error, mode)
+                XCTAssertEqual(failure["status"], .number(mode == "timeout" ? 0 : 403), mode)
+            } else {
+                XCTAssertNil(control.error, mode)
+                XCTAssertNil(failure["status"], mode)
+            }
+        }
+    }
+}
+
+extension WindowResultTests {
+    func testReviewedDirtyStatusUsesOnlyTheDeclaredFormAndRetiresTransientEdits() async throws {
+        for mode in ["unmounted", "prefill", "latePrefill", "unrelated", "lateEdit", "lateReset", "editReset", "receiptReset",
+                     "alreadyDirty", "expectDirty", "undeclared", "unknownField", "wrongType", "missing"] {
+            let (runtime, parent) = await setup()
+            let id = parent.windowID
+            let source = ExecutionContext(windowID: id, dataSourceRef: "membership")
+            let draft = WindowIdentity(windowID: id).dataSourceID(ref: source.dataSourceRef)
+            func seed() async {
+                await runtime.execute(.init(action: "dataSource.setFormData"), context: source,
+                                      args: ["values": .object(["name": .string("Original")])])
+            }
+            func edit() async {
+                await runtime.setDataSourceForm(windowID: id, dataSourceRef: source.dataSourceRef, values: ["name": .string("Edit")])
+            }
+            if ["prefill", "editReset", "receiptReset"].contains(mode) { await seed() }
+            if mode == "alreadyDirty" || mode == "expectDirty" { await edit() }
+            var spec = try target()
+            let rule: Row = ["parameter": .string("clean"), "source": .string("formStatus"),
+                "field": .string(mode == "unknownField" ? "dirty.value" : "dirty"),
+                "dataSourceRef": .string(mode == "undeclared" ? "unknown" : "membership")]
+            spec["reviewedScope"] = .array((spec["reviewedScope"]?.arrayValue ?? []) + [.object(rule)])
+            if mode != "missing" {
+                spec["parameters"] = .object(["OwnerId": .number(7), "clean": mode == "wrongType" ? .string("false") : .bool(mode == "expectDirty")])
+            }
+            if ["alreadyDirty", "undeclared", "unknownField", "wrongType", "missing"].contains(mode) {
+                let result = await runtime.execute(.init(action: "Library.open", event: "onClick"),
+                                                   context: parent, args: ["target": .object(spec)])
+                let count = await runtime.windows.count
+                XCTAssertEqual(result, .bool(false), mode)
+                XCTAssertEqual(count, 1, mode)
+                continue
+            }
+            let child = try await open(runtime, parent, spec)
+            switch mode {
+            case "latePrefill": await seed()
+            case "unrelated": await runtime.setDataSourceForm(windowID: id, dataSourceRef: "shelf", values: ["other": .bool(true)])
+            case "lateEdit": await edit()
+            case "lateReset", "editReset": await edit(); await seed()
+            case "receiptReset":
+                let disposition = await runtime.dataSourceRuntime.applySubmittedFormPatch(dataSourceID: draft,
+                    submitted: ["name": .string("Original")], patch: ["name": .string("Revised")], files: [:],
+                    guardedFields: [], guardedValueFields: [], presentation: nil, receiptLifetime: nil, receiptSelection: nil)
+                XCTAssertEqual(disposition, .apply)
+                await seed()
+            default: break
+            }
+            await runtime.execute(.init(action: "Chapter.save"), context: child)
+            let result = await runtime.windowFormJSONValue(windowID: id)
+            let snapshot = await runtime.dataSourceRuntime.registeredSnapshot(dataSourceID: draft)
+            let stale = ["lateEdit", "lateReset", "editReset", "receiptReset"].contains(mode)
+            XCTAssertEqual(result["deliveries"], stale ? nil : .number(1), mode)
+            XCTAssertTrue(snapshot?.buttonInputs.isEmpty ?? true, mode)
+            if mode == "unmounted" { XCTAssertNil(snapshot) }
+        }
+    }
+}
+
+extension WindowResultTests {
+    func testOneReviewedParameterCanConstrainMultipleFormsAndWindowFields() async throws {
+        let refs = ["shelf", "membership", "notes", "author", "edition", "review"]
+        let base = library()
+        let metadata = WindowMetadata(namespace: base.namespace,
+            dataSources: Dictionary(uniqueKeysWithValues: refs.map { ($0, DataSourceDef()) }),
+            actions: base.actions, authorizationSnapshot: base.authorizationSnapshot)
+        var spec = try target()
+        spec["parameters"] = .object(["OwnerId": .number(7), "proof": .object([
+            "clean": .bool(false), "count": .number(0), "active": .bool(true)
+        ])])
+        var rules = spec["reviewedScope"]?.arrayValue ?? []
+        rules.append(.object(["source": .string("collection"), "dataSourceRef": .string("membership"),
+                              "field": .string("0.active"), "parameter": .string("proof.active")]))
+        for field in ["books", "holds"] {
+            rules.append(.object(["source": .string("windowForm"), "field": .string(field), "parameter": .string("proof.count")]))
+        }
+        for ref in refs {
+            rules.append(.object(["source": .string("formStatus"), "dataSourceRef": .string(ref),
+                                  "field": .string("dirty"), "parameter": .string("proof.clean")]))
+        }
+        spec["reviewedScope"] = .array(rules)
+        for change in ["none", "membership", "review", "holds"] {
+            let (runtime, parent) = await setup()
+            let id = parent.windowID
+            await runtime.updateWindowInline(id: id, title: "Library", metadata: metadata)
+            await runtime.setWindowFormValue(windowID: id, values: ["OwnerId": .number(7), "books": .number(0), "holds": .number(0)])
+            await runtime.setDataSourceCollection(windowID: id, dataSourceRef: "membership", rows: [["active": .bool(true)]])
+            let child = try await open(runtime, parent, spec)
+            if change == "holds" {
+                for count in [1.0, 0] { await runtime.setWindowFormValue(windowID: id, values: ["holds": .number(count)]) }
+            } else if change != "none" {
+                await runtime.setDataSourceForm(windowID: id, dataSourceRef: change, values: ["text": .string("new")])
+                await runtime.setDataSourceForm(windowID: id, dataSourceRef: change, values: [:])
+            }
+            await runtime.execute(.init(action: "Chapter.save"), context: child)
+            let state = await runtime.windowFormJSONValue(windowID: id)
+            XCTAssertEqual(state["deliveries"], change == "none" ? .number(1) : nil, change)
+        }
+    }
+}

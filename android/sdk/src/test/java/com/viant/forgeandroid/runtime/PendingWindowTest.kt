@@ -24,6 +24,11 @@ class PendingWindowTest {
     private val reader = DataSourceDef(autoFetch = false)
     private val parentMetadata = WindowMetadata(namespace = "Library", actions = ActionsDef("""({
         launch: ({context, target}) => context.handlers.window.openTarget({target}),
+        refreshThenOpen: ({context}) => {
+            context.handlers.dataSource.setPage(2);
+            context.handlers.dataSource.fetchCollection({cache:{bypassCache:true}});
+            context.handlers.window.openTarget({target:{kind:'window',windowKey:'notes',inTab:true}});
+        },
         delayed: async ({context}) => {
             await context.Context('other').handlers.dataSource.fetchRecords({});
             context.handlers.dataSource.setFormData({values:{leaked:true}});
@@ -77,6 +82,140 @@ class PendingWindowTest {
 
     private suspend fun awaitResult(count: Int = 1) {
         withTimeout(4000) { books.form.flow.first { results.size >= count } }
+    }
+
+    @Test fun reviewedDirtyMatchesOnlyDeclaredFormAndRejectsEditThenReset() = runBlocking {
+        val spec = spec("parameters" to JsonUtil.json.parseToJsonElement("""{"OwnerId":7,"edited":false}"""),
+            "reviewedScope" to JsonUtil.json.parseToJsonElement(
+                """[{"parameter":"edited","source":"formStatus","dataSourceRef":"other","field":"dirty"}]"""))
+        val first = open(spec)
+        // A different editor and a clean preload are not edits to the watched field.
+        books.setFormField("unrelated", 1)
+        val other = parent.context("other")
+        other.seedForm(mapOf("name" to "one"))
+        end(first, "Chapter.finish")
+        awaitResult()
+        val second = open(spec)
+        other.setFormField("name", "edited")
+        other.seedForm(mapOf("name" to "one"))
+        assertFalse(other.isFormDirty())
+        end(second, "Chapter.finish")
+        other.setFormField("name", "again")
+        launchTarget(spec)
+        assertEquals(2, calls.size)
+        assertEquals(1, results.size)
+        assertTrue(children.isEmpty())
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test fun requiredRefreshRejectsDirtyRestoreDuringTransportWithoutReadingOtherEditors() = runBlocking {
+        val target = spec("onResult" to JsonPrimitive("Library.refreshThenOpen"),
+            "parameters" to JsonUtil.json.parseToJsonElement("""{"OwnerId":7,"edited":false}"""),
+            "reviewedScope" to JsonUtil.json.parseToJsonElement(
+                """[{"parameter":"edited","source":"formStatus","dataSourceRef":"other","field":"dirty"}]"""))
+        val requests = CopyOnWriteArrayList<String>()
+        val other = parent.context("other")
+        runtime.registerDataSourceLoader { request ->
+            requests.add(request.dataSourceRef)
+            other.setFormField("name", "late")
+            other.seedForm(emptyMap())
+            ForgeRuntime.DataSourceFetchResult(rows = listOf(mapOf("id" to 41)))
+        }
+        end(open(target), "Chapter.finish")
+        withTimeout(4000) {
+            while (requests.isEmpty()) delay(5)
+            books.input.flow.first { !it.fetch && it.preparedDispatchId == null }
+        }
+        assertTrue(books.collection.peek().isEmpty())
+        assertEquals(listOf("books"), requests.toList())
+        assertEquals(listOf("chapter"), calls.toList())
+    }
+
+    @Test fun reviewRejectsUnknownEditorsAndUnsupportedStatusFields() = runBlocking {
+        for ((ref,field) in listOf("missing" to "dirty","other" to "version")) {
+            val invalid = spec("parameters" to JsonUtil.json.parseToJsonElement("""{"clean":false}"""),
+                "reviewedScope" to JsonUtil.json.parseToJsonElement(
+                    """[{"parameter":"clean","source":"formStatus","dataSourceRef":"$ref","field":"$field"}]"""))
+            launchTarget(invalid)
+        }
+        assertTrue(calls.isEmpty())
+        assertTrue(children.isEmpty())
+    }
+
+    private suspend fun finishWithRefresh() {
+        val child = open(spec("onResult" to JsonPrimitive("Library.refreshThenOpen")))
+        end(child, "Chapter.finish")
+    }
+
+    @Test fun namedReturnWaitsForItsOwnRefreshBeforeOpeningAnotherWindow() = runBlocking {
+        val requests = CopyOnWriteArrayList<ForgeRuntime.DataSourceFetchRequest>()
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        runtime.registerDataSourceLoader { request ->
+            requests.add(request)
+            started.complete(Unit)
+            release.await()
+            ForgeRuntime.DataSourceFetchResult(rows=emptyList())
+        }
+        finishWithRefresh()
+        withTimeout(4000) { started.await() }
+        assertEquals(listOf("chapter"), calls.toList())
+        assertTrue(requests.single().bypassCache)
+        assertEquals("books", requests.single().dataSourceRef)
+        assertEquals(2, requests.single().input.page)
+        release.complete(Unit)
+        withTimeout(4000) { runtime.windows.first { windows -> windows.any { it.windowKey == "notes" } } }
+        assertEquals(listOf("chapter", "notes"), callsAfterLoad())
+        assertEquals(1, requests.size)
+        assertTrue(errors.isEmpty())
+    }
+
+    private suspend fun callsAfterLoad(): List<String> {
+        withTimeout(4000) { while ("notes" !in calls) delay(5) }
+        return calls.toList()
+    }
+
+    @Test fun failedOrCancelledReturnRefreshNeverOpensTheTarget() = runBlocking {
+        for (failure in listOf(HttpResponseException(403,"GET","/items","denied","a"),
+                HttpResponseException(503,"GET","/items","unavailable","b"), CancellationException("cancelled"))) {
+            val requested = CompletableDeferred<Unit>()
+            val requests = CopyOnWriteArrayList<String>()
+            runtime.registerDataSourceLoader { request ->
+                requests.add(request.dataSourceRef)
+                requested.complete(Unit)
+                throw failure
+            }
+            finishWithRefresh()
+            withTimeout(4000) {
+                requested.await()
+                books.input.flow.first { !it.fetch && it.preparedDispatchId == null }
+            }
+            delay(100)
+            assertEquals(listOf("books"), requests.toList())
+            assertFalse(books.control.peek().loading)
+            assertFalse(runtime.windows.value.any { it.windowKey == "notes" })
+            assertTrue("notes" !in calls)
+        }
+    }
+
+    @Test fun replacedParentDoesNotNavigateWhenRefreshCompletesLate() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val requests = CopyOnWriteArrayList<String>()
+        runtime.registerDataSourceLoader { request ->
+            requests.add(request.dataSourceRef)
+            started.complete(Unit)
+            withContext(NonCancellable) { release.await() }
+            ForgeRuntime.DataSourceFetchResult(rows=listOf(mapOf("id" to 8)))
+        }
+        finishWithRefresh()
+        withTimeout(4000) { started.await() }
+        runtime.setWindowFormValues(parent.windowId, mapOf("OwnerId" to 8L))
+        release.complete(Unit)
+        withTimeout(4000) { books.input.flow.first { !it.fetch && it.preparedDispatchId == null } }
+        assertEquals(listOf("books"), requests.toList())
+        assertTrue(books.collection.peek().isEmpty())
+        assertEquals(listOf("chapter"), calls.toList())
     }
 
     @Test fun projectedCommitUsesTheOpeningDatasourceExactlyOnce() = runBlocking {

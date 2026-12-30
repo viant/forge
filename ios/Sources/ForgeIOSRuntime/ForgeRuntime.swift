@@ -160,6 +160,7 @@ public actor ForgeRuntime {
         var outbound: PendingDialog?
         var multipleLookup = false
         var openingWindow = false
+        var onClose: (@Sendable ([String: JSONValue]) async -> Void)?
         var selectionFence: DialogSelectionFence?
         var waiter: CheckedContinuation<[String: JSONValue]?, Never>?
         var refreshes: [String: [String: DeferredDialogRefresh]] = [:]
@@ -368,7 +369,7 @@ public actor ForgeRuntime {
                 let result: JSONValue = payload.map { .object(["status": .string("committed"), "payload": .object($0)]) }
                     ?? .object(["status": .string("canceled"), "canceled": .bool(true), "reason": .string(reason)])
                 let context = ExecutionContext(windowID: pending.callerWindowID, dataSourceRef: pending.callerDataSourceRef)
-                _ = await executeProjectedMetadataAction(ExecutionDef(action: owner.handler), context: context,
+                _ = await executeProjectedMetadataAction(ExecutionDef(action: owner.handler, event: "onResult"), context: context,
                     args: ["result": result], applyEffects: true, current: { [weak self] in
                         await self?.ownsWindowResult(owner, context: context) == true
                     })
@@ -1181,7 +1182,7 @@ public actor ForgeRuntime {
     }
 
     func dependentReader(scope: MutationScope, current: (@Sendable () async -> Bool)? = nil,
-                         dialog: (key: String, presentation: UUID)? = nil,
+                         dialog: (key: String, presentation: UUID?)? = nil,
                          buttonInputs: [String: Set<ButtonPredicateInput>] = [:])
         -> (read: ActionHookRuntime.Reader, admitted: @Sendable () async -> Bool) {
         let id = scope.identity.dataSourceID(ref: scope.source)
@@ -1358,23 +1359,26 @@ public actor ForgeRuntime {
         }
     }
 
+    @discardableResult
     private func fetchProjectedCollection(
         _ effect: [String: JSONValue], windowID: String, ref: String, metadata: WindowMetadata,
-        path: [String] = [], current: (@Sendable () async -> Bool)?
-    ) async {
-        guard let source = metadata.dataSources[ref], !Task.isCancelled else { return }
+        path: [String] = [], required: Bool = false, current: (@Sendable () async -> Bool)?
+    ) async -> DataSourceRowReceipt? {
+        guard let source = metadata.dataSources[ref], !Task.isCancelled else { return nil }
+        let publication = required ? await signals.metadata(windowID: windowID).metadataSnapshot().publication : nil
         if case .number(let page) = effect["page"], let number = Int(exactly: page) {
             await setDataSourcePage(windowID: windowID, dataSourceRef: ref, page: number, fetch: false)
-            if effect["implicitPage"] == .bool(true), source.paginationMode?.lowercased() == "client" { return }
+            if effect["implicitPage"] == .bool(true), source.paginationMode?.lowercased() == "client" { return nil }
         }
         let bypass = effect["value"]?.objectValue?["cache"]?.objectValue?["bypassCache"] == .bool(true)
         let formID = WindowIdentity(windowID: windowID).windowFormID()
         let revision = await dataSourceRuntime.registeredSnapshot(dataSourceID: formID)?.formRevision
         let transport = dataSourceTransportRevision
-        _ = await refreshDataSourceRows(windowID: windowID, dataSourceRef: ref, lifecyclePath: path, bypassCache: bypass,
-            current: { [weak self] in
-                guard let self, !Task.isCancelled, await current?() != false,
-                      let live = await self.windowMetadata(id: windowID),
+        return await refreshDataSourceRows(windowID: windowID, dataSourceRef: ref, lifecyclePath: path,
+            preserveFailureCause: required, bypassCache: bypass, current: { [weak self] in
+                guard let self, !Task.isCancelled, await current?() != false else { return false }
+                let snapshot = await self.signals.metadata(windowID: windowID).metadataSnapshot()
+                guard let live = snapshot.value, publication == nil || snapshot.publication == publication,
                       live.authorizationSnapshot == metadata.authorizationSnapshot,
                       live.parentReaders?.revision == metadata.parentReaders?.revision,
                       await self.dataSourceTransportRevision == transport,
@@ -1554,7 +1558,7 @@ public actor ForgeRuntime {
         args: [String: JSONValue], applyEffects: Bool, current: (@Sendable () async -> Bool)? = nil,
         lookupOrigin: (source: RegisteredDataSourceSnapshot, windowForm: [String: JSONValue])? = nil,
         userWrite: ActionHookRuntime.WriteText? = nil, buttonInputs: [String: Set<ButtonPredicateInput>] = [:],
-        dialog: (key: String, presentation: UUID)? = nil
+        dialog: (key: String, presentation: UUID?)? = nil
     ) async -> JSONValue? {
         // Capture presentation identity before the action can suspend. This is a
         // copy-on-write snapshot, looked up only for an opted-in window target.
@@ -1593,6 +1597,7 @@ public actor ForgeRuntime {
                     namespace: namespace, scope: scope, props: props, read: reader.read, writeText: write)
                 guard !Task.isCancelled, await applyProjectedUIEffects(projection.effects, context: context,
                     metadata: metadata, current: current, admitRead: projection.usedReader ? reader.admitted : nil,
+                    windowResult: current != nil && execution.event == "onResult",
                     origin: .init(dialogs: dialogs, scope: scope, admitted: reader.admitted)) else { return .bool(false) }
             } else {
                 projection = try UIActionProjection.invoke(code: code, function: execution.action, namespace: namespace,
@@ -1619,7 +1624,7 @@ public actor ForgeRuntime {
     private func applyProjectedUIEffects(_ effects: [JSONValue], context: ExecutionContext, metadata: WindowMetadata,
                                          current: (@Sendable () async -> Bool)? = nil,
                                          admitRead: (@Sendable () async -> Bool)? = nil,
-                                         origin: WindowTargetOrigin? = nil) async -> Bool {
+                                         windowResult: Bool = false, origin: WindowTargetOrigin? = nil) async -> Bool {
         if effects.isEmpty, await admitRead?() == false { return false }
         for (index, effect) in effects.enumerated() {
             if let current {
@@ -1668,9 +1673,12 @@ public actor ForgeRuntime {
                     await replaceDataSourceFilter(windowID: context.windowID, dataSourceRef: ref, filter: values, resetPage: resetPage, fetch: fetch)
                 }
             case "fetch":
-                if let ref {
-                    await fetchProjectedCollection(object, windowID: context.windowID, ref: ref, metadata: metadata, current: current)
-                }
+                guard let ref else { if windowResult { return false }; continue }
+                let receipt = await fetchProjectedCollection(object, windowID: context.windowID, ref: ref,
+                                                             metadata: metadata, required: windowResult, current: current)
+                // A returned child may navigate only after the parent actually refreshed.
+                // Empty rows are successful. A skipped or superseded refresh has no receipt.
+                if windowResult { guard case .success = receipt else { return false } }
             case "resetSelection":
                 if let ref, metadata.dataSources[ref] != nil {
                     let id = WindowIdentity(windowID: context.windowID).dataSourceID(ref: ref)
@@ -1906,7 +1914,8 @@ public actor ForgeRuntime {
     ) async -> UUID? {
         let key = "\(windowID)Dialog\(dialogID)"
         let sig = await signals.dialog(dialogID: key)
-        let metadata = await windowMetadata(id: windowID)
+        let metadataSignal = await signals.metadata(windowID: windowID)
+        let (metadata, publication) = await metadataSignal.metadataSnapshot()
         let dialog = metadata?.dialogs.first { $0.id == dialogID }
         if let admit, await !admit() { waiter?.resume(returning: nil); return nil }
         if !parameters.isEmpty, let dialog,
@@ -1940,6 +1949,24 @@ public actor ForgeRuntime {
             session = DialogPresentation()
         }
         session.id = id
+        if let dialog, dialog.on.contains(where: { $0.event == "onClose" }),
+           let metadata, let revision = metadata.parentReaders?.revision,
+           let window = windowState(id: windowID), window.metadata?.parentReaders?.revision == revision {
+            // Dismissal detaches the session. Its close hooks still belong to the
+            // original window and only the most recently dismissed presentation.
+            let instance = window.instance
+            let current: @Sendable () async -> Bool = { [weak self] in
+                guard !Task.isCancelled, let self, await metadataSignal.isCurrentMetadata(publication),
+                      await self.windowState(id: windowID)?.instance == instance else { return false }
+                let closed = await sig.peek()
+                guard !closed.open, closed.lastClosedPresentationID == id else { return false }
+                return await self.pendingDialogScope(key).id == nil
+            }
+            session.onClose = { [weak self] args in
+                await self?.dispatchDialogLifecycle("onClose", windowID: windowID, dialogID: dialogID, dialog: dialog,
+                                                    parameters: args, presentation: nil, current: current)
+            }
+        }
         if let dialog, !dialog.reviewedPlans.isEmpty, let metadata {
             session.review = ReviewedDialogPresentation(dialog.reviewedPlans, authorization: metadata.authorizationSnapshot, arguments: reviewArguments ?? parameters)
         }
@@ -1954,8 +1981,13 @@ public actor ForgeRuntime {
         let previous = await sig.exchange(presentation)
         if let replacedSelectionFence { await dataSourceRuntime.releaseDialogSelection(replacedSelectionFence) }
         if let replacedID { await releaseAcknowledgedDialogMutations(windowID: windowID, presentationID: replacedID) }
-        if !previous.open, pendingDialogs[key]?.id == id {
-            await dispatchDialogLifecycle("onOpen", windowID: windowID, dialogID: dialogID, parameters: parameters, presentation: id)
+        if !previous.open, pendingDialogs[key]?.id == id, let dialog, let metadata {
+            await dispatchDialogLifecycle("onOpen", windowID: windowID, dialogID: dialogID, dialog: dialog,
+                                          parameters: parameters, presentation: id) { [weak self] in
+                guard !Task.isCancelled, let self,
+                      await self.windowMetadata(id: windowID)?.authorizationSnapshot == metadata.authorizationSnapshot else { return false }
+                return await self.pendingDialogScope(key).id == id
+            }
         }
         return id
     }
@@ -1983,7 +2015,7 @@ public actor ForgeRuntime {
         if let id = session?.id { await releaseAcknowledgedDialogMutations(windowID: windowID, presentationID: id) }
         session?.waiter?.resume(returning: payload)
         if let previous, previous.open, pendingDialogs[key]?.id == nil {
-            await dispatchDialogLifecycle("onClose", windowID: windowID, dialogID: dialogID, parameters: previous.args)
+            await session?.onClose?(previous.args)
         }
         if let footerAction, let presentationID, previous?.presentationID == presentationID,
            let review = session?.review, let refreshes = session?.refreshes[footerAction] {
@@ -2001,24 +2033,14 @@ public actor ForgeRuntime {
         return previous?.open == true
     }
 
-    private func dispatchDialogLifecycle(_ event: String, windowID: String, dialogID: String,
-                                         parameters: [String: JSONValue], presentation: UUID? = nil) async {
-        guard let metadata = await windowMetadata(id: windowID),
-              let dialog = metadata.dialogs.first(where: { $0.id == dialogID }) else { return }
+    private func dispatchDialogLifecycle(_ event: String, windowID: String, dialogID: String, dialog: DialogDef,
+                                         parameters: [String: JSONValue], presentation: UUID?,
+                                         current: @escaping @Sendable () async -> Bool) async {
         let ref = dialog.content?.dataSourceRef ?? dialog.dataSourceRef ?? ""
         let context = ExecutionContext(windowID: windowID, dataSourceRef: ref)
         let args: [String: JSONValue] = ["dialogId": .string(dialogID), "windowId": .string(windowID), "parameters": .object(parameters)]
         let owner = "\(windowID)Dialog\(dialogID)"
         for execution in dialog.on where execution.event == event {
-            guard let presentation else {
-                await execute(execution, context: context, args: args)
-                continue
-            }
-            let current: @Sendable () async -> Bool = { [weak self] in
-                guard !Task.isCancelled, let self,
-                      await self.windowMetadata(id: windowID)?.authorizationSnapshot == metadata.authorizationSnapshot else { return false }
-                return await self.pendingDialogScope(owner).id == presentation
-            }
             guard await current() else { return }
             if handlers[execution.action] == nil { registerBuiltInHandlers() }
             if handlers[execution.action] != nil {
@@ -2347,6 +2369,9 @@ private extension ForgeRuntime {
            !scope.admitsReviewed(rules, review: review) { return false }
         for (id, fields) in owner.revisions {
             let live = scope.read(id)?.buttonInputs
+            // A declared form starts clean before its first mount. The retained
+            // predicate still observes the first edit, including an edit then reset.
+            if live == nil, fields.count == 1, fields[.formStatus] == 0 { continue }
             guard fields.allSatisfy({ live?[$0.key]?.revision == $0.value }) else { return false }
         }
         return true
@@ -2371,7 +2396,7 @@ private extension ForgeRuntime {
             review = proof
             for rule in rules {
                 let id = rule.source == "windowForm" ? identity.windowFormID() : identity.dataSourceID(ref: rule.dataSourceRef ?? "")
-                inputs[id, default: []].insert(.reviewed(rule.source, rule.fieldPath))
+                inputs[id, default: []].insert(rule.observedInput)
             }
         }
         let transport = dataSourceTransportRevision

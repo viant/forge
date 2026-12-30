@@ -20,12 +20,18 @@ data class MutationReviewedScopeDef(
     @Transient internal val valid = parameterPath.all(::safeFormField) && fieldPath.all(::safeFormField) && when (source) {
         "windowForm" -> dataSourceRef.isNullOrEmpty()
         "collection", "metrics", "selection" -> dataSourceRef?.isNotBlank() == true
+        "formStatus" -> field == "dirty" && dataSourceRef?.isNotBlank() == true
         else -> false
     }
 
     internal fun signal(runtime: ForgeRuntime, window: WindowContext): Signal<*>? {
         if (source == "windowForm") return window.windowFormSignal()
-        val owner = runtime.registeredSource(window.windowId, dataSourceRef ?: return null) ?: return null
+        val ref = dataSourceRef ?: return null
+        if (source == "formStatus") {
+            if (window.metadata.peek()?.dataSources?.containsKey(ref) != true) return null
+            return window.signals.formStatus(window.identity.dataSourceId(ref))
+        }
+        val owner = runtime.registeredSource(window.windowId, ref) ?: return null
         return when (source) {
             "collection" -> owner.collection
             "metrics" -> owner.metrics

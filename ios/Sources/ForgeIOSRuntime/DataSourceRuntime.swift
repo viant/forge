@@ -287,8 +287,10 @@ public actor DataSourceRuntime {
                 let decision = submittedFormPatchDisposition(formValues[dataSourceID]?.fields ?? [:], submitted: submitted, patch: patch, guardedValueFields: guardedValueFields)
                 if decision == .apply {
                     // The disposition already checked that at least one field changed.
-                    formValues[dataSourceID, default: FormState()].fields.merge(patch) { _, value in value }
-                    formValues[dataSourceID]?.revision &+= 1
+                    updatingButtonInputs(dataSourceID) {
+                        formValues[dataSourceID, default: FormState()].fields.merge(patch) { _, value in value }
+                        formValues[dataSourceID]?.revision &+= 1
+                    }
                     publishForm(dataSourceID)
                 }
                 return decision

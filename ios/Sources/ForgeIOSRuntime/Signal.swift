@@ -2,6 +2,7 @@ import Foundation
 
 public actor Signal<Value: Sendable> {
     private var value: Value
+    private var metadataPublication: UInt64 = 0
     private var continuations: [UUID: AsyncStream<Value>.Continuation] = [:]
 
     public init(_ value: Value) {
@@ -20,6 +21,8 @@ public actor Signal<Value: Sendable> {
     }
 
     private func publish() {
+        // Restoring the exact same metadata after a revocation is a new publication.
+        if Value.self == WindowMetadata?.self { metadataPublication &+= 1 }
         for continuation in continuations.values { continuation.yield(value) }
     }
 
@@ -44,6 +47,16 @@ public actor Signal<Value: Sendable> {
 
     private func removeContinuation(_ id: UUID) {
         continuations.removeValue(forKey: id)
+    }
+}
+
+extension Signal where Value == WindowMetadata? {
+    func metadataSnapshot() -> (value: WindowMetadata?, publication: UInt64) {
+        (value, metadataPublication)
+    }
+
+    func isCurrentMetadata(_ publication: UInt64) -> Bool {
+        metadataPublication == publication
     }
 }
 

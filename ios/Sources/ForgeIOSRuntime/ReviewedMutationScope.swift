@@ -93,6 +93,12 @@ private func reviewedRowValue(_ rows: [[String: JSONValue]], _ path: ArraySlice<
     return resourceResolveValue(.object(rows[index]), components: path.dropFirst(), strictIndices: true)
 }
 
+extension MutationReviewedScopeDef {
+    var observedInput: ButtonPredicateInput {
+        source == "formStatus" ? .formStatus : .reviewed(source, fieldPath)
+    }
+}
+
 extension MutationScope {
     func admitsReviewed(_ rules: [MutationReviewedScopeDef], review: ReviewedDialogPresentation) -> Bool {
         guard !rules.isEmpty, review.actor == ReviewedActor(metadata.authorizationSnapshot) else { return false }
@@ -106,9 +112,8 @@ extension MutationScope {
     private func reviewedValue(_ rule: MutationReviewedScopeDef) -> JSONValue? {
         let path = rule.fieldPath[...]
         if rule.source == "windowForm" { return resourceResolveValue(.object(windowForm), components: path, strictIndices: true) }
-        guard let ref = rule.dataSourceRef, metadata.dataSources[ref] != nil,
-              let source = read(identity.dataSourceID(ref: ref)) else { return nil }
-        return source.reviewedValue(rule.source, path: path)
+        guard let ref = rule.dataSourceRef, metadata.dataSources[ref] != nil else { return nil }
+        return rule.observedInput.value(in: read(identity.dataSourceID(ref: ref)))
     }
 }
 

@@ -270,16 +270,23 @@ function windowReturn(context, ownerId, target) {
     for (const signal of watched) {
         if (signal?.subscribe) releases.push(signal.subscribe(() => { if (!current()) dispose(); }));
     }
+    let settled = false;
     return {
         dispose,
         settle(result) {
+            if (settled) return;
             if (!current() || !activeWindows.peek().some(item => item.windowId === ownerId)) return dispose();
-            dispose();
+            settled = true;
             const report = () => console.error('Window result action failed', {windowId:ownerId, action:onResult});
             try {
-                const returned = action({context, result});
-                if (returned?.then) Promise.resolve(returned).catch(report);
+                const returned = action({context, result, current});
+                if (returned?.then) {
+                    // Keep the original scope through asynchronous result processing.
+                    Promise.resolve(returned).catch(report).finally(dispose);
+                    return;
+                }
             } catch { report(); }
+            dispose();
         },
     };
 }
