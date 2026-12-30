@@ -3,24 +3,25 @@ import {createRoot} from 'react-dom/client';
 import {afterEach,expect,it,vi} from 'vitest';
 import {snapshotWindowBuilderParameters} from '../../reporting/windowBuilderExportState.js';
 import {useReportBuilderExportExecution} from './useReportBuilderExportExecution.js';
+import {workbookDownloadTitle} from './reportBuilderExportLifecycle.js';
 
 const request={version:1,kind:'reportExportRequest',source:{from:'draft',artifactKind:'dashboard.reportBuilder',artifactRef:'dashboard.reportBuilder://fixture',title:'Synthetic window'},target:{format:'pdf'}};
 const selection={version:1,containerId:'fixture',state:{selectedMeasures:['count']}};
 const artifact=()=>({kind:'immediateReportExport',format:'pdf',contentType:'application/pdf',filename:'fixture.pdf',data:btoa('%PDF-source-contract')});
 const deferred=()=>{let resolve;return{promise:new Promise(r=>resolve=r),resolve:value=>resolve(value)}};
-afterEach(()=>vi.restoreAllMocks());
-async function mount(handler){
+afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks()});
+async function mount(handler, options = {}){
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  URL.createObjectURL=vi.fn(()=> 'blob:window-export');URL.revokeObjectURL=vi.fn();
  const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
  const host=document.createElement('div'),root=createRoot(host);
- let current={handler,selection};
+ let current={handler,selection, ...options};
  let latest;
  const Harness=props=>{
   const [feedback,setFeedback]=React.useState(null);
-  const output=useReportBuilderExportExecution({request,builderSelection:props.selection,windowParameters:props.parameters,tablePresentations:props.tables,reportExportHandler:props.handler,setFeedback});
+  const output=useReportBuilderExportExecution({request:props.request || request,builderSelection:props.selection,windowParameters:props.parameters,tablePresentations:props.tables,reportExportHandler:props.handler,setFeedback});
   latest=output;
-  return <><button onClick={()=>void output.submit()}>Export</button><output>{output.submitting?'Preparing':feedback?.message || ''}</output></>;
+  return <><button onClick={()=>void output.submit(props.submitOptions)}>Export</button><output>{output.submitting?'Preparing':feedback?.message || ''}</output></>;
  };
  const render=async change=>{current={...current,...change};await act(async()=>root.render(<StrictMode><Harness {...current}/></StrictMode>));};
  await render();
@@ -107,5 +108,107 @@ it('snapshots only table presentation and cancels a result superseded by a local
   await v.render({tables:{details:{filter:'West',sort:null}}});expect(first[1].signal.aborted).toBe(true);
   await act(async()=>pending.resolve(artifact()));expect(v.click).not.toHaveBeenCalled();
   await v.submit();expect(handler.exportCurrent.mock.calls[1][0].tablePresentations).toEqual({details:{filter:'West',sort:null}});expect(v.click).toHaveBeenCalledOnce();
+ }finally{await v.close()}
+});
+
+const xlsx = {...request, target:{format:'xlsx'}};
+const optedIn = {request:xlsx, submitOptions:{workbookTitle:'North/West_2026-12-01_to_2026-12-02'}};
+const pendingJob = {jobId:'job-1',status:'running',format:'xlsx'};
+const complete = {...pendingJob,status:'succeeded',artifactId:'file-1'};
+const workbook = {artifactId:'file-1',jobId:'job-1',format:'xlsx',
+ contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',bytes:new Uint8Array([80,75,3,4])};
+function queued() {
+ return {submitRequest:vi.fn(async()=>pendingJob),getStatus:vi.fn(async()=>complete),getArtifact:vi.fn(async()=>workbook)};
+}
+const advance=ms=>act(async()=>vi.advanceTimersByTimeAsync(ms));
+
+it('uses the selected title and applied civil dates without including unrelated form data',()=>{
+ const options={title:'Forecasting',titleField:'forecastName',includeDateRange:true};
+ const range={from:'2026-12-26',to:'2026-12-28'};
+ expect(workbookDownloadTitle(options,{accountId:2222},range)).toBe('Forecasting_2026-12-26_to_2026-12-28');
+ expect(workbookDownloadTitle(options,{forecastName:'Holiday/Reach.xlsx'},{...range,to:range.from})).toBe('Holiday-Reach_2026-12-26');
+ expect(workbookDownloadTitle(undefined,{},range)).toBe('');
+});
+
+it.each([{jobId:'other'},{format:'pdf'},{artifactId:''}])('rejects unrelated or incomplete workbook status %o',async change=>{
+ vi.useFakeTimers();
+ const h=queued();
+ h.getStatus.mockResolvedValue({...complete,...change});
+ const v=await mount(h,optedIn);
+ try {
+  await v.submit();
+  await advance(5000);
+  expect(h.getStatus).toHaveBeenCalledOnce();
+  expect(h.getArtifact).not.toHaveBeenCalled();
+  expect(v.click).not.toHaveBeenCalled();
+  expect(v.host.textContent).toContain('Unexpected workbook status');
+ }finally{await v.close()}
+});
+
+it('rejects a mismatched artifact and retries the same workbook without a new job',async()=>{
+ const h=queued();
+ h.submitRequest.mockResolvedValue(complete);
+ h.getArtifact.mockResolvedValueOnce({...workbook,jobId:'other'});
+ const v=await mount(h,optedIn);
+ try {
+  await v.submit();
+  expect(v.click).not.toHaveBeenCalled();
+  await act(async()=>{await v.latest().downloadArtifact()});
+  expect(h.submitRequest).toHaveBeenCalledOnce();
+  expect(v.click).toHaveBeenCalledOnce();
+  expect(v.click.mock.instances[0].download).toBe('North-West_2026-12-01_to_2026-12-02.xlsx');
+ }finally{await v.close()}
+});
+
+it.each(['queued','already complete','manual'])('downloads one requested workbook only (%s)',async mode=>{
+ vi.useFakeTimers();
+ const h=queued();
+ if(mode==='already complete') h.submitRequest.mockResolvedValue(complete);
+ const v=await mount(h,mode==='manual'?{request:xlsx}:optedIn);
+ try {
+  await v.submit();
+  await advance(2000);
+  await v.render({});
+  await advance(10000);
+  expect(h.submitRequest).toHaveBeenCalledOnce();
+  expect(h.getStatus).toHaveBeenCalledTimes(mode==='already complete'?0:1);
+  // The existing completion event preloads the artifact even for manual export.
+  expect(h.getArtifact).toHaveBeenCalledOnce();
+  expect(v.click).toHaveBeenCalledTimes(mode==='manual'?0:1);
+  if(mode!=='manual') expect(v.click.mock.instances[0].download).toBe('North-West_2026-12-01_to_2026-12-02.xlsx');
+ }finally{await v.close()}
+});
+
+it('ignores late workbook bytes after a change of selection',async()=>{
+ const h=queued(),file=deferred();
+ h.submitRequest.mockResolvedValue(complete);
+ h.getArtifact.mockReturnValue(file.promise);
+ const v=await mount(h,optedIn);
+ try{
+  await v.submit();
+  expect(h.getArtifact).toHaveBeenCalledOnce();
+  await v.render({selection:{...selection,state:{selectedMeasures:['other']}}});
+  await act(async()=>file.resolve(workbook));
+  expect(v.click).not.toHaveBeenCalled();
+ }finally{await v.close()}
+});
+
+it('stops polling a stalled workbook and allows an explicit retry',async()=>{
+ vi.useFakeTimers();
+ const h=queued();
+ h.getStatus.mockResolvedValue(pendingJob);
+ const v=await mount(h,optedIn);
+ try{
+  await v.submit();
+  await advance(122000);
+  expect(v.host.textContent).toMatch(/retry/i);
+  const count=h.getStatus.mock.calls.length;
+  await advance(5000);
+  expect(h.getStatus).toHaveBeenCalledTimes(count);
+  expect(v.latest().jobSummary?.canRefresh).not.toBe(true);
+  expect(v.click).not.toHaveBeenCalled();
+  h.submitRequest.mockResolvedValue(complete);
+  await v.submit();
+  expect(v.click).toHaveBeenCalledOnce();
  }finally{await v.close()}
 });

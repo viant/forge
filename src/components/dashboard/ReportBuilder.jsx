@@ -520,7 +520,9 @@ import {
 } from "./reportBuilderLifecycleSharedArtifactReconciliation.js";
 import {
     useReportBuilderExportExecution,
+    REPORT_EXPORT_CURRENT_TIMEOUT_MS,
 } from "./useReportBuilderExportExecution.js";
+import { workbookDownloadTitle } from "./reportBuilderExportLifecycle.js";
 import { snapshotWindowBuilderExportSelection, snapshotWindowBuilderParameters } from "../../reporting/windowBuilderExportState.js";
 import { advisoryReportExportTables } from "./reportBuilderImmediateExport.js";
 import {
@@ -16450,13 +16452,23 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
     );
     const draftPdfPending = !!draftExportSubmitting || (!!draftExportJobSummary?.canRefresh && !draftExportJobSummary?.hasArtifact && !draftExportJobSummary?.hasFailure);
     const requestWorkbook = React.useCallback(() => {
-        if (draftXlsxExportRequest) return triggerDraftXlsxExport();
+        const workbookTitle = workbookDownloadTitle(displayConfig.workbookDownload,
+            rootWindowFormSignal?.peek?.() || rootWindowFormValue, currentRequest?.filters);
+        if (draftXlsxExportRequest) return triggerDraftXlsxExport({workbookTitle});
         if (canPrepareWorkbook) setWorkbookIntent({
             scope: runtimePreviewRetentionScopeKey, hydration: hydrationKey,
-            section: runtimePreviewSectionSelection.sectionId, handler: reportExportHandler,
+            section: runtimePreviewSectionSelection.sectionId, handler: reportExportHandler, workbookTitle,
         });
     }, [draftXlsxExportRequest, triggerDraftXlsxExport, canPrepareWorkbook, runtimePreviewRetentionScopeKey,
-        hydrationKey, runtimePreviewSectionSelection, reportExportHandler]);
+        hydrationKey, runtimePreviewSectionSelection, reportExportHandler, displayConfig.workbookDownload,
+        rootWindowFormSignal, rootWindowFormValue, currentRequest]);
+    useEffect(() => {
+        if (!workbookIntent?.workbookTitle || !workbookInScope || workbookIntent.failure || workbookIntent.submitted) return;
+        const timer = setTimeout(() => setWorkbookIntent(current => current === workbookIntent
+            ? {...current, failure: "Workbook preparation timed out. Retry the export."} : current),
+            REPORT_EXPORT_CURRENT_TIMEOUT_MS);
+        return () => clearTimeout(timer);
+    }, [workbookIntent, workbookInScope]);
     useEffect(() => {
         if (!workbookIntent) return;
         if (!workbookInScope) {
@@ -16478,11 +16490,12 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         // for this scope, but submit it only once.
         if (workbookIntent.submitted) return;
         if (!currentPrimaryRuntimeResultFresh || !currentPublishedDatasetResultsFresh || !draftXlsxExportRequest) {
-            setWorkbookIntent(null);
+            setWorkbookIntent(workbookIntent.workbookTitle
+                ? {...workbookIntent, failure: "The workbook data is incomplete. Refresh and retry."} : null);
             return;
         }
         setWorkbookIntent({...workbookIntent, submitted: true});
-        triggerDraftXlsxExport();
+        triggerDraftXlsxExport({workbookTitle: workbookIntent.workbookTitle});
     }, [workbookIntent, workbookInScope, runtimePreviewDatasetPayloadState, runtimePreviewRowsState,
         runtimePreviewPublishedDatasetsRequestKey, authoredDocumentCompileValidation.valid,
         currentPrimaryRuntimeResultFresh, currentPublishedDatasetResultsFresh, draftXlsxExportRequest, triggerDraftXlsxExport]);
@@ -16651,7 +16664,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                 intent: "danger",
                 loading: false,
                 disabled: false,
-                onClick: triggerDraftXlsxExport,
+                onClick: requestWorkbook,
             };
         }
         return null;
@@ -16667,7 +16680,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
         draftXlsxPending,
         draftXlsxReady,
         triggerDraftExport,
-        triggerDraftXlsxExport,
+        requestWorkbook,
     ]);
     const importedStandaloneExportFailureNotice = useMemo(
         () => buildImportedStandaloneExportFailureNotice({
@@ -19509,7 +19522,7 @@ function ReportBuilderReady({ container: sourceContainer, context, embedded = nu
                     switch (String(chartApplyFeedback?.exportKind || "").trim()) {
                         case "draft":
                             return String(chartApplyFeedback?.exportFormat || "").trim().toLowerCase() === "xlsx"
-                                ? triggerDraftXlsxExport
+                                ? requestWorkbook
                                 : triggerDraftExport;
                         case "savedPayload":
                             return savedReportPayloadExportExecution?.submit || null;

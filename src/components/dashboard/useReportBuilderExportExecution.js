@@ -9,6 +9,7 @@ import {
     normalizeReportBuilderExportJob,
     normalizeReportBuilderExportJobList,
     isReportBuilderExportJobTerminal,
+    sanitizeFilenameSegment,
 } from "./reportBuilderExportLifecycle.js";
 import {
     buildReportBuilderExportRequestDownload,
@@ -24,6 +25,12 @@ import { resolveReportBuilderExportSubmission } from "./reportBuilderExportSubmi
 import { immediateReportExportDownload } from "./reportBuilderImmediateExport.js";
 
 export { resolveReportBuilderExportSubmission } from "./reportBuilderExportSubmission.js";
+
+function matchesWorkbook(artifact, artifactId, jobId) {
+    return artifact?.artifactId === artifactId && (!artifact.jobId || artifact.jobId === jobId)
+        && (!artifact.format || artifact.format === "xlsx")
+        && artifact.contentType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+}
 
 function normalizeString(value = "") {
     return String(value || "").trim();
@@ -252,14 +259,20 @@ export function useReportBuilderExportExecution({
     const statusRequestVersionRef = React.useRef(0);
     const statusPollTimerRef = React.useRef(null);
     const completedEventKeysRef = React.useRef(new Set());
+    // A request from the workbook menu owns exactly one download. Restoring a
+    // history entry or observing some other job must never initiate a download.
+    const workbookRef = React.useRef(null);
     const currentExportRef = React.useRef(null);
     const exportContextRef = React.useRef(null);
     exportContextRef.current = { requestIdentity, reportExportHandler, builderSelection, previewWorkbook, windowParameters, tablePresentations };
     React.useEffect(() => {
         setSubmitting(false);
+        setStatusLoading(false);
         return () => {
             currentExportRef.current?.abort();
             currentExportRef.current = null;
+            workbookRef.current = null;
+            statusRequestVersionRef.current += 1;
         };
     }, [requestIdentity, reportExportHandler, builderSelection, previewWorkbook, windowParameters, tablePresentations]);
     const jobSummary = React.useMemo(
@@ -321,27 +334,53 @@ export function useReportBuilderExportExecution({
             return false;
         }
         completedEventKeysRef.current.add(eventKey);
+        const workbook = workbookRef.current?.jobId === eventKey ? workbookRef.current : null;
         let nextArtifact = null;
         if (typeof reportExportHandler?.getArtifact === "function") {
             try {
-                nextArtifact = normalizeReportBuilderExportArtifact(await reportExportHandler.getArtifact({
+                const read = () => reportExportHandler.getArtifact({
                     artifactId: normalizedJob.artifactId,
                     conversationId: normalizeString(reportEventContext?.conversationId),
-                }));
+                });
+                const result = workbook ? await runReportBuilderExportOperation(read, {
+                    timeoutMs: REPORT_EXPORT_ARTIFACT_TIMEOUT_MS,
+                    timeoutMessage: "Workbook download timed out. Retry Download XLSX.",
+                }) : await read();
+                if (workbook && workbook !== workbookRef.current) return false;
+                nextArtifact = normalizeReportBuilderExportArtifact(result);
+                if (workbook) {
+                    if (!matchesWorkbook(nextArtifact, normalizedJob.artifactId, eventKey)) {
+                        throw new Error("The returned file does not match the requested workbook.");
+                    }
+                    const file = buildReportBuilderExportArtifactDownload(nextArtifact, {title: workbook.title, format: "xlsx"});
+                    if (!file || !triggerDownload({...file, payload: file.bytes})) {
+                        throw new Error("The workbook is unavailable. Retry Download XLSX.");
+                    }
+                    setFeedback({level:"success", message:"Workbook download started."});
+                }
                 if (nextArtifact) {
                     setArtifact(nextArtifact);
                 }
-            } catch (_) {
+            } catch (error) {
+                nextArtifact = null;
+                if (workbook && workbook !== workbookRef.current) return false;
+                if (workbook) {
+                    setFeedback({level:"warning", message: error.message || "Could not download the workbook.",
+                        action:"downloadArtifact", actionLabel:"Retry Download XLSX", exportKind:sourceKind, exportFormat:"xlsx"});
+                }
                 // Completion remains useful with the canonical artifact id.
+            } finally {
+                if (workbook) workbook.pending = false;
             }
         }
         return emitExportEvent("report.export_complete", {
             nextJob: normalizedJob,
             nextArtifact,
         });
-    }, [emitExportEvent, reportEventContext?.conversationId, reportExportHandler]);
+    }, [emitExportEvent, reportEventContext?.conversationId, reportExportHandler, setFeedback, sourceKind]);
 
     const selectHistoryEntry = React.useCallback(({ job: nextJob = null, artifact: nextArtifact = null } = {}) => {
+        workbookRef.current = null;
         const normalizedJob = normalizeReportBuilderExportJob(nextJob);
         const normalizedArtifact = normalizeReportBuilderExportArtifact(nextArtifact);
         if (normalizedJob) {
@@ -434,6 +473,10 @@ export function useReportBuilderExportExecution({
             });
             return null;
         }
+        const workbookTitle = format === "XLSX" && !submissionOptions?.tableBlockId
+            ? sanitizeFilenameSegment(submissionOptions?.workbookTitle) : "";
+        workbookRef.current = null;
+        statusRequestVersionRef.current += 1;
         currentExportRef.current?.abort();
         const controller = new AbortController();
         currentExportRef.current = controller;
@@ -485,6 +528,7 @@ export function useReportBuilderExportExecution({
             const immediate = immediateReportExportDownload(result, request?.target?.format);
             if (immediate) {
                 if (submission?.mode !== "current") throw new Error("The export handler returned an unexpected immediate artifact.");
+                if (workbookTitle) immediate.filename = workbookTitle + ".xlsx";
                 if (!triggerDownload(immediate)) throw new Error("The browser could not start the report download.");
                 setJob(null);
                 setArtifact(null);
@@ -493,6 +537,15 @@ export function useReportBuilderExportExecution({
             }
             if (submission?.mode === "current") throw new Error("The host did not return a downloadable report.");
             const normalizedJob = normalizeReportBuilderExportJob(result);
+            if (workbookTitle) {
+                if (!normalizedJob?.jobId || (normalizedJob.format && normalizedJob.format !== "xlsx") ||
+                    (normalizedJob.status === "succeeded" && !normalizedJob.artifactId) ||
+                    typeof reportExportHandler.getArtifact !== "function" ||
+                    (!isReportBuilderExportJobTerminal(normalizedJob) && typeof reportExportHandler.getStatus !== "function")) {
+                    throw new Error("The host did not return a trackable workbook export.");
+                }
+                workbookRef.current = {jobId: normalizedJob.jobId, title: workbookTitle, pending: true};
+            }
             if (normalizedJob) {
                 setJob(normalizedJob);
                 setArtifact(null);
@@ -501,7 +554,7 @@ export function useReportBuilderExportExecution({
                     "report.export_complete event",
                 );
             }
-            const readyAction = normalizedJob?.status === "succeeded" && normalizeString(normalizedJob?.artifactId)
+            const readyAction = !workbookTitle && normalizedJob?.status === "succeeded" && normalizeString(normalizedJob?.artifactId)
                 ? {
                     action: "downloadArtifact",
                     actionLabel: `Download ${buildExportFormatLabel(normalizedJob?.format || request?.target?.format)}`,
@@ -611,6 +664,15 @@ export function useReportBuilderExportExecution({
             if (statusRequestVersionRef.current !== requestVersion) {
                 return null;
             }
+            const workbook = workbookRef.current?.jobId === jobId;
+            if (workbook && (nextJob?.jobId !== jobId || (nextJob.format && nextJob.format !== "xlsx") ||
+                (nextJob.status === "succeeded" && !nextJob.artifactId))) {
+                workbookRef.current = null;
+                setJob(null);
+                setFeedback({level: "warning", message: "Unexpected workbook status. Check recent exports before retrying.",
+                    action: "retryExport", actionLabel: "Retry XLSX export", exportKind: sourceKind, exportFormat: "xlsx"});
+                return null;
+            }
             if (nextJob) {
                 setJob(nextJob);
                 if (!normalizeString(nextJob.artifactId)) {
@@ -628,7 +690,7 @@ export function useReportBuilderExportExecution({
                         level: "warning",
                         message: normalizeString(nextJob.error) || `Export ${jobId} failed.`,
                     });
-                } else if (nextJob.status === "succeeded" && normalizeString(nextJob.artifactId)) {
+                } else if (!workbook && nextJob.status === "succeeded" && normalizeString(nextJob.artifactId)) {
                     setFeedback({
                         level: "success",
                         message: `${buildExportFormatLabel(nextJob.format || request?.target?.format)} export for ${title} is ready to download.`,
@@ -693,17 +755,29 @@ export function useReportBuilderExportExecution({
         }
         const normalizedJob = normalizeReportBuilderExportJob(job);
         let cancelled = false;
+        const workbook = workbookRef.current;
+        const deadline = workbook?.jobId === normalizedJob.jobId ? globalThis.setTimeout(() => {
+            if (workbook !== workbookRef.current) return;
+            cancelled = true;
+            workbookRef.current = null;
+            statusRequestVersionRef.current += 1;
+            setStatusLoading(false);
+            setJob(null);
+            setFeedback({level:"warning", message:"The workbook is still pending. Check recent exports before retrying.",
+                action:"retryExport", actionLabel:"Retry XLSX export", exportKind:sourceKind, exportFormat:"xlsx"});
+        }, REPORT_EXPORT_CURRENT_TIMEOUT_MS) : null;
         const scheduleNextPoll = () => {
             statusPollTimerRef.current = globalThis.setTimeout(async () => {
                 statusPollTimerRef.current = null;
                 if (cancelled || !normalizedJob?.jobId) {
                     return;
                 }
-                await refreshStatusRef.current({
+                const polled = await refreshStatusRef.current({
                     jobId: normalizedJob.jobId,
                     silent: true,
                 });
-                if (!cancelled) {
+                if (!cancelled && (!workbook || (workbook === workbookRef.current &&
+                    (!polled || !isReportBuilderExportJobTerminal(polled))))) {
                     scheduleNextPoll();
                 }
             }, REPORT_EXPORT_STATUS_POLL_INTERVAL_MS);
@@ -711,6 +785,7 @@ export function useReportBuilderExportExecution({
         scheduleNextPoll();
         return () => {
             cancelled = true;
+            if (deadline != null) globalThis.clearTimeout(deadline);
             if (statusPollTimerRef.current != null) {
                 globalThis.clearTimeout(statusPollTimerRef.current);
                 statusPollTimerRef.current = null;
@@ -726,6 +801,9 @@ export function useReportBuilderExportExecution({
         unavailableMessage = "",
     } = {}) => {
         const normalizedArtifactId = normalizeString(artifactId);
+        const workbook = workbookRef.current?.jobId === job?.jobId && job?.artifactId === normalizedArtifactId
+            ? workbookRef.current : null;
+        if (workbook?.pending) return false;
         if (!normalizedArtifactId) {
             setFeedback({
                 level: "warning",
@@ -756,6 +834,10 @@ export function useReportBuilderExportExecution({
                         timeoutMessage: `Export artifact ${normalizedArtifactId} did not respond within ${REPORT_EXPORT_ARTIFACT_TIMEOUT_MS / 1000} seconds.`,
                     },
                 ));
+                if (workbook && workbook !== workbookRef.current) return false;
+                if (workbook && !matchesWorkbook(nextArtifact, normalizedArtifactId, workbook.jobId)) {
+                    throw new Error("The returned file does not match the requested workbook.");
+                }
                 if (nextArtifact) {
                     resolvedArtifact = nextArtifact;
                     if (job?.artifactId === normalizedArtifactId) {
@@ -774,7 +856,7 @@ export function useReportBuilderExportExecution({
             }
         }
         const descriptor = buildReportBuilderExportArtifactDownload(resolvedArtifact, {
-            title,
+            title: workbook?.title || title,
             format,
         });
         if (!descriptor) {
@@ -789,7 +871,7 @@ export function useReportBuilderExportExecution({
             mimeType: descriptor.mimeType,
             payload: descriptor.bytes,
         });
-    }, [job?.artifactId, missingArtifactMessage, reportEventContext?.conversationId, reportExportHandler, setFeedback]);
+    }, [job?.artifactId, job?.jobId, missingArtifactMessage, reportEventContext?.conversationId, reportExportHandler, setFeedback]);
 
     const downloadArtifact = React.useCallback(async () => {
         const artifactId = normalizeString(job?.artifactId);

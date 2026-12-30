@@ -10,6 +10,21 @@ export function sanitizeFilenameSegment(value = "") {
     return normalizeString(value).replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, "-");
 }
 
+// Capture the name from the applied request when the user chooses XLSX.
+// The name stays local and is never added to a reporting service request.
+export function workbookDownloadTitle(options, form, filters) {
+    if (!options?.title || typeof options.title !== "string") return "";
+    const field = options.titleField;
+    const selected = field && form && Object.hasOwn(form, field) ? form[field] : "";
+    const title = typeof selected === "string" && selected.trim() ? selected : options.title;
+    const base = Array.from(sanitizeFilenameSegment(title).replace(/\.xlsx$/i, "")).slice(0, 55).join("");
+    if (!options.includeDateRange) return base;
+    const {from, to} = filters || {};
+    const civil = /^\d{4}-\d{2}-\d{2}$/;
+    if (!civil.test(from) || !civil.test(to) || from > to) return base;
+    return from === to ? `${base}_${from}` : `${base}_${from}_to_${to}`;
+}
+
 function normalizeDiagnostics(values = []) {
     return (Array.isArray(values) ? values : [])
         .filter((entry) => entry && typeof entry === "object" && !Array.isArray(entry))

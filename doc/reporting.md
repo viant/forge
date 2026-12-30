@@ -1473,6 +1473,14 @@ the originating preset, saved payload, saved view, published snapshot, or
 inline artifact. A successful export returns an artifact identity and a
 downloadable target whose filename and content type match the exported format.
 
+Set `targetOverrides.web.dashboard.reportBuilder.workbookDownload` to
+`{title: Forecasting, titleField: forecastName, includeDateRange: true}`
+to start one XLSX download when the requested workbook is ready. The optional
+form field supplies a saved name. The browser sanitizes that name and appends
+the applied date or date range locally. Changing the selection cancels the
+pending download. A stalled job offers a retry after two minutes. History,
+individual table exports and reports without this setting retain manual download.
+
 Interactive controls are runtime-only unless their state affects report
 content. PDF renders tab contents as report sections rather than printing the
 tab selector itself. Charts, table visuals, themes, severity colors, number
