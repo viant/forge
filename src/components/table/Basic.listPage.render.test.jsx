@@ -157,6 +157,52 @@ it('applies the declared list-page presentation across brands and retains its ex
  }
 });
 
+it.each([undefined, 'filters'])('checks eligible search results across client pages with retention %s', async selectionRetention => {
+    const owner = Context('filtered-checks-' + selectionRetention, {
+        actions: {import: () => ({})},
+        dataSource: {records: {
+            autoFetch: false, cardinality: 'collection', selectionMode: 'multi', selectionRetention,
+            uniqueKey: [{field: 'id'}], filterMode: 'client', paginationMode: 'client', paging: {enabled: true, size: 1},
+        }},
+    }, 'records', {});
+    owner.init();
+    const context = owner.Context('records');
+    const source = context.handlers.dataSource;
+    source.setCollection([{id: 1, name: 'North'}, {id: 2, name: 'East'}, {id: 3, name: 'North', locked: true}, {id: 4, name: 'North'}]);
+    context.signals.control.value = {loaded: true};
+    const container = {id: 'records', fetchData: false, table: {toolbar: {items: [
+        {id: 'search', type: 'quickSearch', properties: {field: 'query', searchVisibleColumns: true}},
+    ]}}};
+    const columns = [
+        {id: '__select__', type: 'checkbox', multiSelect: true, selectionDisabledWhen: {source: 'row', field: 'locked', equals: true}},
+        {id: 'name', name: 'Name'},
+    ];
+    host = document.body.appendChild(document.createElement('div'));
+    root = createRoot(host);
+    const search = query => act(async () => source.setFilter({filter: {query}}));
+    const all = () => host.querySelector('input[aria-label="Select all rows"]');
+    const checked = () => source.getSelection().selection.map(row => row.id);
+    try {
+        await act(async () => root.render(<BasicTable container={container} context={context} columns={columns}/>));
+        await search('North');
+        expect(host.querySelectorAll('td[data-col="name"]')).toHaveLength(1);
+        await act(async () => all().click());
+        expect(all().checked).toBe(true);
+        expect(checked()).toEqual([1, 4]);
+        await search('North');
+        expect(checked()).toEqual([1, 4]);
+        await search('East');
+        expect(all().checked).toBe(false);
+        expect(checked()).toEqual(selectionRetention ? [1, 4] : []);
+        await search('South');
+        expect(all()?.disabled ?? true).toBe(true);
+    } finally {
+        await act(async () => root.unmount());
+        root = null;
+        owner.dispose();
+    }
+});
+
 it('uses the compound record key for single selection when client paging and filtering move rows', async () => {
     const metadata = {
         actions: {import: () => ({})},

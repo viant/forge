@@ -6,7 +6,7 @@ import React from "react";
 import {Tooltip, Position} from '@blueprintjs/core';
 import {useForgeTheme, usesSharedDesignSystem} from '../../ThemeBoundary.jsx';
 
-const TableHeader = ({ context,
+const TableHeader = ({ context, filteredRows,
                        fillerWidth = 0, columns, sortConfig, onColumnReorder, columnReorderRegions = {} }) => {
     const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
     const dragging = React.useRef(null);
@@ -34,13 +34,14 @@ const TableHeader = ({ context,
     const selectionMode = dataSourceConfig.selectionMode || "single";
 
     const selection = getSelection();
-    const collection = peekCollection() || [];
+    const collection = filteredRows ?? peekCollection() ?? [];
     const guard = selectionMode === 'multi' && columns.find(col => col?.multiSelect === true)?.selectionDisabledWhen;
-    const selectable = items => items.filter(row => !isRowSelectionDisabled(guard, row, context));
+    const scoped = selectionMode === 'multi' && (guard || filteredRows != null);
+    const selectable = items => guard ? items.filter(row => !isRowSelectionDisabled(guard, row, context)) : items;
     const selectedItems = selection.selection || [];
     let selectedAll = selectionMode === 'multi' && selectedItems.length > 0 && selectedItems.length === collection.length;
     let selectAllDisabled = false;
-    if (guard) {
+    if (scoped) {
         const eligible = selectable(collection);
         selectAllDisabled = eligible.length === 0 || typeof dataSourceHandlers.setSelected !== 'function';
         const key = dataSourceHandlers.getUniqueKeyValue || (row => row);
@@ -56,9 +57,9 @@ const TableHeader = ({ context,
 
     const handleHeaderCheckboxClick = (event) => {
         const checked = event.target.checked;
-        if (checked && guard) {
-            // Read the current page and live conditions again at the click boundary.
-            dataSourceHandlers.setSelected({selection: selectable(peekCollection() || [])});
+        if (checked && scoped) {
+            // Recheck row eligibility within the same matches used to render the table.
+            dataSourceHandlers.setSelected({selection: selectable(filteredRows ?? peekCollection() ?? [])});
         } else if (checked) {
             setAllSelection();
         } else {

@@ -808,7 +808,14 @@ export function useDataSourceHandlers(identity, signals, dataSources, connector,
 
 
     const setFilter = ({filter = {}}) => {
-        input.value = buildSetFilterSignal(input.value, filter, dataSource?.filterMode);
+        const current = input.peek();
+        // Client filters don't fetch a new collection to reconcile checked rows.
+        if (dataSource?.filterMode === 'client' && selectionMode === 'multi'
+            && dataSource.selectionRetention !== 'filters' && peekSelection().selection?.length
+            && !equal(current?.filter || {}, filter)) {
+            resetSelection();
+        }
+        input.value = buildSetFilterSignal(current, filter, dataSource?.filterMode);
     };
 
     // Update filter values without triggering a remote fetch but still

@@ -847,6 +847,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                     heading={<TableHeader
                         fillerWidth={fillerWidth}
                         context={context}
+                        filteredRows={displayedCollection === collection ? undefined : displayedCollection}
                         onColumnReorder={listPage && !queryDisabled ? handleColumnReorder : undefined}
                         columnReorderRegions={Object.fromEntries(configuredColumns.map(column => [column.id, String(column.sticky || '').toLowerCase()]))}
                         columns={columnsToUse}
