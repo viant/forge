@@ -5,6 +5,7 @@ import {expect,it,vi} from 'vitest';
 import Toolbar from './Toolbar.jsx';
 import TableHeader from './TableHeader.jsx';
 import {ForgeThemeProvider,ForgeThemeBoundary} from '../../ThemeBoundary.jsx';
+import {invokeRegisteredControlAction, listRegisteredControlActions} from '../../../core/ui/controlActions.js';
 it('selects only eligible rows on the current page and respects changes before click', async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement('div');
@@ -130,6 +131,53 @@ it('keeps an unavailable primary action disabled only in the DS2 List Page patte
   await act(async()=>{status.value={show:true};});expect(host.querySelector('button').disabled).toBe(false);
  }finally{await act(async()=>root.unmount());host.remove();}
 });
+
+it.each([['design-system-2', 'light'], ['synthetic-contrast', 'dark']])(
+  'offers an owned form only after the list action passes its visibility guard (%s, %s)', async (themeId, mode) => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const windowId = 'records-list';
+    const availability = {signals: {collection: signal([])}};
+    const open = vi.fn();
+    const context = {
+      identity: {windowId, dataSourceRef: 'records'},
+      signals: {control: signal({}), formStatus: signal({}), selection: signal({})},
+      handlers: {dataSource: {}},
+      Context: () => availability,
+      lookupHandler: () => open,
+    };
+    const item = {
+      id: 'create', label: 'New record', intent: 'primary', enabled: true,
+      properties: {allowOwnedForm: true},
+      visibleWhen: {source: 'collection', dataSourceRef: 'availability', field: '0.id', gt: 0},
+      on: [{event: 'onClick', handler: 'window.openDialog', args: ['newRecord']}],
+    };
+    const target = {windowId, controlId: item.id};
+    const action = () => listRegisteredControlActions({windowId}).find(entry => entry.controlId === item.id);
+    const render = disabled => act(async () => root.render(
+      <ForgeThemeProvider themeId={themeId} mode={mode} componentSystem="shared">
+        <Toolbar context={context} className="forge-list-page__actions" toolbarItems={[{...item, disabled}]}/>
+      </ForgeThemeProvider>
+    ));
+    try {
+      await render(false);
+      expect(action()).toMatchObject({visible: true, disabled: true});
+      expect(action().supportedActions).not.toContain('openForm');
+      await act(async () => { availability.signals.collection.value = [{id: 1}]; });
+      expect(action().supportedActions).toContain('openForm');
+      await invokeRegisteredControlAction(target, 'openForm');
+      expect(open).toHaveBeenCalledOnce();
+      await render(true);
+      expect(action().supportedActions).toContain('openForm');
+      await expect(invokeRegisteredControlAction(target, 'openForm')).rejects.toThrow(/disabled or read-only/);
+      expect(open).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  }
+);
 
 it.each(['light','dark'])('limits DS2 hover hints to ghost icons and keeps disabled explanations (%s)',async mode=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);

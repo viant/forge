@@ -793,7 +793,8 @@ const Toolbar = ({
         const clickAction = events.onClick && (({event}) => (events.onClick.operate || events.onClick)(event));
         const actions = clickAction && {
             click: clickAction,
-            ...(item.properties?.allowOwnedForm === true && {openForm: clickAction}),
+            // The disabled placeholder can render before the owner's visibility guard resolves.
+            ...(allowed && item.properties?.allowOwnedForm === true && {openForm: clickAction}),
         };
         const button = (
                 <NativeControlTarget context={guardContext} item={{...item,type:'button'}} disabled={effectiveDisabled} readOnly={isReadonly===true} actions={actions || {}}><ActionComponent
