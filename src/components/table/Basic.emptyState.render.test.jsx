@@ -24,6 +24,8 @@ const context = {
             getFilterSets: () => [],
             getFilterSet: () => [],
             getCollection: () => [],
+            getCollectionInfo: () => ({}),
+            isInactive: () => false,
             peekFilter: () => ({}),
         },
     },
@@ -47,5 +49,14 @@ const markup = renderToStaticMarkup(
 assert.match(markup, /forge-table-empty-state/);
 assert.match(markup, /No 3rd Party Segments yet/);
 assert.doesNotMatch(markup, /empty-row|basic-table-paginationbar|<tbody/);
+
+// A responsive collection with its own row renderer has no native header.
+const cards = renderToStaticMarkup(
+    <Basic context={context} columns={[{id: 'name', name: 'Name'}]}
+        container={{id: 'cards', table: {emptyState: {title: 'No cards', keepHeaders: true}}}}
+        renderRows={() => assert.fail('empty cards must not invoke their row renderer')}/>
+);
+assert.match(cards, /No cards/);
+assert.doesNotMatch(cards, /<table|<thead|<tbody/);
 
 console.log("basic table configured empty-state render ✓");

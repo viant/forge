@@ -17,6 +17,7 @@ const TableBody = ({
                        events,
                        columnsHandlers,
                        backfillCount,
+                       emptyPanel,
                        loading,
                        error,
                        rowSkeletons = false,
@@ -72,7 +73,8 @@ const TableBody = ({
         <tbody>
         {rows}
         <TableBackfill
-                fixedRowHeight={fixedRowHeight}
+            fixedRowHeight={fixedRowHeight}
+            emptyPanel={emptyPanel}
             context={context}
             rowCount={appending && (loading || error) ? loading ? 3 : 1 : backfillCount}
             skeletonColumns={rowSkeletons ? columns : undefined}

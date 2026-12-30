@@ -8,7 +8,7 @@ import SoftSkeleton from '../../SoftSkeleton.jsx';
 import {useForgeTheme, usesSharedDesignSystem} from '../../ThemeBoundary.jsx';
 import { formatDataSourceError } from "../../../utils/dataSourceError.js";
 
-const TableBackfill = ({context, fixedRowHeight, rowCount, colSpan, collection, skeletonColumns}) => {
+const TableBackfill = ({context, fixedRowHeight, rowCount, colSpan, collection, skeletonColumns, emptyPanel}) => {
     const sharedDesignSystem=usesSharedDesignSystem(useForgeTheme());
     if (rowCount <= 0) return null;
     const {signals} = context;
@@ -32,10 +32,11 @@ const TableBackfill = ({context, fixedRowHeight, rowCount, colSpan, collection, 
     for (let i = 0; i < rowCount; i++) {
         if (i === 0 && (noData || loading || error)) {
             rows.push(<tr key={`backfill-${i}`} className={`table-state-row${stateClassName}`}>
-                <td colSpan={Math.max(1, colSpan)} className="empty-row table-state-cell">
+                <td colSpan={Math.max(1, colSpan)} className={emptyPanel ? "table-state-cell" : "empty-row table-state-cell"}>
                     <div className="table-state-message" role={error ? "alert" : "status"}>
                     {loading && !error ? (<SoftSkeleton lines={1} height={10} />) : null}
-                    {noData && !disabled && !loading && !error ? (
+                    {emptyPanel}
+                    {!emptyPanel && noData && !disabled && !loading && !error ? (
                         <span style={{color: Colors.BLUE3}}><UnifiedIcon name="info-sign"></UnifiedIcon> No data. </span>) : null}
                     {error ?
                         <span className="forge-table-error-message"><UnifiedIcon name={sharedDesignSystem?'lucide:info':'error'}></UnifiedIcon> {errorMessage} </span> : null}

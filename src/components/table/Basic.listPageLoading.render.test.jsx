@@ -13,20 +13,92 @@ import '../../packs/blueprint/index.jsx';
 const settle = async fn => act(async () => {fn?.(); for (let i=0;i<60;i++) await Promise.resolve();});
 const data = Array.from({length:25}, (_,index)=>({id:index+1,name:`Record ${index+1}`}));
 
-async function fixture(mode='page',theme='design-system-2') {
+async function fixture(mode='page',theme='design-system-2',options={}) {
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  globalThis.ResizeObserver=class {observe(){} unobserve(){} disconnect(){}};
  const windowId=`list-loading-${mode}-${theme}`,host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  const pending=[];
  const transport=vi.fn(request=>new Promise((resolve,reject)=>pending.push({request,resolve,reject})));
  const metadata={dataSource:{rows:{id:'rows',service:{uri:'mcp://fixture/records'},autoFetch:false,selectionMode:'multi',uniqueKey:[{field:'id'}],selectors:{data:'data',dataInfo:'info'},filterMode:'server',paginationMode:'server',paging:{enabled:true,mode,size:10,parameters:{page:mode==='offset'?'Offset':'Page',size:'Limit'},...(mode==='cursor'?{parameters:{page:'Cursor',size:'Limit'},dataInfoSelectors:{nextCursor:'nextCursor',hasMore:'hasMore'}}:{})}}},view:{content:{id:'records',title:'Records',dataSourceRef:'rows',fetchData:false,table:{presentation:'list-page',columns:[{id:'id',name:'ID',width:100},{id:'name',name:'Name',width:260}],toolbar:{items:[{id:'search',type:'quickSearch',appearance:'field',properties:{field:'name',label:'Search records'}}]}}}}};
- const render=nextTheme=>root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}} services={{dataConnectorTransport:transport,tablePreferences:{get:async()=>null}}}><ForgeThemeProvider themeId={nextTheme} componentSystem="shared"><WindowContent window={{windowId,windowKey:'fixture'}} selectedMetadata={metadata}/></ForgeThemeProvider></SettingProvider>);
+ const table=metadata.view.content.table;
+ if (options.emptyState) {
+  table.emptyState=options.emptyState;
+  table.columns[1].sortable=true;
+ }
+ const render=nextTheme=>root.render(<SettingProvider endpoints={{}} connectorConfig={{window:{service:{uri:'/window'}}}} services={{dataConnectorTransport:transport,tablePreferences:{get:async()=>null}}}><ForgeThemeProvider themeId={nextTheme} mode={options.mode} componentSystem="shared"><WindowContent window={{windowId,windowKey:'fixture'}} selectedMetadata={metadata}/></ForgeThemeProvider></SettingProvider>);
  await settle(()=>render(theme));
  const context=getWindowContext(windowId).Context('rows');
  const complete=async(records,info={})=>{const task=pending.shift();expect(task).toBeTruthy();await settle(()=>task.resolve({data:records,info}));return task.request;};
  const cleanup=async()=>{await settle(()=>root.unmount());host.remove();removeSignalsForKey(windowId);};
  return {host,context,transport,pending,complete,render,cleanup};
 }
+
+it.each([['design-system-2','light',1440],['another-brand','dark',390]])(
+ 'keeps one native header and the empty action across empty, filtered and populated rows (%s, %s, %i)',
+ async(theme,mode,width)=>{
+  vi.stubGlobal('innerWidth',width);
+  const emptyState={keepHeaders:true,title:'No records yet',filtered:{title:'No matching records',
+   action:{id:'reset',label:'Clear filters',on:[{event:'onClick',handler:'dataSource.setFilter'}]}}};
+  const f=await fixture('page',theme,{mode,emptyState});
+  try {
+   const {host,context}=f;
+   const header=()=>host.querySelector('thead button[aria-label="Sort by Name"]');
+   await settle(()=>context.handlers.dataSource.fetchCollection());
+   const scroll=host.querySelector('.basic-table-scroll');
+   const sort=header();
+   expect(sort).toBeTruthy();
+   expect(host.querySelector('.forge-table-empty-state')).toBeNull();
+   await f.complete([]);
+   expect(header()).toBe(sort);
+   expect(host.querySelectorAll('thead')).toHaveLength(1);
+   expect(host.querySelector('.basic-table-scroll')).toBe(scroll);
+   expect(host.querySelectorAll('tbody tr')).toHaveLength(1);
+   const cell=host.querySelector('tbody .table-state-cell');
+   expect(cell.colSpan).toBe(host.querySelectorAll('thead th').length);
+   expect(cell.querySelector('[role="status"] .forge-table-empty-state')).toBeTruthy();
+   expect(host.querySelectorAll('tbody td[data-col]')).toHaveLength(0);
+   expect(host.querySelector('[aria-label="Select all rows"]')?.disabled).toBe(true);
+   expect(host.textContent).not.toContain('No data.');
+   expect(host.textContent).toContain('No records yet');
+   await settle(()=>context.handlers.dataSource.setFilter({filter:{name:'absent'}}));
+   expect(host.querySelector('.forge-table-empty-state')).toBeNull();
+   await f.complete([]);
+   expect(header()).toBe(sort);
+   expect(host.textContent).toContain('No matching records');
+   expect(host.textContent).not.toContain('No records yet');
+   const clear=host.querySelector('.forge-table-empty-state button');
+   expect(clear.closest('.empty-row')).toBeNull();
+   expect(clear.textContent).toContain('Clear filters');
+   await settle(()=>clear.click());
+   await f.complete(data.slice(0,1));
+   expect(header()).toBe(sort);
+   expect(host.querySelector('.forge-table-empty-state')).toBeNull();
+   expect(host.querySelectorAll('td[data-col="id"]')).toHaveLength(1);
+   expect(f.transport).toHaveBeenCalledTimes(3);
+  } finally {await f.cleanup();vi.unstubAllGlobals();}
+ });
+
+it('replaces the table by default and never treats an error or denial as an empty result',async()=>{
+ const original=await fixture('page','baseline',{emptyState:{title:'No records yet'}});
+ try {
+  await settle(()=>original.context.handlers.dataSource.fetchCollection());
+  await original.complete([]);
+  expect(original.host.querySelector('thead')).toBeNull();
+  expect(original.host.querySelectorAll('.forge-table-empty-state')).toHaveLength(1);
+  expect(original.transport).toHaveBeenCalledTimes(1);
+ } finally {await original.cleanup();}
+ const f=await fixture('page','another-brand',{emptyState:{title:'No records yet',keepHeaders:true}});
+ try {
+  for (const error of [Error('Unavailable'),Object.assign(Error('Denied'),{code:'datasource_denied',status:403,scope:'dataset'})]) {
+   await settle(()=>f.context.handlers.dataSource.fetchCollection());
+   await settle(()=>f.pending.shift().reject(error));
+   expect(f.host.querySelector('[role="alert"]')).toBeTruthy();
+   expect(f.host.querySelector('.forge-table-empty-state')).toBeNull();
+   expect(f.host.textContent).not.toContain('No records yet');
+  }
+  expect(f.transport).toHaveBeenCalledTimes(2);
+ } finally {await f.cleanup();}
+});
 
 it.each(['page','offset','cursor'])('appends %s pages through the existing datasource and stops at the native last page',async mode=>{
  const f=await fixture(mode);

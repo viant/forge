@@ -117,6 +117,31 @@ selection, sorting, or export. Unused slots are blank rather than striped fake
 records. `rowHeight` fixes row height; use detail views for expanded content.
 `minRows` is clamped to 0–100; fixed row heights to 24–96px (32px by default).
 
+## Empty results on the web
+
+By default, an empty state replaces the table. Set `emptyState.keepHeaders`
+to `true` to retain the native column headers and horizontal scroll area
+above the empty message. Filtered results inherit the setting and can
+provide their own message and action.
+
+```yaml
+table:
+  columns: [{id: name, name: Name, sortable: true}]
+  emptyState:
+    keepHeaders: true
+    title: No records yet
+    filtered:
+      title: No matching records
+      action:
+        id: reset
+        label: Clear filters
+        on: [{event: onClick, handler: dataSource.setFilter}]
+```
+
+The message occupies a single status row. It contributes no selectable
+records. Loading, errors, access denials and responsive card renderers
+retain their existing behavior.
+
 ## Vertical cell alignment
 
 Core runtime tables consume one shared component role:

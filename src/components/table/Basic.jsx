@@ -683,6 +683,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         loading,
         error,
     });
+    const replaceTable = showEmptyState && (resolvedEmptyState.keepHeaders !== true || !!renderRows);
     const primaryToolbarItems = filterEmptyStateToolbarItems(
         tablePrimaryToolbarItems(toolbarItems.filter(item => item.placement !== 'header')),
         resolvedEmptyState,
@@ -711,7 +712,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
 
     useEffect(() => {
         const scroller = scrollRef.current;
-        if (!scroller || showEmptyState) {
+        if (!scroller || replaceTable) {
             setHorizontalOverflow({left: false, right: false, cueTop: null});
             return undefined;
         }
@@ -765,7 +766,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
             scroller.removeEventListener('scroll', update);
             observer?.disconnect();
         };
-    }, [showEmptyState, resolvedTableWidth, columnsToUse.length, renderedCollection.length, continuousPaging, loading, error, queryDisabled, context]);
+    }, [replaceTable, resolvedTableWidth, columnsToUse.length, renderedCollection.length, continuousPaging, loading, error, queryDisabled, context]);
 
     const scrollTableHorizontally = (direction) => {
         const scroller = scrollRef.current;
@@ -792,6 +793,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         } : null;
     const columnSummary = summaryRenderer && !renderRows && !showEmptyState;
     const TableScrollArea = sharedDesignSystem ? ScrollArea : 'div';
+    const emptyPanel = showEmptyState && <TableEmptyState context={context} config={resolvedEmptyState}/>;
     const footerPagination = footerPager && <PaginationBar context={toolbarContext}
         disabled={queryDisabled || context.signals.control?.value?.inactive
             || toolbarItemShouldDisable(footerPager, context, pagerReadOnly)}
@@ -830,9 +832,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
 
             {tablePreferences.error ? <div className="forge-table-preference-error" role="alert">Table preferences could not be loaded or saved. Changes may not survive reload.</div> : null}
 
-            {showEmptyState ? (
-                <TableEmptyState context={context} config={resolvedEmptyState}/>
-            ) : (
+            {replaceTable ? emptyPanel : (
                 <TableScrollArea aria-busy={sharedDesignSystem && loading || undefined} className={`basic-table-scroll${renderRows ? ' has-responsive-cards' : ''}`} ref={scrollRef} tabIndex={0} aria-label="Table data; scroll horizontally for more columns">
                     {renderRows ? renderRows({
                         rows: renderedCollection,
@@ -847,13 +847,14 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                     heading={<TableHeader
                         fillerWidth={fillerWidth}
                         context={context}
-                        filteredRows={displayedCollection === collection ? undefined : displayedCollection}
+                        filteredRows={showEmptyState || displayedCollection !== collection ? displayedCollection : undefined}
                         onColumnReorder={listPage && !queryDisabled ? handleColumnReorder : undefined}
                         columnReorderRegions={Object.fromEntries(configuredColumns.map(column => [column.id, String(column.sticky || '').toLowerCase()]))}
                         columns={columnsToUse}
                         sortConfig={{ onSort: handleSort, sortColumnId, sortDirection, disabled: queryDisabled }}
                     />}
                     body={<TableBody
+                        emptyPanel={emptyPanel}
                         fillerWidth={fillerWidth}
                         fixedRowHeight={rowSlots.rowHeight}
                         context={context}
@@ -862,7 +863,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                         columns={columnsToUse}
                         events={events}
                         columnsHandlers={columnsHandlers}
-                        backfillCount={backfillCount}
+                        backfillCount={showEmptyState ? 1 : backfillCount}
                         loading={loading}
                         error={error}
                         rowSkeletons={sharedDesignSystem}
