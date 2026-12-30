@@ -697,6 +697,27 @@ clears them. A successful mutation should use `clearSelection: true` on its
 list refresh so stale off-page rows cannot be reused after the write. The
 default datasource behavior still reconciles selection to the current page.
 
+To have the header checkbox select all server matches, bind the selection
+column to the same window action as the toolbar. Use a datasource with a
+stable row key, a reliable total count and page selection retention.
+
+```yaml
+columns:
+  - id: selected
+    type: checkbox
+    multiSelect: true
+    selectionDisabledWhen: {source: windowForm, field: selecting, equals: true}
+    on:
+      - {event: onSelectAll, handler: Records.selectMatches}
+```
+
+Checking the header calls the action once. The action owns the current
+authorized query, pending flag, validation of the complete result, stale
+response handling and errors. It should publish the selection only on
+success. The header checks the result count and visible row keys. Unchecking
+clears selection locally. A client-side search stays within its filtered
+rows. Without this binding the header keeps its loaded-row behavior.
+
 For a hidden complete-replacement baseline, use bounded page aggregation:
 
 ```yaml

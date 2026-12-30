@@ -215,6 +215,12 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         () => useColumnsHandlers(context, resolvedColumns),
         [context, resolvedColumns],
     );
+    // A pending selection action can change the guard without changing any rows.
+    const selectionGuard = useMemo(() => {
+        const column = resolvedColumns.find(item => item?.multiSelect === true);
+        return columnsHandlers[column?.id]?.onSelectAll && column?.selectionDisabledWhen;
+    }, [resolvedColumns, columnsHandlers]);
+    trackVisibleWhen(selectionGuard, context);
     const formattingRules = useMemo(
         () => normalizeRuleList(container?.table?.formattingRules || container?.table?.formatting || []),
         [container?.table?.formattingRules, container?.table?.formatting]
@@ -847,6 +853,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                     heading={<TableHeader
                         fillerWidth={fillerWidth}
                         context={context}
+                        columnHandlers={columnsHandlers}
                         filteredRows={showEmptyState || displayedCollection !== collection ? displayedCollection : undefined}
                         onColumnReorder={listPage && !queryDisabled ? handleColumnReorder : undefined}
                         columnReorderRegions={Object.fromEntries(configuredColumns.map(column => [column.id, String(column.sticky || '').toLowerCase()]))}

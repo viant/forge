@@ -6,7 +6,9 @@ import React from "react";
 import {Tooltip, Position} from '@blueprintjs/core';
 import {useForgeTheme, usesSharedDesignSystem} from '../../ThemeBoundary.jsx';
 
-const TableHeader = ({ context, filteredRows,
+const identity = row => row;
+
+const TableHeader = ({ context, filteredRows, columnHandlers,
                        fillerWidth = 0, columns, sortConfig, onColumnReorder, columnReorderRegions = {} }) => {
     const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
     const dragging = React.useRef(null);
@@ -35,19 +37,33 @@ const TableHeader = ({ context, filteredRows,
 
     const selection = getSelection();
     const collection = filteredRows ?? peekCollection() ?? [];
-    const guard = selectionMode === 'multi' && columns.find(col => col?.multiSelect === true)?.selectionDisabledWhen;
+    const selectionColumn = selectionMode === 'multi' && columns.find(col => col?.multiSelect === true);
+    const guard = selectionColumn?.selectionDisabledWhen;
+    // A client-side search may narrow the server result. Keep that selection local.
+    const selectMatches = selectionColumn && filteredRows == null && columnHandlers?.[selectionColumn.id]?.onSelectAll;
+    const retained = dataSourceConfig.selectionRetention === 'pages' || dataSourceConfig.selectionRetention === 'filters'
+        || dataSourceConfig.selectionPreserveAcrossPages === true;
     const scoped = selectionMode === 'multi' && (guard || filteredRows != null);
     const selectable = items => guard ? items.filter(row => !isRowSelectionDisabled(guard, row, context)) : items;
     const selectedItems = selection.selection || [];
-    let selectedAll = selectionMode === 'multi' && selectedItems.length > 0 && selectedItems.length === collection.length;
-    let selectAllDisabled = false;
-    if (scoped) {
-        const eligible = selectable(collection);
-        selectAllDisabled = eligible.length === 0 || typeof dataSourceHandlers.setSelected !== 'function';
-        const key = dataSourceHandlers.getUniqueKeyValue || (row => row);
-        const selectedKeys = new Set(selectedItems.map(key));
-        selectedAll = eligible.length > 0 && eligible.every(row => selectedKeys.has(key(row)));
-    }
+    const eligible = selectable(collection);
+    const total = selectMatches ? Number(dataSourceHandlers.getCollectionInfo?.()?.totalCount) : undefined;
+    const control = selectMatches && context.signals?.control?.value;
+    const selectAllDisabled = selectMatches
+        ? !!(disabled || control?.loading || control?.inactive || control?.stale || control?.error
+            || !eligible.length || eligible.length !== collection.length || !Number.isSafeInteger(total) || total < collection.length)
+        : scoped && (!eligible.length || typeof dataSourceHandlers.setSelected !== 'function');
+
+    // Equal counts can describe entirely different pages. Index a retained selection
+    // only when it could cover the visible keys, and reuse it across page renders.
+    const keyed = !!(scoped || selectMatches || (selectionColumn && retained));
+    const key = dataSourceHandlers.getUniqueKeyValue || identity;
+    const checkKeys = keyed && eligible.length > 0 && selectedItems.length >= eligible.length
+        && (!selectMatches || selectedItems.length === total);
+    const selectedKeys = React.useMemo(() => checkKeys ? new Set(selectedItems.map(key)) : null, [checkKeys, selectedItems, key]);
+    const selectedAll = keyed
+        ? !!selectedKeys && (!selectMatches || selectedKeys.size === total) && eligible.every(row => selectedKeys.has(key(row)))
+        : selectionMode === 'multi' && selectedItems.length > 0 && selectedItems.length === collection.length;
 
     const handleSort = (col) => {
         if (col.sortable && !disabled) {
@@ -57,7 +73,12 @@ const TableHeader = ({ context, filteredRows,
 
     const handleHeaderCheckboxClick = (event) => {
         const checked = event.target.checked;
-        if (checked && scoped) {
+        if (checked && selectMatches) {
+            const rows = peekCollection() ?? [];
+            if (!selectAllDisabled && rows.length && selectable(rows).length === rows.length) {
+                return selectMatches.execute({event, context, column: selectionColumn});
+            }
+        } else if (checked && scoped) {
             // Recheck row eligibility within the same matches used to render the table.
             dataSourceHandlers.setSelected({selection: selectable(filteredRows ?? peekCollection() ?? [])});
         } else if (checked) {

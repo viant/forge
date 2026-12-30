@@ -203,6 +203,96 @@ it.each([undefined, 'filters'])('checks eligible search results across client pa
     }
 });
 
+// Synthetic server pages use the same window action for the header and the
+// toolbar. The action owns the full matching set and discards stale responses.
+it.each(['baseline', 'design-system-2'])('delegates a server header check to the declared action in %s', async themeId => {
+    const records = [{id: 1}, {id: 2}, {id: 3}, {id: 4}];
+    const pending = [];
+    const selectMatches = vi.fn(async ({context}) => {
+        const request = Promise.withResolvers();
+        const {input, windowForm} = context.signals;
+        const scope = input.peek();
+        pending.push(request);
+        windowForm.value = {selecting: true};
+        try {
+            const rows = await request.promise;
+            if (input.peek() !== scope) return false;
+            context.handlers.dataSource.setSelected({selection: rows});
+        } catch (error) {
+            windowForm.value = {failure: error.message};
+            return false;
+        } finally {
+            windowForm.value = {...windowForm.peek(), selecting: false};
+        }
+    });
+    const owner = Context('header-scope-' + themeId, {
+        actions: {import: () => ({selectMatches})},
+        dataSource: {records: {
+            autoFetch: false, cardinality: 'collection', selectionMode: 'multi', selectionRetention: 'pages',
+            uniqueKey: [{field: 'id'}], filterMode: 'server', paginationMode: 'server', paging: {enabled: true, size: 2},
+        }},
+    }, 'records', {});
+    owner.init();
+    const context = owner.Context('records');
+    const source = context.handlers.dataSource;
+    source.setCollection(records.slice(0, 2));
+    context.signals.control.value = {loaded: true};
+    context.signals.collectionInfo.value = {totalCount: 4, pageCount: 2};
+    const columns = [
+        {id: 'check', type: 'checkbox', multiSelect: true,
+            selectionDisabledWhen: {source: 'windowForm', field: 'selecting', equals: true},
+            on: [{event: 'onSelectAll', handler: 'selectMatches'}]},
+        {id: 'id', name: 'ID'},
+    ];
+    const container = {id: 'records', fetchData: false, table: {presentation: 'list-page'}};
+    host = document.body.appendChild(document.createElement('div'));
+    root = createRoot(host);
+    const header = () => host.querySelector('input[aria-label="Select all rows"]');
+    const click = () => act(async () => header().click());
+    const selection = () => source.getSelection().selection;
+    try {
+        await act(async () => root.render(<ForgeThemeProvider themeId={themeId}>
+            <BasicTable container={container} context={context} columns={columns}/>
+        </ForgeThemeProvider>));
+        await act(async () => source.setSelected({selection: records.slice(0, 2)}));
+        expect(header().checked).toBe(false);
+        await click();
+        expect(selectMatches).toHaveBeenCalledTimes(1);
+        expect(selectMatches.mock.calls[0][0].context).toBe(context);
+        expect(header().disabled).toBe(true);
+        expect(host.querySelectorAll('input[aria-label="Row selection unavailable"]:disabled')).toHaveLength(2);
+        await click();
+        expect(selectMatches).toHaveBeenCalledTimes(1);
+        await act(async () => pending[0].reject(new Error('Unavailable')));
+        expect(context.signals.windowForm.peek().failure).toBe('Unavailable');
+        expect(selection()).toEqual(records.slice(0, 2));
+        expect(header().checked).toBe(false);
+        await click();
+        await act(async () => {
+            context.signals.input.value = {...context.signals.input.peek(), filter: {name: 'updated'}};
+            source.resetSelection();
+            pending[1].resolve(records);
+        });
+        expect(selection()).toEqual([]);
+        await act(async () => { context.signals.control.value = {loaded: true, stale: true}; });
+        expect(header().disabled).toBe(true);
+        await click();
+        expect(selectMatches).toHaveBeenCalledTimes(2);
+        await act(async () => { context.signals.control.value = {loaded: true}; });
+        await click();
+        await act(async () => pending[2].resolve(records));
+        expect(selection()).toEqual(records);
+        expect(header().checked).toBe(true);
+        await click();
+        expect(selection()).toEqual([]);
+        expect(selectMatches).toHaveBeenCalledTimes(3);
+    } finally {
+        await act(async () => root.unmount());
+        root = null;
+        owner.dispose();
+    }
+});
+
 it('uses the compound record key for single selection when client paging and filtering move rows', async () => {
     const metadata = {
         actions: {import: () => ({})},

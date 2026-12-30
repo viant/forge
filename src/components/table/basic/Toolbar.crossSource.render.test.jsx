@@ -53,6 +53,52 @@ it('selects only eligible rows on the current page and respects changes before c
     host.remove();
   }
 });
+it.each([{selectionRetention: 'pages'}, {selectionRetention: 'filters'}, {selectionPreserveAcrossPages: true}])(
+  'compares retained keys and keeps client matches local for %j', async retention => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const rows = [{id: 3}, {id: 4}];
+    let selected = [{id: 1}, {id: 2}];
+    const source = {
+      peekCollection: () => rows,
+      getSelection: () => ({selection: selected}),
+      getUniqueKeyValue: row => row.id,
+      setSelected: vi.fn(),
+      setAllSelection: vi.fn(),
+      resetSelection: vi.fn(),
+    };
+    const context = {dataSource: {selectionMode: 'multi', ...retention}, handlers: {dataSource: source}};
+    const columns = [{id: 'check', multiSelect: true}];
+    const execute = vi.fn();
+    const handlers = {check: {onSelectAll: {execute}}};
+    const render = (columnHandlers, filteredRows) => act(async () => root.render(
+      <table><TableHeader context={context} columns={columns} sortConfig={{}}
+                          columnHandlers={columnHandlers} filteredRows={filteredRows}/></table>
+    ));
+    const all = () => host.querySelector('[aria-label="Select all rows"]');
+    try {
+      await render();
+      expect(all().checked).toBe(false);
+      await act(async () => all().click());
+      expect(source.setAllSelection).toHaveBeenCalledTimes(1);
+      expect(source.resetSelection).not.toHaveBeenCalled();
+      selected = [...selected, {id: 4}, {id: 3}];
+      await render();
+      expect(all().checked).toBe(true);
+      selected = [];
+      await render(handlers);
+      expect(all().disabled).toBe(true); // No server total.
+      await render(handlers, [rows[1]]);
+      expect(all().disabled).toBe(false);
+      await act(async () => all().click());
+      expect(source.setSelected).toHaveBeenCalledWith({selection: [rows[1]]});
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+});
 it('reacts when a declared guard changes on a different datasource',async()=>{
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  const status=signal({saving:true,show:true});
