@@ -13,7 +13,7 @@ import {ForgeThemeProvider} from '../../ThemeBoundary.jsx';
 import '../../../packs/blueprint/index.jsx';
 import {AuthoredDetailsBreadcrumbs} from './authoredDetailsSlots.jsx';
 import {MissingDataSourceReferenceError} from '../../../core/context/dataSourceReference.js';
-import {invokeRegisteredControlAction, listRegisteredControlActions} from '../../../core/ui/controlActions.js';
+import {getOperationRegistryEpoch, invokeRegisteredControlAction, listRegisteredControlActions} from '../../../core/ui/controlActions.js';
 import {DetailsBreadcrumbs} from './DetailsPageHeader.jsx';
 
 const rendered = [];
@@ -263,9 +263,16 @@ it.each([['design-system-2', 'light'], ['design-system-2', 'dark'], ['contrast-b
         ]};
         const flush = async action => act(async () => {action?.(); for (let i = 0; i < 25; i++) await Promise.resolve();});
         try {
-            await flush(() => root.render(<ForgeThemeProvider themeId={themeId} componentSystem="shared" mode={mode}>
+            const render = () => root.render(<ForgeThemeProvider themeId={themeId} componentSystem="shared" mode={mode}>
                 <AuthoredDetailsBreadcrumbs container={container} context={contexts.record}/>
-            </ForgeThemeProvider>));
+            </ForgeThemeProvider>);
+            await flush(render);
+            const revision = getOperationRegistryEpoch('crumbs');
+            const current = host.querySelector('[aria-current="page"]');
+            expect(current).not.toBeNull();
+            await flush(render);
+            expect(getOperationRegistryEpoch('crumbs')).toBe(revision);
+            expect(host.querySelector('[aria-current="page"]')).toBe(current);
             expect(host.querySelector('[aria-label="Home"]')).toBeNull();
             expect(host.textContent).toContain('Saved parent');
             expect(host.textContent).toContain('Saved child');

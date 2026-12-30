@@ -50,7 +50,12 @@ export function DetailsBreadcrumbs({
     const homeItem = {href: homeHref, ...homeAction, className: 'forge-details-home', text: <Icon name="lucide:house"/>};
     const currentItem = current && {...labelItem({...current, href: undefined}), isCurrent: true};
     const separator = <Icon name="lucide:chevron-right" className="forge-details-crumb-separator"/>;
+    // OverflowList briefly renders the previous items during reconciliation.
+    // Use the authored role on both passes so an unchanged current control
+    // stays mounted even when Blueprint's last-item reference changes.
     const renderBreadcrumb = item => {
+        if (item.isCurrent) return <>{separator}<span className="bp6-breadcrumb bp6-breadcrumb-current"
+            aria-current="page">{item.text}</span></>;
         if (item.className === 'forge-details-home') {
             const control = item.onClick ? <Button variant="ghost" size="compact"
                 icon="lucide:house" hideLabel aria-label="Home" className="bp6-breadcrumb forge-details-home"
@@ -69,8 +74,6 @@ export function DetailsBreadcrumbs({
             : <Breadcrumb {...breadcrumb} wrap={undefined}/>;
         return <>{separator}{item.wrap ? item.wrap(control) : control}</>;
     };
-    const renderCurrent = item => <>{separator}<span className="bp6-breadcrumb bp6-breadcrumb-current"
-        aria-current="page">{item.text}</span></>;
 
     if (fit) {
         const trail = currentItem ? [...parentItems, currentItem] : parentItems;
@@ -84,7 +87,7 @@ export function DetailsBreadcrumbs({
                 </li>}
                 visibleItemRenderer={item => <li key={item.key}
                     className={item.isCurrent ? 'forge-details-crumb-current-item' : 'forge-details-crumb-parent-item'}>
-                    {item.isCurrent ? renderCurrent(item) : renderBreadcrumb(item)}
+                    {renderBreadcrumb(item)}
                 </li>}/>
         </nav>;
     }
@@ -102,8 +105,7 @@ export function DetailsBreadcrumbs({
         setAvailableSpace(width <= 34 ? 'narrow' : width <= 56 ? 'compact' : 'wide');
     }}>
         <nav aria-label="Breadcrumbs" className="forge-details-breadcrumbs"><Breadcrumbs items={items} minVisibleItems={items.length}
-            breadcrumbRenderer={renderBreadcrumb}
-            currentBreadcrumbRenderer={item => item.isCurrent ? renderCurrent(item) : renderBreadcrumb(item)}/>
+            breadcrumbRenderer={renderBreadcrumb}/>
         </nav>
     </ResizeSensor>;
 }
