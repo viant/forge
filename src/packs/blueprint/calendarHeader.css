@@ -1,3 +1,7 @@
+.forge-calendar-focus-boundary {
+    display: contents;
+}
+
 /* Native QueryList scrolls its menu element; keep its existing viewport here
    rather than relying on a workspace/theme stylesheet to make it scrollable. */
 .forge-calendar-dropdown-menu.bp6-menu {

@@ -71,6 +71,7 @@ async function openingFrames(trigger, rapidReopen = false) {
 }
 
 export async function verifyCalendarOpening(page) {
+    await verifyAdjacentCalendars(page);
     const field = page.getByRole('combobox', {name:'Date', exact:true});
     const initial = await field.inputValue();
     await field.fill('12/12/2038');
@@ -113,4 +114,65 @@ export async function verifyCalendarOpening(page) {
     await calendar.waitFor({state:'hidden'});
     assert.equal(await field.inputValue(), initial, 'The regression restores its synthetic input');
     console.log(JSON.stringify({calendarOpening:{year:initialYear.settled,reopenedYear:reopenedYear.settled,december:december.settled,january:january.settled}}));
+}
+
+async function verifyAdjacentCalendars(page) {
+    const start = page.getByRole('combobox', {name:'Start 1', exact:true});
+    const end = page.getByRole('combobox', {name:'End 1', exact:true});
+    const calendar = page.locator('.bp6-date-input-popover .bp6-datepicker:visible');
+    const add = page.getByRole('button', {name:'Add interval', exact:true});
+    await start.fill('01/01/2030');
+    await start.press('Tab');
+    await calendar.locator(':focus').waitFor({timeout:3000});
+    // WebDriver can move focus directly to a second input without a pointer
+    // dismissal. Native Tab into either calendar must still work.
+    await end.fill('01/07/2030');
+    await end.press('Tab');
+    await page.locator('input[aria-label="Start 1"][aria-expanded="false"]').waitFor({timeout:3000});
+    assert.equal(await end.getAttribute('aria-expanded'), 'true');
+    await calendar.nth(1).waitFor({state:'hidden',timeout:3000});
+    assert.equal(await calendar.count(), 1);
+    assert.equal(await start.inputValue(), '01/01/2030');
+    assert.equal(await end.inputValue(), '01/07/2030');
+    assert.equal(await page.getByRole('combobox',{name:'Disabled date',exact:true}).isDisabled(),true);
+    if (page.viewportSize().width < 500) await add.focus();
+    await add.click({timeout:3000});
+    await page.getByRole('combobox',{name:'Start 2',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Remove interval 2',exact:true}).click();
+    await calendar.waitFor({state:'hidden'});
+    await start.click();
+    await calendar.waitFor();
+    await page.locator('input[data-forge-control-id="customer"]').focus();
+    await calendar.waitFor({state:'hidden',timeout:3000});
+    await start.focus();
+    await start.press('Tab');
+    await calendar.locator(':focus').waitFor({timeout:3000});
+    await add.focus();
+    await calendar.waitFor({state:'hidden',timeout:3000});
+    assert.equal(await add.evaluate(button => button === document.activeElement), true);
+    await start.fill('01/03/2030');
+    await start.press('Enter');
+    await calendar.waitFor({state:'hidden',timeout:3000});
+    assert.equal(await start.inputValue(), '01/03/2030');
+
+    const range = page.getByRole('button', {name:'Review dates',exact:true});
+    await range.click();
+    const from = page.getByLabel('Custom start date',{exact:true});
+    const to = page.getByLabel('Custom end date',{exact:true});
+    // Legacy profiles use native date controls for custom ranges.
+    if (await from.getAttribute('role') === 'combobox') {
+        await from.focus();
+        await from.press('Tab');
+        await calendar.locator(':focus').waitFor({timeout:3000});
+        await to.focus();
+        await page.locator('input[aria-label="Custom start date"][aria-expanded="false"]').waitFor({timeout:3000});
+        assert.equal(await to.getAttribute('aria-expanded'),'true');
+        await calendar.nth(1).waitFor({state:'hidden',timeout:3000});
+        assert.equal(await calendar.count(),1);
+        await to.press('Escape');
+        await calendar.waitFor({state:'hidden',timeout:3000});
+        assert.equal(await from.isVisible(),true);
+    }
+    await range.click();
+    await from.waitFor({state:'hidden'});
 }

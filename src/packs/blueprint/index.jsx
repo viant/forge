@@ -243,6 +243,32 @@ const formatDateRangeDay = (value) => {
     }).format(parsed);
 };
 
+// Tab enters Blueprint's calendar. React focus capture also sees the portalled
+// calendar and its nested menus, so only dismiss after focus leaves all of them.
+function CalendarInput({popoverProps, ...props}) {
+    const [outside, setOutside] = React.useState(false);
+    const frame = React.useRef(null);
+    const cancel = React.useCallback(() => {
+        if (frame.current !== null) cancelAnimationFrame(frame.current);
+        frame.current = null;
+    }, []);
+    React.useEffect(() => cancel, [cancel]);
+    const enter = () => {
+        cancel();
+        setOutside(false);
+    };
+    const leave = event => {
+        // A pointer on a non-focusable day has no next target. Blueprint
+        // owns selection and outside clicks, including escape and dismissal.
+        if (!event.relatedTarget) return;
+        cancel();
+        frame.current = requestAnimationFrame(() => setOutside(true));
+    };
+    return <div className="forge-calendar-focus-boundary" onFocusCapture={enter} onBlurCapture={leave}>
+        <DateInput3 {...props} popoverProps={outside ? {isOpen:false, ...popoverProps} : popoverProps}/>
+    </div>;
+}
+
 export function DateRangePresetInput({
     value = '',
     onChange,
@@ -385,7 +411,7 @@ export function DateRangePresetInput({
             return choosePreset(option,true);
         }}
     }),`${disabled}:${readOnly}:${open}`);
-    const renderCustomCalendar = (edge, label) => <DateInput3
+    const renderCustomCalendar = (edge, label) => <CalendarInput
         {...buildDateProps({type:'date',dateFnsFormat:'MMM d, yyyy',valueMode:'civil'}, {properties:{
             inputProps:{'aria-label':label,leftIcon:<SharedIcon name="lucide:calendar" className="bp6-icon"/>},
             ...(edge === 'start' && customDraft.end ? {maxDate:parseCivilDateInput(customDraft.end)} : {}),
@@ -1358,7 +1384,7 @@ export function registerPack() {
             ({ value, onChange, readOnly, dateFnsFormat, valueMode, ...rest }) => {
                 const themed = usesSharedDesignSystem(useForgeTheme());
                 const dateProps = buildDateProps({ type: kind, dateFnsFormat: dateFnsFormat ?? (themed ? kind === 'datetime' ? 'MM/dd/yyyy HH:mm' : 'MM/dd/yyyy' : undefined), valueMode }, { readOnly, properties: rest });
-                return <DateInput3
+                return <CalendarInput
                     {...dateProps}
                     inputProps={{
                         ...(themed ? {leftIcon:<SharedIcon name="lucide:calendar" className="bp6-icon"/>} : {}),
