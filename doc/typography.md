@@ -2228,6 +2228,17 @@ the writer. A read-only row retains its permitted record action. A disabled
 cell has neither action. Omit the option for immediate change notifications.
 The native mobile renderers retain their existing editing behavior.
 
+For an inline choice on web, use the existing native select inside an
+editable cell. For example, declare `type: editableText` and
+`cellProperties: {type: select, options: [{value: 0, label: Small}, {value: 1, label: Large}]}`.
+Use distinct scalar values with the same type as the bound field. The cell
+sends one typed `onChange` for a different enabled option and waits for the
+producer to accept the value. Tab follows normal table navigation.
+For row-specific choices, return `options` from `onProperties`. A declared
+`onClick` shows the edit pencil while options are absent. Use `title` for
+the current label and an empty array for explicitly unavailable choices.
+Disabled, read-only and retired values remain visible.
+
 DS2 staged tables reuse the native review region: Ghost Revert all and Primary
 Apply changes, retaining their producer handlers, permissions, validation and
 disabled states. Authored query toolbars and editable collections consume the

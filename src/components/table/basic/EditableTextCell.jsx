@@ -10,10 +10,12 @@ import {formatTableNumber} from './tableNumericFormat.js';
 import {resolveTableLink} from '../../../utils/tableLink.js';
 import {renderTableLink} from './renderTableLink.jsx';
 import Button from '../../Button.jsx';
+import SelectControl from '../../SelectControl.jsx';
 
 export default function EditableTextCell({value, label, readOnly = false, disabled = false, onChange, onClick, commitOnBlur = false, operationContext, operationItem, operationControlId, operationRow, operationState, ...properties}) {
     const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
-    const deferred = commitOnBlur && editableCellKind(properties) === 'text';
+    const select = properties.type === 'select';
+    const deferred = !select && commitOnBlur && editableCellKind(properties) === 'text';
     const edit = useRef(null);
     const kind = sharedDesignSystem ? editableCellKind(properties) : 'text';
     const text = kind === 'number' ? (value ?? (properties.nullable ? null : '')) : String(value ?? '');
@@ -32,9 +34,11 @@ export default function EditableTextCell({value, label, readOnly = false, disabl
     const change = (event,strict=false) => {
         event.stopPropagation();
         if (readOnly || disabled) return;
-        if ((sharedDesignSystem || deferred) && !strict) setEditing(true);
-        setDraft(event.target.value);
-        if (deferred && !strict) return;
+        if (!select) {
+            if ((sharedDesignSystem || deferred) && !strict) setEditing(true);
+            setDraft(event.target.value);
+            if (deferred && !strict) return;
+        }
         return (strict && onChange?.operate?onChange.operate:onChange)?.(event);
     };
     const beginEdit = event => {
@@ -65,6 +69,53 @@ export default function EditableTextCell({value, label, readOnly = false, disabl
         else if (properties.validationError || editableCellError(event.currentTarget.value, properties)) return;
         event.currentTarget.blur();
     };
+    if (select) {
+        const accessibleName = properties['aria-label'] || label;
+        const display = properties.title ?? properties.placeholder ?? String(value ?? '');
+        if (onClick && properties.options == null) {
+            return <NativeControlTarget context={operationContext} item={operationItem} controlId={operationControlId}
+                row={operationRow} invokeState={operationState} readOnly={readOnly} disabled={disabled} value={value}
+                actions={{click:({event}) => (onClick.operate || onClick)(event)}}>
+                <div className="forge-table-cell-edit" data-edit-state={properties['data-edit-state']}>
+                    <span data-forge-part="cell-value">{display}</span>
+                    {!readOnly && !disabled && <Button variant="ghost" size="compact" icon="lucide:pencil" hideLabel
+                        aria-label={`Edit ${accessibleName}`} onClick={event => { event.stopPropagation(); onClick(event); }}/>}
+                </div>
+            </NativeControlTarget>;
+        }
+        const options = Array.isArray(properties.options) ? properties.options : [];
+        const item = {...operationItem, type: 'select'};
+        const validate = next => validateWidgetControlValue(next, {item, props: properties});
+        const unavailable = disabled || !options.some(option => !option?.disabled);
+        const commit = (next, strict = false) => {
+            const state = operationState?.();
+            if (unavailable || readOnly || state?.visible === false || state?.disabled || state?.readOnly ||
+                Object.is(value, next) || validate(next)) return;
+            return change({target: {value: next}, stopPropagation() {}}, strict);
+        };
+        // Native controls return strings. Keep the declared option type for
+        // both row callbacks and registered actions, including false and zero.
+        const optionValue = option => option?.value ?? option;
+        const current = options.some(option => Object.is(optionValue(option), value));
+        return <NativeControlTarget context={operationContext} item={item} controlId={operationControlId}
+            row={operationRow} invokeState={operationState} readOnly={readOnly} disabled={unavailable}
+            value={value} options={options} validate={validate} actions={{setValue: ({value}) => commit(value, true)}}>
+            <SelectControl key={operationControlId} data-forge-type="body" aria-label={accessibleName}
+                data-edit-state={properties['data-edit-state']} aria-description={properties['aria-description']}
+                required={properties.required} disabled={readOnly || unavailable} value={value ?? ''}
+                onClick={event => event.stopPropagation()}
+                onKeyDown={event => { if (event.key !== 'Tab') event.stopPropagation(); }}
+                onChange={event => {
+                    event.stopPropagation();
+                    const choice = options.find(option => String(optionValue(option)) === event.target.value);
+                    if (choice !== undefined) commit(optionValue(choice));
+                }}>
+                {!current && <option disabled value={value ?? ''}>{display}</option>}
+                {options.map(option => <option key={optionValue(option)} value={optionValue(option)}
+                    disabled={option?.disabled} title={option?.title}>{option?.label ?? String(optionValue(option))}</option>)}
+            </SelectControl>
+        </NativeControlTarget>;
+    }
     let field;
     if (sharedDesignSystem || deferred) {
         const {type, validationError, ...fieldProperties} = properties;

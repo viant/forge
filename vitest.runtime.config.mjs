@@ -26,6 +26,7 @@ export default defineConfig({
       'src/components/primitives/TreeEditor.selection.render.test.jsx',
       'src/components/TreeBrowser.targeting.render.test.jsx',
       'src/components/table/basic/TableCell.mutation.render.test.jsx',
+      'src/components/table/basic/EditableTextCell.select.render.test.jsx',
       'src/utils/applicationScope.test.js',
       'src/components/ResourceWindow.applicationScope.render.test.jsx',
       'src/components/primitives/ResponsiveDataGrid.edit-state.render.test.jsx',
