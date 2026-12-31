@@ -17,6 +17,71 @@ afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.restoreA
 const condition={source:'authorization',field:'principal.features',contains:'TYPE_FILTER'};
 const field={id:'Type',label:'Type',options:[{value:1,label:'Standard'},{value:2,label:'Extended',visibleWhen:condition}],visibleWhen:condition};
 const button=text=>[...document.querySelectorAll('button')].find(e=>e.textContent===text);
+
+// Independent synthetic range predicates. Their wire IDs differ from their
+// shared field, just as a typed reader's three comparison parameters do.
+const comparisons = [
+    {id:'Units', field:'units', optionLabel:'Units', label:'Units equal', operator:'equal', type:'number'},
+    {id:'Few', field:'units', optionLabel:'Units', label:'Units at most', operator:'lte', type:'number'},
+    {id:'Many', field:'units', optionLabel:'Units', label:'Units at least', operator:'gte', type:'number', visibleWhen:condition},
+    {id:'Other', label:'Other', operator:'equal', type:'number'},
+];
+const mountComparison = async ({filter, mode='operatorSelector', features=['TYPE_FILTER'], theme='baseline', palette='light'}) => {
+    const apply = vi.fn();
+    const context = {dataSource:{filterMode:'server'}, signals:{authorization:signal({principal:{features}})}};
+    await act(async()=>root.render(<ForgeThemeProvider themeId={theme} mode={palette}><ForgeThemeBoundary>
+        <FilterDialog isOpen presentation="drawer" context={context} filter={filter} onClose={()=>{}}
+            onApplyFilters={apply} filterSets={[{name:'quick',mode,template:comparisons}]}/>
+    </ForgeThemeBoundary></ForgeThemeProvider>));
+    return {apply, context};
+};
+it.each([['baseline','light'],['design-system-2','dark'],['synthetic','light']])(
+    'selects a declared operator, keeps zero and preserves other filters in %s %s', async (theme, palette) => {
+        const {apply} = await mountComparison({filter:{Many:0,Other:3},theme,palette});
+        expect(button('Units')).toBeTruthy();
+        expect(button('Units equal')).toBeUndefined();
+        await act(async()=>button('Units').click());
+        const select = document.querySelector('select[aria-label="Operator"]');
+        expect(select.value).toBe('Many');
+        expect([...select.options].map(option=>option.textContent)).toEqual([
+            'Equals','Less than or equal to','Greater than or equal to',
+        ]);
+        await act(async()=>{select.value='Few';select.dispatchEvent(new Event('change',{bubbles:true}));});
+        expect(document.querySelector('#forge-filter-Few').value).toBe('0');
+        expect(apply).not.toHaveBeenCalled();
+        await act(async()=>button('Apply').click());
+        expect(apply.mock.calls[0][0].filter).toEqual({Few:0,Other:3});
+    });
+
+it('only offers visible operators, and Cancel discards the unsaved change', async()=>{
+    const {apply}=await mountComparison({filter:{Few:1}, features:[]});
+    await act(async()=>button('Units').click());
+    const select = document.querySelector('select[aria-label="Operator"]');
+    expect([...select.options].map(option=>option.value)).toEqual(['Units','Few']);
+    await act(async()=>{select.value='Units';select.dispatchEvent(new Event('change',{bubbles:true}));});
+    await act(async()=>button('Cancel').click());
+    expect(apply).not.toHaveBeenCalled();
+});
+
+it('removes an open comparison as soon as it is no longer visible', async()=>{
+    const {context,apply} = await mountComparison({filter:{Many:4,Other:1}});
+    await act(async()=>button('Units').click());
+    expect(document.querySelector('#forge-filter-Many')).toBeTruthy();
+    await act(async()=>{context.signals.authorization.value={principal:{features:[]}};});
+    expect(document.querySelector('#forge-filter-Many')).toBeNull();
+    await act(async()=>button('Units').click());
+    const select=document.querySelector('select[aria-label="Operator"]');
+    expect([...select.options].map(option=>option.value)).toEqual(['Units','Few']);
+    expect(apply).not.toHaveBeenCalled();
+});
+
+it.each([['operatorSelector',{Few:5,Many:1}],['fieldSelector',{Few:5}]])(
+    'leaves combined bounds and ordinary drawers independently editable in %s', async(mode,filter)=>{
+        await mountComparison({mode,filter});
+        expect(button('Units')).toBeUndefined();
+        expect(button('Units at most')).toBeTruthy();
+        expect(button('Units at least')).toBeTruthy();
+    });
 it('hides an unexposed predicate and omits its previous value when applying',async()=>{
  const apply=vi.fn(),context={signals:{authorization:signal({principal:{features:[]}})}};
  await act(async()=>root.render(<FilterDialog isOpen context={context} onClose={()=>{}} filterSets={[{name:'quick',default:true,template:[{id:'Name',label:'Name'},field]}]} filter={{Name:'kept',Type:2}} onApplyFilters={apply}/>));

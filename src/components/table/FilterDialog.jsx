@@ -40,6 +40,32 @@ const hasMultipleFilterOptions = field => Array.isArray(field?.options)
 
 const usesLiveOptions = field => field.optionsDataSourceRef && !field.options?.length;
 
+const comparisonLabels = new Map([
+    ['equal', 'Equals'], ['lte', 'Less than or equal to'], ['gte', 'Greater than or equal to'],
+]);
+const hasValue = value => value != null && value !== '' && (!Array.isArray(value) || value.length > 0);
+
+// Only combine explicitly related inputs. Keep independently applied bounds
+// editable when restoring a filter from an older or more expressive view.
+function comparisonIndex(template, filter) {
+    const groups = new Map();
+    const byId = new Map();
+    for (const field of template) {
+        if (!field.field || !field.optionLabel || !comparisonLabels.has(field.operator)
+            || field.optionsDataSourceRef || field.options?.length) continue;
+        if (!groups.has(field.field)) groups.set(field.field, []);
+        groups.get(field.field).push(field);
+    }
+    for (const members of groups.values()) {
+        if (members.length < 2 || members.some(field => field.optionLabel !== members[0].optionLabel)
+            || new Set(members.map(field => field.operator)).size !== members.length
+            || members.filter(field => hasValue(filter[field.id])).length > 1) continue;
+        const ordered = Array.from(comparisonLabels.keys(), operator => members.find(field => field.operator === operator)).filter(Boolean);
+        for (const field of members) byId.set(field.id, ordered);
+    }
+    return byId;
+}
+
 // A source can publish one collection for several fields. Each selector pair
 // owns its projection for this mounted drawer and the current collection only.
 function mappedChoices(context, field) {
@@ -118,6 +144,26 @@ const FilterDialog = ({
     });
 
     const activeField = visibleTemplate.find(item => item.id === fieldId);
+    const comparisons = React.useMemo(() => isOpen && drawer && activeSet.mode === 'operatorSelector'
+        ? comparisonIndex(activeSet.template || [], filter) : null, [isOpen, drawer, activeSet, filter]);
+    // Intersect with live visibility after each role, form or metric change.
+    const visibleIds = comparisons && new Set(visibleTemplate.map(field => field.id));
+    const operatorsFor = field => comparisons?.get(field?.id)?.filter(member => visibleIds.has(member.id));
+    const operators = operatorsFor(activeField);
+    const activeLabel = operators?.length > 1 ? activeField.optionLabel : activeField?.label;
+    const menuItems = drawer && !activeField && isOpen ? visibleTemplate.flatMap(field => {
+        const group = operatorsFor(field);
+        if (!group || group.length < 2) return [field];
+        if (field.id !== group[0].id) return [];
+        const selected = group.find(member => hasValue(filterValues[member.id])) || field;
+        return [{...selected, label: field.optionLabel}];
+    }) : [];
+    const chooseComparison = event => {
+        const id = event.target.value;
+        if (id === fieldId || !operators?.some(member => member.id === id)) return;
+        setFilterValues(previous => ({...previous, [fieldId]: '', [id]: previous[fieldId]}));
+        setFieldId(id);
+    };
 
     useEffect(() => {
         requestedOptions.current.clear();
@@ -257,9 +303,9 @@ const FilterDialog = ({
         <Frame
             isOpen={isOpen}
             onClose={onClose}
-            title={drawer ? activeField ? <ListPageDrawerTitle title={activeField.label} backLabel="Back to filters"
+            title={drawer ? activeField ? <ListPageDrawerTitle title={activeLabel} backLabel="Back to filters"
                 onBack={()=>{setFieldId(null);setQuery('');}}/> : 'Filter View' : 'Filter'}
-            {...(drawer && activeField ? {accessibleTitle:activeField.label} : {})}
+            {...(drawer && activeField ? {accessibleTitle:activeLabel} : {})}
             className={drawer ? 'forge-filter-dialog' : 'forge-filter-dialog forge-foundation-overlay'}
         >
             <Body>
@@ -291,12 +337,21 @@ const FilterDialog = ({
                         label={activeField ? 'Search filter options' : 'Search filters'} value={query} onChange={setQuery}/>}
                     <div className="forge-drawer-scroll">
                         {activeField ? <div className="forge-filter-dialog__fields" aria-busy={optionSource ? optionsPending : undefined}>
+                            {operators?.length > 1 && <>
+                                <FieldLabel htmlFor={`${drawerLabelId}-operator`}>Operator</FieldLabel>
+                                <SelectControl id={`${drawerLabelId}-operator`} aria-label="Operator"
+                                    value={fieldId} onChange={chooseComparison}>
+                                    {operators.map(field => <option key={field.id} value={field.id}>
+                                        {comparisonLabels.get(field.operator)}
+                                    </option>)}
+                                </SelectControl>
+                            </>}
                             <FieldLabel id={drawerLabelId} htmlFor={hasMultipleFilterOptions(activeField) ? undefined : `forge-filter-${activeField.id}`}>
                                 {Array.isArray(activeField.options) ? 'Options' : 'Value'}
                             </FieldLabel>
                             {renderFieldControl(activeField)}
                         </div> : <Menu className="forge-drawer-options" aria-label="Available filters">
-                            {visibleTemplate.filter(field => String(field.label || field.id).toLowerCase().includes(query.toLowerCase())).map(field => (
+                            {menuItems.filter(field => String(field.label || field.id).toLowerCase().includes(query.toLowerCase())).map(field => (
                                 <MenuItem tagName="button" key={field.id} text={field.label} labelElement={<Icon name="lucide:chevron-right"/>}
                                     onClick={() => openField(field)}/>
                             ))}

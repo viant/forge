@@ -268,6 +268,28 @@ filterSet:
       - {id: Search, label: Creative name or exact ID, operator: producer}
 ```
 
+## Comparison operators in web filter drawers
+
+Use `mode: operatorSelector` when one field has several comparison inputs.
+Give them the same `field` and `optionLabel`. Each `id` remains a separate
+producer input and its `label` describes the applied filter.
+
+```yaml
+filterSet:
+  - name: quick
+    mode: operatorSelector
+    default: true
+    template:
+      - {id: Units, field: units, optionLabel: Units, label: Units equal, type: number, operator: equal}
+      - {id: Maximum, field: units, optionLabel: Units, label: Units at most, type: number, operator: lte}
+      - {id: Minimum, field: units, optionLabel: Units, label: Units at least, type: number, operator: gte}
+```
+
+The drawer shows only eligible operators. Switching operators keeps the
+entered value until Apply or Cancel. Restored filters with two simultaneous
+bounds remain independently editable. Choice lists, ungrouped fields,
+ordinary dialogs and native clients retain their individual inputs.
+
 ## Integer-array filter inputs
 
 
