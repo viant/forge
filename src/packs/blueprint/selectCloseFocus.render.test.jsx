@@ -1,4 +1,5 @@
 import React, {act} from 'react';
+import {Classes} from '@blueprintjs/core';
 import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
 import './index.jsx';
@@ -8,8 +9,22 @@ import {inheritFieldTrackSelectTokens} from './selectPortalTokens.js';
 it('preserves another field focused before Blueprint restores its trigger',()=>{
  const host=document.createElement('div');host.innerHTML='<button>Choose</button><div tabindex="0"></div><input/>';document.body.append(host);const [trigger,popup,input]=host.children;popup.focus();const frames=[()=>trigger.focus()];preserveSelectExternalFocus(popup,trigger,fn=>frames.push(fn));input.focus();frames.forEach(fn=>fn());expect(document.activeElement).toBe(input);host.remove();
 });
-it('keeps ordinary keyboard return to the selector when no other field was focused',()=>{
- const host=document.createElement('div');host.innerHTML='<button>Choose</button><div tabindex="0"></div>';document.body.append(host);const [trigger,popup]=host.children;popup.focus();const frames=[()=>trigger.focus()];preserveSelectExternalFocus(popup,trigger,fn=>frames.push(fn));frames.forEach(fn=>fn());expect(document.activeElement).toBe(trigger);host.remove();
+it.each([null, Classes.OVERLAY_START_FOCUS_TRAP, Classes.OVERLAY_END_FOCUS_TRAP])('returns to the selector even if a dialog briefly focuses %s', trapClass => {
+ const host = document.createElement('div');
+ host.innerHTML = '<button>Choose</button><div tabindex="0"></div><div tabindex="-1"></div>';
+ document.body.append(host);
+ const [trigger, popup, trap] = host.children;
+ try {
+  popup.focus();
+  const frames = [() => trigger.focus()];
+  preserveSelectExternalFocus(popup, trigger, fn => frames.push(fn));
+  if (trapClass) {
+   trap.className = trapClass;
+   trap.focus();
+  }
+  frames.forEach(fn => fn());
+  expect(document.activeElement).toBe(trigger);
+ } finally {host.remove();}
 });
 
 it('inherits semantic field tokens onto only its detached dropdown portal',()=>{
@@ -78,6 +93,45 @@ import SearchableDropdown from '../../components/SearchableDropdown.jsx';
 
 const scrollChoices = count => Array.from({length:count}, (_,index) => ({value:String(index),label:`Choice ${String(index).padStart(3,'0')}`}));
 const settleSelect = () => act(async () => {await new Promise(resolve => setTimeout(resolve,340));});
+it.each([
+ ['light', 'select', {}, 'true'],
+ ['dark', 'select', {}, 'true'],
+ ['light', 'dismiss', {}],
+ ['dark', 'dismiss', {shouldReturnFocusOnClose: false}],
+ ['light', 'select', {shouldReturnFocusOnClose: true}],
+])('respects focus moved during the closing transition (%s, %s, %j)', async (mode, action, popoverProps, fieldTrack) => {
+ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+ const host = document.createElement('div');
+ document.body.append(host);
+ const root = createRoot(host), Widget = getWidget('select');
+ const onChange = vi.fn(), onClosed = vi.fn();
+ try {
+  await act(async () => root.render(
+   <ForgeThemeProvider themeId="sample-brand" mode={mode} componentSystem="shared"><ForgeThemeBoundary>
+    <Widget value="0" options={scrollChoices(2)} data-forge-field-track-control={fieldTrack}
+     onChange={onChange} popoverProps={{...popoverProps, onClosed}}/>
+    <input aria-label="Next field"/>
+   </ForgeThemeBoundary></ForgeThemeProvider>
+  ));
+  const trigger = host.querySelector('button'), input = host.querySelector('[aria-label="Next field"]');
+  await act(async () => {trigger.focus(); trigger.click();});
+  const option = document.querySelectorAll('[role="option"] .bp6-menu-item')[1];
+  if (action === 'select') {
+   await act(async () => {option.focus(); option.click();});
+   expect(onChange).toHaveBeenCalledWith('1');
+  } else {
+   await act(async () => input.dispatchEvent(new MouseEvent('mousedown', {bubbles: true})));
+   expect(onChange).not.toHaveBeenCalled();
+  }
+  // Move after Select's own frame, while Overlay2 is still exiting.
+  await act(async () => new Promise(resolve => requestAnimationFrame(resolve)));
+  expect(onClosed).not.toHaveBeenCalled();
+  await act(async () => input.focus());
+  await settleSelect();
+  expect(onClosed).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(popoverProps.shouldReturnFocusOnClose ? trigger : input);
+ } finally {await act(async () => root.unmount()); host.remove();}
+});
 function menuGeometry(menu) {
  menu.style.padding='8px';
  Object.defineProperties(menu,{clientHeight:{configurable:true,value:240},offsetTop:{configurable:true,value:0}});

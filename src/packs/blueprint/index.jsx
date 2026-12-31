@@ -884,7 +884,9 @@ export function registerPack() {
                 ),
             } : (popoverProps === undefined ? defaultPopoverProps : popoverProps));
             const lazyPopoverProps = isFieldTrack || onOptionsRequest ? {...resolvedPopoverProps, onOpening: opening} : resolvedPopoverProps;
-            const focusSafePopoverProps = {...lazyPopoverProps, onClosing: node => {
+            // Select restores its trigger on closing. A second overlay restore after
+            // the transition would steal focus from a newly focused field.
+            const focusSafePopoverProps = {shouldReturnFocusOnClose: false, ...lazyPopoverProps, onClosing: node => {
                 preserveSelectExternalFocus(node, triggerRef.current);
                 lazyPopoverProps?.onClosing?.(node);
             }};
