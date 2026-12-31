@@ -35,6 +35,13 @@ const moneyAppearance = CurrencyInput({...registeredCurrency, appearance:'money'
 assert.match(moneyAppearance.props.className, /\bforge-adorned-input\b/);
 assert.doesNotMatch(moneyAppearance.props.className, /\bforge-number-input\b/);
 assert.equal(moneyAppearance.props.buttonPosition, 'none');
+assert.equal(moneyAppearance.props['data-forge-type'], 'body', 'amount uses the body role by default');
+assert.equal(moneyAppearance.props.rightElement.props['data-forge-type'], 'body', 'fixed currency follows amount typography');
+const themedMoney = CurrencyInput({appearance: 'money', 'data-forge-type': 'metric',
+    currencyOptions: [{code: 'USD', name: 'Dollar'}], onCurrencyChange() {}});
+assert.equal(themedMoney.props['data-forge-type'], 'metric', 'explicit amount role takes precedence');
+assert.equal(themedMoney.props.rightElement.props.typeRole, 'metric', 'selectable currency follows amount typography');
+assert.equal(defaultStepElement.props['data-forge-type'], undefined, 'plain currency retains native input styling');
 
 
 const explicitStepElement = CurrencyInput({

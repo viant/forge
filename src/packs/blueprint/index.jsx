@@ -1370,10 +1370,11 @@ export function registerPack() {
             const prefix = currencyInputIcon(currency);
             const options = money && typeof onCurrencyChange === 'function'
                 ? permittedOptions(currencyOptions, context).filter(item => item?.code) : [];
+            const amountType = money ? typographyProps(rest['data-forge-type'] || 'body') : {};
             const affix = options.length
-                ? <InlineInputSelector items={options} code={code} label="Currency" placement="bottom-end"
+                ? <InlineInputSelector items={options} code={code} label="Currency" placement="bottom-end" typeRole={amountType['data-forge-type']}
                     disabled={rest.disabled || readOnly} onSelect={item => onCurrencyChange(item.code)}/>
-                : <span aria-hidden="true" className="forge-inline-input-fixed-code">{code}</span>;
+                : <span {...amountType} aria-hidden="true" className="forge-inline-input-fixed-code">{code}</span>;
             return (
                 <AmountInput
                     {...rest}
@@ -1384,7 +1385,7 @@ export function registerPack() {
                     )}
                     fill={resolveFieldTrackFill(fieldTrackControl, fill)}
                     buttonPosition={buttonPosition === undefined && (fieldTrackControl || money) ? 'none' : buttonPosition}
-                    {...(money ? {'data-forge-part': 'input', rightElement: affix, nullable} : {})}
+                    {...(money ? {...amountType, 'data-forge-part': 'input', rightElement: affix, nullable} : {})}
                     value={money ? value : empty ? '' : (value ?? '')}
                     min={nullable ? undefined : min}
                     onValueChange={money ? onValueChange : (valueAsNumber, valueAsString) => {

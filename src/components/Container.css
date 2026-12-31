@@ -322,6 +322,12 @@
     background-color: var(--forge-lookup-bg, #f1f8f2);
 }
 
+/* A flex cell otherwise sizes the form group to the input's intrinsic width. */
+.forge-grid-control-cell > .forge-control-wrapper:has(> .bp6-form-group > .bp6-form-content > .bp6-fill) {
+    inline-size: 100%;
+    min-inline-size: 0;
+}
+
 .forge-control-validation-shell {
     display: grid;
     gap: 4px;

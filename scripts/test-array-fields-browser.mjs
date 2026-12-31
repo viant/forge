@@ -12,6 +12,7 @@ import '@blueprintjs/core/lib/css/blueprint.css';
 import './src/packs/blueprint/index.jsx';
 import {ForgeThemeProvider, ForgeThemeBoundary} from './src/components/ThemeBoundary.jsx';
 import WidgetRenderer from './src/runtime/WidgetRenderer.jsx';
+import './src/components/Container.css';
 
 const date = {type: 'date', properties: {valueMode: 'civil', dateFnsFormat: 'MM/dd/yyyy'}};
 const money = {type: 'currency', properties: {appearance: 'money', currency: 'USD', fill: true, stepSize: 0.01}};
@@ -35,7 +36,14 @@ function Form() {
     const state = React.useState({periods: [
         {id: 1, start: '2025-03-01', end: '2025-03-31', unit: 'week', rate: 120.75, limit: 500.25}
     ]});
-    return <WidgetRenderer state={state} item={item} container={{layout: {columns: 1}}}/>;
+    const amount = React.useState({amount: 135.75});
+    return <>
+        <WidgetRenderer state={state} item={item} container={{layout: {columns: 1}}}/>
+        <div className="forge-grid-control-cell" style={{display: 'flex'}}>
+            <WidgetRenderer state={amount} item={{id: 'amount', scope: 'local', widget: 'currency', properties: money.properties}}
+                container={{layout: {columns: 1}}}/>
+        </div>
+    </>;
 }
 createRoot(document.querySelector('main')).render(
     <ForgeThemeProvider themeId="sample" componentSystem="shared" mode={document.body.dataset.mode}>
@@ -109,6 +117,10 @@ try {
         await page.addStyleTag({content: outputFiles.find(file => file.path.endsWith('.css')).text});
         // Constrain the form to part of the viewport, like a panel with a sidebar.
         await page.addStyleTag({content: `
+            .forge-grid-control-cell {
+                --forge-type-body-size: ${mode === 'dark' ? 15 : 13}px;
+                --forge-type-body-family: Georgia, serif;
+            }
             main {
                 width: 75%; --forge-control-height: 40px; --forge-control-padding-inline: 12px;
                 --forge-control-border: ButtonBorder; --forge-control-bg: Field; --forge-control-text: FieldText;
@@ -127,7 +139,30 @@ try {
             const description = `${mode} ${width}px`;
             await price.focus();
             await page.setViewportSize({width, height: 1000});
+            const field = await page.locator('.forge-grid-control-cell').evaluate(cell => {
+                const input = cell.querySelector('input');
+                const code = cell.querySelector('.forge-inline-input-fixed-code');
+                const style = getComputedStyle(input);
+                return {
+                    track: cell.clientWidth, control: input.closest('.bp6-input-group').offsetWidth,
+                    usable: input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+                    sizes: [style.fontSize, getComputedStyle(code).fontSize],
+                    families: [style.fontFamily, getComputedStyle(code).fontFamily]
+                };
+            });
+            assert.equal(field.control, field.track, description + ' money fills the grid cell');
+            assert.ok(field.usable >= 60, description + ' money has room for the decimal draft');
+            const size = mode === 'dark' ? '15px' : '13px';
+            assert.deepEqual(field.sizes, [size, size], description + ' amount and code use body size');
+            assert.deepEqual(field.families, ['Georgia, serif', 'Georgia, serif'], description + ' amount and code use body family');
+            const amount = page.locator('.forge-grid-control-cell input');
+            const nextAmount = await amount.inputValue() === '246.81' ? '392.64' : '246.81';
+            await amount.fill('');
+            await amount.pressSequentially(nextAmount);
+            assert.equal(await amount.inputValue(), nextAmount, description + ' grid amount preserves typing order');
+            await price.focus();
             assert.ok(await price.evaluate(node => node === document.activeElement), description);
+            assert.equal(await amount.inputValue(), nextAmount, description + ' grid amount survives blur');
             const single = await rows.first().evaluate(measure);
             assert.equal(single.remove, undefined, description);
             const edges = checkRow(single, edited, columns, description + ' single row');
