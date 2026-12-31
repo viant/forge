@@ -13,6 +13,7 @@ properties:
   rowLabel: Range
   addLabel: Add range
   removeLabel: Remove range
+  wrapFields: true
   minRows: 1
   maxRows: 5
   newRow: {id: null, start: null, end: null}
@@ -28,6 +29,12 @@ name registered source functions receiving `{value, row, field, context}` for
 explicit display/storage conversion. The editor preserves unbound row fields.
 `rowKey` defaults to `id`; unsaved rows without an ID use their position.
 `minRows` limits removal; it does not silently manufacture stored rows.
+
+On web, set `wrapFields` to true for rows with wide inputs such as dates or
+currency. The fields flow onto another line when the available row width
+falls below their combined flex bases. This keeps the same controls, focus,
+and row values while a panel resizes. The default preserves single-line rows
+above the mobile breakpoint. Spacing and typography follow the active theme.
 
 The optional nonnegative integer `maxRows` disables Add when the live row count
 reaches the limit. Rows marked for deletion free a slot. Existing rows remain

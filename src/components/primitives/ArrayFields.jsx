@@ -11,7 +11,7 @@ import {registerControlActions,invalidateControlActionState,isLiveControlVisible
 // exact field/add/remove callbacks and never submit a replacement array directly.
 export default function ArrayFields({value, onChange, fields=[], newRow={}, minRows=0, maxRows,
     addLabel='Add row', removeLabel='Remove row', rowLabel='Row', rowKey='id',
-    rowReadOnlyWhen, removeWhen, deleteMarker, readOnly=false, disabled=false, timezone,
+    rowReadOnlyWhen, removeWhen, deleteMarker, readOnly=false, disabled=false, timezone, wrapFields=false,
     context={}, item={}, className=''}) {
     const rows=Array.isArray(value)?value:[];
     if (deleteMarker) assertSafeAssignmentPath(deleteMarker);
@@ -77,7 +77,7 @@ export default function ArrayFields({value, onChange, fields=[], newRow={}, minR
     React.useEffect(()=>{if(context?.identity?.windowId)invalidateControlActionState(context.identity.windowId);},[context?.identity?.windowId,locked,addDisabled]);
     return <div ref={root} className={`forge-array-fields ${className}`} data-forge-primitive="arrayFields">
         <div className="forge-array-fields__rows">
-            {rendered.map(({row,index,ordinal,identity,controls,canRemove})=><div className="forge-array-fields__row" key={row?.[rowKey]??`draft-${index}`}>
+            {rendered.map(({row,index,ordinal,identity,controls,canRemove})=><div className="forge-array-fields__row" data-wrap-fields={wrapFields || undefined} key={row?.[rowKey]??`draft-${index}`}>
                 <span className="forge-array-fields__number" aria-label={`${rowLabel} ${ordinal+1}`}>{ordinal+1}</span>
                 {controls.map(({field,id,Control,boundValue,fieldLocked,change})=><div className="forge-array-fields__field" key={field.field} ref={node=>{if(node)fieldNodes.current.set(id,node);else fieldNodes.current.delete(id);}}>
                     <label>{field.label||field.field}</label>

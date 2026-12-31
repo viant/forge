@@ -838,6 +838,7 @@ textarea.bp6-input.forge-textarea[data-forge-part="input"][readonly]:not(:disabl
 .forge-array-fields { min-width: 0; width: 100%; }
 .forge-array-fields__rows { display: flex; flex-direction: column; gap: var(--forge-array-row-gap, 12px); }
 .forge-array-fields__row { display: flex; align-items: end; gap: var(--forge-array-field-gap, 12px); }
+.forge-array-fields__row[data-wrap-fields="true"] { flex-wrap: wrap; }
 .forge-array-fields__number { align-self: center; }
 .forge-array-fields__field { flex: 1 1 180px; min-width: 0; }
 .forge-array-fields__field > label { display: block; margin-bottom: var(--forge-array-label-gap, 4px); }

@@ -5,6 +5,32 @@ import '../../packs/blueprint/index.jsx';
 import ArrayFields from './ArrayFields.jsx';
 import {invokeRegisteredControlAction} from '../../core/ui/controlActions.js';
 
+it('opts into wrapping without replacing the input or changing row state', async () => {
+ globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+ const host=document.createElement('div');
+ document.body.append(host);
+ const root=createRoot(host), change=vi.fn();
+ const render=wrapFields=>act(async()=>root.render(<ArrayFields value={[{id:1,code:'abc'}]}
+   fields={[{field:'code',label:'Code'}]} onChange={change} wrapFields={wrapFields}/>));
+ try {
+  await render(undefined);
+  const row=host.querySelector('.forge-array-fields__row');
+  const input=row.querySelector('input');
+  expect(row.hasAttribute('data-wrap-fields')).toBe(false);
+  input.focus();
+  await render(true);
+  expect(row.getAttribute('data-wrap-fields')).toBe('true');
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe('abc');
+  await render(false);
+  expect(row.hasAttribute('data-wrap-fields')).toBe(false);
+  expect(change).not.toHaveBeenCalled();
+ } finally {
+  await act(async()=>root.unmount());
+  host.remove();
+ }
+});
+
 it('edits and removes only eligible rows while preserving unbound row fields',async()=>{
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host),change=vi.fn();
