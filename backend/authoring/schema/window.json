@@ -2749,6 +2749,9 @@
         "confirmDiscard": {
           "type": "string"
         },
+        "countField": {
+          "type": "string"
+        },
         "dataSourceRef": {
           "type": "string"
         },
@@ -6618,6 +6621,9 @@
     "TableSort": {
       "additionalProperties": true,
       "properties": {
+        "applyOnOpen": {
+          "type": "boolean"
+        },
         "columnId": {
           "type": "string"
         },
@@ -8311,7 +8317,7 @@
   "$ref": "#/$defs/Window",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "x-forge-provenance": {
-    "baseCommit": "a666468048bbd9ca577a11de270232afe92ea1a4",
+    "baseCommit": "500c0961d2b61ea113e1f5a01893a9638ec0f88c",
     "generator": "scripts/window-schema/main.go",
     "sha256": {
       "choice_browser.go": "935cbeddb231dd329374114c5f38454dc7c44c2ab70a45ea3c0f37ce7f3aee26",
@@ -8356,13 +8362,13 @@
       "host_content.go": "f9f870afe88756eb3abd04b79cc717f60a696a5dc2501dec11ffba0f87dbc0fd",
       "json_metadata_clone.go": "baa9bde7e567774737f28b87c45a2bb145d9c5b2fadc81da3024578b17c6c09c",
       "local_state_owner.go": "987402ce2487f4b7714a3991c405aab0dda74a573d8690f8f6561d4ce020ab8f",
-      "model.go": "bc65412bec8af10a0fd59857180a2c79131f8a9e1ebd9f239caa8c2c9ae0d540",
-      "mutation_preparation.go": "e84f8e2c3682a606b3de0057347a988a04d95e243e63cfa4c452f13b570de7d9",
+      "model.go": "521c6c281f4fdfdf7c973f022e1166153e8e68911a8ab3cbcbd2a6c37a446ce7",
+      "mutation_preparation.go": "4ca7cbf10d5f9b1c10ade2989d788d8ba0d79702941059f7953e2bfb8e4e8749",
       "mutation_readback.go": "947e63e5bb42d63420a5dbe5d0309d0b88d2722b1149565ed95a409f4e68e0b0",
       "parameter_editor.go": "a176f3b63d74714d216daf57ba5c3c3ee8e12aaf8ccf2c0ee1b663c95a657bf6",
       "predicate_composition_editor.go": "881bcf68a5f5e16cae2f58ef7495ac14582398236cfd263cc8585e89f97cab4b",
       "prepared_dialog.go": "204ce6e83c7ba71f8db649071ee9ad34b5aa5b150229322a7245960bc9159c0b",
-      "presentation_primitives.go": "4b2fdcf0fffb902dd8a8dee7c17d1075faa5d62ab74e1d2551f29935215905aa",
+      "presentation_primitives.go": "c3b7e33fcb5e7dac721bcbfa7aa0df0e02d10321cffa50326c5245471c20c9e7",
       "preview_workbench.go": "eccac81a142c97d69c2e86be4443a4c79719f57a195ca4270540baa1c15636d6",
       "reader_workbench.go": "6ff2f9e276b1dc7482960d14e8e8ba710374cee49e72efbbdc0dc05c20e32253",
       "resource_assignment.go": "80ad53f8050041d9e652f3954084f6148fc8e53c324510126904a5ab35e3507e",
