@@ -1,5 +1,22 @@
 # Shared design-system foundation
 
+### Reporting period labels
+
+The web `dateRangePreset` control accepts `properties: {timePrecision: hour}`
+for reports through the last complete hour in the declared calendar zone.
+For example, Month at 00:24 UTC on June 12 ends June 11 at 23:59.
+Week includes seven preceding days plus the current partial day.
+The partial-day checkbox refreshes eligible rolling periods in one change.
+Custom dates remain inclusive civil days. Controlled dashboards and date-only
+controls retain their existing behavior.
+
+For a bounded Lifetime label, point `lifetimeStartSelector` and
+`lifetimeEndSelector` at ISO timestamps in the signed data source metrics.
+Use `lifetimeStart: ''` for an unbounded report and an optional `minDate`
+for the earliest displayable date. A missing start leaves the label as Lifetime.
+The same label and keyboard controls apply across themes. Native date-only
+controls do not present the web hour suffix.
+
 Declared planar region maps use the shared `GeoGeometryMap` component with
 semantic typography and Button region selectors. See [the geometry contract and
 synthetic runnable example](geo-geometry.md) for Point/Polygon/MultiPolygon shapes,

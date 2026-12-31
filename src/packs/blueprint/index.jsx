@@ -281,8 +281,11 @@ export function DateRangePresetInput({
     endField = 'customDateEnd',
     granularityField = 'granularity',
     includePartialDataField = 'includePartialData',
+    timePrecision,
     lifetimeStart = '2026-01-01',
     lifetimeStartSelector = '',
+    lifetimeEndSelector = '',
+    minDate,
     timeZone = 'UTC',
     timeZoneSelector = '',
     customApplyEnabled = false,
@@ -319,19 +322,29 @@ export function DateRangePresetInput({
     const resolvedTimeZone = timeZoneSelector
         ? resolveSelector(metrics, timeZoneSelector) || timeZone
         : timeZone;
-    const resolvedLifetimeStart = normalizeLifetimeStart(
-        lifetimeStartSelector ? resolveSelector(metrics, lifetimeStartSelector) : lifetimeStart,
-        lifetimeStart,
-    );
+    const hourly = !controlled && timePrecision === 'hour';
+    const first = lifetimeStartSelector ? resolveSelector(metrics, lifetimeStartSelector) : lifetimeStart;
+    const resolvedLifetimeStart = hourly ? first || lifetimeStart : normalizeLifetimeStart(first, lifetimeStart);
+    const lifetimeEnd = lifetimeEndSelector ? resolveSelector(metrics, lifetimeEndSelector) : undefined;
     const start = String(windowForm[startField] || '');
     const end = String(windowForm[endField] || '');
     const [customDraft, setCustomDraft] = React.useState(() => ({start, end}));
     const invalid = !!customDraft.start && !!customDraft.end && customDraft.start > customDraft.end;
     const includePartialData = windowForm[includePartialDataField] !== false;
+    const [appliedAt, setAppliedAt] = React.useState(() => new Date());
+    const resolvePreset = React.useCallback((preset, instant, partial) => resolveDateRangePreset(
+        preset, instant, resolvedLifetimeStart, resolvedTimeZone, null,
+        {timePrecision: hourly ? 'hour' : undefined, includePartialData: partial, lifetimeEnd, minDate},
+    ), [resolvedLifetimeStart, resolvedTimeZone, hourly, lifetimeEnd, minDate]);
+    const applied = React.useMemo(() => hourly && value !== 'custom'
+        ? resolvePreset(value, appliedAt, includePartialData) : null,
+        [hourly, value, resolvePreset, appliedAt, includePartialData]);
     const selected = options.find((option) => String(option.value) === String(value));
     const selectedLabel = selected?.label || item?.label || 'Select period';
+    const startTime = hourly ? ' ' + (applied?.startTime || '00:00') : '';
+    const endTime = hourly ? ' ' + (applied?.endTime || '23:59') : '';
     const triggerLabel = start && end
-        ? `${selectedLabel}: ${formatDateRangeDay(start)} – ${formatDateRangeDay(end)}`
+        ? `${selectedLabel}: ${formatDateRangeDay(start)}${startTime} – ${formatDateRangeDay(end)}${endTime}`
         : selectedLabel;
     const setAppliedFields = (patch) => {
         if (!context?.signals?.windowForm) return;
@@ -342,12 +355,25 @@ export function DateRangePresetInput({
     React.useLayoutEffect(() => {
         if (controlled) return;
         if (String(value).toLowerCase() === 'custom') return;
-        const resolved = resolveDateRangePreset(value, new Date(), resolvedLifetimeStart, resolvedTimeZone);
+        const resolved = applied || resolvePreset(value, new Date(), includePartialData);
         if (!resolved) return;
         const current = context?.signals?.windowForm?.peek?.() || context?.signals?.windowForm?.value || {};
         const patch = resolveDateRangePresetSyncPatch(current, resolved, {startField, endField, granularityField});
         if (patch) setAppliedFields(patch);
-    }, [controlled, value, context, startField, endField, granularityField, resolvedLifetimeStart, resolvedTimeZone]);
+    }, [controlled, value, context, startField, endField, granularityField, resolvePreset, applied]);
+    const changePartialData = (checked) => {
+        if (!hourly) return setAppliedField(includePartialDataField, checked);
+        const instant = new Date();
+        const resolved = resolvePreset(value, instant, checked);
+        if (!resolved?.canExcludeToday) return;
+        setAppliedAt(instant);
+        setCustomDraft({start: resolved.start, end: resolved.end});
+        batch(() => {
+            setAppliedFields({[includePartialDataField]: checked, [startField]: resolved.start,
+                [endField]: resolved.end, [granularityField]: resolved.granularity});
+            onChange?.(value);
+        });
+    };
     const choosePreset = (option, strict=false) => {
         if (String(option?.value).toLowerCase() === 'custom') return;
         if (controlled) {
@@ -363,7 +389,9 @@ export function DateRangePresetInput({
                 return false;
             });
         }
-        const resolved = resolveDateRangePreset(option?.value, new Date(), resolvedLifetimeStart, resolvedTimeZone);
+        const instant = new Date();
+        const resolved = resolvePreset(option?.value, instant, includePartialData);
+        if (hourly) setAppliedAt(instant);
         const result=batch(() => {
             if (resolved) {
                 setAppliedFields({
@@ -488,7 +516,8 @@ export function DateRangePresetInput({
                                 className="forge-blueprint-checkbox-compat"
                                 checked={includePartialData}
                                 label="Include today's partial data"
-                                onChange={(event) => setAppliedField(includePartialDataField, event.target.checked)}
+                                disabled={hourly && !applied?.canExcludeToday}
+                                onChange={(event) => changePartialData(event.target.checked)}
                             />}
                             {customApplyEnabled ? null : customDisabledMessage}
                         </span>

@@ -35,27 +35,74 @@ export function normalizeLifetimeStart(value, fallback = '2026-01-01') {
     return fallback;
 }
 
-function calendarDateInTimeZone(now, timeZone = 'UTC') {
+function calendarDateInTimeZone(now, timeZone = 'UTC', withTime = false) {
+    if (timeZone === 'UTC') {
+        const calendar = civilDate(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+        if (withTime) calendar.setUTCHours(now.getUTCHours(), now.getUTCMinutes());
+        return calendar;
+    }
     try {
         const parts = new Intl.DateTimeFormat('en-US', {
             timeZone,
             year: 'numeric',
             month: '2-digit',
             day: '2-digit',
+            ...(withTime ? {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'} : {}),
         }).formatToParts(now);
         const values = Object.fromEntries(parts.map(({type, value}) => [type, value]));
-        return civilDate(Number(values.year), Number(values.month) - 1, Number(values.day));
-    } catch (_) {
+        const date = civilDate(Number(values.year), Number(values.month) - 1, Number(values.day));
+        if (withTime) date.setUTCHours(Number(values.hour), Number(values.minute));
+        return date;
+    } catch (error) {
+        if (withTime) throw error;
         return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
     }
 }
 
-export function resolveDateRangePreset(value, now = new Date(), lifetimeStart = '2026-01-01', timeZone = 'UTC', range = null) {
+const rollingPeriods = new Set(['week', 'month', 'month_to_date', 'quarter_to_date', 'year_to_date', 'year']);
+
+export function resolveDateRangePreset(value, now = new Date(), lifetimeStart = '2026-01-01', timeZone = 'UTC', range = null, {
+    timePrecision, includePartialData = true, lifetimeEnd, minDate,
+} = {}) {
     if (range) {
         normalizeRelativeDaysRange(range); requireCalendarTimeZone(arguments[3]);
         if (range.anchor === 'sourceDate') throw new Error('A declared source calendar date is required.');
     }
-    return resolveCivilDateRangePreset(value, calendarDateInTimeZone(now, timeZone), lifetimeStart, range);
+    if (timePrecision !== 'hour' || range) {
+        return resolveCivilDateRangePreset(value, calendarDateInTimeZone(now, timeZone), lifetimeStart, range);
+    }
+    const local = calendarDateInTimeZone(now, timeZone, true);
+    const today = civilDate(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
+    const period = String(value).toLowerCase();
+    const result = resolveCivilDateRangePreset(period, today, lifetimeStart, null);
+    if (!result) return null;
+    const canExcludeToday = rollingPeriods.has(period);
+    const through = {endTime: '23:59', canExcludeToday};
+    if (period === 'lifetime' && !lifetimeStart) return {...result, end: '', ...through};
+    if (!canExcludeToday && period !== 'today' && period !== 'lifetime') return {...result, ...through};
+    // Step across the hour boundary in elapsed time so DST transitions and
+    // non-integral UTC offsets keep the correct previous civil hour.
+    const cutoff = canExcludeToday && !includePartialData
+        ? new Date(today.getTime() - 60000)
+        : calendarDateInTimeZone(new Date(now.getTime() - (local.getUTCMinutes() + 1) * 60000), timeZone, true);
+    if (period === 'lifetime') {
+        const first = new Date(lifetimeStart);
+        const last = lifetimeEnd ? new Date(lifetimeEnd) : now;
+        const lower = minDate ? new Date(minDate) : first;
+        if (![first, last, lower].every(date => Number.isFinite(date.valueOf()))) {
+            return {...result, start: '', end: '', ...through};
+        }
+        const begin = calendarDateInTimeZone(first < lower ? lower : first, timeZone, true);
+        const finish = calendarDateInTimeZone(last, timeZone, true);
+        const until = finish < cutoff ? finish : cutoff;
+        if (begin > until) return {...result, start: '', end: '', ...through};
+        return {...result, start: formatUtcDate(begin), end: formatUtcDate(until), canExcludeToday,
+            startTime: begin.toISOString().slice(11, 16), endTime: until.toISOString().slice(11, 16)};
+    }
+    const end = formatUtcDate(cutoff);
+    const start = period === 'week' ? formatUtcDate(new Date(today.getTime() - 7 * 86400000)) : result.start;
+    if (start > end && period !== 'today') return {...result, start: '', end: '', canExcludeToday};
+    return {...result, start: period === 'today' ? end : start, end, endTime: cutoff.toISOString().slice(11, 16), canExcludeToday};
 }
 
 function resolveCivilDateRangePreset(value, today, lifetimeStart, range) {

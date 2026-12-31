@@ -3,6 +3,25 @@ import {normalizeLifetimeStart, resolveDateRangePreset, resolveDateRangePresetSy
 
 const afterMidnightUtc = new Date('2026-09-04T03:15:00.000Z');
 
+const completed = (value, instant, zone, options = {}, first = '') =>
+    resolveDateRangePreset(value, new Date(instant), first, zone, null, {timePrecision: 'hour', ...options});
+assert.deepEqual(completed('month', '2027-06-12T00:59Z', 'UTC'),
+    {start:'2027-05-12',end:'2027-06-11',endTime:'23:59',canExcludeToday:true,granularity:'day'});
+assert.equal(completed('week', '2027-06-12T03:10Z', 'UTC').start, '2027-06-05');
+assert.equal(completed('today', '2027-06-12T00:59Z', 'UTC').start, '2027-06-11');
+assert.equal(completed('month_to_date', '2027-06-01T00:59Z', 'UTC').start, '');
+assert.equal(completed('week', '2027-06-12T03:10Z', 'UTC', {includePartialData:false}).end, '2027-06-11');
+assert.equal(completed('month', '2027-03-14T10:25Z', 'America/Los_Angeles').endTime, '01:59');
+assert.equal(completed('month', '2027-11-07T09:25Z', 'America/Los_Angeles').endTime, '01:59');
+assert.equal(completed('month', '2027-06-12T18:50Z', 'Asia/Kathmandu').endTime, '23:59');
+assert.deepEqual(completed('lifetime', '2027-06-12T14:50Z', 'UTC',
+    {minDate:'2021-01-01',lifetimeEnd:'2026-04-03T15:30Z'}, '2015-01-01T04:05Z'),
+    {start:'2021-01-01',startTime:'00:00',end:'2026-04-03',endTime:'15:30',canExcludeToday:false,granularity:'day'});
+assert.equal(completed('lifetime', '2027-06-12T14:50Z', 'UTC',
+    {lifetimeEnd:'2027-07-03T15:00Z'}, '2025-03-01').endTime, '13:59');
+assert.equal(completed('lifetime', '2027-06-12T14:50Z', 'UTC',
+    {lifetimeEnd:'bad-value'}, '2025-03-01').start, '');
+
 const leapEvening = new Date('2028-03-01T02:00:00Z');
 assert.deepEqual(resolveDateRangePreset('year', leapEvening, undefined, 'America/Los_Angeles'),
     {start:'2027-02-28',end:'2028-02-29',granularity:'day'});

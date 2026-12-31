@@ -13,18 +13,18 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
-function fixture() {
-    const form = signal({period: 'year'}), changed = vi.fn();
+function fixture(period = 'year', properties = {}) {
+    const form = signal({period}), changed = vi.fn();
     function Harness({revision = 0}) {
         useSignals();
         const current = form.value;
         // Hosts can recreate context when a bound value changes. Draft dates
         // must survive this without changing applied datasource parameters.
         const context = {signals: {windowForm: form}, revision};
-        return <DateRangePresetInput context={context} value={current.period}
+        return <DateRangePresetInput {...properties} context={context} value={current.period}
             onChange={value => { changed(value); form.value = {...form.peek(), period: value}; }}
             startField="start" endField="end" granularityField="grain" customApplyEnabled
-            options={[{value: 'year', label: 'Year'}, {value: 'custom', label: 'Custom'}]}/>;
+            options={[{value: 'year', label: 'Year'}, {value: 'month', label: 'Month'}, {value: 'lifetime', label: 'Lifetime'}, {value: 'custom', label: 'Custom'}]}/>;
     }
     return {form, changed, Harness};
 }
@@ -39,6 +39,38 @@ async function date(label, value) {
 }
 async function open() { await act(async () => host.querySelector('button').click()); }
 const apply = () => [...document.querySelectorAll('button')].find(node => node.textContent === 'Apply dates');
+
+it('shows the most recent completed hour and refreshes the same period once on a partial-day change', async () => {
+    vi.useFakeTimers({toFake: ['Date']});
+    try {
+        vi.setSystemTime(new Date('2027-06-12T00:24:00Z'));
+        const {form, changed, Harness} = fixture('month', {timePrecision: 'hour'});
+        await act(async () => root.render(<Harness/>));
+        expect(form.peek()).toMatchObject({start: '2027-05-12', end: '2027-06-11'});
+        expect(host.querySelector('button').textContent).toContain('May 12, 2027 00:00 – Jun 11, 2027 23:59');
+        vi.setSystemTime(new Date('2027-06-12T16:24:00Z'));
+        await open();
+        const toggle = () => document.querySelector('input[type=checkbox]').click();
+        await act(async () => toggle());
+        expect(changed).toHaveBeenCalledExactlyOnceWith('month');
+        expect(form.peek()).toMatchObject({includePartialData: false, end: '2027-06-11'});
+        await act(async () => toggle());
+        expect(changed).toHaveBeenCalledTimes(2);
+        expect(form.peek()).toMatchObject({includePartialData: true, end: '2027-06-12'});
+        expect(host.querySelector('button').textContent).toContain('Jun 12, 2027 15:59');
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
+it('does not invent a date for an unbounded lifetime', async () => {
+    const {form, Harness} = fixture('lifetime', {timePrecision: 'hour', lifetimeStart: ''});
+    await act(async () => root.render(<Harness/>));
+    expect(host.querySelector('button').textContent.trim()).toBe('Lifetime');
+    expect(form.peek().start).toBeFalsy();
+    await open();
+    expect(document.querySelector('input[type=checkbox]').disabled).toBe(true);
+});
 
 it('keeps custom dates local across context changes and applies one coherent range', async () => {
     const {form, changed, Harness} = fixture();
