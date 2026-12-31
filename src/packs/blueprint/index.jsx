@@ -91,17 +91,20 @@ const numericInputValue = (valueAsNumber, valueAsString, nullable) => {
     return Number.isFinite(valueAsNumber) ? valueAsNumber : text;
 };
 
-function DecimalAmountInput({value, nullable, onValueChange, onBlur, ...props}) {
+function DecimalAmountInput({
+    value, nullable, onValueChange, onBlur,
+    parseAmount = numericInputValue, formatAmount = amount => amount ?? '', ...props
+}) {
     const [editingAmount, setEditingAmount] = React.useState(null);
     const displayedAmount = editingAmount && Object.is(editingAmount.value, value)
         ? editingAmount.text
-        : value ?? '';
+        : formatAmount(value);
 
     return <NumericInput
         {...props}
         value={displayedAmount}
         onValueChange={(number, text) => {
-            const next = numericInputValue(number, text, nullable);
+            const next = parseAmount(number, text, nullable);
             setEditingAmount({value: next, text});
             onValueChange?.(next);
         }}
@@ -1417,17 +1420,16 @@ export function registerPack() {
     /* -------------------- Fractional percent input ----------------- */
     registerWidget(
         'percentFraction2Input',
-        ({ value = '', onValueChange, readOnly, className, ...rest }) => {
-            const numericValue = formatPercentFraction2Input(value);
+        ({ value, onValueChange, readOnly, className, ...rest }) => {
             return (
-                <NumericInput
+                <DecimalAmountInput
                     {...rest}
                     className={mergeClassNames(className, 'forge-adorned-input')}
                     data-forge-part="input"
-                    value={numericValue}
-                    onValueChange={(valueAsNumber, valueAsString) => {
-                        onValueChange?.(parsePercentFraction2Input(valueAsNumber, valueAsString));
-                    }}
+                    value={value === '' ? null : value ?? null}
+                    formatAmount={formatPercentFraction2Input}
+                    parseAmount={parsePercentFraction2Input}
+                    onValueChange={onValueChange}
                     readOnly={readOnly}
                     min={0}
                     max={100}
