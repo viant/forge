@@ -1,4 +1,4 @@
-import {afterEach, describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {activeWindows, addWindow, getDialogSignal, getMetadataSignal, removeWindow, selectedWindowId} from '../store/signals.js';
 import {registerControlActions} from './controlActions.js';
 import {openOwnedForm} from './ownedForm.js';
@@ -7,11 +7,12 @@ import {useControlEvents} from '../../hooks/event.js';
 
 const cleanups = [];
 afterEach(() => {
+    vi.useRealTimers();
     for (const dispose of cleanups.splice(0).reverse()) dispose();
     for (const window of activeWindows.peek()) removeWindow(window.windowId);
 });
 
-function setupOwner({disabled = false, asChild = false, asynchronous = false} = {}) {
+function setupOwner({disabled = false, asChild = false, asynchronous = false, visible = () => true} = {}) {
     const parent = addWindow('Record', 'review', 'window://example/record', '', true, {ParentId: [7]}, {
         newInstance: true, windowScopeId: 'test-scope',
     });
@@ -34,6 +35,7 @@ function setupOwner({disabled = false, asChild = false, asynchronous = false} = 
                 if (asynchronous) return new Promise(resolve => { state.finish = resolve; });
             };
         cleanups.push(registerControlActions({windowId: owner.windowId, controlId: 'newRecord'},
+            () => ({visible: visible(), disabled, actions: {openForm}}),
             () => ({visible: true, disabled, actions: {openForm}})));
     }));
     const target = {windowKey: 'window://example/records', windowTitle: 'Records', controlId: 'newRecord'};
@@ -55,6 +57,40 @@ function setupOwner({disabled = false, asChild = false, asynchronous = false} = 
 }
 
 describe('forms owned by another window', () => {
+    it('waits for the live condition when registration precedes the eligibility response', async () => {
+        vi.useFakeTimers();
+        let eligible = false;
+        const flow = setupOwner({visible: () => eligible});
+        const operation = flow.open().catch(error => error);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(flow.state().clicked).toBe(0);
+        eligible = true;
+        await vi.advanceTimersByTimeAsync(50);
+        expect(flow.state().clicked).toBe(1);
+        flow.state().dialog.value = {open: false};
+        expect(await operation).toBe(true);
+    });
+
+    it('leaves a persistently hidden destination closed and restores the caller', async () => {
+        vi.useFakeTimers();
+        const flow = setupOwner({visible: () => false});
+        const check = expect(flow.open()).rejects.toThrow(/unavailable/i);
+        await vi.advanceTimersByTimeAsync(16050);
+        await check;
+        expect(flow.state().clicked).toBe(0);
+        expect(activeWindows.peek().map(w => w.windowId)).toEqual([flow.parent.windowId]);
+    });
+
+    it('rejects a grant revoked between readiness and invocation', async () => {
+        let reads = 0;
+        const flow = setupOwner({visible: () => ++reads === 1});
+        const result = flow.open().catch(error => error);
+        await expect.poll(() => reads > 1 || flow.state()?.clicked > 0).toBe(true);
+        if (flow.state().clicked) flow.state().dialog.value = {open: false};
+        expect(await result).toMatchObject({message: expect.stringMatching(/hidden or disconnected/i)});
+        expect(flow.state().clicked).toBe(0);
+    });
+
     it('opens the admitted owner form and returns to the same caller on dismissal', async () => {
         const flow = setupOwner();
         const operation = flow.openFromMetadata();

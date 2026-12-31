@@ -45,11 +45,29 @@ export function listRegisteredControlActions({windowId, dataSourceRef} = {}) {
   }
   return result;
 }
-export async function invokeRegisteredControlAction(params, action, {trackCompletion} = {}) {
-  const candidates=[...registrations.values()].filter(({meta})=>meta.windowId===params.windowId && (!params.controlId || meta.controlId===params.controlId)
-    && (!params.dataSourceRef || meta.dataSourceRef===params.dataSourceRef)).map(entry=>({...entry,passive:entry.readProvider()})).filter(entry=>typeof entry.passive.actions?.[action]==='function');
+function matchingActions(params, action) {
+  const candidates=[];
+  for (const {meta,provider,readProvider} of registrations.values()) {
+    if (meta.windowId!==params.windowId || (params.controlId && meta.controlId!==params.controlId)
+      || (params.dataSourceRef && meta.dataSourceRef!==params.dataSourceRef)) continue;
+    const passive=readProvider();
+    if (typeof passive.actions?.[action]==='function') candidates.push({meta,provider,passive});
+  }
   const visible=candidates.filter(entry=>entry.passive.visible===true);
-  const matches=visible.length?visible:candidates;
+  return visible.length?visible:candidates;
+}
+
+// Only an explicit owned-form launch evaluates the live condition while waiting.
+// Metadata discovery stays passive. Invocation checks the current state again.
+export function ownedFormReady(params) {
+  const matches=matchingActions(params,'openForm');
+  if (!matches.length || !matches[0].passive.visible) return false;
+  if (matches.length!==1) throw new Error(`ambiguous live control: ${params.controlId}`);
+  return matches[0].provider().visible===true;
+}
+
+export async function invokeRegisteredControlAction(params, action, {trackCompletion} = {}) {
+  const matches=matchingActions(params,action);
   if(matches.length!==1) throw new Error(matches.length ? `ambiguous live control: ${params.controlId}` : `unsupported or unmounted live control: ${params.controlId}`);
   const {meta,provider}=matches[0],state=provider();
   if(state.visible!==true)throw new Error('control is hidden or disconnected');

@@ -1,6 +1,6 @@
 import {activeWindows, getDialogSignal, getMetadataSignal, removeWindow} from '../store/signals.js';
 import {runUICommand} from './commands.js';
-import {invokeRegisteredControlAction, listRegisteredControlActions} from './controlActions.js';
+import {invokeRegisteredControlAction, ownedFormReady} from './controlActions.js';
 
 const pendingOrigins = new Set();
 const mountedWindow = id => activeWindows.peek().find(window => window.windowId === id);
@@ -9,8 +9,7 @@ async function waitForFormControl(originId, ownerId, controlId) {
     const deadline = Date.now() + 16000;
     do {
         if (!mountedWindow(originId) || !mountedWindow(ownerId)) throw new Error('The form workspace closed.');
-        if (listRegisteredControlActions({windowId: ownerId}).some(control =>
-            control.controlId === controlId && control.visible && control.supportedActions.includes('openForm'))) return;
+        if (ownedFormReady({windowId: ownerId, controlId})) return;
         await new Promise(resolve => setTimeout(resolve, 25));
     } while (Date.now() < deadline);
     throw new Error('The form is unavailable in the destination workspace.');
