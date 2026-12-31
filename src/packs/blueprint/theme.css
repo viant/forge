@@ -838,7 +838,33 @@ textarea.bp6-input.forge-textarea[data-forge-part="input"][readonly]:not(:disabl
 .forge-array-fields { min-width: 0; width: 100%; }
 .forge-array-fields__rows { display: flex; flex-direction: column; gap: var(--forge-array-row-gap, 12px); }
 .forge-array-fields__row { display: flex; align-items: end; gap: var(--forge-array-field-gap, 12px); }
-.forge-array-fields__row[data-wrap-fields="true"] { flex-wrap: wrap; }
+/* The number and action share reserved gutters across all lines and rows. */
+.forge-array-fields__row[data-wrap-fields="true"] {
+    display: grid;
+    position: relative;
+    align-self: stretch;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: var(--forge-array-row-number-width, 2em) var(--forge-form-control-height, 40px);
+}
+.forge-array-fields__row[data-wrap-fields="true"] > :is(.forge-array-fields__number, .forge-array-fields__remove) {
+    position: absolute;
+    grid-row: 1 / 2;
+    align-self: end;
+    min-height: var(--forge-form-control-height, 40px);
+    display: inline-flex;
+    align-items: center;
+}
+.forge-array-fields__row[data-wrap-fields="true"] > .forge-array-fields__number { inset-inline-start: 0; }
+.forge-array-fields__row[data-wrap-fields="true"] > .forge-array-fields__remove { inset-inline-end: 0; }
+/* Keep the inner numeric input inside the shared money field's border. */
+.forge-array-fields__row[data-wrap-fields="true"] .forge-adorned-input .bp6-input-group { overflow: clip; }
+@container (min-width: 450px) {
+    .forge-array-fields__row[data-wrap-fields="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 644px) {
+    .forge-array-fields__row[data-wrap-fields="true"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .forge-array-fields__number { align-self: center; }
 .forge-array-fields__field { flex: 1 1 180px; min-width: 0; }
 .forge-array-fields__field > label { display: block; margin-bottom: var(--forge-array-label-gap, 4px); }

@@ -30,11 +30,15 @@ explicit display/storage conversion. The editor preserves unbound row fields.
 `rowKey` defaults to `id`; unsaved rows without an ID use their position.
 `minRows` limits removal; it does not silently manufacture stored rows.
 
-On web, set `wrapFields` to true for rows with wide inputs such as dates or
-currency. The fields flow onto another line when the available row width
-falls below their combined flex bases. This keeps the same controls, focus,
-and row values while a panel resizes. The default preserves single-line rows
+On web, set `wrapFields` to true to align repeated inputs in equal-width grid
+columns. The available panel width determines whether each row has one, two
+or three columns. Row numbers and remove actions occupy separate gutters.
+Resizing preserves focus and row values. The default keeps single-line rows
 above the mobile breakpoint. Spacing and typography follow the active theme.
+
+Supply select choices in `field.properties.options`. The registered select
+renders directly in the cell and receives those properties like the other
+field controls.
 
 The optional nonnegative integer `maxRows` disables Add when the live row count
 reaches the limit. Rows marked for deletion free a slot. Existing rows remain
