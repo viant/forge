@@ -39,6 +39,52 @@ func TestProjectMenuTargetsEmptyUnknownAndAmbiguousActions(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 }
 
+func TestReleasedMenuHTTPSRequiresAdmittedResources(t *testing.T) {
+	ctx := context.Background()
+	link := map[string]any{"type": "url", "url": "https://support.example.com/guide?lang=en#start",
+		"requiredResources": []string{"window://synthetic/guide", "report://synthetic/reference"}}
+	menu := func(action map[string]any) json.RawMessage {
+		raw, err := json.Marshal(action)
+		require.NoError(t, err)
+		return json.RawMessage(`{"schemaVersion":1,"applications":[{"menus":[{"id":"guide","action":` + string(raw) + `}]}]}`)
+	}
+	raw := menu(link)
+	require.NoError(t, ValidateMenuTargets(ctx, raw))
+	allowed := map[string]bool{"window://synthetic/guide": true, "report://synthetic/reference": true}
+	projection, err := ProjectMenuTargets(ctx, raw, allowed)
+	require.NoError(t, err)
+	require.NotNil(t, projection)
+	require.JSONEq(t, string(raw), string(projection.DefinitionBytes))
+	for key := range allowed {
+		allowed[key] = false
+		hidden, err := ProjectMenuTargets(ctx, raw, allowed)
+		require.NoError(t, err)
+		require.Nil(t, hidden)
+		allowed[key] = true
+	}
+	for _, field := range []string{"resourceUri", "resourceURI", "windowKey", "parameters", "provider"} {
+		link[field] = "window://synthetic/guide"
+		require.ErrorIs(t, ValidateMenuTargets(ctx, menu(link)), identity.ErrResource, field)
+		delete(link, field)
+	}
+	for _, bad := range []any{nil, 17, "", "//example.org", "https:relative", "https://:443/",
+		"http://example.org", "javascript:alert(1)", "https://user:pass@example.org/",
+		"https://example.org/a b", "https://example.org\\@other.org", "https://example.org/\n"} {
+		link["url"] = bad
+		require.ErrorIs(t, ValidateMenuTargets(ctx, menu(link)), identity.ErrResource)
+	}
+	link["url"] = "https://support.example.com/"
+	for _, bad := range []any{nil, []string{}, []string{"bad"}, []string{"window://synthetic/guide", "bad"}} {
+		link["requiredResources"] = bad
+		require.ErrorIs(t, ValidateMenuTargets(ctx, menu(link)), identity.ErrResource)
+	}
+	delete(link, "requiredResources")
+	require.ErrorIs(t, ValidateMenuTargets(ctx, menu(link)), identity.ErrResource)
+	link["resourceUri"] = "window://synthetic/guide"
+	delete(link, "url")
+	require.ErrorIs(t, ValidateMenuTargets(ctx, menu(link)), identity.ErrResource)
+}
+
 func TestProjectMenuTargetsRequiresEveryDeclaredResource(t *testing.T) {
 	ctx := context.Background()
 	raw := json.RawMessage(`{"schemaVersion":1,"applications":[{"menus":[{"id":"legacy","action":{"resourceURI":"window://synthetic/launcher"}},{"id":"dependent","action":{"resourceUri":"window://synthetic/launcher","requiredResources":["report://synthetic/detail","datasource://synthetic/summary"],"parameters":{"value":9007199254740993}}}]}]}`)

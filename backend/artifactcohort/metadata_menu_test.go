@@ -21,7 +21,7 @@ func TestMetadataMenuSelectionCachesProjectionAndPreservesSource(t *testing.T) {
 	}
 	// Legacy source deliberately omits schemaVersion. Only derived bytes acquire
 	// portable version one; the retained source fingerprint remains unchanged.
-	raw := json.RawMessage(`{"name":"Synthetic menu","applications":[{"id":"visible","menus":[{"id":"group","children":[{"id":"one","action":{"resourceUri":"window://synthetic/one","parameters":{"large":9007199254740993,"zero":0,"enabled":false,"optional":null}}},{"id":"two","action":{"resourceURI":"report://synthetic/two"}}]},{"id":"empty","children":[{"action":{"resourceUri":"window://synthetic/missing"}}]}]},{"id":"empty-app","menus":[{"action":{"resourceUri":"window://other/absent"}}]}]}`)
+	raw := json.RawMessage(`{"name":"Synthetic menu","applications":[{"id":"visible","menus":[{"id":"group","children":[{"id":"guide","action":{"type":"url","url":"https://support.example.org/guide","requiredResources":["window://synthetic/one"]}},{"id":"one","action":{"resourceUri":"window://synthetic/one","parameters":{"large":9007199254740993,"zero":0,"enabled":false,"optional":null}}},{"id":"two","action":{"resourceURI":"report://synthetic/two"}}]},{"id":"empty","children":[{"action":{"resourceUri":"window://synthetic/missing"}}]}]},{"id":"empty-app","menus":[{"action":{"resourceUri":"window://other/absent"}}]}]}`)
 	menu := publish("navigation://synthetic/main", "navigation", raw)
 	one := publish("window://synthetic/one", "window", json.RawMessage(`{"schemaVersion":1,"title":"Synthetic one"}`))
 	two := publish("report://synthetic/two", "report", json.RawMessage(`{"schemaVersion":1,"title":"Synthetic two"}`))
@@ -62,10 +62,12 @@ func TestMetadataMenuSelectionCachesProjectionAndPreservesSource(t *testing.T) {
 			require.NotContains(t, string(got.MenuProjection.DefinitionBytes), "empty-app")
 			require.NotContains(t, string(got.MenuProjection.DefinitionBytes), `"id":"empty"`)
 			if selected == first {
+				require.Contains(t, string(got.MenuProjection.DefinitionBytes), "https://support.example.org/guide")
 				require.Contains(t, string(got.MenuProjection.DefinitionBytes), "window://synthetic/one")
 				require.Contains(t, string(got.MenuProjection.DefinitionBytes), "9007199254740993")
 				require.NotContains(t, string(got.MenuProjection.DefinitionBytes), "report://synthetic/two")
 			} else {
+				require.NotContains(t, string(got.MenuProjection.DefinitionBytes), "https://support.example.org/guide")
 				require.Contains(t, string(got.MenuProjection.DefinitionBytes), "report://synthetic/two")
 				require.NotContains(t, string(got.MenuProjection.DefinitionBytes), "window://synthetic/one")
 			}

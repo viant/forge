@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"reflect"
 	"strings"
+	"unicode"
 
 	primitive "github.com/viant/forge/backend/provider/contract"
 	"github.com/viant/forge/backend/provider/contract/observe"
@@ -137,6 +139,8 @@ func filterMenuNodes(ctx context.Context, nodes []json.RawMessage, visible func(
 // ValidateMenuTargets validates the explicit target contract used by released
 // navigation. Publication validators can call it before retaining source bytes.
 // An action can declare additional canonical resource URIs in requiredResources.
+// An HTTPS link has no executable resource target. Its first required resource
+// supplies the visibility check, and every further dependency must also be admitted.
 // An absent legacy schemaVersion defaults to one without changing source bytes.
 // General ValidateMenu remains compatible with host-specific action handlers.
 func ValidateMenuTargets(ctx context.Context, raw json.RawMessage) error {
@@ -193,10 +197,6 @@ func releasedMenuTargets(action json.RawMessage) (string, []string, error) {
 			target = value
 		}
 	}
-	uri, err := identity.ParseResourceURI(target)
-	if err != nil || uri.String() != target {
-		return "", nil, fmt.Errorf("%w: released navigation action requires a canonical resourceUri or resourceURI; normalize custom action targets before publication", identity.ErrResource)
-	}
 	var required []string
 	if encoded, exists := fields["requiredResources"]; exists {
 		if json.Unmarshal(encoded, &required) != nil || required == nil {
@@ -208,6 +208,26 @@ func releasedMenuTargets(action json.RawMessage) (string, []string, error) {
 				return "", nil, fmt.Errorf("%w: requiredResources must contain canonical resource URIs", identity.ErrResource)
 			}
 		}
+	}
+	var kind string
+	_ = json.Unmarshal(fields["type"], &kind)
+	if raw, present := fields["url"]; present || kind == "url" {
+		// Keep the link and its guards separate. Reject mixed action contracts,
+		// including window keys or executable parameters on a URL action.
+		var address string
+		if kind != "url" || len(fields) != 3 || len(required) == 0 || json.Unmarshal(raw, &address) != nil {
+			return "", nil, fmt.Errorf("%w: a URL action requires only type, url and nonempty requiredResources", identity.ErrResource)
+		}
+		link, err := url.Parse(address)
+		if err != nil || link.Scheme != "https" || link.Hostname() == "" || link.User != nil ||
+			strings.ContainsRune(address, '\\') || strings.IndexFunc(address, unicode.IsSpace) >= 0 {
+			return "", nil, fmt.Errorf("%w: menu link requires an absolute HTTPS URL without credentials", identity.ErrResource)
+		}
+		return required[0], required[1:], nil
+	}
+	uri, err := identity.ParseResourceURI(target)
+	if err != nil || uri.String() != target {
+		return "", nil, fmt.Errorf("%w: released navigation action requires a canonical resourceUri or resourceURI; normalize custom action targets before publication", identity.ErrResource)
 	}
 	return target, required, nil
 }
