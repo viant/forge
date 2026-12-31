@@ -11,6 +11,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Spinner, Tag } from "@blueprintjs/core";
 import RemovableChip from '../RemovableChip.jsx';
 import {formatTableNumber} from './basic/tableNumericFormat.js';
+import {metricColumnRules, tableCellPolicy} from './basic/tableCellPolicy.js';
 import { useColumnsHandlers, tableHandlers, useToolbarControlEvents } from "../../hooks/event.js";
 import { useDataSourceState } from "../../hooks/useDataSourceState.js";
 import TableBody from "./basic/TableBody.jsx";
@@ -292,12 +293,19 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         setSortColumnId(columnId);setSortDirection(direction);
     }, [tablePreferences.preferences?.sort, initialSortColumnId, initialSortDirection, resolvedColumns, queryDisabled]);
 
-    // Theme exclusions are metadata, not user visibility preferences. Keep the
-    // complete configuration so other themes retain their column preferences.
-    const availableColumns = useMemo(
-        () => configuredColumns.filter(col => !Array.isArray(col.hiddenInThemes) || !col.hiddenInThemes.includes(theme?.themeId)),
-        [configuredColumns, theme?.themeId]
-    );
+    // Subscribe during render, even while Customize is open. Preserve the
+    // in-progress layout when a metrics refresh leaves visibility unchanged.
+    const metricRules = useMemo(() => metricColumnRules(resolvedColumns), [resolvedColumns]);
+    const metricVisibility = metricRules.map(rule => tableCellPolicy(rule, undefined, context).visible ? '1' : '0').join('');
+    const {availableColumns, availableDefaults} = useMemo(() => {
+        const excluded = new Set(metricRules.filter((_, i) => metricVisibility[i] === '0').map(rule => rule.id));
+        const available = column => !excluded.has(column.id)
+            && (!Array.isArray(column.hiddenInThemes) || !column.hiddenInThemes.includes(theme?.themeId));
+        return {
+            availableColumns: configuredColumns.filter(available),
+            availableDefaults: initConfiguredColumns(resolvedColumns.filter(available)),
+        };
+    }, [configuredColumns, resolvedColumns, theme?.themeId, listPage, metricRules, metricVisibility]);
 
     // Ensure non-excludable columns are always visible within the active theme.
     const visibleColumns = useMemo(
@@ -918,7 +926,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                 isOpen={isSettingsOpen}
                 onClose={handleCloseSettings}
                 columns={availableColumns}
-                baseColumns={initConfiguredColumns(resolvedColumns).filter(column => !Array.isArray(column.hiddenInThemes) || !column.hiddenInThemes.includes(theme?.themeId))}
+                baseColumns={availableDefaults}
                 savedViews={container.table?.savedViews ? savedViews : undefined}
                 density={effectiveDensity === 'compact' ? 'compact' : 'normal'}
                 onSaveColumnSettings={handleSaveColumnSettings}

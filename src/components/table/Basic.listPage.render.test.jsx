@@ -123,6 +123,73 @@ it.each([['baseline', 'light'], ['design-system-2', 'dark'], ['partner-review', 
     }
 );
 
+it.each([['baseline','light',1440], ['design-system-2','dark',390], ['partner-review','light',1024]])(
+    'applies metric column visibility to headers and Customize without changing row rules (%s, %s, %d)',
+    async (theme, mode, width) => {
+        const metadata = {actions:{import:()=>({})}, dataSource:{
+            records:{autoFetch:false, cardinality:'collection', selectionMode:'multi', uniqueKey:[{field:'id'}]},
+            options:{autoFetch:false, cardinality:'collection'},
+        }};
+        const owner = Context('metric-column-'+theme, metadata, 'records', {});
+        owner.init();
+        const context = owner.Context('records');
+        const options = owner.Context('options').signals.metrics;
+        context.handlers.dataSource.setCollection([{id:1, name:'One', extra:12, optional:6, local:3, available:false}]);
+        context.signals.control.value = {loaded:true};
+        const allow = {source:'metrics', dataSourceRef:'options', field:'enabled', equals:true};
+        const columns = [
+            {id:'name', name:'Name'},
+            {id:'extra', name:'Extra value', visibleWhen:allow},
+            {id:'optional', name:'Optional value', visible:false, hiddenWhen:{not:allow}},
+            {id:'local', name:'Row value', visibleWhen:{all:[allow,{source:'row', field:'available', equals:true}]}},
+        ];
+        const container = {id:'records', fetchData:false, table:{presentation:'list-page',
+            toolbar:{items:[{id:'settings', icon:'settings', label:'Customize'}]}}};
+        host = document.body.appendChild(document.createElement('div'));
+        root = createRoot(host);
+        const headers = () => host.querySelector('thead').textContent;
+        const choices = () => document.querySelector('.forge-list-page__columns');
+        const checkbox = () => host.querySelector('tbody input[type=checkbox]');
+        vi.stubGlobal('innerWidth', width);
+        try {
+            await act(async () => root.render(
+                <ForgeThemeProvider themeId={theme} mode={mode} componentSystem="shared"><ForgeThemeBoundary>
+                    <BasicTable container={container} context={context} columns={columns}/>
+                </ForgeThemeBoundary></ForgeThemeProvider>
+            ));
+            expect(headers()).not.toContain('Extra value');
+            expect(headers()).toContain('Row value');
+            await act(async () => checkbox().click());
+            await act(async () => host.querySelector('[data-testid="toolbar-btn-settings"]').click());
+            expect(choices().textContent).not.toContain('Optional value');
+            expect(choices().textContent).not.toContain('Extra value');
+            await act(async () => {options.value = {enabled:true};});
+            expect(headers()).toContain('Extra value');
+            expect(headers()).not.toContain('Optional value');
+            expect(choices().textContent).toContain('Optional value');
+            expect(choices().textContent).toContain('Extra value');
+            expect(host.querySelector('td[data-col="extra"]').textContent).toContain('12');
+            expect(host.querySelector('td[data-col="local"]')).toBeNull();
+            expect(headers()).toContain('Row value');
+            const optional = () => [...choices().querySelectorAll('label')].find(label =>
+                label.textContent.includes('Optional value')).querySelector('input');
+            await act(async () => optional().click());
+            await act(async () => {options.value = {enabled:true, other:1};});
+            expect(optional().checked).toBe(true);
+            await act(async () => {options.value = {enabled:false};});
+            expect(headers()).not.toContain('Extra value');
+            expect(choices().textContent).not.toContain('Extra value');
+            expect(choices().textContent).not.toContain('Optional value');
+            expect(checkbox().checked).toBe(true);
+        } finally {
+            await act(async () => root.unmount());
+            root = null;
+            owner.dispose();
+            vi.unstubAllGlobals();
+        }
+    }
+);
+
 // Independently authored synthetic records exercise the native datasource path.
 it('applies the declared list-page presentation across brands and retains its existing select binding',async()=>{
  const metadata={actions:{import:()=>({})},dataSource:{records:{autoFetch:false,cardinality:'collection',selectionMode:'multi',uniqueKey:[{field:'id'}]}}};
