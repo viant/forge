@@ -9,7 +9,7 @@ import FilePicker from '../../components/FilePicker.jsx';
 import Popover from '../../components/Popover.jsx';
 import {calendarComponents} from './CalendarDropdown.jsx';
 import {useForgeTheme, usesSharedDesignSystem} from '../../components/ThemeBoundary.jsx';
-import {preserveSelectExternalFocus} from './selectCloseFocus.js';
+import {isSelectFocusRestore, preserveSelectExternalFocus} from './selectCloseFocus.js';
 import {inheritFieldTrackSelectTokens} from './selectPortalTokens.js';
 import SwitchControl from '../../components/SwitchControl.jsx';
 import ForgeFormGroup from './ForgeFormGroup.jsx';
@@ -109,7 +109,7 @@ function DecimalAmountInput({
             onValueChange?.(next);
         }}
         onBlur={event => {
-            setEditingAmount(null);
+            if (!isSelectFocusRestore(event)) setEditingAmount(null);
             onBlur?.(event);
         }}
     />;

@@ -94,6 +94,59 @@ import SearchableDropdown from '../../components/SearchableDropdown.jsx';
 
 const scrollChoices = count => Array.from({length:count}, (_,index) => ({value:String(index),label:`Choice ${String(index).padStart(3,'0')}`}));
 const settleSelect = () => act(async () => {await new Promise(resolve => setTimeout(resolve,340));});
+it.each(['before typing', 'between keystrokes'])('preserves a negative percentage when a select restores focus %s', async timing => {
+ const host = document.body.appendChild(document.createElement('div'));
+ const root = createRoot(host);
+ const Choice = getWidget('select'), Percentage = getWidget('percentFraction2Input');
+ const save = vi.fn();
+ function Form() {
+  const [amount, setAmount] = React.useState(null);
+  return <>
+   <Choice value="0" options={scrollChoices(2)} data-forge-field-track-control="true"/>
+   <Percentage nullable value={amount} clampValueOnBlur={false} onValueChange={next => {
+    save(next);
+    setAmount(next);
+   }}/>
+  </>;
+ }
+ vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+ try {
+  await act(async () => root.render(<Form/>));
+  const trigger = host.querySelector('button'), input = host.querySelector('input');
+  await act(async () => {trigger.focus(); trigger.click();});
+  await settleSelect();
+  const option = document.querySelectorAll('[role="option"] .bp6-menu-item')[1];
+  // Hold just the closing frame so both widgets run their actual focus handlers.
+  const frames = [];
+  vi.stubGlobal('requestAnimationFrame', fn => frames.push(fn));
+  await act(async () => {option.focus(); option.click();});
+  const insert = text => act(async () => {
+   input.focus();
+   input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end');
+   input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: text}));
+  });
+  const closeFrame = () => act(async () => frames.splice(0).forEach(fn => fn(performance.now())));
+  expect(frames.length).toBeGreaterThan(0);
+  if (timing === 'before typing') await closeFrame();
+  await insert('-');
+  expect(input.value).toBe('-');
+  expect(save).toHaveBeenLastCalledWith(null);
+  if (timing === 'between keystrokes') await closeFrame();
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe('-');
+  await insert('5');
+  expect(input.value).toBe('-5');
+  expect(save).toHaveBeenLastCalledWith(-0.05);
+  // Returning to the same trigger deliberately must commit the blur formatting.
+  await act(async () => trigger.focus());
+  expect(document.activeElement).toBe(trigger);
+  expect(input.value).toBe('-5.00');
+ } finally {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+ }
+});
 it.each([
  ['light', 'select', {}, 'true'],
  ['dark', 'select', {}, 'true'],
