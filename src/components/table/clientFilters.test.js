@@ -37,6 +37,40 @@ test('existing single-field and set filters work without a transport read', () =
     assert.deepEqual(applyClientFilters(taggedRows, membership, {Tags: []}).map((row) => row.id), [1, 2, 3, 4, 5, 6]);
 });
 
+test('client numeric bounds select full finite values, combine with membership and clear independently', () => {
+    const rows = [null, undefined, '', ' ', false, [2], {}, 'bad', Infinity, NaN, -1, 0, '2', 2.5, 10, 20]
+        .map((value, i) => ({details: {value}, team: i === 13 ? 'Other' : 'Blue'}));
+    const bounds = {template: [
+        {id:'min', field:'details.value', operator:'gte'},
+        {id:'max', field:'details.value', operator:'lte'},
+        {id:'team', operator:'in'},
+    ]};
+    const values = filter => applyClientFilters(rows, bounds, filter).map(row => row.details.value);
+    assert.deepEqual(values({min:0,max:' 2 '}),[0,'2']);
+    assert.deepEqual(values({min:2,max:2}),['2']);
+    assert.deepEqual(values({min:2,max:10,team:['Blue']}),['2',10]);
+    assert.deepEqual(values({min:10,max:2}),[]);
+    assert.deepEqual(values({min:'',max:0}),[-1,0]);
+    assert.deepEqual(values({min:2.5,max:' '}),[2.5,10,20]);
+    for (const invalid of [true,[2],{},'bad','Infinity',NaN]) assert.deepEqual(values({min:invalid}),[]);
+    assert.equal(applyClientFilters(rows,bounds,{min:null,max:''}),rows);
+});
+
+test('client numeric comparison aliases use the table rule boundaries', () => {
+    const rows = [1,2,3,12].map(id => ({id}));
+    for (const [operators,expected] of [
+        [['gt','>','greater_than','greater-than'],[3,12]],
+        [['gte','>=','greater_or_equal','greater-or-equal'],[2,3,12]],
+        [['lt','<','less_than','less-than'],[1]],
+        [['lte','<=','less_or_equal','less-or-equal'],[1,2]],
+    ]) {
+        for (const operator of operators) {
+            const result = applyClientFilters(rows, {template:[{id:'id',operator}]}, {id:'2'});
+            assert.deepEqual(result.map(row => row.id),expected,operator);
+        }
+    }
+});
+
 test('visible-column search matches ordered literal words in the same formatted cell or an identity', () => {
     const first = {identity: {id: 17487}, name: 'Red summer blue', bid: 4.25, description: 'Internal promotion'};
     const second = {identity: {id: 52341}, name: 'Blue in red', bid: 12, description: 'Other promotion'};

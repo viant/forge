@@ -12,6 +12,38 @@ const asComparable = (value) => {
 
 export const ruleField = (rule) => rule.field || rule.columnId || rule.column || rule.id;
 
+const greaterThan = (a, b) => Number.isFinite(a) && Number.isFinite(b) && a > b;
+const greaterOrEqual = (a, b) => Number.isFinite(a) && Number.isFinite(b) && a >= b;
+const lessThan = (a, b) => Number.isFinite(a) && Number.isFinite(b) && a < b;
+const lessOrEqual = (a, b) => Number.isFinite(a) && Number.isFinite(b) && a <= b;
+
+// Filter templates and formatting rules share numeric operator semantics.
+export function numericComparator(operator) {
+    switch (operator) {
+        case ">":
+        case "gt":
+        case "greater_than":
+        case "greater-than":
+            return greaterThan;
+        case ">=":
+        case "gte":
+        case "greater_or_equal":
+        case "greater-or-equal":
+            return greaterOrEqual;
+        case "<":
+        case "lt":
+        case "less_than":
+        case "less-than":
+            return lessThan;
+        case "<=":
+        case "lte":
+        case "less_or_equal":
+        case "less-or-equal":
+            return lessOrEqual;
+        default: return undefined;
+    }
+}
+
 export const ruleMatches = (row, rule) => {
     const field = ruleField(rule);
     if (!field) return false;
@@ -46,28 +78,8 @@ export const ruleMatches = (row, rule) => {
             return expectedValues.some((value) => asComparable(actual) === asComparable(value));
         case "contains":
             return expectedValues.some((value) => asComparable(actual).includes(asComparable(value)));
-        case ">":
-        case "gt":
-        case "greater_than":
-        case "greater-than":
-            return Number.isFinite(actualNumber) && Number.isFinite(firstExpectedNumber) && actualNumber > firstExpectedNumber;
-        case ">=":
-        case "gte":
-        case "greater_or_equal":
-        case "greater-or-equal":
-            return Number.isFinite(actualNumber) && Number.isFinite(firstExpectedNumber) && actualNumber >= firstExpectedNumber;
-        case "<":
-        case "lt":
-        case "less_than":
-        case "less-than":
-            return Number.isFinite(actualNumber) && Number.isFinite(firstExpectedNumber) && actualNumber < firstExpectedNumber;
-        case "<=":
-        case "lte":
-        case "less_or_equal":
-        case "less-or-equal":
-            return Number.isFinite(actualNumber) && Number.isFinite(firstExpectedNumber) && actualNumber <= firstExpectedNumber;
         default:
-            return false;
+            return numericComparator(operator)?.(actualNumber, firstExpectedNumber) ?? false;
     }
 };
 

@@ -285,6 +285,13 @@ intersects the declared IDs with the displayed columns, refreshes the first
 page when that set changes during a search, and clears both values together.
 The producer owns matching and field admission.
 
+For numeric ranges on a table with `filterMode: client`, give each bound a
+separate filter ID and point both at the same field. For example, use
+`{id: minimum, field: id, operator: gte}` and
+`{id: maximum, field: id, operator: lte}`. Use `gt` or `lt` for strict bounds.
+Filters combine before client pagination. Blank input clears a bound. A
+non-numeric bound or a missing, blank or non-finite row value never matches.
+
 For a datasource with `filterMode: client`, set
 `quickSearch.properties.searchVisibleColumns: true` to search the formatted
 text of visible data columns in the loaded collection. A cell matches when it

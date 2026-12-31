@@ -1,3 +1,4 @@
+import {numericComparator} from './formattingRules.js';
 import {resolveKey} from '../../utils/selector.js';
 import {resolveTableCellText} from '../../utils/tableLink.js';
 import {evaluatePlainVisibleWhen, trackVisibleWhen} from '../visibleWhen.js';
@@ -5,6 +6,8 @@ import {formatTableNumber} from './basic/tableNumericFormat.js';
 import {resolveTableCellBadges} from './basic/tableCellBadge.js';
 
 const noSearchFields = Object.freeze([]);
+const numericValue = value => typeof value === 'number' ? value
+    : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
 
 export function applyClientFilters(collection = [], filterSet = null, filter = {}, searchField) {
     const rows = Array.isArray(collection) ? collection : [];
@@ -15,6 +18,8 @@ export function applyClientFilters(collection = [], filterSet = null, filter = {
         if (value === undefined || value === null || String(value).trim() === '') return [];
         const field = template.field || template.dataField || template.id;
         const operator = String(template.operator || 'contains').toLowerCase();
+        const compare = numericComparator(operator);
+        if (compare) return [{field, compare, expected: numericValue(value)}];
         if (operator === 'in') {
             const values = Array.isArray(value) ? value : String(value).split(',');
             return [{field, operator, expected: new Set(values.map((member) => String(member).trim().toLowerCase()))}];
@@ -22,8 +27,9 @@ export function applyClientFilters(collection = [], filterSet = null, filter = {
         return [{field, operator, expected: String(value).trim().toLowerCase()}];
     });
     if (active.length === 0) return rows;
-    return rows.filter((row) => active.every(({field, operator, expected}) => {
+    return rows.filter((row) => active.every(({field, operator, expected, compare}) => {
         const actual = resolveKey(row, field);
+        if (compare) return compare(numericValue(actual), expected);
         if (operator === 'in') {
             const members = Array.isArray(actual) ? actual : [actual];
             return members.some((member) => expected.has(String(member ?? '').toLowerCase()));
