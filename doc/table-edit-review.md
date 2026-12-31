@@ -153,6 +153,13 @@ the mutation's validation, and its disabled explanation. The native mutation
 stays mounted with the collection so confirmation, status, recovery and refresh
 continue after the Actions menu closes.
 
+An editable collection can disable the entire Actions trigger with the existing
+`menu.disabledWhen` condition, including when the menu contains Export. For a
+selection-only menu, set `disabledWhen: {source: selection, field: selection,
+empty: true}` on `operationToolbar.menu`. Without a menu rule, Export and
+operations that need no rows remain available. Each item still enforces its
+own visibility, selection and permission rules.
+
 ```yaml
 operationToolbar:
   menu:

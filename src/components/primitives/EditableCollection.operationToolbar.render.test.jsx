@@ -10,7 +10,7 @@ import {removeSignalsForKey} from '../../core/store/signals.js';
 import '../../packs/blueprint/index.jsx';
 
 let serial=0;
-async function fixture(themeId='design-system-2',mode='light',{viewer=false,withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false,authoredCreations=false,authoredSecondary=false,leadingSelect=false,menuItems,withFieldDrawer=false,compactActions=false,failFirstWrite=false,preparedEdit=false,readPrepared,withMutation=false,withResponsiveGrid=false}={}){
+async function fixture(themeId='design-system-2',mode='light',{viewer=false,withExport=false,hiddenExport=false,withAuxMenu=false,reviewOnly=false,commonDefinition=false,authoredCreations=false,authoredSecondary=false,leadingSelect=false,menuDisabledWhen,menuItems,withFieldDrawer=false,compactActions=false,failFirstWrite=false,preparedEdit=false,readPrepared,withMutation=false,withResponsiveGrid=false}={}){
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const windowId=`operation-toolbar-${++serial}`,host=document.createElement('div');document.body.append(host);
  const root=createRoot(host),create=vi.fn(),upload=vi.fn(),save=vi.fn(),dialog=vi.fn(),prepare=vi.fn(),writes=[],reads=[],refreshes=[];
@@ -30,7 +30,7 @@ async function fixture(themeId='design-system-2',mode='light',{viewer=false,with
   view:{content:{id:'root',containers:[{id:'records',title:'Records',dataSourceRef:'rows',fetchData:false,editableCollection:{operations},table:{
    columns:[{id:'id',name:'ID'},{id:'name',name:'Name'}],toolbar:{items:withExport?[{id:'export',type:'tableExport',label:'Export',properties:{formats:['csv','xlsx'],filename:'records'},...(hiddenExport?{on:[{event:'onVisible',handler:'example.hidden'}]}:{})},...(withAuxMenu?[{id:'inspect',type:'menu',label:'Inspect',menuItems:[{id:'details',label:'Details',disabled:true}]}]:[])]:[]},
    targetOverrides:{'theme:design-system-2':{presentation:'list-page',operationToolbar:{
-    primary:'new',menu:{label:'Actions',operations:['upload','archive'],menuItems},
+    primary:'new',menu:{label:'Actions',operations:['upload','archive'],menuItems,...(menuDisabledWhen && {disabledWhen:menuDisabledWhen})},
     editReview:{apply:'save',revert:'reset',countField:'changes',rowCountField:'changedRows',phaseField:'savePhase'},
    }}},
   }}]}},
@@ -135,6 +135,55 @@ async function fixture(themeId='design-system-2',mode='light',{viewer=false,with
  const select=async rows=>settle(()=>{context.signals.selection.value={selected:rows[0],selection:rows};});
  return {host,context,create,upload,save,prepare,writes,reads,refreshes,dialog,button,item,click,select,settle,close:async()=>{await settle(()=>root.unmount());host.remove();removeSignalsForKey(windowId);}};
 }
+
+it.each([
+ ['baseline','light',false,true],['design-system-2','dark',false,false],
+ ['sample-brand','light',true,true],['sample-brand','dark',true,false],
+])('uses the authored Actions selection rule (%s, %s, phone: %s, export: %s)',async(theme,mode,phone,withExport)=>{
+ const originalObserver=globalThis.ResizeObserver;
+ if(phone)globalThis.ResizeObserver=class {
+  constructor(report){this.report=report;}
+  observe(target){if(target.classList.contains('forge-responsive-grid'))this.report([{contentRect:{width:390}}]);}
+  unobserve(){}
+  disconnect(){}
+ };
+ let f;
+ try{
+  f=await fixture(theme,mode,{commonDefinition:true,withResponsiveGrid:phone,withExport,
+   menuDisabledWhen:{source:'selection',field:'selection',empty:true},
+   menuItems:[{id:'extra',label:'Additional action',on:[{event:'onClick',handler:'example.upload'}]}]});
+  if(phone)expect(f.host.querySelector('.forge-responsive-grid--phone')).toBeTruthy();
+  const trigger=()=>f.button('Actions');
+  const rows=f.context.signals.collection.peek();
+  expect(trigger().disabled).toBe(true);
+  expect(f.button('New record').disabled).toBe(false);
+  await f.click(trigger());
+  expect(f.item('Archive')).toBeUndefined();
+  for(const selection of [rows.slice(0,1),rows]){
+   await f.select(selection);
+   expect(trigger().disabled).toBe(false);
+   if(selection.length===1)await f.click(trigger());
+   await vi.waitFor(()=>expect(f.item('Archive')).toBeTruthy());
+   expect(f.item('Upload entries').getAttribute('aria-disabled')==='true').toBe(selection.length>1);
+   expect(!!document.querySelector('.forge-toolbar-export-submenu')).toBe(withExport);
+  }
+  await f.select([]);
+  expect(trigger().disabled).toBe(true);
+  await vi.waitFor(()=>expect(f.item('Archive')).toBeUndefined());
+  expect(f.upload).not.toHaveBeenCalled();
+  expect(f.writes).toEqual([]);
+ }finally{await f?.close();globalThis.ResizeObserver=originalObserver;}
+});
+
+it('keeps Actions available with export and no menu rule when nothing is selected',async()=>{
+ const f=await fixture('sample-brand','dark',{withExport:true,commonDefinition:true});
+ try{
+  expect(f.button('Actions').disabled).toBe(false);
+  await f.click(f.button('Actions'));
+  await vi.waitFor(()=>expect(document.querySelector('.forge-toolbar-export-submenu')).toBeTruthy());
+  expect(f.item('Upload entries').getAttribute('aria-disabled')).toBe('true');
+ }finally{await f.close();}
+});
 
 it.each([
  ['design-system-2','light',false],['design-system-2','dark',false],

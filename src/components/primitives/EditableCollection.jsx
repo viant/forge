@@ -5,7 +5,7 @@ import React from 'react';
 import {Button, ButtonGroup, Menu, MenuItem} from '@blueprintjs/core';
 import {useSignals} from '@preact/signals-react/runtime';
 import TablePanel from '../TablePanel.jsx';
-import {DrawerFieldMenu, ToolbarMenuItems} from '../table/basic/Toolbar.jsx';
+import {DrawerFieldMenu, ToolbarMenuItems, toolbarItemShouldDisable} from '../table/basic/Toolbar.jsx';
 import ResponsiveDataGrid from './ResponsiveDataGrid.jsx';
 import {resolveParameters} from '../../hooks/parameters.js';
 import {
@@ -142,9 +142,16 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
     applyOperation?.id, revertOperation?.id].filter(Boolean) : []);
   const inlineOperations = operations.filter(operation => !groupedIds.has(operation.id));
 
-  const menuItems = operationToolbar?.menu?.menuItems;
+  const menu = operationToolbar?.menu;
+  const menuItems = menu?.menuItems;
   const hasMenuItems = Array.isArray(menuItems) && menuItems.length > 0;
-  const operationMenuDisabled = !hasMenuItems && !menuOperations.some(operation => operationState(operation).visible);
+  if (menu?.disabledWhen || menu?.readOnlyWhen) {
+    const menuContext = menu.dataSourceRef ? dataContext.Context(menu.dataSourceRef) : dataContext;
+    trackVisibleWhen(menu.disabledWhen, menuContext);
+    trackVisibleWhen(menu.readOnlyWhen, menuContext);
+  }
+  const menuDisabled = !!menu && toolbarItemShouldDisable(menu, dataContext);
+  const operationMenuEmpty = !hasMenuItems && !menuOperations.some(operation => operationState(operation).visible);
   const renderOperationMenu = (close, exportState) => {
     const operationItems = menuOperations.flatMap(operation => {
       const state = operationState(operation);
@@ -183,18 +190,22 @@ export default function EditableCollection({sizingMode = 'fill', container, cont
         additionalItems={operationItems} exportState={exportState} returnFocus={() => operationTrigger.current?.focus()}/>
     </Menu>;
   };
-  const groupedActions = (exportState, renderItems) => operationToolbar && (primaryState?.visible || hasMenuItems || menuOperations.length > 0 || exportState) ? <div className="forge-editable-collection__operation-bar forge-editable-collection__operation-menu">
-    {renderItems?.('before-primary')}
-    {primaryState?.visible && <Button intent="primary" className="forge-toolbar-action" disabled={primaryState.disabled} onClick={() => invoke(primary)}>{primary.label || primary.id}</Button>}
-    {renderItems?.('after-primary')}
-    {(hasMenuItems || !!menuOperations.length || !!exportState) && <RegisteredPopover
-      context={dataContext} item={{id:`${container.id}-operations`,type:'menu',label:operationToolbar.menu.label || 'Actions'}}
-      disabled={!exportState && operationMenuDisabled} placement="bottom-start"
-      renderContent={close => renderOperationMenu(close, exportState)}>
-      <Button ref={operationTrigger} className={sharedDesignSystem ? "forge-toolbar-action forge-button forge-dropdown-trigger" : "forge-toolbar-action"} rightIcon={<Icon name="lucide:chevron-down"/>} disabled={!exportState && operationMenuDisabled}>{operationToolbar.menu.label || 'Actions'}</Button>
-    </RegisteredPopover>}
-    {exportState?.error ? <span className="forge-toolbar-export-error" role="alert">{exportState.error}</span> : null}
-  </div> : null;
+  const groupedActions = (exportState, renderItems) => {
+    if (!operationToolbar || !(primaryState?.visible || hasMenuItems || menuOperations.length || exportState)) return null;
+    const disabled = menuDisabled || (!exportState && operationMenuEmpty);
+    return <div className="forge-editable-collection__operation-bar forge-editable-collection__operation-menu">
+      {renderItems?.('before-primary')}
+      {primaryState?.visible && <Button intent="primary" className="forge-toolbar-action" disabled={primaryState.disabled} onClick={() => invoke(primary)}>{primary.label || primary.id}</Button>}
+      {renderItems?.('after-primary')}
+      {(hasMenuItems || !!menuOperations.length || !!exportState) && <RegisteredPopover
+        context={dataContext} item={{id:`${container.id}-operations`,type:'menu',label:operationToolbar.menu.label || 'Actions'}}
+        disabled={disabled} placement="bottom-start"
+        renderContent={close => renderOperationMenu(close, exportState)}>
+        <Button ref={operationTrigger} className={sharedDesignSystem ? "forge-toolbar-action forge-button forge-dropdown-trigger" : "forge-toolbar-action"} rightIcon={<Icon name="lucide:chevron-down"/>} disabled={disabled}>{operationToolbar.menu.label || 'Actions'}</Button>
+      </RegisteredPopover>}
+      {exportState?.error ? <span className="forge-toolbar-export-error" role="alert">{exportState.error}</span> : null}
+    </div>;
+  };
 
   const renderToolbarActions = (exportState, renderItems) => <>{groupedActions(exportState, renderItems)}{inlineOperations.length > 0 ? (
         <ButtonGroup className="forge-editable-collection__operation-bar" minimal={false}>
