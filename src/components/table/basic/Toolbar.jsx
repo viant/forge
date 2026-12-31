@@ -105,12 +105,17 @@ export function clearToolbarStatusValue(signal, field, expectedValue) {
     return true;
 }
 
+function toolbarItemVisibility(item, ctx, dynamicVisible) {
+    // An explicit hide rule takes precedence over a list's disabled placeholder.
+    if (item.hiddenWhen && evaluatePlainVisibleWhen(item.hiddenWhen, ctx)) return 'hidden';
+    if (dynamicVisible === false || (item.visibleWhen && !evaluatePlainVisibleWhen(item.visibleWhen, ctx))) return 'unavailable';
+    return 'visible';
+}
+
 export function toolbarItemShouldRender(item = {}, context, dynamicVisible = true) {
     if (dynamicVisible === false) return false;
     const ctx = item.dataSourceRef ? context?.Context?.(item.dataSourceRef) || context : context;
-    if (item.visibleWhen && !evaluatePlainVisibleWhen(item.visibleWhen, ctx)) return false;
-    if (item.hiddenWhen && evaluatePlainVisibleWhen(item.hiddenWhen, ctx)) return false;
-    return true;
+    return toolbarItemVisibility(item, ctx, dynamicVisible) === 'visible';
 }
 
 export function toolbarItemShouldDisable(item = {}, context, dynamicReadonly = false) {
@@ -531,8 +536,9 @@ const Toolbar = ({
         [item.visibleWhen,item.hiddenWhen,item.disabledWhen,item.readOnlyWhen].forEach(guard=>trackVisibleWhen(guard,guardContext));
         const {events = {}, stateEvents} = toolbarEvents[item.id] || {};
         const isVisible = stateEvents?.onVisible ? stateEvents.onVisible() : true;
-        const allowed = toolbarItemShouldRender(item, context, isVisible);
-        const unavailablePrimary = !allowed && listPageActions
+        const visibility = toolbarItemVisibility(item, guardContext || context, isVisible);
+        const allowed = visibility === 'visible';
+        const unavailablePrimary = visibility === 'unavailable' && listPageActions
             && (item.intent === 'primary' || item.variant === 'primary');
         if (!allowed && !unavailablePrimary) return null;
         if (unavailablePrimary) item = {...item, disabled: true,

@@ -163,6 +163,32 @@ it.each(['light','dark'])('reuses owned DS2 hints without losing menu, sort or s
  } finally {await act(async()=>root.unmount());host.remove();}
 });
 
+it.each([['design-system-2', 'light'], ['synthetic-contrast', 'dark']])(
+  'honors explicit hiddenWhen on primary list actions, including revocation (%s)', async (themeId, mode) => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const metrics = signal({});
+    const context = {
+      identity: {windowId:'primary-visibility', dataSourceRef:'rows'},
+      signals: {metrics, control:signal({}), selection:signal({}), formStatus:signal({})},
+      handlers:{dataSource:{}}, lookupHandler:()=>()=>{},
+    };
+    const item = {id:'add', label:'Add record', intent:'primary', enabled:true,
+      hiddenWhen:{source:'metrics',field:'canAdd',notEquals:true}};
+    try {
+      await act(async () => root.render(
+        <ForgeThemeProvider themeId={themeId} componentSystem="shared" mode={mode}>
+          <Toolbar className="forge-list-page__actions" context={context} toolbarItems={[item]}/>
+        </ForgeThemeProvider>));
+      expect(host.querySelector('button')).toBeNull();
+      await act(async () => {metrics.value = {canAdd:true};});
+      expect(host.querySelector('button')?.disabled).toBe(false);
+      await act(async () => {metrics.value = {canAdd:false};});
+      expect(host.querySelector('button, .forge-disabled-action-shell')).toBeNull();
+    } finally {await act(async () => root.unmount()); host.remove();}
+  }
+);
+
 it('keeps an unavailable primary action disabled only in the DS2 List Page pattern',async()=>{
  const {ForgeThemeProvider}=await import('../../ThemeBoundary.jsx');
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
