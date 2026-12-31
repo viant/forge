@@ -19,7 +19,7 @@ afterEach(async () => {
     host.remove();
 });
 
-async function fixture(sortMode, seededOrder, applySort, {theme, mode, range = 'week', showRank} = {}) {
+async function fixture(sortMode, seededOrder, applySort, {theme, mode, range = 'week', showRank, opening, preference} = {}) {
     const collection = signal([{id: 3, rank: 2}, {id: 2, rank: 1}, {id: 1, rank: 2}]);
     const signals = {
         collection, input: signal({fetch: false, page: 1}), control: signal({loaded: true, loading: false}),
@@ -59,6 +59,12 @@ async function fixture(sortMode, seededOrder, applySort, {theme, mode, range = '
         context.dataSource.sortMapping = {parameter: 'OrderBy', template: '{{field}}:{{direction}}',
             fields: {rank: 'score'}, thenBy: ['id:{{direction}}']};
         services.tablePreferences.get = async () => ({version: 1, columns: [], sort: {columnId: 'rank', direction: 'asc'}});
+    }
+    if (opening) {
+        columns[0].sortable = true;
+        context.dataSource.sortMapping.fields.id = 'id';
+        container.table.defaultSort = {columnId: 'id', direction: 'desc', applyOnOpen: true};
+        if (preference) services.tablePreferences.get = preference;
     }
     if (applySort) {
         signals.windowForm.value = {range};
@@ -101,6 +107,34 @@ it('sends mapped orders to the declared handler on restore and click and honors 
         .toEqual([[false, ['score:desc', 'id:desc']], [false, ['score:desc', 'id:desc']]]);
     expect(f.setSort).toHaveBeenCalledTimes(1);
     expect(host.querySelector('th[data-column-id=rank]').getAttribute('aria-sort')).toBe('ascending');
+});
+
+it('defers the opening read until saved table preferences resolve', async () => {
+    let resolve;
+    const pending = new Promise(done => { resolve = done; });
+    const applySort = vi.fn(() => true);
+    const f = await fixture('server', ['id:desc'], applySort, {opening: true, preference: () => pending});
+    expect(applySort).not.toHaveBeenCalled();
+    await act(async () => resolve({version: 1, columns: [], sort: {columnId: 'rank', direction: 'asc'}}));
+    expect(applySort).toHaveBeenCalledTimes(1);
+    expect(applySort).toHaveBeenCalledWith(expect.objectContaining({
+        value: ['score:asc', 'id:asc'], restoring: true, initialDefault: false,
+    }));
+    expect(f.setSort).not.toHaveBeenCalled();
+});
+
+it('never dispatches an ineligible saved order on open or revocation', async () => {
+    const applySort = vi.fn(() => true);
+    const f = await fixture('server', ['id:desc'], applySort, {opening: true, showRank: false});
+    expect(applySort).toHaveBeenCalledTimes(1);
+    expect(applySort).toHaveBeenCalledWith(expect.objectContaining({
+        value: ['id:desc'], restoring: true, initialDefault: true,
+    }));
+    await act(async()=>{ f.signals.metrics.value = {showRank: true}; });
+    expect(applySort.mock.calls[1][0].value).toEqual(['score:asc', 'id:asc']);
+    await act(async()=>{ f.signals.metrics.value = {}; });
+    expect(applySort).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('button[aria-label="Sort by Rank"]')).toBeNull();
 });
 
 it('rejects an unavailable saved sort before dispatch', async () => {

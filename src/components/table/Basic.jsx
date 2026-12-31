@@ -199,6 +199,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
     const initialSortDirection = String(container?.table?.defaultSort?.direction || '').trim().toLowerCase() === 'desc'
         ? 'desc'
         : 'asc';
+    const initialSortRead = useRef(null);
     const [sortColumnId, setSortColumnId] = useState(initialSortColumnId);
     const [sortDirection, setSortDirection] = useState(initialSortDirection);
 
@@ -309,17 +310,28 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
 
     useEffect(() => {
         if (queryDisabled) return;
+        const onOpen = container?.table?.defaultSort?.applyOnOpen && !!onApplySort;
+        if (onOpen && !tablePreferences.ready) return;
+        const opening = onOpen && initialSortRead.current !== tablePreferences.ready;
         const savedSort = tablePreferences.preferences?.sort;
         const known = savedSort && availableDefaults.some(column => column.id === savedSort.columnId && column.sortable);
         const columnId = known ? savedSort.columnId : initialSortColumnId;
         const direction = known ? savedSort.direction : initialSortDirection;
-        if(columnId === sortColumnId && direction === sortDirection) return;
+        if (!opening && columnId === sortColumnId && direction === sortDirection) return;
+        if (onOpen && !known && !availableDefaults.some(column => column.id === columnId && column.sortable)) return;
         if (columnId && String(dataSource?.sortMode || '').toLowerCase() === 'server') {
-            const applied = requestServerTableSort({dataSource, handlers, columnId, direction, restoring: true, onApplySort});
+            const applied = requestServerTableSort({
+                dataSource, handlers, columnId, direction,
+                restoring: !opening,
+                onApplySort: opening
+                    ? order => onApplySort({...order, initialDefault: !known, restoring: true})
+                    : onApplySort,
+            });
             if (onApplySort && !applied) return;
+            if (opening) initialSortRead.current = tablePreferences.ready;
         }
         setSortColumnId(columnId);setSortDirection(direction);
-    }, [tablePreferences.preferences?.sort, initialSortColumnId, initialSortDirection, availableDefaults, queryDisabled]);
+    }, [tablePreferences.ready, tablePreferences.preferences?.sort, initialSortColumnId, initialSortDirection, availableDefaults, queryDisabled]);
 
     // Ensure non-excludable columns are always visible within the active theme.
     const visibleColumns = useMemo(

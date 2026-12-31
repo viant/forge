@@ -1433,8 +1433,9 @@ type Table struct {
 }
 
 type TableSort struct {
-	ColumnID  string `json:"columnId" yaml:"columnId"`
-	Direction string `json:"direction,omitempty" yaml:"direction,omitempty"`
+	ApplyOnOpen bool   `json:"applyOnOpen,omitempty" yaml:"applyOnOpen,omitempty"`
+	ColumnID    string `json:"columnId" yaml:"columnId"`
+	Direction   string `json:"direction,omitempty" yaml:"direction,omitempty"`
 }
 
 // TableSavedViews selects the host's actor-scoped named preference collection.

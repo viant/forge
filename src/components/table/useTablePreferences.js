@@ -14,9 +14,10 @@ export function useTablePreferences({services = {},config = {},key}) {
     const session=useRef(null);
     useEffect(()=>{
         setState({preferences:null,loading:true,error:null});
-        const current=createTablePreferenceSession(adapter,key,setState);
+        const current=createTablePreferenceSession(adapter,key,next=>setState({...next,key,adapter}));
         session.current=current;current.load();
         return ()=>{current.dispose();if(session.current===current)session.current=null;};
     },[adapter,key]);
-    return {...state,save:useCallback(value=>session.current?.save(value),[]),reset:useCallback(()=>session.current?.reset(),[]),reload:useCallback(()=>session.current?.load(),[])};
+    const ready = !state.loading && state.key === key && state.adapter === adapter ? session.current : null;
+    return {...state,ready,save:useCallback(value=>session.current?.save(value),[]),reset:useCallback(()=>session.current?.reset(),[]),reload:useCallback(()=>session.current?.load(),[])};
 }
