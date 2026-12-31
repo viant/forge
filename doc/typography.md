@@ -2228,6 +2228,12 @@ the writer. A read-only row retains its permitted record action. A disabled
 cell has neither action. Omit the option for immediate change notifications.
 The native mobile renderers retain their existing editing behavior.
 
+For a formatted editable value, set `cellProperties.useColumnDisplay` to
+`true` to show the column's existing formatted text before editing. The
+input still receives its raw edit value. If an `onValue` handler stages a
+different value, disable this option in `onProperties` while the edit is
+pending so the new value is visible.
+
 For an inline choice on web, use the existing native select inside an
 editable cell. For example, declare `type: editableText` and
 `cellProperties: {type: select, options: [{value: 0, label: Small}, {value: 1, label: Large}]}`.

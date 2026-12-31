@@ -104,3 +104,37 @@ it('keeps deferred choices idle until the declared edit action and obeys live re
     expect(change.mock.calls[0][0].event.target.value).toBe('b');
     expect(rowClick).not.toHaveBeenCalled();
 });
+
+it.each([
+    [487.25, '487.25', '$487.25'],
+    [0, '0', '$0.00'],
+    [null, '', '—'],
+    ['2027-04-01T06:59:00Z', '2027-03-31', 'Mar 31, 2027'],
+])('uses prepared text only for the opted-in display and edits the raw value %s', (value, raw, formatted) => {
+    const context = {handlers: {dataSource: {isSelected: () => false}}};
+    const row = {id: 7, amount: value};
+    const col = {id: 'amount', name: 'Amount', type: 'editableText',
+        cellProperties: {commitOnBlur: true, type: typeof value === 'string' ? 'date' : 'text'}};
+    const handler = execute => ({isDefined: () => true, execute});
+    const draw = (useColumnDisplay, editValue) => {
+        const handlers = {
+            onValue: handler(() => editValue),
+            onProperties: handler(() => ({useColumnDisplay})),
+            onChange: handler(change),
+        };
+        act(() => root.render(<table><tbody><tr>
+            <TableCell context={context} cell={{value, displayedText: formatted}} cellSelection={{col, row}}
+                columnHandlers={handlers} onRowClick={rowClick}/>
+        </tr></tbody></table>));
+    };
+    draw(true, raw);
+    expect(host.querySelector('[data-forge-part="cell-value"]').textContent).toBe(formatted);
+    act(() => host.querySelector('button').click());
+    const input = host.querySelector('input');
+    expect(input.value).toBe(raw);
+    act(() => input.blur());
+    draw(undefined, 'pending');
+    expect(host.querySelector('[data-forge-part="cell-value"]').textContent).toBe('pending');
+    expect(change).not.toHaveBeenCalled();
+    expect(rowClick).not.toHaveBeenCalled();
+});

@@ -12,7 +12,7 @@ import {renderTableLink} from './renderTableLink.jsx';
 import Button from '../../Button.jsx';
 import SelectControl from '../../SelectControl.jsx';
 
-export default function EditableTextCell({value, label, readOnly = false, disabled = false, onChange, onClick, commitOnBlur = false, operationContext, operationItem, operationControlId, operationRow, operationState, ...properties}) {
+export default function EditableTextCell({value, displayText, label, readOnly = false, disabled = false, onChange, onClick, commitOnBlur = false, operationContext, operationItem, operationControlId, operationRow, operationState, ...properties}) {
     const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
     const select = properties.type === 'select';
     const deferred = !select && commitOnBlur && editableCellKind(properties) === 'text';
@@ -142,7 +142,7 @@ export default function EditableTextCell({value, label, readOnly = false, disabl
         if (!editing && !error) field = <div className="forge-table-cell-edit" data-forge-value-type={kind === 'number' ? 'number' : undefined} data-edit-state={properties['data-edit-state']} aria-description={properties['aria-description']}>
             {(link || (deferred && onClick)) && !disabled
                 ? renderTableLink({link:link || {},context:operationContext,text:String(draft ?? ''),showTitle:false,onActivate:deferred ? onClick : undefined})
-                : <span data-forge-part="cell-value" title={properties.title} aria-description={properties['aria-description']}>{renderedValue ?? ''}</span>}
+                : <span data-forge-part="cell-value" title={properties.title} aria-description={properties['aria-description']}>{displayText ?? renderedValue ?? ''}</span>}
             {!readOnly && !disabled && <Button variant="ghost" size="compact" icon="lucide:pencil" hideLabel aria-label={`Edit ${properties['aria-label'] || label}`} onClick={event=>{event.stopPropagation();setEditing(true);}}/>}
         </div>;
     } else {

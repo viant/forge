@@ -152,9 +152,16 @@ const TableCell = ({
         case "mediaPreview":
             cellContent=<MediaPreviewPopover value={value} {...col.preview}/>;
             break;
-        case "editableText":
-            cellContent = <EditableTextCell {...cellProps} value={value} label={`${col.name || col.id} ${cellSelection.row?.id ?? cellSelection.rowIndex ?? ""}`.trim()} readOnly={cellProps.readOnly === true} onChange={events.onChange} operationContext={context} operationItem={{...col,label:col.name || col.id}} operationControlId={operationControlId} operationRow={row} operationState={operationState}/>;
+        case "editableText": {
+            const {useColumnDisplay, ...editorProps} = cellProps;
+            cellContent = <EditableTextCell {...editorProps} value={value}
+                displayText={useColumnDisplay === true ? cell.displayedText : undefined}
+                label={`${col.name || col.id} ${cellSelection.row?.id ?? cellSelection.rowIndex ?? ""}`.trim()}
+                readOnly={cellProps.readOnly === true} onChange={events.onChange} operationContext={context}
+                operationItem={{...col,label:col.name || col.id}} operationControlId={operationControlId}
+                operationRow={row} operationState={operationState}/>;
             break;
+        }
         case "image":
             cellContent = <ImageLabelCell value={value} emptyText={col.emptyText}/>;
             break;
