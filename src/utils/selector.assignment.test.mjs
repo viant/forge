@@ -14,7 +14,13 @@ assert.equal(resolveSelectorParts({}, ['toString'], false, true), undefined);
 const changed=setSelector(base,'query.request.limit',50);
 assert.deepEqual(changed.query,{offset:0,request:{limit:50}});
 assert.deepEqual(base.query,{offset:0},'normal nested assignment must preserve immutability');
-assert.deepEqual(setSelector(base,'rows.0.name','new').rows[0],{name:'new'});
+assert.deepEqual(setSelector(base,'rows.0.name','new').rows,[{name:'new'}]);
+const groups = [[{id: 1, amount: 400}, {id: 2, amount: 600}]];
+const edited = setSelector(groups, '0.0.amount', 400.75);
+assert.deepEqual(edited, [[{id: 1, amount: 400.75}, {id: 2, amount: 600}]]);
+assert.equal(groups[0][0].amount, 400);
+assert.equal(edited[0][1], groups[0][1]);
+assert.deepEqual(setSelector(groups, '0.1', null), [[groups[0][0], null]]);
 assert.deepEqual(resolveParameters([{name:'query.request',default:'{"filters":{"ids":[1,2]}}',codec:{name:'json'}}],{}),{query:{request:{filters:{ids:[1,2]}}}});
 
 for(const path of ['__proto__.portablePolluted','query.__proto__.portablePolluted','constructor.prototype.portablePolluted','prototype','[]__proto__','records:input/__proto__.portablePolluted']){

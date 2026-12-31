@@ -113,19 +113,16 @@ export function assertSafeAssignmentKeys(value, seen = new Set()) {
 
 export const setSelector = (holder, path, value) => {
     assertSafeAssignmentPath(path);
+    const updated = Array.isArray(holder) ? holder.slice() : {...holder};
     if (!path || typeof path !== 'string' || path.indexOf('.') === -1) {
-        return {
-            ...(holder || {}),
-            [path]: value,
-        };
+        updated[path] = value;
+        return updated;
     }
 
     const keys = path.split('.');
     const [head, ...tail] = keys;
     const existing = holder && typeof holder === 'object' ? holder[head] : undefined;
 
-    return {
-        ...(holder || {}),
-        [head]: setSelector(existing || {}, tail.join('.'), value),
-    };
+    updated[head] = setSelector(existing || {}, tail.join('.'), value);
+    return updated;
 };
