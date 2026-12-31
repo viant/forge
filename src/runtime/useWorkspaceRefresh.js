@@ -18,8 +18,8 @@ const scopeIdentity=workspaceRefreshScopeIdentity;
 // The host owns fresh loading/admission; this hook only installs its exact
 // declared scopes and publishes a staged definition into the existing lifecycle.
 // It never clears, resets, remounts, edits form signals or fetches datasources.
-export function useWorkspaceRefresh({window,metadata,host,loadMetadata,prepareMetadata,publishMetadata}) {
-    const current=useRef(null);current.current={window,metadata,host,loadMetadata,prepareMetadata,publishMetadata};
+export function useWorkspaceRefresh({window,metadata,host,loadMetadata,prepareMetadata,publishMetadata,checkReadScope}) {
+    const current=useRef(null);current.current={window,metadata,host,loadMetadata,prepareMetadata,publishMetadata,checkReadScope};
     const targets=useMemo(()=>declaredWorkspaceRefreshTargets(window.windowId,metadata),[window.windowId,metadata]),signature=JSON.stringify(targets);
     useEffect(()=>{
         if(typeof host?.loadMetadata!=='function'||!metadata)return;
@@ -27,6 +27,7 @@ export function useWorkspaceRefresh({window,metadata,host,loadMetadata,prepareMe
             return registerWorkspaceRefreshScopes(targets,target=>({
                 // Called only by the connector for a missing published read
                 // binding. Explicit refresh commands retain full admission CAS.
+                checkReadScope:()=>current.current.checkReadScope?.(),
                 rebind:async()=>{
                     const source=current.current;
                     const held=await source.host.loadMetadata({window:source.window,target,

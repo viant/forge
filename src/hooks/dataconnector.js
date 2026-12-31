@@ -407,6 +407,9 @@ export function createDataConnector(dataSource, runtime = {}) {
                 bindingRetry.body !== request.body || bindingRetry.session !== requestSession)) {
                 throw Object.assign(new Error('The data request changed. Refresh the current view.'), {code:'request_superseded'});
             }
+            // Request preparation can await a new transport. Check the original
+            // intent and mounted owner here, after that final async boundary.
+            bindingRetry?.check?.();
             const requestKey = requestMethod === 'GET' && !admitWriter && !signal && fresh !== true
                 ? JSON.stringify({ url: finalUrl, headers: request.headers || {} })
                 : '';
@@ -448,9 +451,8 @@ export function createDataConnector(dataSource, runtime = {}) {
                         read?.check();
                         await recoverWindowBinding({windowId,signal,sessionId:requestSession,...(read ? {rebind:read.rebind} : {})});
                         if (signal?.aborted) throw new DOMException('The operation was aborted.','AbortError');
-                        read?.check();
                         return get({filter,page,cursor,pageSize,inputParameters,cache,invocationId,signal,fresh,responseInfo,ifNoneMatch,bindingRetry:{
-                            url:finalUrl, method:request.method, body:request.body, session:requestSession,
+                            url:finalUrl, method:request.method, body:request.body, session:requestSession, check:read?.check,
                         }});
                     }
                     throw error;

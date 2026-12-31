@@ -88,6 +88,12 @@ export function reuseShallowEqualRuntimeObject(previous = null, candidate = null
 // Keep its validator private to the current metadata instance.
 const publishedValidators = new WeakMap();
 
+// Hosts that partition window models by authenticated scope must keep that
+// scope stable across automatic readmission, including the first request.
+const validatorFor = (etag, services, identity) => ({
+    etag, owner: typeof services?.windowModelCacheScope === 'function' ? identity.sessionId : undefined,
+});
+
 // This marker exists only on the rendering signal produced by the admitted GET.
 // Serialized input, including a restored view or authored parameters, cannot supply it.
 const publishedNavigation = Symbol('published window navigation');
@@ -1733,7 +1739,7 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
                 admittedLayoutScope.current = layoutScope;
                 const mounted = bindPublishedWindowNavigation(heldMetadata, window, admittedSource);
                 if (published) {
-                    publishedValidators.set(mounted, admittedResponseInfo.etag);
+                    publishedValidators.set(mounted, validatorFor(admittedResponseInfo.etag, services, modelIdentity));
                 }
                 metadataSignalHandle.value = mounted;
                 recordWindowPerfPhase('metadata-signal-published',windowId);
@@ -1812,6 +1818,15 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
     }), [resolvedServices, runtimeWindow, metadata?.authorizationSnapshot, runtimePrepareRequest, contextRuntimeIdentity]);
 
     useWorkspaceRefresh({window:runtimeWindow,metadata,host:services.workspaceRefresh,
+        checkReadScope: () => {
+            const validator = publishedValidators.get(metadata);
+            if (!validator) throw new Error('Window admission expired. Reopen this window.');
+            const owner = typeof services.windowModelCacheScope === 'function'
+                ? resolveWindowModelCacheScope(services) : undefined;
+            if (owner !== validator.owner || owner === '') {
+                throw Object.assign(new Error('The window session changed. Reopen this window.'), {code: 'request_superseded'});
+            }
+        },
         loadMetadata:async ({rebind=false}={})=>{
             const validator = rebind && publishedValidators.get(metadata);
             if (rebind && !validator) throw new Error('Window admission expired. Reopen this window.');
@@ -1827,12 +1842,12 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
                 return services.resourceFS?services.resourceFS.loadWindow(selected):selected;
             };
             const response=await connector.get({signal:controller.signal,fresh:true,cache:{bypassCache:true},responseInfo,
-                ifNoneMatch:validator || await publishedWindowConditionalETag(identity)});
+                ifNoneMatch:validator?.etag || await publishedWindowConditionalETag(identity)});
             verifyPublishedPickerRoot(runtimeWindow.pickerRoot, responseInfo);
             if (rebind) {
                 // A successful conditional GET restores the server binding even
                 // on 304. Never install metadata from an automatic read retry.
-                if (responseInfo.etag !== validator || !isAdmittedPublishedWindowResponse(
+                if (responseInfo.etag !== validator.etag || !isAdmittedPublishedWindowResponse(
                     responseInfo, runtimeWindow, response.notModified ? metadata : response.data)) {
                     throw new Error('The published window has changed. Reopen this window.');
                 }
@@ -1853,7 +1868,7 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
                     definition:fresh.data,compile});
                 admittedInfo=freshInfo;
             }
-            if(isAdmittedPublishedWindowResponse(admittedInfo,runtimeWindow,definition))publishedValidators.set(definition,admittedInfo.etag);
+            if(isAdmittedPublishedWindowResponse(admittedInfo,runtimeWindow,definition))publishedValidators.set(definition,validatorFor(admittedInfo.etag, services, identity));
             return definition;
         },
         prepareMetadata:async definition=>{

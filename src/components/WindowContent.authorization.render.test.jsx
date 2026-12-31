@@ -476,6 +476,72 @@ it.each([true,false])('passes published navigation to the host only after receip
  }finally{globalThis.fetch=originalFetch}
 });
 
+// The test publication deliberately has the same ETag and transport across
+// account changes. Only the host can distinguish the authenticated owner.
+it.each([
+  ['same owner', 2, 2],
+  ['no host scope API', 2, 2],
+  ['empty host scope', 1, 1],
+  ['owner acquired after mount', 1, 1],
+  ['rotation before readmission', 1, 1],
+  ['rotation during conditional load', 2, 1],
+  ['logout during conditional load', 2, 1],
+  ['rotation after conditional load', 2, 1],
+  ['rotation during retry preparation', 2, 1],
+])('keeps published replay within the mounted owner scope: %s', async (scenario, expectedLoads, expectedReads) => {
+  const originalFetch = globalThis.fetch;
+  const hash = 'e'.repeat(64);
+  const headers = {'X-Artifact-Hash': hash, ETag: '"' + hash + '.cohort-v2"'};
+  const source = {service:{URL:'/v1/api/datasources/items/fetch?cohort=1',method:'POST'},autoFetch:false};
+  const metadata = {dataSource:{items:source},view:{content:{id:'records',kind:'test.authorized',fetchData:false}}};
+  const mounted = {windowId,windowKey:'window://sample/records',providerIdentity:'example-local'};
+  let owner = ['empty host scope', 'owner acquired after mount'].includes(scenario) ? '' : 'owner-a';
+  let loads = 0;
+  let reads = 0;
+  globalThis.fetch = vi.fn(async url => {
+    if (String(url).includes('/datasources/items/')) {
+      if (++reads === 1) return Response.json({code:'window_binding_required',scope:'window'}, {status:403});
+      return Response.json({data:[{id:2}]});
+    }
+    if (++loads === 1) return Response.json({data:metadata}, {headers});
+    if (scenario === 'rotation during conditional load') owner = 'owner-b';
+    if (scenario === 'logout during conditional load') owner = '';
+    return new Response(null, {status:304, headers});
+  });
+  try {
+    activeWindows.value = [mounted];
+    const services = {
+      ...(scenario === 'no host scope API' ? {} : {windowModelCacheScope: () => owner}),
+      workspaceRefresh: {loadMetadata: async ({load}) => {
+        const definition = await load();
+        if (scenario === 'rotation after conditional load') owner = 'owner-b';
+        return definition;
+      }},
+    };
+    await mount(services, mounted);
+    await flush();
+    const held = getMetadataSignal(windowId).peek();
+    if (['rotation before readmission', 'owner acquired after mount'].includes(scenario)) owner = 'owner-b';
+    const connector = createDataConnector(source, {
+      windowId, dataSourceRef: 'items',
+      recoverWindowBinding: ({rebind}) => rebind(),
+      prepareRequest: async request => {
+        if (reads === 1 && scenario === 'rotation during retry preparation') owner = 'owner-b';
+        return {headers:{...request.headers, 'Mcp-Session-Id':'session-a'}};
+      },
+    });
+    const pending = connector.get({inputParameters:{recordId:7}});
+    if (expectedReads === 2) await expect(pending).resolves.toEqual({data:[{id:2}]});
+    else await expect(pending).rejects.toMatchObject({code:'request_superseded'});
+    expect(loads).toBe(expectedLoads);
+    expect(reads).toBe(expectedReads);
+    expect(getMetadataSignal(windowId).peek()).toBe(held);
+  } finally {
+    globalThis.fetch = originalFetch;
+    activeWindows.value = [];
+  }
+}, 15000);
+
 it.each(['same publication','not modified','changed publication','denied','filter','selection','draft','navigation'])(
   'replays only an unchanged published read after sibling initialization: %s',async scenario=>{
   const originalFetch=globalThis.fetch;

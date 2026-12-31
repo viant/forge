@@ -77,6 +77,7 @@ export function captureWindowRead(windowId, dataSourceRef) {
         rebind:entry.adapter.rebind,
         check() {
             if (registrations.get(id) !== entry) throw new Error('Workspace window changed during readmission');
+            entry.adapter.checkReadScope?.();
             verify();
         },
     };
