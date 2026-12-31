@@ -13,7 +13,7 @@ import { getLogger } from "../utils/logger.js";
 import {acceptedFormValue, acceptFormValue} from '../core/store/formBaseline.js';
 import equal from 'fast-deep-equal';
 import { mapParameters } from '../utils/parameterMapper.js';
-import {resolveParameters} from './parameters.js';
+import {applyParameterCodec, resolveParameters} from './parameters.js';
 import {isDataSourceLocalDenial, isWindowAuthorizationFailure} from '../components/dataSourceAuthorization.js';
 import { normalizeDataSourceError } from '../utils/dataSourceError.js';
 import {beginDataSourceRequest, settleDataSourceRequest} from '../components/dataSourceRequestLifecycle.js';
@@ -41,8 +41,21 @@ export function buildFetchCollectionSignal(current = {}, props = {}) {
     };
 }
 
-export function buildSetFilterSignal(current = {}, filter = {}, filterMode) {
+export function buildSetFilterSignal(current = {}, filter = {}, filterMode, definitions = []) {
     const {appendPage: _appendPage, ...rest} = current || {};
+    // Window-form updates can materialize the same filter value in parameters.
+    // Retire only that projection when the input changes, keeping independent
+    // parameters and explicitly bound values intact.
+    if (rest.parameters && rest.filter && filterMode !== 'client') {
+        for (const {in: source, location, name, codec} of definitions || []) {
+            if (source !== 'filter' || !location || !name || location.includes('.') || name.includes('.')
+                || !Object.hasOwn(rest.parameters, name) || !Object.hasOwn(rest.filter, location)) continue;
+            const previous = rest.filter[location];
+            if (equal(previous, filter[location]) || !equal(rest.parameters[name], applyParameterCodec(previous, codec))) continue;
+            if (rest.parameters === current.parameters) rest.parameters = {...rest.parameters};
+            delete rest.parameters[name];
+        }
+    }
     return {
         ...rest,
         page: 1,
@@ -815,7 +828,7 @@ export function useDataSourceHandlers(identity, signals, dataSources, connector,
             && !equal(current?.filter || {}, filter)) {
             resetSelection();
         }
-        input.value = buildSetFilterSignal(current, filter, dataSource?.filterMode);
+        input.value = buildSetFilterSignal(current, filter, dataSource?.filterMode, dataSource?.parameters);
     };
 
     // Update filter values without triggering a remote fetch but still
