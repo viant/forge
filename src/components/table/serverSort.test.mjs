@@ -39,6 +39,18 @@ assert.deepEqual(mappedCalls, [{
 }]);
 
 const unknownCalls = [];
+const contextual = {
+    dataSource: {sortMode: 'server', backend: {kind:'mcp_tool'},
+        sortMapping: {parameter: 'sort', template: '{{field}}:{{direction}}', fields: {quality: 'score'}, thenBy: ['id:{{direction}}']}},
+    handlers: {dataSource: {setSort: () => assert.fail('authored sorts cannot fall through')}},
+    columnId: 'quality', direction: 'desc',
+};
+const orders = [];
+assert.equal(requestServerTableSort({...contextual, onApplySort: order => {orders.push(order); return true;}}), true);
+assert.deepEqual(orders, [{columnId:'quality', direction:'desc', fetch:true, parameter:'sort', value:['score:desc','id:desc'], restoring:false}]);
+assert.equal(requestServerTableSort({...contextual, onApplySort: () => false}), false);
+assert.equal(requestServerTableSort({...contextual, onApplySort: () => null}), false);
+assert.equal(requestServerTableSort({...contextual, columnId:'absent', onApplySort: () => assert.fail('unknown column')}), false);
 assert.equal(requestServerTableSort({
     dataSource: {
         sortMode: 'server',

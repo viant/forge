@@ -5,6 +5,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {signal} from '@preact/signals-react';
 import Basic from './Basic.jsx';
 import {SettingProvider} from '../../core/context/Setting.jsx';
+import {ForgeThemeBoundary, ForgeThemeProvider} from '../ThemeBoundary.jsx';
 
 let host, root;
 beforeEach(() => {
@@ -18,7 +19,7 @@ afterEach(async () => {
     host.remove();
 });
 
-async function fixture(sortMode, seededOrder) {
+async function fixture(sortMode, seededOrder, applySort, {theme, mode, range = 'week'} = {}) {
     const collection = signal([{id: 3, rank: 2}, {id: 2, rank: 1}, {id: 1, rank: 2}]);
     const signals = {
         collection, input: signal({fetch: false, page: 1}), control: signal({loaded: true, loading: false}),
@@ -59,18 +60,75 @@ async function fixture(sortMode, seededOrder) {
             fields: {rank: 'score'}, thenBy: ['id:{{direction}}']};
         services.tablePreferences.get = async () => ({version: 1, columns: [], sort: {columnId: 'rank', direction: 'asc'}});
     }
+    if (applySort) {
+        signals.windowForm.value = {range};
+        container.table.on = [{event: 'onApplySort', handler: 'records.applySort'}];
+        columns[1].disabledWhen = {source: 'windowForm', field: 'range', empty: true};
+        context.lookupHandler = name => name === 'records.applySort' ? applySort : undefined;
+    }
+    const table = <Basic context={context} container={container} columns={columns}/>;
     await act(async () => root.render(
         <SettingProvider endpoints={{}} connectorConfig={{}} services={services}>
-            <Basic context={context} container={container} columns={columns}/>
+            {theme ? <ForgeThemeProvider themeId={theme} mode={mode} componentSystem="shared">
+                <ForgeThemeBoundary>{table}</ForgeThemeBoundary>
+            </ForgeThemeProvider> : table}
         </SettingProvider>,
     ));
     return {
-        collection, setSort,
+        collection, setSort, signals,
         ids: () => [...host.querySelectorAll('td[data-col="id"]')].map(cell => cell.textContent.trim()).filter(Boolean),
         sort: async () => act(async () => host.querySelector('button[aria-label="Sort by Rank"]').click()),
         replace: async rows => act(async () => complete(rows)),
     };
 }
+
+it('sends mapped orders to the declared handler on restore and click and honors a veto', async () => {
+    const applySort = vi.fn(({context, restoring, ...order}) => {
+        if (!restoring) return false;
+        context.handlers.dataSource.setSort({columnId:order.columnId, value:order.value});
+        return true;
+    });
+    const f = await fixture('server', ['id:desc'], applySort);
+    expect(applySort).toHaveBeenCalledTimes(1);
+    expect(applySort.mock.calls[0][0]).toMatchObject({
+        restoring: true, parameter:'OrderBy', value:['score:asc','id:asc'], columnId:'rank', direction:'asc',
+    });
+    expect(f.setSort).toHaveBeenCalledTimes(1);
+    await f.sort();
+    await f.sort();
+    expect(applySort.mock.calls.slice(1).map(([args])=>[args.restoring, args.value]))
+        .toEqual([[false, ['score:desc', 'id:desc']], [false, ['score:desc', 'id:desc']]]);
+    expect(f.setSort).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('th[data-column-id=rank]').getAttribute('aria-sort')).toBe('ascending');
+});
+
+it('rejects an unavailable saved sort before dispatch', async () => {
+    const applySort = vi.fn(() => false);
+    const f = await fixture('server', ['id:desc'], applySort, {range:null});
+    expect(applySort).not.toHaveBeenCalled();
+    expect(f.setSort).not.toHaveBeenCalled();
+    expect(host.querySelector('button[aria-label="Sort by Rank"]')).toBeNull();
+});
+
+it.each([['baseline','light',1440], ['design-system-2','dark',390], ['partner-review','light',1024]])(
+    'revokes sorting when a window input disappears while retaining rows (%s %s %d)',
+    async (theme, mode, width) => {
+        vi.stubGlobal('innerWidth', width);
+        try {
+            const applySort = vi.fn(() => true);
+            const f = await fixture('server', ['score:asc','id:asc'], applySort, {theme,mode});
+            expect(host.querySelector('button[aria-label="Sort by Rank"]')).toBeTruthy();
+            expect(applySort).not.toHaveBeenCalled();
+            await act(async () => { f.signals.windowForm.value = {range:null}; });
+            expect(host.querySelector('button[aria-label="Sort by Rank"]')).toBeNull();
+            expect(host.querySelector('th[data-column-id=rank]').hasAttribute('aria-sort')).toBe(false);
+            expect(f.ids()).toEqual(['3','2','1']);
+            expect(f.setSort).not.toHaveBeenCalled();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    },
+);
 
 it('restores an exact seeded order without refetching and still honors the next header click', async () => {
     const f = await fixture('server', ['score:asc', 'id:asc']);

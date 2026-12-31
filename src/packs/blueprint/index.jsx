@@ -282,6 +282,8 @@ export function DateRangePresetInput({
     granularityField = 'granularity',
     includePartialDataField = 'includePartialData',
     timePrecision,
+    startTimeField,
+    endTimeField,
     lifetimeStart = '2026-01-01',
     lifetimeStartSelector = '',
     lifetimeEndSelector = '',
@@ -328,8 +330,16 @@ export function DateRangePresetInput({
     const lifetimeEnd = lifetimeEndSelector ? resolveSelector(metrics, lifetimeEndSelector) : undefined;
     const start = String(windowForm[startField] || '');
     const end = String(windowForm[endField] || '');
-    const [customDraft, setCustomDraft] = React.useState(() => ({start, end}));
-    const invalid = !!customDraft.start && !!customDraft.end && customDraft.start > customDraft.end;
+    const timed = hourly && !!startTimeField && !!endTimeField;
+    const readDraft = () => ({start, end, ...(timed ? {
+        startTime: value === 'custom' ? windowForm[startTimeField] ?? '00:00' : '00:00',
+        endTime: value === 'custom' ? windowForm[endTimeField] ?? '23:59' : '23:59',
+    } : {})});
+    const [customDraft, setCustomDraft] = React.useState(readDraft);
+    const invalidTime = draft => timed && (
+        ![draft.startTime, draft.endTime].every(time => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))
+        || (draft.start === draft.end && draft.startTime > draft.endTime));
+    const invalid = !!customDraft.start && !!customDraft.end && (customDraft.start > customDraft.end || invalidTime(customDraft));
     const includePartialData = windowForm[includePartialDataField] !== false;
     const [appliedAt, setAppliedAt] = React.useState(() => new Date());
     const resolvePreset = React.useCallback((preset, instant, partial) => resolveDateRangePreset(
@@ -341,8 +351,9 @@ export function DateRangePresetInput({
         [hourly, value, resolvePreset, appliedAt, includePartialData]);
     const selected = options.find((option) => String(option.value) === String(value));
     const selectedLabel = selected?.label || item?.label || 'Select period';
-    const startTime = hourly ? ' ' + (applied?.startTime || '00:00') : '';
-    const endTime = hourly ? ' ' + (applied?.endTime || '23:59') : '';
+    const times = timed && value === 'custom' ? readDraft() : applied;
+    const startTime = hourly ? ' ' + (times?.startTime || '00:00') : '';
+    const endTime = hourly ? ' ' + (times?.endTime || '23:59') : '';
     const triggerLabel = start && end
         ? `${selectedLabel}: ${formatDateRangeDay(start)}${startTime} – ${formatDateRangeDay(end)}${endTime}`
         : selectedLabel;
@@ -367,7 +378,7 @@ export function DateRangePresetInput({
         const resolved = resolvePreset(value, instant, checked);
         if (!resolved?.canExcludeToday) return;
         setAppliedAt(instant);
-        setCustomDraft({start: resolved.start, end: resolved.end});
+        setCustomDraft({...readDraft(), start: resolved.start, end: resolved.end});
         batch(() => {
             setAppliedFields({[includePartialDataField]: checked, [startField]: resolved.start,
                 [endField]: resolved.end, [granularityField]: resolved.granularity});
@@ -405,8 +416,9 @@ export function DateRangePresetInput({
         setOpen(false);return result;
     };
     const applyCustomDraft = (draft,strict=false) => {
-        if (!customApplyEnabled || !draft.start || !draft.end || draft.start > draft.end) return false;
-        const error=validateWidgetControlValue(draft,{item:{widget:'dateRange'},props:{}});if(error)throw new Error(error);
+        if (!customApplyEnabled || !draft.start || !draft.end || draft.start > draft.end || invalidTime(draft)) return false;
+        const dates = timed ? {start: draft.start, end: draft.end} : draft;
+        const error=validateWidgetControlValue(dates,{item:{widget:'dateRange'},props:{}});if(error)throw new Error(error);
         if (controlled) {
             const commit = () => {
                 setPresetRequestError('');
@@ -422,13 +434,14 @@ export function DateRangePresetInput({
         const startDate = new Date(`${draft.start}T00:00:00Z`),endDate = new Date(`${draft.end}T00:00:00Z`);
         const durationDays = Math.floor((endDate.getTime()-startDate.getTime())/86400000)+1;
         const result=batch(()=>{
-            setAppliedFields({[startField]:draft.start,[endField]:draft.end,[granularityField]:durationDays<=2?'hour':'day'});
+            setAppliedFields({[startField]:draft.start,[endField]:draft.end,[granularityField]:durationDays<=2?'hour':'day',
+                ...(timed ? {[startTimeField]: draft.startTime, [endTimeField]: draft.endTime} : {})});
             return (strict && onChange?.operate?onChange.operate:onChange)?.('custom');
         });
         setOpen(false);return result;
     };
     const applyCustom = () => applyCustomDraft(customDraft);
-    const toggleOpen=()=>{if(!open)setCustomDraft({start,end});setOpen(previous=>!previous);};
+    const toggleOpen=()=>{if(!open)setCustomDraft(readDraft());setOpen(previous=>!previous);};
     useRegisteredControlActions({windowId:context?.identity?.windowId,dataSourceRef:context?.identity?.dataSourceRef,controlId:item?.id,scope:item?.scope || 'form',dataField:item?.dataField,bindingPath:item?.bindingPath || item?.id,type:'dateRangePreset'},()=>({
         visible:isLiveControlVisible(triggerRef.current),disabled:disabled===true,readOnly:readOnly===true,value,options,
         constraints:{customApplyEnabled,startField,endField,granularityField},
@@ -451,6 +464,13 @@ export function DateRangePresetInput({
         popoverProps={anchoredPopoverProps({minimal:true,captureDismiss:true,shouldReturnFocusOnClose:false})}
         onError={() => {onDraftChange?.();setCustomDraft(previous => ({...previous,[edge]:''}));}}
         onChange={(next,isUserChange) => {if(isUserChange){onDraftChange?.();setCustomDraft(previous => ({...previous,[edge]:serializeDateInputValue(next,'civil')}));}}}/>;
+    const renderTime = edge => <InputGroup type="time" aria-label={`Custom ${edge} time`}
+        value={customDraft[edge + 'Time'] || ''} disabled={disabled || readOnly}
+        onChange={event => {
+            const next = event.target.value;
+            onDraftChange?.();
+            setCustomDraft(previous => ({...previous, [edge + 'Time']: next}));
+        }}/>;
     const ApplyButton = themedCalendar ? ForgeButton : Button;
     const panel = (
                 <div
@@ -508,8 +528,10 @@ export function DateRangePresetInput({
                                 onChange={(event) => { onDraftChange?.(); setCustomDraft(previous => ({...previous, end: event.target.value})); }}
                             />}
                         </label>
+                        {timed && renderTime('start')}
+                        {timed && renderTime('end')}
                     </div>
-                    {invalid ? <div role="alert" style={{color: themedCalendar ? 'var(--forge-status-danger-foreground)' : '#b42318', fontSize: 11, marginTop: 7}}>Start date must be on or before end date.</div> : null}
+                    {invalid && <div role="alert">{timed ? 'Enter a start date and time at or before the end.' : 'Start date must be on or before end date.'}</div>}
                     <div style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 10}}>
                         <span style={{display: 'grid', gap: 4, color: themedCalendar ? 'var(--forge-text-secondary)' : '#6c7587', fontSize: 10, lineHeight: 1.3}}>
                             {!controlled && <Checkbox
@@ -530,7 +552,7 @@ export function DateRangePresetInput({
     return (
         <div className="forge-date-range-preset" data-readonly={readOnly && !disabled || undefined} style={{position:'relative',minWidth:0,width:'100%'}}>
             {themedCalendar ? <Popover minimal matchTargetWidth popupKind="dialog" isOpen={open} disabled={readOnly || disabled}
-                onInteraction={next => {if(next && !open)setCustomDraft({start,end});setOpen(next);}}
+                onInteraction={next => {if(next && !open)setCustomDraft(readDraft());setOpen(next);}}
                 content={panel} targetProps={{onKeyDown:undefined}}>
                 <Button ref={triggerRef} type="button" className="forge-button forge-dropdown-trigger"
                     rightIcon={<SharedIcon name="lucide:chevron-down" className="bp6-icon"/>}

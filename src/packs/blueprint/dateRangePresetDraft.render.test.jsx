@@ -72,6 +72,29 @@ it('does not invent a date for an unbounded lifetime', async () => {
     expect(document.querySelector('input[type=checkbox]').disabled).toBe(true);
 });
 
+it('applies both civil times once, blocks inverted times, and preserves them on reopen', async () => {
+    const {form, changed, Harness} = fixture('month', {
+        timePrecision: 'hour', startTimeField: 'beginAt', endTimeField: 'finishAt',
+    });
+    await act(async () => root.render(<Harness/>));
+    const prior = {...form.peek()};
+    await open();
+    await date('Custom start date', '2026-01-07');
+    await date('Custom end date', '2026-01-07');
+    await date('Custom start time', '11:30');
+    await date('Custom end time', '09:00');
+    expect(apply().disabled).toBe(true);
+    expect(form.peek()).toEqual(prior);
+    await date('Custom end time', '13:45');
+    await act(async () => apply().click());
+    expect(changed).toHaveBeenCalledExactlyOnceWith('custom');
+    expect(form.peek()).toMatchObject({beginAt:'11:30', finishAt:'13:45', grain:'hour'});
+    expect(host.querySelector('button').textContent).toContain('Jan 7, 2026 11:30 – Jan 7, 2026 13:45');
+    await open();
+    expect(input('Custom start time').value).toBe('11:30');
+    expect(input('Custom end time').value).toBe('13:45');
+});
+
 it('keeps custom dates local across context changes and applies one coherent range', async () => {
     const {form, changed, Harness} = fixture();
     await act(async () => root.render(<Harness/>));

@@ -7,7 +7,9 @@ for reports through the last complete hour in the declared calendar zone.
 For example, Month at 00:24 UTC on June 12 ends June 11 at 23:59.
 Week includes seven preceding days plus the current partial day.
 The partial-day checkbox refreshes eligible rolling periods in one change.
-Custom dates remain inclusive civil days. Controlled dashboards and date-only
+Custom dates remain inclusive civil days unless both `startTimeField` and
+`endTimeField` are bound. With those fields, Apply dates commits civil days
+and their separate 24-hour `HH:mm` values together. Controlled dashboards and date-only
 controls retain their existing behavior.
 
 For a bounded Lifetime label, point `lifetimeStartSelector` and
@@ -549,6 +551,23 @@ outside those bounded exceptions. The normal workspace-theme check includes it;
 new component chrome must consume existing semantic roles too.
 
 ## Shared web table styling
+
+### Contextual server ordering
+
+When a mapped server sort requires another input, declare a synchronous
+`table.on` handler for `onApplySort`. The web table sends the same
+`columnId`, `direction`, `parameter`, `value` and `fetch` arguments as
+`dataSource.setSort`, with `restoring` set for saved preferences.
+The handler sets any related inputs, calls `dataSource.setSort` once and
+returns `true`. A rejected choice leaves the current order and preferences
+intact. An exact order already seeded by the caller needs no second read.
+
+For example, a score may only be sortable for a selected comparison.
+Set `disabledWhen: {source: windowForm, field: comparison, empty: true}`
+on that sortable column. Its heading stays visible when the comparison is
+cleared. The window should clear the related server order and inputs in
+the same change. Row-specific conditions continue to affect individual
+cells. Tables without the handler keep the standard server sort behavior.
 
 List tables, editable collections, report tables and report editing tables share
 `src/components/table/tableTheme.css`. Their common geometry and appearance

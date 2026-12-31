@@ -205,13 +205,27 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
     // loading & error come from useDataSourceState hook
 
     const { dataSource, handlers } = context;
+    const events = tableHandlers(context, container);
+    const onApplySort = dataSource?.sortMapping && String(dataSource.sortMode).toLowerCase() === 'server'
+        ? events.onApplySort?.execute : undefined;
     if (container.table?.selectionEnabled !== false) trackVisibleWhen(container.table?.selectionVisibleWhen, context);
     const selectionEnabled = container?.table?.selectionEnabled !== false
         && evaluatePlainVisibleWhen(container?.table?.selectionVisibleWhen, context);
-    const resolvedColumns = useMemo(
-        () => resolveTableColumnsForSelection(columns, context, selectionEnabled),
-        [columns, context, selectionEnabled],
-    );
+    // Only a window-scoped condition can gate the sort control. A disabled
+    // cell in one row must never disable sorting for other rows.
+    const hasSortHandler = Boolean(onApplySort);
+    const sortRules = useMemo(() => hasSortHandler ? columns.filter(column =>
+        column.sortable && column.disabledWhen?.source === 'windowForm') : [], [columns, hasSortHandler]);
+    const disabledSorts = sortRules.map(({disabledWhen}) => {
+        trackVisibleWhen(disabledWhen, context);
+        return evaluatePlainVisibleWhen(disabledWhen, context) ? '1' : '0';
+    }).join('');
+    const resolvedColumns = useMemo(() => {
+        const source = resolveTableColumnsForSelection(columns, context, selectionEnabled);
+        if (!disabledSorts.includes('1')) return source;
+        const disabled = new Set(sortRules.filter((_, index) => disabledSorts[index] === '1').map(column => column.id));
+        return source.map(column => disabled.has(column.id) ? {...column, sortable: false} : column);
+    }, [columns, context, selectionEnabled, sortRules, disabledSorts]);
     const columnsHandlers = useMemo(
         () => useColumnsHandlers(context, resolvedColumns),
         [context, resolvedColumns],
@@ -227,7 +241,6 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         [container?.table?.formattingRules, container?.table?.formatting]
     );
 
-    const events = tableHandlers(context, container);
 
     useRegisteredControlActions({windowId:context?.identity?.windowId,dataSourceRef:context?.identity?.dataSourceRef,controlId:container.id || 'table',type:'table'},()=>({
         visible:isLiveControlVisible(tableRef.current),disabled:loading||!!error||!selectionEnabled||queryDisabled,readOnly:false,
@@ -288,7 +301,8 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         const direction = known ? savedSort.direction : initialSortDirection;
         if(columnId === sortColumnId && direction === sortDirection) return;
         if (columnId && String(dataSource?.sortMode || '').toLowerCase() === 'server') {
-            requestServerTableSort({dataSource, handlers, columnId, direction, restoring: true});
+            const applied = requestServerTableSort({dataSource, handlers, columnId, direction, restoring: true, onApplySort});
+            if (onApplySort && !applied) return;
         }
         setSortColumnId(columnId);setSortDirection(direction);
     }, [tablePreferences.preferences?.sort, initialSortColumnId, initialSortDirection, resolvedColumns, queryDisabled]);
@@ -667,7 +681,7 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         }
         if (
             String(dataSource?.sortMode || '').toLowerCase() === 'server'
-            && !requestServerTableSort({dataSource, handlers, columnId, direction: newDirection})
+            && !requestServerTableSort({dataSource, handlers, columnId, direction: newDirection, onApplySort})
         ) {
             return;
         }

@@ -1,4 +1,4 @@
-export function requestServerTableSort({dataSource = {}, handlers = {}, columnId = '', direction = 'asc', restoring = false} = {}) {
+export function requestServerTableSort({dataSource = {}, handlers = {}, columnId = '', direction = 'asc', restoring = false, onApplySort} = {}) {
     const serverSort = String(dataSource?.sortMode || '').toLowerCase() === 'server';
     const remoteSource = !!dataSource?.service || !!dataSource?.backend;
     if (!serverSort || !remoteSource) return false;
@@ -17,13 +17,17 @@ export function requestServerTableSort({dataSource = {}, handlers = {}, columnId
             if (!input?.sort?.length && Array.isArray(seeded) && seeded.length === mappedValues.length &&
                 mappedValues.every((value, index) => value === seeded[index])) return true;
         }
-        handlers?.dataSource?.setSort?.({
+        const order = {
             columnId,
             direction: normalizedDirection,
             fetch: true,
             parameter,
             value: mappedValues,
-        });
+        };
+        // A synchronous authored handler owns the single commit when the
+        // sort also needs contextual inputs. Never retry a rejected order.
+        if (onApplySort) return onApplySort({...order, restoring}) === true;
+        handlers?.dataSource?.setSort?.(order);
         return true;
     }
     handlers?.dataSource?.setSort?.({columnId, direction, fetch: true});
