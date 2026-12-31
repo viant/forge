@@ -293,20 +293,6 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         setConfiguredColumns(previous => stableColumnsSignature(previous) === nextSignature ? previous : nextColumns);
     }, [resolvedColumns, tablePreferences.preferences, container.id]);
 
-    useEffect(() => {
-        if (queryDisabled) return;
-        const savedSort = tablePreferences.preferences?.sort;
-        const known = savedSort && resolvedColumns.some(column => column.id === savedSort.columnId && column.sortable);
-        const columnId = known ? savedSort.columnId : initialSortColumnId;
-        const direction = known ? savedSort.direction : initialSortDirection;
-        if(columnId === sortColumnId && direction === sortDirection) return;
-        if (columnId && String(dataSource?.sortMode || '').toLowerCase() === 'server') {
-            const applied = requestServerTableSort({dataSource, handlers, columnId, direction, restoring: true, onApplySort});
-            if (onApplySort && !applied) return;
-        }
-        setSortColumnId(columnId);setSortDirection(direction);
-    }, [tablePreferences.preferences?.sort, initialSortColumnId, initialSortDirection, resolvedColumns, queryDisabled]);
-
     // Subscribe during render, even while Customize is open. Preserve the
     // in-progress layout when a metrics refresh leaves visibility unchanged.
     const metricRules = useMemo(() => metricColumnRules(resolvedColumns), [resolvedColumns]);
@@ -320,6 +306,20 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
             availableDefaults: initConfiguredColumns(resolvedColumns.filter(available)),
         };
     }, [configuredColumns, resolvedColumns, theme?.themeId, listPage, metricRules, metricVisibility]);
+
+    useEffect(() => {
+        if (queryDisabled) return;
+        const savedSort = tablePreferences.preferences?.sort;
+        const known = savedSort && availableDefaults.some(column => column.id === savedSort.columnId && column.sortable);
+        const columnId = known ? savedSort.columnId : initialSortColumnId;
+        const direction = known ? savedSort.direction : initialSortDirection;
+        if(columnId === sortColumnId && direction === sortDirection) return;
+        if (columnId && String(dataSource?.sortMode || '').toLowerCase() === 'server') {
+            const applied = requestServerTableSort({dataSource, handlers, columnId, direction, restoring: true, onApplySort});
+            if (onApplySort && !applied) return;
+        }
+        setSortColumnId(columnId);setSortDirection(direction);
+    }, [tablePreferences.preferences?.sort, initialSortColumnId, initialSortDirection, availableDefaults, queryDisabled]);
 
     // Ensure non-excludable columns are always visible within the active theme.
     const visibleColumns = useMemo(

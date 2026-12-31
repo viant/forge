@@ -19,12 +19,12 @@ afterEach(async () => {
     host.remove();
 });
 
-async function fixture(sortMode, seededOrder, applySort, {theme, mode, range = 'week'} = {}) {
+async function fixture(sortMode, seededOrder, applySort, {theme, mode, range = 'week', showRank} = {}) {
     const collection = signal([{id: 3, rank: 2}, {id: 2, rank: 1}, {id: 1, rank: 2}]);
     const signals = {
         collection, input: signal({fetch: false, page: 1}), control: signal({loaded: true, loading: false}),
         selection: signal({selected: null, rowIndex: -1, selection: []}), message: signal([]),
-        form: signal({}), formStatus: signal({dirty: false, version: 1}), windowForm: signal({}), metrics: signal({}),
+        form: signal({}), formStatus: signal({dirty: false, version: 1}), windowForm: signal({}), metrics: signal(showRank == null ? {} : {showRank}),
     };
     let complete;
     const setSort = vi.fn(() => {
@@ -66,6 +66,7 @@ async function fixture(sortMode, seededOrder, applySort, {theme, mode, range = '
         columns[1].disabledWhen = {source: 'windowForm', field: 'range', empty: true};
         context.lookupHandler = name => name === 'records.applySort' ? applySort : undefined;
     }
+    if (showRank !== undefined) columns[1].visibleWhen={source:'metrics',field:'showRank',equals:true};
     const table = <Basic context={context} container={container} columns={columns}/>;
     await act(async () => root.render(
         <SettingProvider endpoints={{}} connectorConfig={{}} services={services}>
@@ -166,4 +167,19 @@ it('continues sorting client rows in both directions without a server request', 
     expect(f.ids()).toEqual(['3', '1', '2']);
     expect(f.setSort).not.toHaveBeenCalled();
     expect(f.collection.peek().map(row => row.id)).toEqual([3, 2, 1]);
+});
+
+it('restores an eligible saved order only while the metric permits its column', async () => {
+    const applySort = vi.fn(() => true);
+    const f = await fixture('server', ['id:desc'], applySort, {showRank: false});
+    expect(host.querySelector('button[aria-label="Sort by Rank"]')).toBeNull();
+    expect(applySort).not.toHaveBeenCalled();
+    await act(async()=>{ f.signals.metrics.value = {showRank:true}; });
+    expect(host.querySelector('button[aria-label="Sort by Rank"]')).toBeTruthy();
+    expect(applySort).toHaveBeenCalledTimes(1);
+    await act(async()=>{ f.signals.metrics.value = {}; });
+    await act(async()=>{ f.signals.windowForm.value = {range:null}; });
+    await act(async()=>{ f.signals.windowForm.value = {range:'month'}; });
+    expect(host.querySelector('button[aria-label="Sort by Rank"]')).toBeNull();
+    expect(applySort).toHaveBeenCalledTimes(1);
 });
