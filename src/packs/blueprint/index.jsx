@@ -339,7 +339,9 @@ export function DateRangePresetInput({
     const invalidTime = draft => timed && (
         ![draft.startTime, draft.endTime].every(time => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))
         || (draft.start === draft.end && draft.startTime > draft.endTime));
-    const invalid = !!customDraft.start && !!customDraft.end && (customDraft.start > customDraft.end || invalidTime(customDraft));
+    // An empty field is incomplete. A date rejected by the calendar needs feedback after blur.
+    const invalid = customDraft.start === null || customDraft.end === null ||
+        (!!customDraft.start && !!customDraft.end && (customDraft.start > customDraft.end || invalidTime(customDraft)));
     const includePartialData = windowForm[includePartialDataField] !== false;
     const [appliedAt, setAppliedAt] = React.useState(() => new Date());
     const resolvePreset = React.useCallback((preset, instant, partial) => resolveDateRangePreset(
@@ -462,7 +464,7 @@ export function DateRangePresetInput({
         canClearSelection={false}
         dayPickerProps={{components:calendarComponents,classNames:{day:'rdp-day bp6-popover-dismiss'}}}
         popoverProps={anchoredPopoverProps({minimal:true,captureDismiss:true,shouldReturnFocusOnClose:false})}
-        onError={() => {onDraftChange?.();setCustomDraft(previous => ({...previous,[edge]:''}));}}
+        onError={() => {onDraftChange?.();setCustomDraft(previous => ({...previous,[edge]:null}));}}
         onChange={(next,isUserChange) => {if(isUserChange){onDraftChange?.();setCustomDraft(previous => ({...previous,[edge]:serializeDateInputValue(next,'civil')}));}}}/>;
     const renderTime = edge => <InputGroup type="time" aria-label={`Custom ${edge} time`}
         value={customDraft[edge + 'Time'] || ''} disabled={disabled || readOnly}

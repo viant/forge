@@ -37,6 +37,7 @@ import {useSignals} from '@preact/signals-react/runtime';
 import {useTableColumnTimeZones, withBoundColumnTimeZones} from './columnFormatting.js';
 import {applyClientFilters, buildVisibleColumnSearchIndex, searchVisibleColumns, visibleColumnQuickSearch} from './clientFilters.js';
 import {resetPaginationScroll} from './paginationScroll.js';
+import {quickSearchField} from './basic/QuickSearch.jsx';
 import PaginationBar from './basic/PaginationBar.jsx';
 import {canNavigateNext, resolvePaginationState} from './basic/PaginationState.js';
 import Button from '../Button.jsx';
@@ -374,6 +375,22 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
     const activeFilterSet = filterSets.find((entry) => entry?.default) || filterSets[0];
     const currentFilter = context?.signals?.input?.value?.filter || {};
     const toolbarItems = container?.table?.toolbar?.items || [];
+    const appliedFilters = listPage ? (activeFilterSet?.template || []).filter(field => {
+        const value = currentFilter[field.id];
+        return value !== undefined && value !== null && value !== '' && (!Array.isArray(value) || value.length > 0);
+    }) : [];
+    let clearAppliedCount;
+    if (listPage && isFilterOpen && toolbarItems.some(item =>
+        (item.id === 'filterList' || item.id === 'filter') && item.properties?.clearAppliedFilters === true)) {
+        // Count the search text once, never its companion column list.
+        const quick = toolbarItems.find(item => item.type === 'quickSearch' && item.scope !== 'windowForm' &&
+            !item.on?.some(handler => handler.event === 'onChange'));
+        const field = quickSearchField(quick, quick?.properties?.visibleFields);
+        clearAppliedCount = appliedFilters.length;
+        if (field && String(currentFilter[field] ?? '').trim() && !appliedFilters.some(item => item.id === field)) {
+            clearAppliedCount++;
+        }
+    }
     const search = visibleColumnQuickSearch(toolbarItems, dataSource?.filterMode);
     const searchField = search?.field;
     const alwaysSearchFields = search?.alwaysSearchFields;
@@ -942,6 +959,8 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
                 isOpen={isFilterOpen}
                 onClose={handleCloseFilter}
                 filterSets={filterSets}
+                clearAppliedCount={clearAppliedCount}
+                queryDisabled={queryDisabled}
                 onApplyFilters={handleApplyFilters}
                 filter={handlers.dataSource.peekFilter()}
             />
@@ -974,10 +993,6 @@ const Basic = ({ toolbarActions, sizingMode = 'fill', context, container, column
         return order(left)-order(right);
     });
     const headerItems = toolbarItems.filter(item => item.placement === 'header');
-    const appliedFilters = (activeFilterSet?.template || []).filter(field => {
-        const value = currentFilter[field.id];
-        return value !== undefined && value !== null && value !== '' && (!Array.isArray(value) || value.length > 0);
-    });
     const filterChips = appliedFilters.length ? appliedFilters.map(field => {
         const values = Array.isArray(currentFilter[field.id]) ? currentFilter[field.id] : [currentFilter[field.id]];
         const options = Array.isArray(field.options) ? field.options : [];

@@ -27,6 +27,10 @@ export function updateQuickSearch(context, field, value, fieldsParameter, fields
     return context.handlers.dataSource.setFilter({filter});
 }
 
+export function quickSearchField(item, binding) {
+    return String(binding?.queryParameter || item?.dataField || item?.properties?.field || '').trim();
+}
+
 export default function QuickSearch({context, item, columns = [], disabled = false, onCommit}) {
     useSignals();
     const sharedDesignSystem = usesSharedDesignSystem(useForgeTheme());
@@ -34,7 +38,7 @@ export default function QuickSearch({context, item, columns = [], disabled = fal
         && (sharedDesignSystem || item?.properties?.searchVisibleColumns === true);
     const windowFormBinding = item?.scope === 'windowForm';
     const binding = windowFormBinding || onCommit ? undefined : item?.properties?.visibleFields;
-    const field = String(binding?.queryParameter || item?.dataField || item?.properties?.field || '').trim();
+    const field = quickSearchField(item, binding);
     const label = item?.properties?.label || 'Name contains';
     const trigger = fieldAppearance || item?.properties?.requestTrigger === 'change' ? 'change' : 'blur';
     const [expanded, setExpanded] = useState(false);

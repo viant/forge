@@ -90,6 +90,8 @@ const FilterDialog = ({
                           onClose,
                           filterSets = [],
                           filter = {},
+                          clearAppliedCount,
+                          queryDisabled = false,
                           onApplyFilters,
                           context,
                           presentation = 'dialog',
@@ -209,8 +211,9 @@ const FilterDialog = ({
         onClose();
     };
 
+    const clearApplied = drawer && clearAppliedCount !== undefined;
     const handleClearFilters = () => {
-        onApplyFilters({ ...activeSet, filter: {} });
+        onApplyFilters({ ...activeSet, filter: {}, ...(clearApplied ? {reset:true} : {}) });
         onClose();
     };
 
@@ -335,6 +338,8 @@ const FilterDialog = ({
                 {drawer ? <>
                     {(!activeField||Array.isArray(activeField.options))&&<ListPageDrawerSearch inputRef={optionSearch}
                         label={activeField ? 'Search filter options' : 'Search filters'} value={query} onChange={setQuery}/>}
+                    {!activeField && clearAppliedCount > 0 && <Button variant="ghost" disabled={queryDisabled}
+                        onClick={handleClearFilters}>Clear Applied Filters ({clearAppliedCount})</Button>}
                     <div className="forge-drawer-scroll">
                         {activeField ? <div className="forge-filter-dialog__fields" aria-busy={optionSource ? optionsPending : undefined}>
                             {operators?.length > 1 && <>
@@ -372,7 +377,7 @@ const FilterDialog = ({
                     {staleSelection.label || staleSelection.id} choices changed.
                     <Button variant="ghost" onClick={() => handleInputChange(staleSelection.id, '')}>Clear selection</Button>
                 </div>}
-                {(!drawer || !sharedDesignSystem) && (!drawer || hasAppliedFilters)?<Button variant="ghost" onClick={handleClearFilters}>Clear filters</Button>:null}
+                {!clearApplied && (!drawer || !sharedDesignSystem) && (!drawer || hasAppliedFilters)?<Button variant="ghost" onClick={handleClearFilters}>Clear filters</Button>:null}
             </Body>
             {(!drawer||activeField||changed||hasAppliedFilters)&&<Footer
                 actions={[

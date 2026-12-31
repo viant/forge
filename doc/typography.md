@@ -123,8 +123,11 @@ disabled explanations intact. The shared owned portal supplies the dark hint,
 quiet border and typography in either color mode. Other profiles retain their
 existing title behavior.
 List Page icon hints use “Starred view” and “Filter view”. Its native Customize
-and Filter drawers use only Cancel and Apply in the footer; omit Reset and Clear
-filters in DS2 while preserving other theme presentations. Keep the catalog's
+and Filter drawers use only Cancel and Apply in the DS2 footer.
+Set `properties.clearAppliedFilters: true` on a list page's Filter toolbar item
+to show Clear Applied Filters above the filter list when a search or column
+filter is active. This button submits `{filter: {}, reset: true}` through
+`onApplyFilter`. Applying a blank field omits `reset`. Keep the catalog's
 anatomy, active semantic bindings, states, usage and keyboard guidance aligned
 with every component change, alongside its actual shared example.
 

@@ -140,6 +140,29 @@ it('measures the current table after switching presentation instead of observing
     expect(observers.some(observer => observer.elements.includes(current) && !observer.disconnected)).toBe(true);
 });
 
+it.each([['light','design-system-2'],['dark','synthetic']])(
+    'counts a search once and clears the applied filters through the table in %s %s', async (mode,theme) => {
+        const f = await fixture(mode, theme, {toolbarItems:[
+            {id:'filterList', label:'Filter view', icon:'filter', properties:{clearAppliedFilters:true}},
+            {id:'search', type:'quickSearch', appearance:'field', properties:{
+                placeholder:'Find records', visibleFields:{queryParameter:'term', parameter:'fields', columns:['name']},
+            }},
+        ]});
+        await act(async()=>{f.context.signals.input.value = {...f.context.signals.input.peek(),
+            page:3, filter:{group:['A','B'], term:'Zulu', fields:['name']}};});
+        const submit = vi.spyOn(f.context.handlers.dataSource,'setFilter');
+        await act(async()=>host.querySelector('button[aria-label="Filter view"]').click());
+        const clear = [...document.querySelectorAll('button')].find(node=>node.textContent==='Clear Applied Filters (2)');
+        expect(clear).toBeTruthy();
+        expect(submit).not.toHaveBeenCalled();
+        await act(async()=>clear.click());
+        expect(submit).toHaveBeenCalledTimes(1);
+        expect(submit.mock.calls[0][0]).toMatchObject({filter:{},reset:true});
+        expect(f.context.signals.input.peek()).toMatchObject({page:1});
+        expect(f.context.signals.input.peek().filter).toEqual({});
+        expect(host.querySelector('input[aria-label="Find records"]').value).toBe('');
+    });
+
 it.each(['light', 'dark'])('removes only the chosen applied filter using the native filter path (%s)', async mode => {
     const f = await fixture(mode);
     await act(async () => {f.context.signals.input.value = {...f.context.signals.input.peek(), filter: {group: ['A'], name: 'Zulu'}};});

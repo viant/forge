@@ -53,6 +53,39 @@ it.each([['baseline','light'],['design-system-2','dark'],['synthetic','light']])
         expect(apply.mock.calls[0][0].filter).toEqual({Few:0,Other:3});
     });
 
+it('keeps explicit drawer clear separate from Cancel, disabled queries and blank-field Apply',async()=>{
+    const apply=vi.fn(), close=vi.fn();
+    const set={name:'records', template:[{id:'amount',label:'Amount',type:'number'}]};
+    const render=async(filter,count,disabled=false)=>act(async()=>root.render(
+        <ForgeThemeProvider themeId="design-system-2"><ForgeThemeBoundary>
+            <FilterDialog key={String(count)} isOpen presentation="drawer" onClose={close}
+                onApplyFilters={apply} filterSets={[set]} filter={filter} clearAppliedCount={count} queryDisabled={disabled}/>
+        </ForgeThemeBoundary></ForgeThemeProvider>));
+    const clear=()=>button('Clear Applied Filters (1)');
+    await render({amount:0},undefined);
+    expect(clear()).toBeUndefined();
+    expect(button('Clear filters')).toBeUndefined();
+    await render({},0);
+    expect(document.body.textContent).not.toContain('Clear Applied Filters');
+    await render({amount:0},1,true);
+    expect(clear()?.disabled).toBe(true);
+    await act(async()=>clear().click());
+    expect(close).not.toHaveBeenCalled();
+    await render({amount:0},1);
+    await act(async()=>button('Cancel').click());
+    expect(close).toHaveBeenCalledOnce();
+    expect(apply).not.toHaveBeenCalled();
+    await act(async()=>button('Amount').click());
+    expect(clear()).toBeUndefined();
+    const input=document.querySelector('#forge-filter-amount');
+    await act(async()=>{
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'');
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    await act(async()=>button('Apply').click());
+    expect(apply).toHaveBeenCalledExactlyOnceWith({...set,filter:{}});
+});
+
 it('only offers visible operators, and Cancel discards the unsaved change', async()=>{
     const {apply}=await mountComparison({filter:{Few:1}, features:[]});
     await act(async()=>button('Units').click());

@@ -42,7 +42,15 @@ it('uses the themed calendar while keeping the custom pair uncommitted until App
  expect(start.type).toBe('text');expect(start.getAttribute('role')).toBe('combobox');
  expect(start.closest('.bp6-input-group').querySelector('svg')).toBeTruthy();
  expect(button('Apply dates').dataset.forgeVariant).toBe('primary');
+ const end=document.querySelector('input[aria-label="Custom end date"]');
+ await act(async()=>end.focus());
+ await date('Custom end date','Jan 1, 2026');
+ await act(async()=>end.blur());
+ expect(button('Apply dates').disabled).toBe(true);
+ expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBe('Start date must be on or before end date.');
+ expect(range).not.toHaveBeenCalled();
  await date('Custom end date','2026-01-05');await date('Custom start date','2026-01-04');
+ expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
  expect(range).not.toHaveBeenCalled();
  await act(async()=>button('Apply dates').click());
  expect(range).toHaveBeenCalledExactlyOnceWith({start:'2026-01-04',end:'2026-01-05'});
