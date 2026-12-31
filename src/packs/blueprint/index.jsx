@@ -1173,7 +1173,14 @@ export function registerPack() {
                     }}
                     onItemSelect={toggle}
                     onRemove={remove}
-                    popoverProps={anchoredPopoverProps({minimal: true, matchTargetWidth: true, placement: 'bottom-start', popoverClassName:themed?'forge-multi-select-popover':undefined, onOpening: () => requestOptions('open')})}
+                    popoverProps={anchoredPopoverProps({
+                        minimal: true, matchTargetWidth: true, placement: 'bottom-start',
+                        // Blueprint still returns focus on Escape. An outside click
+                        // must leave the next field focused after the close animation.
+                        shouldReturnFocusOnClose: false,
+                        popoverClassName: themed ? 'forge-multi-select-popover' : undefined,
+                        onOpening: () => requestOptions('open'),
+                    })}
                 />
             );
             if (!ordered) return picker;

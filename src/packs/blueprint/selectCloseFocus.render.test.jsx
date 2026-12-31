@@ -262,6 +262,45 @@ it('multi-select has no false pointer highlight and retains native arrow movemen
 });
 
 
+it.each(['outside', 'escape'])('multi-select preserves the next input during delayed dismissal via %s', async method => {
+ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+ const host = document.createElement('div');
+ document.body.append(host);
+ const root = createRoot(host), Widget = getWidget('multiSelect');
+ try {
+  await act(async () => root.render(
+   <ForgeThemeProvider themeId="sample-brand" componentSystem="shared"><ForgeThemeBoundary>
+    <input aria-label="Prior field"/>
+    <Widget value={[]} options={scrollChoices(3)} aria-label="Choose multiple"/>
+    <input aria-label="Next field"/>
+   </ForgeThemeBoundary></ForgeThemeProvider>
+  ));
+  const trigger = host.querySelector('[aria-label="Choose multiple"]');
+  const next = host.querySelector('[aria-label="Next field"]');
+  const prior = host.querySelector('[aria-label="Prior field"]');
+  await act(async () => { prior.focus(); trigger.click(); });
+  await settleSelect();
+  const filter = document.querySelector('.forge-multi-select-popover input:not([type=hidden])');
+  expect(filter).toBeTruthy();
+  if (method === 'outside') {
+   await act(async () => {
+    next.dispatchEvent(new MouseEvent('mousedown', {bubbles:true}));
+    next.focus();
+    next.click();
+   });
+  } else {
+   await act(async () => filter.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', code:'Escape', keyCode:27, bubbles:true})));
+  }
+  await act(async () => new Promise(resolve => requestAnimationFrame(resolve)));
+  await settleSelect();
+  expect(document.querySelector('.forge-multi-select-popover')).toBeNull();
+  expect(document.activeElement === (method === 'outside' ? next : prior)).toBe(true);
+ } finally {
+  await act(async () => root.unmount());
+  host.remove();
+ }
+});
+
 for (const widget of ['select','multiSelect']) {
  it(`${widget} shows decorative Skeleton options only while its existing request is pending`,async()=>{
   globalThis.IS_REACT_ACT_ENVIRONMENT=true;
