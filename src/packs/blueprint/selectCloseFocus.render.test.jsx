@@ -89,6 +89,7 @@ it('single-select uses the native start-aligned frame, protects long labels and 
 
 // Independently authored neutral choices exercise the real Blueprint QueryList.
 import {ForgeThemeProvider, ForgeThemeBoundary} from '../../components/ThemeBoundary.jsx';
+import Dialog from '../../components/Dialog.jsx';
 import SearchableDropdown from '../../components/SearchableDropdown.jsx';
 
 const scrollChoices = count => Array.from({length:count}, (_,index) => ({value:String(index),label:`Choice ${String(index).padStart(3,'0')}`}));
@@ -130,6 +131,54 @@ it.each([
   await settleSelect();
   expect(onClosed).toHaveBeenCalledOnce();
   expect(document.activeElement).toBe(popoverProps.shouldReturnFocusOnClose ? trigger : input);
+ } finally {await act(async () => root.unmount()); host.remove();}
+});
+it.each([
+ ['light', 'ArrowDown'],
+ ['dark', 'pointer'],
+])('dismisses the nested select before its dialog (%s, %s)', async (mode, action) => {
+ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+ const host = document.createElement('div');
+ document.body.append(host);
+ const root = createRoot(host), Widget = getWidget('select');
+ const onChange = vi.fn(), onClose = vi.fn(), onOpened = vi.fn();
+ const press = key => act(async () => {
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+ });
+ const render = disabled => act(async () => root.render(
+   <ForgeThemeProvider themeId="sample-brand" mode={mode} componentSystem="shared">
+    <Dialog isOpen onClose={onClose} title="Choose" transitionDuration={0}>
+     <Widget value="0" options={scrollChoices(2)} aria-label="Choice" onChange={onChange} filterable={false}
+      disabled={disabled} popoverProps={{onOpened}}/>
+    </Dialog>
+   </ForgeThemeProvider>
+  ));
+ try {
+  await render(true);
+  await settleSelect();
+  const trigger = document.querySelector('[aria-label="Choice"]');
+  expect(trigger.disabled).toBe(true);
+  await act(async () => trigger.click());
+  expect(document.querySelector('[role="listbox"]')).toBeNull();
+  await render(false);
+  await act(async () => trigger.focus());
+  if (action === 'pointer') {
+   await act(async () => trigger.click());
+   await settleSelect();
+   expect(onOpened).toHaveBeenCalledOnce();
+  } else {
+   await press(action);
+   expect(onOpened).not.toHaveBeenCalled();
+  }
+  expect(document.querySelector('[role="listbox"]')).not.toBeNull();
+  await press('Escape');
+  expect(onClose).not.toHaveBeenCalled();
+  await settleSelect();
+  expect(document.querySelector('[role="listbox"]')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(onChange).not.toHaveBeenCalled();
+  await press('Escape');
+  expect(onClose).toHaveBeenCalledOnce();
  } finally {await act(async () => root.unmount()); host.remove();}
 });
 function menuGeometry(menu) {

@@ -33,7 +33,7 @@ function renderNativeMenu(props, list) {
 }
 
 /** Shared navigation for the existing native Select/QueryList implementation. */
-function useNativeSelectNavigation(props) {
+function useNativeSelectNavigation(props, focusChoices = false) {
     const [active, setActive] = useState(props.initialActiveItem ?? null);
     const [opening, setOpening] = useState(false);
     const [navigating, setNavigating] = useState(false);
@@ -69,6 +69,9 @@ function useNativeSelectNavigation(props) {
                 // Reuse Blueprint's existing focus-modality owner; install no listener.
                 setNavigating(!node.closest('.bp6-focus-disabled'));
                 if (!controlled && props.initialActiveItem !== undefined) setActive(props.initialActiveItem);
+                // Without a filter input, Escape on the trigger reaches an enclosing dialog.
+                // Focus QueryList as soon as it opens, before the transition completes.
+                if (focusChoices) node.querySelector('[data-forge-select-choices]')?.focus({preventScroll: true});
                 popover.onOpening?.(node);
             },
             onOpened: node => {
@@ -84,8 +87,13 @@ function useNativeSelectNavigation(props) {
 }
 
 const Select = React.forwardRef(function Select(props, ref) {
-    const navigation = useNativeSelectNavigation(props);
+    const focusChoices = props.filterable === false && !props.disabled && props.popoverProps?.autoFocus !== false
+        && props.popoverContentProps?.tabIndex === undefined;
+    const navigation = useNativeSelectNavigation(props, focusChoices);
     const {optionsFetchStatus: _optionsFetchStatus, ...nativeProps} = props;
+    if (focusChoices) {
+        nativeProps.popoverContentProps = {...props.popoverContentProps, tabIndex: -1, 'data-forge-select-choices': ''};
+    }
     return <BlueprintSelect {...nativeProps} {...navigation} ref={ref}/>;
 });
 
