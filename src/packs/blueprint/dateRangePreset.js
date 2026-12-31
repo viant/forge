@@ -63,10 +63,10 @@ function resolveCivilDateRangePreset(value, today, lifetimeStart, range) {
     const addDays = (days) => new Date(today.getTime() + days * 86400000);
     const monthStart = civilDate(today.getUTCFullYear(), today.getUTCMonth(), 1);
     const startOfQuarter = civilDate(today.getUTCFullYear(), Math.floor(today.getUTCMonth() / 3) * 3, 1);
-    const sameDayPreviousMonth = civilDate(
+    const monthsAgo = months => civilDate(
         today.getUTCFullYear(),
-        today.getUTCMonth() - 1,
-        Math.min(today.getUTCDate(), new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 0)).getUTCDate()),
+        today.getUTCMonth() - months,
+        Math.min(today.getUTCDate(), civilDate(today.getUTCFullYear(), today.getUTCMonth() - months + 1, 0).getUTCDate()),
     );
     let start;
     let end = today;
@@ -77,7 +77,7 @@ function resolveCivilDateRangePreset(value, today, lifetimeStart, range) {
         case 'today': start = today; break;
         case 'yesterday': start = end = addDays(-1); break;
         case 'week': start = addDays(-6); break;
-        case 'month': start = sameDayPreviousMonth; break;
+        case 'month': start = monthsAgo(1); break;
         case 'current_month':
             start = monthStart;
             end = civilDate(today.getUTCFullYear(), today.getUTCMonth() + 1, 0);
@@ -89,7 +89,7 @@ function resolveCivilDateRangePreset(value, today, lifetimeStart, range) {
             break;
         case 'quarter_to_date': start = startOfQuarter; break;
         case 'year_to_date': start = new Date(Date.UTC(today.getUTCFullYear(), 0, 1)); break;
-        case 'year': start = new Date(Date.UTC(today.getUTCFullYear() - 1, today.getUTCMonth(), today.getUTCDate())); break;
+        case 'year': start = monthsAgo(12); break;
         case 'last_year':
             start = new Date(Date.UTC(today.getUTCFullYear() - 1, 0, 1));
             end = new Date(Date.UTC(today.getUTCFullYear() - 1, 11, 31));

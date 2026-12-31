@@ -3,6 +3,14 @@ import {normalizeLifetimeStart, resolveDateRangePreset, resolveDateRangePresetSy
 
 const afterMidnightUtc = new Date('2026-09-04T03:15:00.000Z');
 
+const leapEvening = new Date('2028-03-01T02:00:00Z');
+assert.deepEqual(resolveDateRangePreset('year', leapEvening, undefined, 'America/Los_Angeles'),
+    {start:'2027-02-28',end:'2028-02-29',granularity:'day'});
+assert.deepEqual(resolveDateRangePreset('year', leapEvening, undefined, 'UTC'),
+    {start:'2027-03-01',end:'2028-03-01',granularity:'day'});
+assert.deepEqual(resolveDateRangePreset('year', new Date('2029-02-28T12:00:00Z'), undefined, 'UTC'),
+    {start:'2028-02-28',end:'2029-02-28',granularity:'day'});
+
 assert.deepEqual(resolveDateRangePreset('current_month', afterMidnightUtc, '2025-07-09', 'America/Los_Angeles'),
     {start:'2026-09-01',end:'2026-09-30',granularity:'day'});
 assert.deepEqual(resolveDateRangePreset('current_month', new Date('2028-02-15T12:00:00Z'), '2025-07-09', 'UTC'),
