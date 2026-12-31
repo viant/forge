@@ -2,10 +2,38 @@
 import {expect,it,vi} from 'vitest';
 import React from 'react';
 import {createRoot} from 'react-dom/client';
-import WindowContent from './WindowContent.jsx';
+import WindowContent, {compileWindowFormDatePresets,resolveInitialDateRangePresetValues} from './WindowContent.jsx';
 import {SettingProvider} from '../core/context/Setting.jsx';
 import {removeSignalsForKey} from '../core/store/signals.js';
 import '../packs/blueprint/index.jsx';
+
+it('preserves source-owned Lifetime dates and primes hourly presets before the first read',()=>{
+  const properties={timePrecision:'hour',lifetimeStart:'',lifetimeStartSelector:'first',lifetimeEndSelector:'last'};
+  const field={type:'dateRangePreset',scope:'windowForm',dataSourceRef:'history',dataField:'period',properties};
+  const presets=compileWindowFormDatePresets({view:{content:{items:[field],containers:[
+    {table:{toolbar:{items:[{...field,field:'period'}]}}}
+  ]}}});
+  const instant=new Date('2026-12-31T00:32:00Z');
+  const selected={period:'lifetime',customDateStart:'2026-10-03',customDateEnd:'2026-11-25',granularity:'day'};
+  expect(resolveInitialDateRangePresetValues(presets,selected,{first:'2025-08-01'},instant)).toBe(selected);
+  expect(resolveInitialDateRangePresetValues(presets,{period:'month'},{},instant)).toMatchObject({
+    customDateStart:'2026-11-30',customDateEnd:'2026-12-30',
+  });
+  expect(resolveInitialDateRangePresetValues(presets,{period:'week',includePartialData:false},{},
+    new Date('2026-12-31T11:01:00Z'))).toMatchObject({customDateStart:'2026-12-24',customDateEnd:'2026-12-30'});
+});
+
+it('uses both supplied calendar boundaries in the root hourly initializer',()=>{
+  const properties={timePrecision:'hour',lifetimeStart:'',lifetimeStartSelector:'first',lifetimeEndSelector:'last'};
+  const metadata={view:{content:{items:[{id:'period',scope:'windowForm',type:'dateRangePreset',properties}]}}};
+  const current={period:'lifetime'};
+  const instant=new Date('2026-12-31T08:07:00Z');
+  const resolved=resolveInitialDateRangePresetValues(metadata,current,
+    {first:'2026-10-03T22:15Z',last:'2026-11-25T12:59Z'},instant);
+  expect(resolved).toMatchObject({customDateStart:'2026-10-03',customDateEnd:'2026-11-25'});
+  expect(resolveInitialDateRangePresetValues(metadata,current,{},instant))
+    .toMatchObject({customDateStart:'',customDateEnd:''});
+});
 
 it('fetches an eager reader once with the final preset dates and never auto-runs a command',async()=>{
   vi.useFakeTimers({toFake:['Date']});

@@ -166,7 +166,7 @@ function collectWindowFormDatePresets(items, presets, toolbar, theme) {
         const properties = item.properties || {};
         // A toolbar with a metric-derived calendar resolves it in its own
         // datasource context. Root window metrics may come from another source.
-        if (toolbar && (properties.timeZoneSelector || properties.lifetimeStartSelector)) continue;
+        if (toolbar && (properties.timeZoneSelector || properties.lifetimeStartSelector || properties.lifetimeEndSelector)) continue;
         const binding = toolbar ? toolbarDateRangePresetField(item, usesSharedDesignSystem(theme))
             : item.bindingPath || item.dataField || item.id;
         presets.push({
@@ -175,8 +175,13 @@ function collectWindowFormDatePresets(items, presets, toolbar, theme) {
             startField: properties.startField || 'customDateStart',
             endField: properties.endField || 'customDateEnd',
             granularityField: properties.granularityField || 'granularity',
-            lifetimeStart: properties.lifetimeStart || '2026-01-01',
+            lifetimeStart: properties.lifetimeStart ?? '2026-01-01',
             lifetimeStartSelector: properties.lifetimeStartSelector || '',
+            lifetimeEndSelector: properties.lifetimeEndSelector || '',
+            sourceLifetime: Boolean(item.dataSourceRef && (properties.lifetimeStartSelector || properties.lifetimeEndSelector)),
+            timePrecision: properties.timePrecision,
+            minDate: properties.minDate,
+            includePartialDataField: properties.includePartialDataField || 'includePartialData',
             timeZone: properties.timeZone || 'UTC',
             timeZoneSelector: properties.timeZoneSelector || '',
         });
@@ -211,14 +216,21 @@ export function resolveInitialDateRangePresetValues(metadataOrPresets, current =
     for (const preset of presets) {
         const value = preset.field ? next[preset.field] ?? preset.fallbackValue : preset.fallbackValue;
         if (!value || String(value).toLowerCase() === 'custom') continue;
-        const resolvedLifetimeStart = normalizeLifetimeStart(
-            preset.lifetimeStartSelector ? resolveSelector(metrics, preset.lifetimeStartSelector) : preset.lifetimeStart,
-            preset.lifetimeStart,
-        );
+        // The mounted control has the source's own metrics. Reconciling with
+        // root metrics here would overwrite its dates after each form update.
+        const hourly = preset.timePrecision === 'hour';
+        if (hourly && preset.sourceLifetime && String(value).toLowerCase() === 'lifetime') continue;
+        const first = preset.lifetimeStartSelector ? resolveSelector(metrics, preset.lifetimeStartSelector) : preset.lifetimeStart;
+        const resolvedLifetimeStart = hourly ? first || preset.lifetimeStart : normalizeLifetimeStart(first, preset.lifetimeStart);
         const resolvedTimeZone = preset.timeZoneSelector
             ? resolveSelector(metrics, preset.timeZoneSelector) || preset.timeZone
             : preset.timeZone;
-        const resolved = resolveDateRangePreset(value, now, resolvedLifetimeStart, resolvedTimeZone);
+        const resolved = resolveDateRangePreset(value, now, resolvedLifetimeStart, resolvedTimeZone, null, {
+            timePrecision: preset.timePrecision,
+            includePartialData: next[preset.includePartialDataField] !== false,
+            minDate: preset.minDate,
+            lifetimeEnd: preset.lifetimeEndSelector ? resolveSelector(metrics, preset.lifetimeEndSelector) : undefined,
+        });
         const patch = resolveDateRangePresetSyncPatch(next, resolved, {
             startField: preset.startField,
             endField: preset.endField,
