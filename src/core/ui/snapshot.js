@@ -20,6 +20,7 @@ import {
   getMetricsSignal,
   getFormStatusSignal,
   getDialogSignal,
+  findDialogSignal,
 } from '../store/signals.js';
 
 import { enableFocusTracking, getFocusedControlMeta } from './registry.js';
@@ -102,12 +103,23 @@ function toSerializableDefinition(value, seen = new WeakSet(), sensitiveFields) 
   return result;
 }
 
-// Only the bridge's reload snapshot carries this repair for clipped inputs.
-// The existing diagnostic window and its semantic projection remain bounded.
+// Keep the diagnostic snapshot and its semantic projection intact. A reload
+// must not replay onOpen with empty input when caller arguments were omitted.
 export function snapshotForRestore(snapshot) {
   if (!Array.isArray(snapshot?.windows)) return snapshot;
   let liveWindows;
   return {...snapshot, windows: snapshot.windows.map(win => {
+    let dialogs;
+    for (let index = 0; index < win?.dialogs?.length; index++) {
+      const dialog = win.dialogs[index];
+      if (!dialog?.open || dialog.args !== undefined) continue;
+      const args = findDialogSignal(`${win.windowId}Dialog${dialog.id}`)?.peek()?.args;
+      if (args && Object.keys(args).length) {
+        dialogs ||= win.dialogs.slice();
+        dialogs[index] = {...dialog, open: false};
+      }
+    }
+    if (dialogs) win = {...win, dialogs};
     if (!win?.windowKey?.startsWith('report://')) return win;
     const sensitiveFields = getSensitiveStateFields(getMetadataSignal(win.windowId).peek());
     const inputs = {};

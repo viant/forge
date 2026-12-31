@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   activeWindows,
   getControlSignal,
+  getDialogSignal,
   selectedTabId,
   selectedWindowId,
   getFormSignal,
@@ -13,6 +14,32 @@ import {
 } from '../store/signals.js';
 
 import { buildUISnapshot, snapshotForRestore } from './snapshot.js';
+
+// A caller-bound form cannot replay its opening action without the original
+// arguments. An independent dialog in the same window can still be resumed.
+{
+  const windowId = 'workspace';
+  activeWindows.value = [{windowId, windowKey: 'example'}];
+  getMetadataSignal(windowId).value = {dialogs: [{id: 'create'}, {id: 'help'}]};
+  const form = () => getDialogSignal(windowId + 'Dialogcreate');
+  const help = () => getDialogSignal(windowId + 'Dialoghelp');
+  const args = {parentId: 92};
+  form().value = {open: true, args};
+  help().value = {open: true, args: {}};
+  const current = buildUISnapshot();
+  const captured = snapshotForRestore(buildUISnapshot({includeDialogArgs: true}));
+  const restore = snapshotForRestore(current);
+  assert.equal(current.windows[0].dialogs[0].open, true);
+  assert.equal(current.windows[0].semanticContext.dialogs[0].open, true);
+  assert.equal(form().peek().open, true);
+  assert.equal(restore.windows[0].dialogs[0].args, undefined);
+  restoreWindowsFromSnapshot(JSON.parse(JSON.stringify(restore)));
+  assert.equal(form().peek().open, false);
+  assert.equal(help().peek().open, true);
+  restoreWindowsFromSnapshot(JSON.parse(JSON.stringify(captured)));
+  assert.equal(form().peek().open, true);
+  assert.deepEqual(form().peek().args, args);
+}
 
 function resetSignals() {
   activeWindows.value = [];
