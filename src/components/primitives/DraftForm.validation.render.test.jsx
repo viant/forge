@@ -73,6 +73,17 @@ it('uses shared review controls only for a dirty draft and preserves validation 
     await settle(() => {f.form.value = {...original, title: 'a', writable: false};});
     expect(button('Apply changes')).toBeUndefined();
     expect(button('Revert all').disabled).toBe(false);
+    expect(host.textContent).toContain('2 unsaved changes');
+    const counted = {...container, draftForm: {...container.draftForm, countField: 'review.edits'}};
+    await settle(() => root.render(<DraftForm container={counted} context={f.context}/>));
+    const review = () => host.querySelector('[data-forge-component="table-edit-review"]');
+    expect(review().textContent).toContain('1 unsaved change');
+    for (const edits of [3, 1, 0, -3, 0.5, null, '2']) {
+        await settle(() => { f.context.signals.windowForm.value = {review: {edits}}; });
+        expect(review().textContent).toContain(edits === 3 ? '3 unsaved changes' : '1 unsaved change');
+        expect(button('Apply changes')).toBeUndefined();
+        expect(button('Revert all').disabled).toBe(false);
+    }
     await settle(() => button('Revert all').click());
     expect(f.form.peek()).toEqual(original);
     expect(host.querySelector('[data-forge-component="table-edit-review"]')).toBeNull();

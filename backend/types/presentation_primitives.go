@@ -29,6 +29,7 @@ type DraftFormSpec struct {
 	ResetLabel     string                 `json:"resetLabel,omitempty" yaml:"resetLabel,omitempty"`
 	ValidWhen      map[string]interface{} `json:"validWhen,omitempty" yaml:"validWhen,omitempty"`
 	DirtyWhen      map[string]interface{} `json:"dirtyWhen,omitempty" yaml:"dirtyWhen,omitempty"`
+	CountField     string                 `json:"countField,omitempty" yaml:"countField,omitempty"`
 	ConfirmDiscard string                 `json:"confirmDiscard,omitempty" yaml:"confirmDiscard,omitempty"`
 	OnReset        string                 `json:"onReset,omitempty" yaml:"onReset,omitempty"`
 	Submit         *MutationCommand       `json:"submit,omitempty" yaml:"submit,omitempty"`

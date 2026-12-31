@@ -831,6 +831,14 @@ draftForm:
 
 Optional fields: `dirtyWhen`, `confirmDiscard`. The renderer compares current form state with the loaded baseline, exposes unsaved state, resets safely, and delegates persistence to the shared `MutationCommand`/`CommandExecutor` contract.
 
+For `appearance: edit-review`, a draft normally counts changed top-level fields.
+When one logical edit also updates derived fields, set `draftForm.countField`
+to the producer's positive integer count in `windowForm`, for example
+`countField: review.edits`. This uses the same selector as a collection review.
+The dirty predicate still decides when to show the actions. A missing or invalid
+count while dirty shows one change. Clean drafts ignore the count. Validation,
+submission and reset use the complete draft in either mode.
+
 A details form can set the container's existing `appearance` to `edit-review`.
 The shared edit toolbar appears after an edit and uses the same Apply command,
 Revert operation, validation, and permissions as the default draft actions.

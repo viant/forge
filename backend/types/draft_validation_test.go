@@ -12,6 +12,7 @@ import (
 func TestDraftSchemaValidationBindingRoundTrip(t *testing.T) {
 	source := []byte(`validation: {schemaRef: draft}
 validate: Fixture.crossField
+countField: review.edits
 lifecycle: {defaults: [{name: enabled, default: false}]}
 `)
 	var spec DraftFormSpec
@@ -26,7 +27,7 @@ lifecycle: {defaults: [{name: enabled, default: false}]}
 	if err = json.Unmarshal(raw, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(spec, restored) || restored.Validation.SchemaRef != "draft" {
+	if !reflect.DeepEqual(spec, restored) || restored.Validation.SchemaRef != "draft" || restored.CountField != "review.edits" {
 		t.Fatal("binding lost in round trip")
 	}
 }

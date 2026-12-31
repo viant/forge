@@ -11,6 +11,7 @@ import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
 import MutationCommand, {useMutationCommandState} from './MutationCommand.jsx';
 import {resetMutationCommandState} from './primitiveMutation.js';
 import {usePredicateSignals} from './usePredicateSignals.js';
+import {resolveSelector} from '../../utils/selector.js';
 import {useDraftLifecycle} from './useDraftLifecycle.js';
 import {draftChangeCount, draftSnapshot, resetDraft, validateDraft, retainedDraftBaseline, retainDraftBaseline} from './draftFormModel.js';
 
@@ -54,7 +55,16 @@ export default function DraftForm({container, context, children}) {
   const canSubmit = Boolean(spec.submit && (!spec.submitWhen || evaluatePlainVisibleWhen(spec.submitWhen, dataContext)));
   const reviewPhase = commandState.phase === 'succeeded' && !dirty && !commandState.warnings?.length
     ? 'succeeded' : ['pending', 'synchronizing'].includes(commandState.phase) ? 'pending' : 'idle';
-  const changeCount = editReview && dirty ? draftChangeCount(form, retainedDraftBaseline(baselineOwner, baseline)) : 0;
+  let changeCount = 0;
+  if (editReview && dirty) {
+    if (spec.countField) {
+      const count = resolveSelector(dataContext?.signals?.windowForm?.value || {}, spec.countField);
+      // A pending or invalid count must never hide the actions for a dirty draft.
+      changeCount = Number.isSafeInteger(count) && count > 0 ? count : 1;
+    } else {
+      changeCount = draftChangeCount(form, retainedDraftBaseline(baselineOwner, baseline));
+    }
+  }
   React.useEffect(() => {
     if (editReview && dirty && commandState.phase === 'succeeded' && !commandState.warnings?.length) {
       // A new edit starts a fresh review cycle and dismisses the previous success.
