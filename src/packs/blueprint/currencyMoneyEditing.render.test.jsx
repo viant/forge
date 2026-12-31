@@ -4,16 +4,19 @@ import {expect, it, vi} from 'vitest';
 import './index.jsx';
 import {getWidget} from '../../runtime/widgetRegistry.jsx';
 
-it('keeps an incomplete decimal visible while the bound currency value stays numeric', async () => {
+it.each([
+    ['currency', {appearance: 'money', stepSize: 0.01}],
+    ['number', {minorStepSize: 0.01}],
+])('keeps an incomplete decimal visible while the bound %s value stays numeric', async (type, settings) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.body.appendChild(document.createElement('div'));
     const root = createRoot(host);
-    const Currency = getWidget('currency');
+    const Input = getWidget(type);
     const saveDraft = vi.fn();
 
     function Form() {
         const [amount, setAmount] = useState(null);
-        return <Currency appearance="money" stepSize={0.01} nullable value={amount} onValueChange={value => {
+        return <Input {...settings} nullable value={amount} onValueChange={value => {
             setAmount(value);
             saveDraft(value);
         }}/>;
@@ -32,7 +35,7 @@ it('keeps an incomplete decimal visible while the bound currency value stays num
         await type('75.');
         expect(input.value).toBe('75.');
         expect(saveDraft).toHaveBeenLastCalledWith(75);
-        await type('75.25');
+        await type(input.value + '25');
         expect(input.value).toBe('75.25');
         expect(saveDraft).toHaveBeenLastCalledWith(75.25);
         await act(async () => input.blur());

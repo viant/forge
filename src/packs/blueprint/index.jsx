@@ -91,7 +91,7 @@ const numericInputValue = (valueAsNumber, valueAsString, nullable) => {
     return Number.isFinite(valueAsNumber) ? valueAsNumber : text;
 };
 
-function MoneyAmountInput({value, nullable, onValueChange, onBlur, ...props}) {
+function DecimalAmountInput({value, nullable, onValueChange, onBlur, ...props}) {
     const [editingAmount, setEditingAmount] = React.useState(null);
     const displayedAmount = editingAmount && Object.is(editingAmount.value, value)
         ? editingAmount.text
@@ -717,8 +717,11 @@ export function registerPack() {
             const empty = nullable && (value === '' || value === null || value === undefined);
             const resolvedMinorStepSize = resolveNumericInputMinorStepSize(stepSize, minorStepSize);
             const fieldTrackControl = isFieldTrackControl(rest['data-forge-field-track-control']);
+            // Only explicit fractional controls need to preserve a trailing decimal while typing.
+            const decimal = minorStepSize > 0 && minorStepSize < 1;
+            const NumberInput = decimal ? DecimalAmountInput : NumericInput;
             return (
-                <NumericInput
+                <NumberInput
                     {...rest}
                     className={mergeClassNames(
                         'forge-number-input',
@@ -727,9 +730,10 @@ export function registerPack() {
                     )}
                     fill={resolveFieldTrackFill(fieldTrackControl, fill)}
                     buttonPosition={fieldTrackControl && buttonPosition === undefined ? 'none' : buttonPosition}
-                    value={empty ? '' : (value ?? '')}
+                    {...(decimal && {nullable})}
+                    value={decimal ? value : empty ? '' : (value ?? '')}
                     min={nullable ? undefined : min}
-                    onValueChange={(valueAsNumber, valueAsString) => {
+                    onValueChange={decimal ? onValueChange : (valueAsNumber, valueAsString) => {
                         onValueChange?.(numericInputValue(valueAsNumber, valueAsString, nullable));
                     }}
                     readOnly={readOnly}
@@ -1359,7 +1363,7 @@ export function registerPack() {
             const resolvedMinorStepSize = resolveNumericInputMinorStepSize(stepSize, minorStepSize);
             const fieldTrackControl = isFieldTrackControl(rest['data-forge-field-track-control']);
             const money = appearance === 'money';
-            const AmountInput = money ? MoneyAmountInput : NumericInput;
+            const AmountInput = money ? DecimalAmountInput : NumericInput;
             const code = String(currency).toUpperCase();
             const prefix = currencyInputIcon(currency);
             const options = money && typeof onCurrencyChange === 'function'
@@ -1381,8 +1385,8 @@ export function registerPack() {
                     {...(money ? {'data-forge-part': 'input', rightElement: affix, nullable} : {})}
                     value={money ? value : empty ? '' : (value ?? '')}
                     min={nullable ? undefined : min}
-                    onValueChange={money ? onValueChange : (number, text) => {
-                        onValueChange?.(numericInputValue(number, text, nullable));
+                    onValueChange={money ? onValueChange : (valueAsNumber, valueAsString) => {
+                        onValueChange?.(numericInputValue(valueAsNumber, valueAsString, nullable));
                     }}
                     readOnly={readOnly}
                     leftIcon={money && prefix ? <SharedIcon name={prefix} className="bp6-icon"/> : prefix}
