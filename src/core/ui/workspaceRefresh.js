@@ -1,4 +1,4 @@
-import {assertOperationTarget,getOperationRevision} from './operationRevision.js';
+import {assertOperationTarget,captureReadIntent,getOperationRevision} from './operationRevision.js';
 
 const registrations=new Map(),pending=new Set();
 const key=target=>JSON.stringify([target.windowId,target.scope,target.containerId || '',target.tabId || '',target.formId || '']);
@@ -64,4 +64,20 @@ export async function refreshWorkspace(params) {
         if(result&&typeof result.then==='function')throw new Error('refresh commit must publish synchronously');
         return {ok:true,status:'refreshed',scope:target.scope,metadataRefreshed:mode==='metadata',dataRefreshed:mode==='data',operationRevision:getOperationRevision(target.windowId)};
     } finally {pending.delete(target.windowId);}
+}
+
+// Each failed read keeps its own intent check. Only the admission GET is
+// shared by the host. This is deliberately absent from the UI command surface.
+export function captureWindowRead(windowId, dataSourceRef) {
+    const id = key({windowId,scope:'window'});
+    const entry = registrations.get(id);
+    if (!entry?.adapter.rebind) return null;
+    const verify = captureReadIntent(windowId, dataSourceRef);
+    return {
+        rebind:entry.adapter.rebind,
+        check() {
+            if (registrations.get(id) !== entry) throw new Error('Workspace window changed during readmission');
+            verify();
+        },
+    };
 }

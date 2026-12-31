@@ -6,7 +6,10 @@ import WindowContent, {compileWindowAuthorizationMetadata} from './WindowContent
 import {SettingProvider} from '../core/context/Setting.jsx';
 import {getWindowContext} from '../core/context/registry.js';
 import {registerContainerRenderer} from '../runtime/containerRendererRegistry.js';
-import {activeWindows,getCollectionSignal, getMetadataSignal, removeSignalsForKey} from '../core/store/signals.js';
+import {activeWindows,getCollectionSignal, getMetadataSignal, getFormSignal, getInputSignal, getSelectionSignal, removeSignalsForKey} from '../core/store/signals.js';
+import {createDataConnector} from '../hooks/dataconnector.js';
+import {registerControlActions} from '../core/ui/controlActions.js';
+import {refreshWorkspace} from '../core/ui/workspaceRefresh.js';
 import {runUICommand} from '../core/ui/commands.js';
 import QuickFilterInputs from './table/basic/QuickFilterInputs.jsx';
 
@@ -472,3 +475,77 @@ it.each([true,false])('passes published navigation to the host only after receip
    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
  }finally{globalThis.fetch=originalFetch}
 });
+
+it.each(['same publication','not modified','changed publication','denied','filter','selection','draft','navigation'])(
+  'replays only an unchanged published read after sibling initialization: %s',async scenario=>{
+  const originalFetch=globalThis.fetch;
+  const hash='e'.repeat(64);
+  const headers={'Content-Type':'application/json','X-Artifact-Hash':hash,ETag:'"'+hash+'.cohort-v2"'};
+  const source={service:{URL:'/v1/api/datasources/items/fetch?cohort=1',method:'POST'},autoFetch:false};
+  const metadata={dataSource:{record:{autoFetch:false},dependent:{autoFetch:false},items:source},
+    view:{content:{id:'records',kind:'test.authorized',fetchData:false}}};
+  const mounted={windowId,windowKey:'window://sample/records',providerIdentity:'example-local',resourceRef:{uri:'window://sample/records'}};
+  let started,finish,unregister,reads=0,loads=0;
+  const admission=new Promise(resolve=>{started=resolve;});
+  const gate=new Promise(resolve=>{finish=resolve;});
+  globalThis.fetch=vi.fn(async url=>{
+    if(String(url).includes('/datasources/items/')){
+      if(++reads===1)return Response.json({code:'window_binding_required',scope:'window'},{status:403});
+      return Response.json({data:[{id:2}]});
+    }
+    if(++loads===2){
+      started();
+      await gate;
+      if(scenario==='not modified')return new Response(null,{status:304,headers});
+      if(scenario==='denied')return Response.json({code:'resource_denied',scope:'window'},{status:403});
+      if(scenario==='changed publication'){
+        const changed='f'.repeat(64);
+        return Response.json({data:metadata},{headers:{...headers,'X-Artifact-Hash':changed,ETag:'"'+changed+'.cohort-v2"'}});
+      }
+    }
+    return Response.json({data:metadata},{headers});
+  });
+  try {
+    activeWindows.value=[mounted];
+    const services={windowModelCacheScope:()=> 'verified',workspaceRefresh:{loadMetadata:({load})=>load()},
+      recoverWindowBinding:({windowId,rebind})=>rebind ? rebind() : refreshWorkspace({windowId,reloadMetadata:true})};
+    await mount(services,mounted);
+    await flush();
+    const held=getMetadataSignal(windowId).peek();
+    const connector=createDataConnector(source,{windowId,dataSourceRef:'items',recoverWindowBinding:services.recoverWindowBinding,
+      prepareRequest:request=>({headers:{...request.headers,'Mcp-Session-Id':'session-a'}})});
+    const done=connector.get({inputParameters:{recordId:7}}).then(value=>({value}),error=>({error}));
+    await admission;
+    const row={id:7};
+    await act(async()=>{
+      getCollectionSignal(windowId+'DSrecord').value=[row];
+      getSelectionSignal(windowId+'DSrecord').value={rowIndex:0,selected:row};
+      getFormSignal(windowId+'DSrecord').value=row;
+      getInputSignal(windowId+'DSdependent').value={parameters:{recordId:7}};
+      unregister=registerControlActions({windowId,controlId:'details',dataSourceRef:'record'},()=>({visible:true,actions:{}}));
+      const items=windowId+'DSitems';
+      if(scenario==='filter')getInputSignal(items).value={filter:{name:'other'}};
+      if(scenario==='selection')getSelectionSignal(items).value={selected:{id:3}};
+      if(scenario==='draft')getFormSignal(items).value={name:'edited'};
+      if(scenario==='navigation')activeWindows.value=[{...mounted,parameters:{recordId:8}}];
+    });
+    let outcome;
+    await act(async()=>{finish();outcome=await done;});
+    expect(getMetadataSignal(windowId).peek()).toBe(held);
+    expect(loads).toBe(2);
+    if(scenario==='same publication'||scenario==='not modified'){
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.value).toEqual({data:[{id:2}]});
+      expect(reads).toBe(2);
+    }else{
+      expect(reads).toBe(1);
+      if(scenario==='changed publication')expect(outcome.error.message).toMatch(/published window has changed/);
+      else if(scenario==='denied')expect(outcome.error.status).toBe(403);
+      else expect(outcome.error.code).toBe('request_superseded');
+    }
+    expect(getFormSignal(windowId+'DSrecord').peek()).toEqual(row);
+    expect(getSelectionSignal(windowId+'DSrecord').peek().selected).toEqual(row);
+  } finally {
+    finish();unregister?.();globalThis.fetch=originalFetch;activeWindows.value=[];
+  }
+},15000);

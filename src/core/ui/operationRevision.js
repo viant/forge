@@ -21,6 +21,28 @@ function collectionStructure(value,sensitive) {
   if(!Array.isArray(value))return value;
   return JSON.stringify(value.map(row=>row && typeof row==='object'?[objectIdentity(row),Object.keys(row).sort().filter(key=>!secret.test(key)&&!sensitive.has(key.toLowerCase())).map(key=>[key,row[key]&&typeof row[key]==='object'?objectIdentity(row[key]):safe(row[key])])]:safe(row)));
 }
+// Read admission never publishes a definition or runs controls. Compare only
+// the mounted window and the intent of this read, not other sources' state.
+export function captureReadIntent(windowId, dataSourceRef) {
+  const id = `${windowId}DS${dataSourceRef}`;
+  const metadata = getMetadataSignal(windowId).peek();
+  const snapshot = () => {
+    const window = activeWindows.peek()?.find(item => item.windowId === windowId);
+    if (!window || !metadata?.dataSource?.[dataSourceRef] || getMetadataSignal(windowId).peek() !== metadata) return null;
+    const {fetch, refresh, formSynchronization, ...input} = getInputSignal(id).peek() || {};
+    return JSON.stringify(safe([window.windowKey, window.conversationId, window.parameters, window.resourceRef,
+      window.providerIdentity, window.resourceTarget, getViewSignal(windowId).peek(), getFormSignal(windowId + ':windowForm').peek(),
+      input, getSelectionSignal(id, {}).peek(), getFormSignal(id).peek(), getFormStatusSignal(id).peek()?.dirty],
+      new WeakSet(), getSensitiveStateFields(metadata)));
+  };
+  const initial = snapshot();
+  return () => {
+    if (initial == null || snapshot() !== initial) {
+      throw Object.assign(new Error('The data request changed. Refresh the current view.'), {code:'request_superseded'});
+    }
+  };
+}
+
 // Metadata publication preserves loaded rows and request lifecycle state. Its
 // internal fence still guards every current edit/input and registered capability.
 // No transport parameter can select this purpose.

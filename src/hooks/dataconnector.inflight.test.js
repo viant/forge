@@ -80,6 +80,25 @@ describe('published window binding recovery',()=>{
         await expect(connector.get()).rejects.toThrow('metadata admission denied');
         expect(global.fetch).toHaveBeenCalledTimes(1);
     });
+    it('does not replay a reviewed writer on binding loss', async()=>{
+        const recover=vi.fn(),admitWriter=vi.fn();
+        global.fetch=vi.fn().mockResolvedValueOnce(missing());
+        const connector=createDataConnector(datasource,runtime(recover));
+        await expect(connector.get({admitWriter})).rejects.toMatchObject({status:403,code:'window_binding_required'});
+        expect(global.fetch).toHaveBeenCalledOnce();
+        expect(admitWriter).toHaveBeenCalledOnce();
+        expect(recover).not.toHaveBeenCalled();
+    });
+    it.each(['inputs','session'])('does not send altered %s on a read replay',async change=>{
+        let session='session-a';
+        const inputParameters={id:1};
+        const recover=vi.fn(async()=>{if(change==='inputs')inputParameters.id=2;else session='session-b';});
+        const settings={...runtime(recover),prepareRequest:request=>({headers:{...request.headers,'Mcp-Session-Id':session}})};
+        global.fetch=vi.fn().mockResolvedValueOnce(missing());
+        const connector=createDataConnector(datasource,settings);
+        await expect(connector.get({inputParameters})).rejects.toMatchObject({code:'request_superseded'});
+        expect(global.fetch).toHaveBeenCalledOnce();
+    });
     it('does not retry a second missing-binding denial',async()=>{
         const recoverWindowBinding=vi.fn(async()=>{});
         global.fetch=vi.fn().mockResolvedValue(missing());

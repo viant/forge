@@ -84,6 +84,10 @@ export function reuseShallowEqualRuntimeObject(previous = null, candidate = null
     return candidateKeys.every((key) => Object.is(previous[key], candidate[key])) ? previous : candidate;
 }
 
+// Only a verified metadata response can identify a mounted publication.
+// Keep its validator private to the current metadata instance.
+const publishedValidators = new WeakMap();
+
 // This marker exists only on the rendering signal produced by the admitted GET.
 // Serialized input, including a restored view or authored parameters, cannot supply it.
 const publishedNavigation = Symbol('published window navigation');
@@ -1507,7 +1511,6 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
         return () => globalThis.removeEventListener?.('forge:retry-window-metadata', retry);
     }, []);
     const [signalsReady, setSignalsReady] = useState(() => !!(metadataSignalHandle?.peek?.()));
-    const admittedRefreshDefinitions = useMemo(() => new WeakSet(), []);
 
     // Settings & connector
     const {endpoints = EMPTY_ENDPOINTS, connectorConfig = {}, services = {}, targetContext: ambientTargetContext = {}, useAuth = () => ({})} = useSetting();
@@ -1698,7 +1701,8 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
                 // A signed delivery is emitted only after host OPEN admission. Its
                 // snapshot is a rendering hint, not a data-operation preflight.
                 const selectionBinding = canonicalSelectionBinding(window);
-                const admittedSource = selectionBinding || isAdmittedPublishedWindowResponse(admittedResponseInfo,window,completeMetadata);
+                const published = isAdmittedPublishedWindowResponse(admittedResponseInfo,window,completeMetadata);
+                const admittedSource = selectionBinding || published;
                 const permissionAppliedMetadata = admittedSource
                     ? completeMetadata : await applyWindowPermissionMetadata(completeMetadata, {
                     services,
@@ -1727,7 +1731,11 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
                     __provisionalInline: false,
                 };
                 admittedLayoutScope.current = layoutScope;
-                metadataSignalHandle.value = bindPublishedWindowNavigation(heldMetadata, window, admittedSource);
+                const mounted = bindPublishedWindowNavigation(heldMetadata, window, admittedSource);
+                if (published) {
+                    publishedValidators.set(mounted, admittedResponseInfo.etag);
+                }
+                metadataSignalHandle.value = mounted;
                 recordWindowPerfPhase('metadata-signal-published',windowId);
             });
         })
@@ -1804,7 +1812,9 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
     }), [resolvedServices, runtimeWindow, metadata?.authorizationSnapshot, runtimePrepareRequest, contextRuntimeIdentity]);
 
     useWorkspaceRefresh({window:runtimeWindow,metadata,host:services.workspaceRefresh,
-        loadMetadata:async()=>{
+        loadMetadata:async ({rebind=false}={})=>{
+            const validator = rebind && publishedValidators.get(metadata);
+            if (rebind && !validator) throw new Error('Window admission expired. Reopen this window.');
             // A signal bypasses only the connector's concurrent GET sharing;
             // this remains the normal host-selected definition/admission path.
             const controller=new AbortController();
@@ -1817,8 +1827,17 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
                 return services.resourceFS?services.resourceFS.loadWindow(selected):selected;
             };
             const response=await connector.get({signal:controller.signal,fresh:true,cache:{bypassCache:true},responseInfo,
-                ifNoneMatch:await publishedWindowConditionalETag(identity)});
+                ifNoneMatch:validator || await publishedWindowConditionalETag(identity)});
             verifyPublishedPickerRoot(runtimeWindow.pickerRoot, responseInfo);
+            if (rebind) {
+                // A successful conditional GET restores the server binding even
+                // on 304. Never install metadata from an automatic read retry.
+                if (responseInfo.etag !== validator || !isAdmittedPublishedWindowResponse(
+                    responseInfo, runtimeWindow, response.notModified ? metadata : response.data)) {
+                    throw new Error('The published window has changed. Reopen this window.');
+                }
+                return metadata;
+            }
             let admittedInfo=responseInfo,definition;
             try{
                 definition=await admittedPublishedWindowModel({...identity,hash:responseInfo.artifactHash,etag:responseInfo.etag,
@@ -1834,19 +1853,21 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
                     definition:fresh.data,compile});
                 admittedInfo=freshInfo;
             }
-            if(isAdmittedPublishedWindowResponse(admittedInfo,runtimeWindow,definition))admittedRefreshDefinitions.add(definition);
+            if(isAdmittedPublishedWindowResponse(admittedInfo,runtimeWindow,definition))publishedValidators.set(definition,admittedInfo.etag);
             return definition;
         },
         prepareMetadata:async definition=>{
             const binding=canonicalSelectionBinding(runtimeWindow);
-            const admittedRefresh=admittedRefreshDefinitions.delete(definition);
+            const admittedRefresh=publishedValidators.get(definition);
             const applied=binding||admittedRefresh?definition:await applyWindowPermissionMetadata(definition,{services,windowId,windowKey:baseKey,
                 resource:window.resource || window.parameters || {},windowParams:window.parameters || {},conversationId:window.conversationId || '',targetContext});
             if(workspaceRefreshScopeIdentity(applied)!==workspaceRefreshScopeIdentity(definition))throw new Error('Workspace admission changed the held resource scope');
             // Scope equality is verified against unmodified producer output by
             // the refresh hook before this compilation can retain delivery hints.
             const prepared=compilePermissionAppliedMetadata(applied,targetContext,window.parameters || {},binding);
-            return bindPublishedWindowNavigation({...prepared,__windowKey:baseKey,__targetKey:normalizeTargetKey(targetContext),__provisionalInline:false}, runtimeWindow, binding || admittedRefresh);
+            const mounted=bindPublishedWindowNavigation({...prepared,__windowKey:baseKey,__targetKey:normalizeTargetKey(targetContext),__provisionalInline:false}, runtimeWindow, binding || !!admittedRefresh);
+            if (admittedRefresh) publishedValidators.set(mounted,admittedRefresh);
+            return mounted;
         },publishMetadata:definition=>{injectActions(definition);metadataSignalHandle.value=definition;},
     });
 

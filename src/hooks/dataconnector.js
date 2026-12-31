@@ -1,3 +1,4 @@
+import {captureWindowRead} from '../core/ui/workspaceRefresh.js';
 import {createTransportConnector} from './connectorTransport.js';
 import {recordWindowPerfPhase} from '../runtime/windowPerfPhases.js';
 import {useSetting} from "../core/index.js";
@@ -402,12 +403,20 @@ export function createDataConnector(dataSource, runtime = {}) {
             }
             const log = getLogger('connector');
             try { log.debug('[request]', { method, url: finalUrl, request }); } catch(_) {}
+            if (bindingRetry && (bindingRetry.url !== finalUrl || bindingRetry.method !== request.method ||
+                bindingRetry.body !== request.body || bindingRetry.session !== requestSession)) {
+                throw Object.assign(new Error('The data request changed. Refresh the current view.'), {code:'request_superseded'});
+            }
             const requestKey = requestMethod === 'GET' && !admitWriter && !signal && fresh !== true
                 ? JSON.stringify({ url: finalUrl, headers: request.headers || {} })
                 : '';
             if (requestKey && inFlightGetRequests.has(requestKey)) {
                 return inFlightGetRequests.get(requestKey);
             }
+            const recoverable = !bindingRetry && !admitWriter && isDatasourceFetchRoute && dataSourceRef && windowId &&
+                requestSession && typeof recoverWindowBinding === 'function' &&
+                new URL(finalUrl,'http://localhost').searchParams.get('cohort') === '1';
+            const read = recoverable ? captureWindowRead(windowId, dataSourceRef) : null;
             const performRequest = (async () => {
                 admitWriter?.();
                 if (dataSourceRef) recordWindowPerfPhase('datasource-fetch-start',windowId);
@@ -433,15 +442,16 @@ export function createDataConnector(dataSource, runtime = {}) {
                 try {
                     return await performRequest;
                 } catch (error) {
-                    let cohortDatasource=false;
-                    try { cohortDatasource=isDatasourceFetchRoute && new URL(finalUrl,'http://localhost').searchParams.get('cohort')==='1'; } catch (_) {}
-                    if (!bindingRetry && cohortDatasource && dataSourceRef && windowId && requestSession && !signal?.aborted &&
-                        Number(error?.status)===403 && error?.code==='window_binding_required' && error?.scope==='window' &&
-                        typeof recoverWindowBinding==='function') {
+                    if (recoverable && !signal?.aborted &&
+                        Number(error?.status)===403 && error?.code==='window_binding_required' && error?.scope==='window') {
                         if (requestKey && inFlightGetRequests.get(requestKey)===completion)inFlightGetRequests.delete(requestKey);
-                        await recoverWindowBinding({windowId,signal,sessionId:requestSession});
+                        read?.check();
+                        await recoverWindowBinding({windowId,signal,sessionId:requestSession,...(read ? {rebind:read.rebind} : {})});
                         if (signal?.aborted) throw new DOMException('The operation was aborted.','AbortError');
-                        return get({filter,page,cursor,pageSize,inputParameters,cache,invocationId,signal,fresh,responseInfo,ifNoneMatch,admitWriter,bindingRetry:true});
+                        read?.check();
+                        return get({filter,page,cursor,pageSize,inputParameters,cache,invocationId,signal,fresh,responseInfo,ifNoneMatch,bindingRetry:{
+                            url:finalUrl, method:request.method, body:request.body, session:requestSession,
+                        }});
                     }
                     throw error;
                 } finally {

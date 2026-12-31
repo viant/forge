@@ -25,6 +25,16 @@ export function useWorkspaceRefresh({window,metadata,host,loadMetadata,prepareMe
         if(typeof host?.loadMetadata!=='function'||!metadata)return;
         {
             return registerWorkspaceRefreshScopes(targets,target=>({
+                // Called only by the connector for a missing published read
+                // binding. Explicit refresh commands retain full admission CAS.
+                rebind:async()=>{
+                    const source=current.current;
+                    const held=await source.host.loadMetadata({window:source.window,target,
+                        load:()=>source.loadMetadata({rebind:true})});
+                    if (!held || held!==source.metadata || current.current.metadata!==held) {
+                        throw new Error('Workspace resource changed during readmission');
+                    }
+                },
                 admit:async request=>{
                     const source=current.current,expected=scopeIdentity(source.metadata);
                     const definition=await source.host.loadMetadata({window:source.window,target:request,load:source.loadMetadata});
