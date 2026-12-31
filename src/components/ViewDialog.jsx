@@ -968,7 +968,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
 
     const DialogFrame = fullScreen ? BlueprintDialog : Dialog;
     // Blueprint dismisses portaled menus from its native document mousedown listener.
-    return <div onMouseDown={fullScreen ? undefined : event => event.stopPropagation()}>
+    return <div>
         <DialogFrame isOpen={dialogOpen} onClose={handleClose}
             title={fullScreen ? undefined : title}
             aria-labelledby={fullScreen ? titleId : undefined}

@@ -1,6 +1,7 @@
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect,it} from 'vitest';
+import {ForgeThemeBoundary, ForgeThemeProvider} from './ThemeBoundary.jsx';
 import WindowContent from './WindowContent.jsx';
 import ListPageDrawer from './table/ListPageDrawer.jsx';
 import {requestLookupSelection} from '../utils/lookup.js';
@@ -798,6 +799,56 @@ it('validates a full-screen mutation before closing on success', async () => {
         expect(document.querySelector('.forge-fullscreen-dialog')).toBeNull();
     } finally {
         await settle(() => root.unmount());
+        host.remove();
+        removeSignalsForKey(windowId);
+    }
+});
+
+it('dismisses portaled multi-selects on sibling and heading clicks without closing the dialog', async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    HTMLElement.prototype.scrollIntoView ||= function () {};
+    const windowId = 'dialog-multiple-pickers';
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const metadata = {
+        namespace: 'fixture',
+        dataSource: {draft: {id: 'draft', cardinality: 'object', backend: {kind: 'inline', rows: []}}},
+        view: {content: {id: 'root', dataSourceRef: 'draft', fetchData: false}},
+        dialogs: [{id: 'filters', title: 'Filters', dataSourceRef: 'draft', fetchOnOpen: false,
+            content: {id: 'fields', items: ['Categories', 'Channels'].map(label => ({
+                id: label, label, dataField: label, type: 'multiSelect', scope: 'form',
+                options: [{value: 'one', label: label + ' one'}, {value: 'two', label: label + ' two'}],
+            }))}}],
+    };
+    const click = node => act(async () => {
+        node.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+        node.focus();
+        node.click();
+    });
+    // Blueprint retains the closed overlay in the DOM during its exit animation.
+    const menus = () => [...document.querySelectorAll('.forge-multi-select-popover [role="listbox"]')]
+        .filter(menu => menu.closest('.bp6-overlay')?.classList.contains('bp6-overlay-open'));
+    try {
+        await act(async () => root.render(<SettingProvider endpoints={{}} connectorConfig={{window: {service: {uri: '/fixture'}}}}>
+            <ForgeThemeProvider themeId="sample-brand" componentSystem="shared"><ForgeThemeBoundary>
+                <WindowContent window={{windowId, windowKey: 'fixture'}} selectedMetadata={metadata}/>
+            </ForgeThemeBoundary></ForgeThemeProvider>
+        </SettingProvider>));
+        const context = getWindowContext(windowId);
+        await act(async () => context.handlers.window.openDialog({execution: {args: ['filters', {awaitResult: false}]}}));
+        const dialog = document.querySelector('[role="dialog"]');
+        await click(dialog.querySelector('[aria-label="Categories"]'));
+        expect(menus()).toHaveLength(1);
+        await click(menus()[0].querySelector('.bp6-menu-item'));
+        expect(menus()[0].textContent).toContain('Categories two');
+        await click(dialog.querySelector('[aria-label="Channels"]'));
+        expect(menus().map(menu => menu.textContent)).toEqual([expect.stringContaining('Channels one')]);
+        await click(dialog.querySelector('.forge-dialog__title'));
+        expect(menus()).toHaveLength(0);
+        expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+        expect(context.Context('draft').handlers.dataSource.getFormData().Categories).toEqual(['one']);
+    } finally {
+        await act(async () => root.unmount());
         host.remove();
         removeSignalsForKey(windowId);
     }
