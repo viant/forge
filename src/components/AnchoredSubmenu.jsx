@@ -27,8 +27,9 @@ export default function AnchoredSubmenu({children, disabled, onClick, popoverPro
         event.preventDefault();
         event.stopPropagation();
         focusOnOpen.current = true;
-        if (open) focusFirst();
-        else updateOpen(true);
+        if (!open) updateOpen(true);
+        // A rapid reopen can retain the mounted menu without another onOpened.
+        focusFirst();
     };
     const useSharedChevron = children != null && labelElement == null;
     const menuClassName = [className, useSharedChevron && 'forge-submenu-chevron'].filter(Boolean).join(' ');

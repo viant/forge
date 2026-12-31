@@ -361,9 +361,9 @@ it.each(['light','dark'])('uses the common dataField for an ordinary legacy sele
  expect(context.signals.windowForm.peek()).toEqual({viewMode:'all',retained:'keep'});expect(period).toHaveBeenCalledTimes(1);
 });
 
-it.each(['baseline', 'design-system-2', 'sample-brand'])('opens authored field actions with the same native menu behavior (%s)', async theme => {
+it.each(['baseline', 'design-system-2', 'sample-brand'].flatMap(theme => ['light', 'dark'].map(mode => [theme, mode])))('opens authored field actions with the same native menu behavior (%s/%s)', async (theme, mode) => {
  const fieldEvent = field => ({event: 'onClick', handler: 'example.archive', args: [field]});
- const {context, rows, archive} = await mount('light', theme, [
+ const {context, rows, archive} = await mount(mode, theme, [
   {id: 'actions', type: 'menu', label: 'Actions', menuItems: [
    {id: 'edit', label: 'Edit fields', requiresSelection: true, menuItems: [
     {id: 'hiddenField', label: 'Hidden field', on: [{event: 'onVisible', handler: 'example.hidden'}]},
@@ -375,8 +375,11 @@ it.each(['baseline', 'design-system-2', 'sample-brand'])('opens authored field a
  ]);
  const button = host.querySelector('button[aria-label="Actions"]');
  const branch = () => document.querySelector('[role="menuitem"][aria-label="Edit fields"]');
+ const keyDown = (element, key) => element.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
  await act(async () => button.click());
  expect(branch().getAttribute('aria-disabled')).toBe('true');
+ await act(async () => { keyDown(branch(), 'ArrowRight'); });
+ expect(action('Title')).toBeUndefined();
  await act(async () => branch().querySelector('.bp6-menu-item').click());
  expect(action('Title')).toBeUndefined();
  await act(async () => context.handlers.dataSource.toggleSelection({row: rows[0], rowIndex: 0}));
@@ -390,18 +393,24 @@ it.each(['baseline', 'design-system-2', 'sample-brand'])('opens authored field a
  expect(archive.mock.calls[0][0].execution.args).toEqual(['title']);
  expect(button.getAttribute('aria-expanded')).toBe('false');
 
- await act(async () => button.click());
- const trigger = branch();
- await act(async () => {
+ vi.useFakeTimers();
+ try {
+  await act(async () => button.click());
+  const trigger = branch();
   trigger.focus();
-  trigger.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true, cancelable: true}));
- });
- expect(action('Color')).toBeTruthy();
- await act(async () => {
-  action('Color').focus();
-  action('Color').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
- });
- expect(document.activeElement).toBe(trigger);
+  await act(async () => { keyDown(trigger, 'ArrowRight'); });
+  await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+  expect(document.activeElement).toBe(action('Color'));
+  await act(async () => { keyDown(document.activeElement, 'Escape'); });
+  expect(document.activeElement).toBe(trigger);
+  // Reopen before the exit transition unmounts the child.
+  await act(async () => { keyDown(trigger, 'ArrowRight'); });
+  expect(document.activeElement).toBe(action('Color'));
+  await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+  expect(document.activeElement).toBe(action('Color'));
+ } finally {
+  vi.useRealTimers();
+ }
  expect(archive).toHaveBeenCalledTimes(1);
 });
 
