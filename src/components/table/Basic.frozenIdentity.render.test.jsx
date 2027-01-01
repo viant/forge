@@ -22,7 +22,10 @@ it.each([['light','list-page'],['dark','list-page'],['light',undefined],['dark',
         await act(async () => render('design-system-2'));
         const table = host.querySelector('.basic-table-wrapper');
         Object.defineProperty(table, 'clientWidth', {value: 600, configurable: true});
-        await act(async () => window.dispatchEvent(new Event('resize')));
+        await act(async () => {
+            window.dispatchEvent(new Event('resize'));
+            await new Promise(resolve => requestAnimationFrame(resolve));
+        });
         const nameCell = () => host.querySelector('td[data-col="name"]');
         expect(nameCell().classList.contains('is-sticky-left')).toBe(true);
         expect(nameCell().style.left).toBe('120px');

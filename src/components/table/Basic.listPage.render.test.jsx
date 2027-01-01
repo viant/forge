@@ -565,3 +565,79 @@ it.each([['baseline', 'light'], ['design-system-2', 'dark'], ['partner-review', 
         }
     }
 );
+
+it.each([['design-system-2', 'light'], ['partner-review', 'dark']])(
+    'keeps the summary aligned with frozen and scrolling tracks in %s %s',
+    async (theme, mode) => {
+        const metadata = {actions: {import: () => ({})}, dataSource: {
+            records: {autoFetch: false, cardinality: 'collection', selectionMode: 'multi', uniqueKey: [{field: 'id'}]},
+        }};
+        const owner = Context(`frozen-table-summary-${theme}`, metadata, 'records', {});
+        owner.init();
+        const context = owner.Context('records');
+        context.handlers.dataSource.setCollection([{id: 1, name: 'Sample record', units: 12, amount: 24}]);
+        context.signals.control.value = {loaded: true};
+        context.signals.metrics.value = {totals: {amount: 24}};
+        const columns = [
+            {id: '__select__', type: 'checkbox', multiSelect: true, width: 42},
+            {id: 'id', name: 'ID', sticky: 'left', width: 72},
+            {id: 'name', name: 'Name', sticky: 'left', width: 180},
+            {id: 'units', name: 'Units', sticky: 'left', width: 100, align: 'right', cellProperties: {summary: {field: 'totals.units'}}},
+            {id: 'notes', name: 'Notes', width: 360},
+            {id: 'amount', name: 'Amount', width: 120, align: 'right', cellProperties: {summary: {field: 'totals.amount'}}},
+        ];
+        const container = {id: 'records', fetchData: false, table: {presentation: 'list-page', toolbar: {items: []}}};
+        host = document.body.appendChild(document.createElement('div'));
+        root = createRoot(host);
+        const render = async visibleColumns => act(async () => root.render(
+            <ForgeThemeProvider themeId={theme} componentSystem="shared" mode={mode}><ForgeThemeBoundary>
+                <BasicTable container={container} context={context} columns={visibleColumns}/>
+            </ForgeThemeBoundary></ForgeThemeProvider>));
+        const heading = id => host.querySelector(`thead [data-column-id="${id}"]`);
+        const footer = id => host.querySelector(`tfoot [data-summary-column="${id}"]`);
+        const summaryLabel = () => host.querySelector('tfoot [role="status"]').closest('td');
+        const trackCount = () => [...host.querySelectorAll('tfoot td')].reduce((count, cell) => count + cell.colSpan, 0);
+        const resize = width => act(async () => {
+            Object.defineProperty(host.querySelector('.basic-table-wrapper'), 'clientWidth', {value: width, configurable: true});
+            window.dispatchEvent(new Event('resize'));
+            await new Promise(resolve => requestAnimationFrame(resolve));
+        });
+        try {
+            await render(columns);
+            await resize(600);
+
+            expect(heading('__select__').classList.contains('is-sticky-left')).toBe(false);
+            expect(heading('id').classList.contains('is-sticky-left')).toBe(true);
+            expect(summaryLabel().previousElementSibling).toBe(footer('__select__'));
+            expect(summaryLabel().colSpan).toBe(3);
+            expect(summaryLabel().classList.contains('is-sticky-edge')).toBe(true);
+            expect(summaryLabel().style.left).toBe(heading('id').style.left);
+            expect(footer('amount').textContent).toBe('24');
+            expect(footer('amount').style.left).toBe('');
+            expect(trackCount()).toBe(columns.length);
+
+            await act(async () => { context.signals.metrics.value = {totals: {units: 0, amount: 24}}; });
+            expect(summaryLabel().colSpan).toBe(2);
+            expect(summaryLabel().classList.contains('is-sticky-edge')).toBe(false);
+            expect(footer('units').textContent).toBe('0');
+            expect(footer('units').classList.contains('is-sticky-edge')).toBe(true);
+            expect(footer('units').style.left).toBe(heading('units').style.left);
+            expect(footer('units').style.left).toBe('252px');
+            expect(trackCount()).toBe(columns.length);
+
+            await render(columns.filter(column => column.id !== 'name'));
+            expect(summaryLabel().colSpan).toBe(1);
+            expect(footer('units').style.left).toBe(heading('units').style.left);
+            expect(footer('units').style.left).toBe('72px');
+            expect(trackCount()).toBe(columns.length - 1);
+
+            await resize(1200);
+            expect(summaryLabel().classList.contains('is-sticky-left')).toBe(false);
+            expect(footer('units').style.left).toBe('');
+        } finally {
+            await act(async () => root.unmount());
+            root = null;
+            owner.dispose();
+        }
+    }
+);

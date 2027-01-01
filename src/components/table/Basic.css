@@ -431,6 +431,10 @@
     backdrop-filter: blur(10px);
 }
 
+.basic-table-wrapper tfoot td.is-sticky-left {
+    z-index: 4;
+}
+
 .forge-table-summary tr {
     height: var(--forge-control-height, 40px);
 }

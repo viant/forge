@@ -7,21 +7,33 @@ import {isTableNumericColumn} from './tableNumericFormat.js';
 export default function TableSummary({columns, rows, info, label, renderCell, fillerWidth = 0, ready}) {
     useSignals();
     const values = columns.map(column => ready ? renderCell({column, rows, info}) : null);
-    const firstValue = values.findIndex(value => value != null && value !== false);
-    const frozen = columns.findIndex(column => String(column.sticky || '').toLowerCase() !== 'left');
-    const frozenCount = frozen < 0 ? columns.length : frozen;
-    const labelSpan = firstValue < 0 ? Math.max(1, frozenCount || columns.length) : firstValue;
-    const stickyLabel = labelSpan > 0 && labelSpan <= frozenCount;
+    // Leading utility columns can scroll before the first frozen track.
+    const firstFrozen = columns.findIndex(column => column.stickyOffset != null);
+    const labelStart = Math.max(firstFrozen, 0);
+    const nextTrack = columns.findIndex((column, index) => index >= labelStart && (
+        (firstFrozen >= 0 && column.stickyOffset == null) || (values[index] != null && values[index] !== false)
+    ));
+    const labelEnd = nextTrack === -1 ? columns.length : nextTrack;
     const status = <span role="status" aria-live="polite">{label}</span>;
     return <tfoot className="forge-table-summary"><tr>
-        {labelSpan > 0 && <td colSpan={labelSpan} className={stickyLabel ? 'is-sticky-left' : undefined}
-            style={stickyLabel ? {left: 0} : undefined}>{status}</td>}
-        {columns.slice(labelSpan).map((column, index) => <td key={column.id} data-summary-column={column.id}
-            data-forge-value-type={isTableNumericColumn(column) ? 'number' : undefined} data-type={column.type}
-            data-align={column.align || 'left'} style={{textAlign: column.align || 'left'}}>
-            {labelSpan === 0 && index === 0 && status}
-            {values[index + labelSpan]}
-        </td>)}
+        {!columns.length && <td>{status}</td>}
+        {columns.map((column, index) => {
+            if (index > labelStart && index < labelEnd) return null;
+            const containsLabel = index === labelStart;
+            const span = containsLabel ? labelEnd - labelStart : 0;
+            const edgeColumn = span > 0 ? columns[labelEnd - 1] : column;
+            const sticky = column.stickyOffset != null;
+            const className = sticky ? `is-sticky-left${edgeColumn.stickyEdge ? ' is-sticky-edge' : ''}` : undefined;
+            const position = sticky ? {left: column.stickyOffset} : undefined;
+            if (span > 0) return <td key={column.id} colSpan={span} className={className} style={position}>{status}</td>;
+            const align = column.align || 'left';
+            return <td key={column.id} className={className} data-summary-column={column.id}
+                data-forge-value-type={isTableNumericColumn(column) ? 'number' : undefined} data-type={column.type}
+                data-align={align} style={{...position, textAlign: align}}>
+                {containsLabel && status}
+                {values[index]}
+            </td>;
+        })}
         {fillerWidth > 0 ? <td aria-hidden="true"/> : null}
     </tr></tfoot>;
 }
