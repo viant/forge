@@ -63,6 +63,9 @@ async function fixture(themeId='design-system-2',mode='light',{viewer=false,with
    content:{id:'fieldBody',layout:{kind:'grid',columns:1,labels:{mode:'top'}},items:[{id:'draftValue',dataField:'value',scope:'form',type:'text',label:'New value',required:true}]},
    actions:[{id:'cancel',label:'Cancel',close:true},
     {id:'apply',label:'Apply',intent:'primary',close:true,on:[{event:'onClick',handler:'example.save'}]}]}];
+  if(withFieldDrawer==='cancelDrawer'){
+   metadata.dialogs[0].properties={drawerDismissAction:'cancel'};
+  }
   if(withFieldDrawer==='draft'){
    metadata.dataSource.writer={id:'writer',autoFetch:false,replayPendingFetchOnRestore:false,service:{uri:'/unused'},selectors:{data:'data'}};
    metadata.dialogs[0].actions.pop();
@@ -393,6 +396,25 @@ it.each(['light','dark'])('keeps the same drawer and backdrop while opening the 
   expectSameFrame();
   expect(f.save).toHaveBeenCalledOnce();
   expect(drawer().textContent).toContain('Available Fields');
+ }finally{await f.close();}
+});
+
+it('dismisses the field chooser on explicit Cancel without writing or clearing selection',async()=>{
+ const menuItems=[{id:'bulk',label:'Edit records',appearance:'drawer',requiresSelection:true,
+  menuItems:[{id:'editLabel',label:'Record label',on:[{event:'onClick',handler:'example.openField'}]}]}];
+ const f=await fixture('sample-brand','dark',{menuItems,commonDefinition:true,withFieldDrawer:'cancelDrawer'});
+ const drawer=()=>document.querySelector('.forge-list-page-drawer');
+ try{
+  await f.select([{id:1,writable:true}]);
+  await f.click(f.button('Actions'));
+  await f.click(f.item('Edit records'));
+  await f.click(f.item('Record label'));
+  await vi.waitFor(()=>expect(drawer()?.querySelector('input[aria-label="New value"]')).toBeTruthy());
+  await f.click(f.button('Cancel'));
+  await vi.waitFor(()=>expect(drawer()).toBeNull());
+  expect(f.save).not.toHaveBeenCalled();
+  await f.click(f.button('Actions'));
+  expect(f.item('Edit records').getAttribute('aria-disabled')).not.toBe('true');
  }finally{await f.close();}
 });
 

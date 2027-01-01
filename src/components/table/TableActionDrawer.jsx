@@ -52,6 +52,7 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
         message: formatDataSourceError(error) || 'Changes could not be applied.',
     })), []);
     const opener = useRef(null);
+    const activeField = useRef(null);
     const editorClose = useRef(null);
     const titleFocus = useRef(null);
     const previousEditor = useRef(null);
@@ -72,6 +73,7 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
     const editor = openedEditor || (currentDialogs.includes(session?.editor) ? session.editor : undefined);
 
     useLayoutEffect(() => {
+        activeField.current = session?.field;
         if (openedEditor) {
             setSession(current => current === session ? {...current, editor: openedEditor} : current);
         } else if (session?.editor && !editor) {
@@ -128,13 +130,18 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
         }
     };
 
-    const dismiss = async () => {
-        if (!editor || await editorClose.current?.()) close();
+    const dismissEditor = async requestClose => {
+        const field = session?.field;
+        if (!field || field !== activeField.current || closeDisabled) return false;
+        if (!await requestClose?.() || field !== activeField.current) return false;
+        close();
+        return true;
     };
+    const dismiss = () => editor ? dismissEditor(editorClose.current) : close();
     const blocked = !!editor && closeDisabled;
     const editorTitle = editor ? session.field.label : null;
     return <TableActionDrawerContext.Provider value={{
-        open, feedbackTarget, registerClose, setCloseDisabled, showSuccess, showFailure,
+        open, feedbackTarget, registerClose, setCloseDisabled, showSuccess, showFailure, dismissEditor,
     }}>
         {children(editor)}
         {session && <ListPageDrawer isOpen onClose={dismiss} accessibleTitle={editorTitle}

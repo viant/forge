@@ -596,7 +596,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
         const presentation = handlers.dialog.callerProps?.();
         const close = () => {
             if (typeof canClose === 'function' && !canClose()) return false;
-            if ((actionId || beforeClose) && (!handlers.dialog.isOpen() || handlers.dialog.callerProps?.() !== presentation)) return false;
+            if ((inlineDrawer || actionId || beforeClose) && (!handlers.dialog.isOpen() || handlers.dialog.callerProps?.() !== presentation)) return false;
             if (beforeClose?.() === false) return false;
             const refreshes = actionId ? takeReviewedRefreshes(presentation, actionId) : [];
             // This path has already dispatched onClose. Programmatic closes
@@ -851,6 +851,15 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
     const quickSearch = <DialogQuickSearch dsCtx={dsCtx} dialog={dialog} quickFilterSpecs={quickFilterSpecs}
         fill={Boolean(inlineApply) || targetingDrawer} toolbar={hasTargetingToolbar || nativeTargetingToolbar}
         shared={hasTargetingToolbar || targetingDrawer}/>;
+    const closeFooter = (action, canClose) => {
+        if (hasDraftFooter && action.close && !action.mutationCommand) return requestFormClose();
+        const close = () => handleClose(canClose, action.id);
+        if (inlineDrawer && action.close && !action.mutationCommand && action.id
+            && action.id === dialog.properties?.drawerDismissAction && tableActionDrawer?.dismissEditor) {
+            return tableActionDrawer.dismissEditor(close);
+        }
+        return close();
+    };
     const footerActions = inlineApply ? (inlineAccept ? [inlineAccept] : []) : visibleDialogActions;
     const footer = formDrawer ? formFooter : dialog.actions?.length ? footerActions.map(action => (
         <ViewDialogFooterAction key={action.id} action={action} dialogId={dialog.id} context={dsCtx}
@@ -864,8 +873,7 @@ const ViewDialog = ({context, dialog, focusRequest = 0, mountedDataSourceRefs, i
             onOperateInvoke={event => events.actions?.[action.id]?.onClick?.executeStrict?.({event, action: action.id, context: dsCtx})}
             disabled={dialogActionDisabled(action) || (hasDraftFooter && action.close && closeDisabled)
                 || (action === inlineAccept && inlineRequiresSelection && !canSelect)}
-            onClose={canClose => hasDraftFooter && action.close && !action.mutationCommand
-                ? requestFormClose() : handleClose(canClose, action.id)}
+            onClose={canClose => closeFooter(action, canClose)}
             onConfirmedClose={inlineDrawer ? tableActionDrawer?.showSuccess : undefined}
             onConfirmedFailure={inlineDrawer && action.intent === 'primary' ? tableActionDrawer?.showFailure : undefined}
             invokeBeforeClose={events.actions?.[action.id]?.onClick?.isDefined?.() === true}
