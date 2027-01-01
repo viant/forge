@@ -334,17 +334,6 @@ export function DateRangePresetInput({
     const start = String(windowForm[startField] || '');
     const end = String(windowForm[endField] || '');
     const timed = hourly && !!startTimeField && !!endTimeField;
-    const readDraft = () => ({start, end, ...(timed ? {
-        startTime: value === 'custom' ? windowForm[startTimeField] ?? '00:00' : '00:00',
-        endTime: value === 'custom' ? windowForm[endTimeField] ?? '23:59' : '23:59',
-    } : {})});
-    const [customDraft, setCustomDraft] = React.useState(readDraft);
-    const invalidTime = draft => timed && (
-        ![draft.startTime, draft.endTime].every(time => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))
-        || (draft.start === draft.end && draft.startTime > draft.endTime));
-    // An empty field is incomplete. A date rejected by the calendar needs feedback after blur.
-    const invalid = customDraft.start === null || customDraft.end === null ||
-        (!!customDraft.start && !!customDraft.end && (customDraft.start > customDraft.end || invalidTime(customDraft)));
     const includePartialData = windowForm[includePartialDataField] !== false;
     const [appliedAt, setAppliedAt] = React.useState(() => new Date());
     const resolvePreset = React.useCallback((preset, instant, partial) => resolveDateRangePreset(
@@ -354,6 +343,21 @@ export function DateRangePresetInput({
     const applied = React.useMemo(() => hourly && value !== 'custom'
         ? resolvePreset(value, appliedAt, includePartialData) : null,
         [hourly, value, resolvePreset, appliedAt, includePartialData]);
+    const readDraft = (preset = applied) => ({
+        start: preset?.start ?? start,
+        end: preset?.end ?? end,
+        ...(timed ? {
+            startTime: (value === 'custom' ? windowForm[startTimeField] : preset?.startTime) ?? '00:00',
+            endTime: (value === 'custom' ? windowForm[endTimeField] : preset?.endTime) ?? '23:59',
+        } : {}),
+    });
+    const [customDraft, setCustomDraft] = React.useState(readDraft);
+    const invalidTime = draft => timed && (
+        ![draft.startTime, draft.endTime].every(time => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))
+        || (draft.start === draft.end && draft.startTime > draft.endTime));
+    // An empty field is incomplete. A date rejected by the calendar needs feedback after blur.
+    const invalid = customDraft.start === null || customDraft.end === null ||
+        (!!customDraft.start && !!customDraft.end && (customDraft.start > customDraft.end || invalidTime(customDraft)));
     const selected = options.find((option) => String(option.value) === String(value));
     const selectedLabel = selected?.label || item?.label || 'Select period';
     const times = timed && value === 'custom' ? readDraft() : applied;
@@ -383,7 +387,7 @@ export function DateRangePresetInput({
         const resolved = resolvePreset(value, instant, checked);
         if (!resolved?.canExcludeToday) return;
         setAppliedAt(instant);
-        setCustomDraft({...readDraft(), start: resolved.start, end: resolved.end});
+        setCustomDraft(readDraft(resolved));
         batch(() => {
             setAppliedFields({[includePartialDataField]: checked, [startField]: resolved.start,
                 [endField]: resolved.end, [granularityField]: resolved.granularity});

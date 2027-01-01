@@ -63,6 +63,33 @@ it('shows the most recent completed hour and refreshes the same period once on a
     }
 });
 
+it('opens with the displayed cutoff and updates the draft on partial-day changes', async () => {
+    vi.useFakeTimers({toFake: ['Date']});
+    try {
+        vi.setSystemTime(new Date('2027-01-01T03:25:00Z'));
+        const {form, changed, Harness} = fixture('month', {
+            timePrecision: 'hour', startTimeField: 'beginAt', endTimeField: 'finishAt',
+        });
+        await act(async () => root.render(<Harness/>));
+        expect(host.querySelector('button').textContent).toContain('Jan 1, 2027 02:59');
+        await open();
+        expect(input('Custom end time').value).toBe('02:59');
+        expect(changed).not.toHaveBeenCalled();
+        const toggle = () => document.querySelector('input[type=checkbox]').click();
+        await act(async () => toggle());
+        expect(input('Custom end time').value).toBe('23:59');
+        expect(form.peek().end).toBe('2026-12-31');
+        await act(async () => toggle());
+        expect(input('Custom end time').value).toBe('02:59');
+        expect(changed).toHaveBeenCalledTimes(2);
+        await act(async () => apply().click());
+        expect(form.peek()).toMatchObject({period: 'custom', end: '2027-01-01', finishAt: '02:59'});
+        expect(changed).toHaveBeenCalledTimes(3);
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
 it('does not invent a date for an unbounded lifetime', async () => {
     const {form, Harness} = fixture('lifetime', {timePrecision: 'hour', lifetimeStart: ''});
     await act(async () => root.render(<Harness/>));
