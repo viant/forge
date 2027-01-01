@@ -64,14 +64,14 @@ it('a replacement submission cancels the first and only releases the current art
   await act(async()=>first.resolve(artifact()));expect(v.click).toHaveBeenCalledOnce();expect(v.latest().submitting).toBe(false);
  }finally{await v.close()}
 });
-it('a live advertiser switch aborts the previous scope and snapshots the current declared parameters',async()=>{
+it('a live project switch aborts the previous scope and snapshots the current declared parameters',async()=>{
  const pending=deferred(),handler={exportCurrent:vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(artifact())},v=await mount(handler);
  try{
-  await v.render({parameters:()=>({AdvertiserId:[19],Trial:false})});await v.submit();
-  const first=handler.exportCurrent.mock.calls[0];expect(first[0].parameters.AdvertiserId).toEqual([19]);
-  await v.render({parameters:()=>({AdvertiserId:[42],Trial:false})});expect(first[1].signal.aborted).toBe(true);
+  await v.render({parameters:()=>({ProjectId:[19],Trial:false})});await v.submit();
+  const first=handler.exportCurrent.mock.calls[0];expect(first[0].parameters.ProjectId).toEqual([19]);
+  await v.render({parameters:()=>({ProjectId:[42],Trial:false})});expect(first[1].signal.aborted).toBe(true);
   await act(async()=>pending.resolve(artifact()));expect(v.click).not.toHaveBeenCalled();
-  await v.submit();expect(handler.exportCurrent.mock.calls[1][0].parameters).toEqual({AdvertiserId:[42],Trial:false});expect(v.click).toHaveBeenCalledOnce();
+  await v.submit();expect(handler.exportCurrent.mock.calls[1][0].parameters).toEqual({ProjectId:[42],Trial:false});expect(v.click).toHaveBeenCalledOnce();
  }finally{await v.close()}
 });
 it('submits sparse parameters from a wide window and rejects excess values before dispatch',async()=>{
@@ -123,10 +123,11 @@ function queued() {
 const advance=ms=>act(async()=>vi.advanceTimersByTimeAsync(ms));
 
 it('uses the selected title and applied civil dates without including unrelated form data',()=>{
- const options={title:'Forecasting',titleField:'forecastName',includeDateRange:true};
+ // Synthetic workbook and form values cover fallback, selection and filename sanitization.
+ const options={title:'Projects',titleField:'projectName',includeDateRange:true};
  const range={from:'2026-12-26',to:'2026-12-28'};
- expect(workbookDownloadTitle(options,{accountId:2222},range)).toBe('Forecasting_2026-12-26_to_2026-12-28');
- expect(workbookDownloadTitle(options,{forecastName:'Holiday/Reach.xlsx'},{...range,to:range.from})).toBe('Holiday-Reach_2026-12-26');
+ expect(workbookDownloadTitle(options,{folderId:9},range)).toBe('Projects_2026-12-26_to_2026-12-28');
+ expect(workbookDownloadTitle(options,{projectName:'Draft/Notes.xlsx'},{...range,to:range.from})).toBe('Draft-Notes_2026-12-26');
  expect(workbookDownloadTitle(undefined,{},range)).toBe('');
 });
 

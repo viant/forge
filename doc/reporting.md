@@ -2,7 +2,7 @@
 
 This is the canonical guide for Forge reports, report-builder authoring, inline
 reports, and legacy dashboard compatibility. It replaces the former report
-builder, report primitive, dashboard, and Forecasting implementation-plan
+builder, report primitive, and dashboard implementation-plan
 documents.
 
 Forge has one reporting runtime:
@@ -124,16 +124,16 @@ Minimal configuration:
 kind: dashboard.reportBuilder
 id: reportBuilder
 title: Report Builder
-dataSourceRef: delivery
+dataSourceRef: projects
 reportBuilder:
   unifiedFamilyRows: true
   measures:
-    - id: spend
-      key: spend
-      label: Spend
+    - id: cost
+      key: cost
+      label: Cost
       format: currency
       default: true
-      paramPath: measures.spend
+      paramPath: measures.cost
   dimensions:
     - id: date
       key: date
@@ -522,10 +522,10 @@ Runtime behavior:
 
 Supported macro style:
 
-- absolute dataset macros like `${primary.avails}`
-- dataset-source macros like `${forecasting_cube_report.avails}`
-- relative row macros like `${row.channelV2}` when a dataset is bound
-- formatter helpers like `${fmt.compact(primary.avails)}`
+- absolute dataset macros like `${primary.entries}`
+- dataset-source macros like `${project_activity_report.entries}`
+- relative row macros like `${row.category}` when a dataset is bound
+- formatter helpers like `${fmt.compact(primary.entries)}`
 
 ## `filterBarBlock`
 
@@ -727,27 +727,27 @@ Relative macros:
 
 Absolute dataset macros:
 
-- `${primary.avails}`
-- `${ForecastingSnapshot.avails}`
-- `${forecasting_cube_report.avails}`
-- `${primary.row.channelV2}`
+- `${primary.entries}`
+- `${ProjectSnapshot.entries}`
+- `${project_activity_report.entries}`
+- `${primary.row.category}`
 
 Dataset alias matching is case-tolerant for common authored forms and also
 accepts friendly aliases derived from dataset ids / datasource refs such as
-`ForecastingCubeReport`.
+`ProjectActivityReport`.
 
 Formatter helpers:
 
-- `${fmt.compact(row.avails)}`
-- `${fmt.compactNumber(primary.avails)}`
-- `${fmt.currency(row.ecpm)}`
-- `${fmt.percent(row.winRate)}`
-- `${fmt.percentFraction(row.winRate)}`
+- `${fmt.compact(row.entries)}`
+- `${fmt.compactNumber(primary.entries)}`
+- `${fmt.currency(row.cost)}`
+- `${fmt.percent(row.completionRate)}`
+- `${fmt.percentFraction(row.completionRate)}`
 - `${fmt.number(row.recordCount)}`
 
 Legacy formatter helper retained:
 
-- `${format(row.avails,compactNumber)}`
+- `${format(row.entries,compactNumber)}`
 
 ### KPI Rendering Modes
 
@@ -1474,7 +1474,7 @@ inline artifact. A successful export returns an artifact identity and a
 downloadable target whose filename and content type match the exported format.
 
 Set `targetOverrides.web.dashboard.reportBuilder.workbookDownload` to
-`{title: Forecasting, titleField: forecastName, includeDateRange: true}`
+`{title: Projects, titleField: projectName, includeDateRange: true}`
 to start one XLSX download when the requested workbook is ready. The optional
 form field supplies a saved name. The browser sanitizes that name and appends
 the applied date or date range locally. Changing the selection cancels the

@@ -44,10 +44,11 @@ it('fetches an eager reader once with the final preset dates and never auto-runs
   globalThis.ResizeObserver=class{observe(){} disconnect(){}};
   const host=document.createElement('div');document.body.append(host);
   const root=createRoot(host),windowId='initial-preset-reader',customWindowId='initial-preset-reader-custom';
+  // Synthetic project data exercises parameter forwarding for both preset and custom ranges.
   const requests=[];
   const transport=async request=>{
     requests.push(request);
-    return {data:[{spend:29260}]};
+    return {data:[{entries:7}]};
   };
   const metadata={
     window:{on:[{event:'onInit',handler:'dataSource.setWindowFormData',parameters:[
@@ -57,8 +58,8 @@ it('fetches an eager reader once with the final preset dates and never auto-runs
       {name:'customDateEnd',in:'const',location:''},
     ]}]},
     dataSource:{
-      overview:{id:'overview',cardinality:'collection',service:{uri:'mcp://fixture/AdvertiserPerformance'},parameters:[
-        {name:'AdvertiserId',in:'windowForm',location:'AdvertiserId',required:true},
+      overview:{id:'overview',cardinality:'collection',service:{uri:'mcp://fixture/ProjectActivity'},parameters:[
+        {name:'ProjectId',in:'windowForm',location:'ProjectId',required:true},
         {name:'Period',in:'windowForm',location:'periodView'},
         {name:'Granularity',in:'windowForm',location:'granularity'},
         {name:'From',in:'windowForm',location:'customDateStart'},
@@ -73,14 +74,14 @@ it('fetches an eager reader once with the final preset dates and never auto-runs
       properties:{startField:'customDateStart',endField:'customDateEnd',granularityField:'granularity',
         timePrecision:'hour',resolvedEndTimeField:'resolvedCutoff'},
     }],containers:[
-      {id:'overview',dataSourceRef:'overview',fetchData:true,table:{columns:[{id:'spend',name:'Spend'}]}},
+      {id:'overview',dataSourceRef:'overview',fetchData:true,table:{columns:[{id:'entries',name:'Entries'}]}},
       {id:'command',dataSourceRef:'command',fetchData:false},
     ]}},
   };
   try{
     await React.act(async()=>{
       root.render(<SettingProvider connectorConfig={{window:{service:{uri:'/window'}}}} services={{dataConnectorTransport:transport}}>
-        <WindowContent key={windowId} window={{windowId,windowKey:'advertiser',parameters:{AdvertiserId:[350]}}} selectedMetadata={metadata}/>
+        <WindowContent key={windowId} window={{windowId,windowKey:'project',parameters:{ProjectId:[12]}}} selectedMetadata={metadata}/>
       </SettingProvider>);
       for(let i=0;i<60;i++)await Promise.resolve();
     });
@@ -88,18 +89,18 @@ it('fetches an eager reader once with the final preset dates and never auto-runs
     const reads=requests.filter(request=>request.dataSourceRef==='overview');
     expect(reads).toHaveLength(1);
     expect(reads[0].options?.inputParameters).toMatchObject({
-      AdvertiserId:[350],Period:'month',Granularity:'day',From:'2026-09-25',To:'2026-10-25',Cutoff:'11:59',
+      ProjectId:[12],Period:'month',Granularity:'day',From:'2026-09-25',To:'2026-10-25',Cutoff:'11:59',
     });
     await React.act(async()=>{
       root.render(<SettingProvider connectorConfig={{window:{service:{uri:'/window'}}}} services={{dataConnectorTransport:transport}}>
-        <WindowContent key={customWindowId} window={{windowId:customWindowId,windowKey:'advertiser',parameters:{AdvertiserId:[351],periodView:'custom',customDateStart:'2026-05-01',customDateEnd:'2026-05-10',resolvedCutoff:'11:59'}}} selectedMetadata={metadata}/>
+        <WindowContent key={customWindowId} window={{windowId:customWindowId,windowKey:'project',parameters:{ProjectId:[13],periodView:'custom',customDateStart:'2026-05-01',customDateEnd:'2026-05-10',resolvedCutoff:'11:59'}}} selectedMetadata={metadata}/>
       </SettingProvider>);
       for(let i=0;i<60;i++)await Promise.resolve();
     });
     const customReads=requests.filter(request=>request.dataSourceRef==='overview');
     expect(customReads).toHaveLength(2);
     expect(customReads[1].options?.inputParameters).toMatchObject({
-      AdvertiserId:[351],Period:'custom',From:'2026-05-01',To:'2026-05-10',
+      ProjectId:[13],Period:'custom',From:'2026-05-01',To:'2026-05-10',
     });
     expect(customReads[1].options?.inputParameters.Cutoff ?? '').toBe('');
   }finally{
