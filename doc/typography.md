@@ -297,7 +297,7 @@ The catalog’s **Patterns / Dashboard** is a composition recipe using the exist
 `ProgressBar` inline appearance, `StatusChip`, `Button`, `SelectControl` and
 `DateRangePresetInput`. It introduces no alternate renderer or theme behavior
 switch. Start with the reporting period and priority, then summary metrics;
-pair the spend trend with pacing, actionable records with goals, and finish
+pair completed tasks with planned work, actionable records with goals, and finish
 with follow-up cards and supporting signals. The consumer owns records,
 authorization and actual destinations.
 
@@ -312,7 +312,7 @@ The recipe owns page rhythm, column placement and borderless section frames.
 Dashboard cards keep the shared semantic surface, radius and spacing in every
 theme; field, table and keyboard-focus borders retain their native treatment.
 The two analytical columns stretch each row to its tallest card, including the
-campaign table’s existing anchor wrapper. Chart/Table and campaign scope changes
+project table’s existing anchor wrapper. Chart/Table and project scope changes
 use the same grid flow. Stacked cards retain their natural content height; do
 not add fixed card heights or duplicate measurement state.
 All other component paint and fonts remain with the shared components.
@@ -329,7 +329,7 @@ inline padding or inline border width, so its text aligns with adjacent content
 in section actions, cards and table cells while retaining its vertical target.
 
 The native Chart supplies inspection, Chart/Table access, semantic series and
-a composed daily-spend bar series and planned-spend line with a named legend.
+daily bars for completed tasks and a plan line with a named legend.
 The date control uses the library specimen’s standard presets and field width.
 The illustrative snapshot defaults to January 1–27, 2027, using the existing
 Month to date preset. The control supplies the visible period; the summary

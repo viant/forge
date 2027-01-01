@@ -25,7 +25,8 @@ const mount=async(spec,props={})=>{
 
 it('covers the reference inventory, preserves unique routes and supplies the full documentation contract',()=>{
  expect(referenceComponents).toHaveLength(86);
- expect(componentCatalog).toHaveLength(108);
+ expect(componentCatalog).toHaveLength(109);
+ expect(findComponent('details-summary')).toMatchObject({implementation:'DetailsSummaryCard'});
  expect(findComponent('table-edit-review-bar')).toMatchObject({implementation:'TableEditReview',family:'table',section:'components',navigationGroup:'table'});
  expect(findComponent('global-search-bar')).toMatchObject({implementation:'GlobalSearchBar',navigationGroup:'navigation',anatomy:['Global Search field','Category tabs','Grouped result rows','Search status']});
  expect(findComponent('table-edit-review-bar').states).toEqual(['Default','Changes Applying','Changes Applied Successfully']);
@@ -40,7 +41,7 @@ it('covers the reference inventory, preserves unique routes and supplies the ful
   expect(spec.usage,spec.id).toBeTruthy();expect(spec.avoid,spec.id).toBeTruthy();
   expect(findComponent(spec.id)).toBe(spec);
  }
- expect(filterCatalog('', 'patterns').map(item=>item.id)).toEqual(['dashboard','list-page','drawer','dialog','full-screen','form-layout','document-form','analytical-report','comparison-layout']);
+ expect(filterCatalog('', 'patterns').map(item=>item.id)).toEqual(['dashboard','list-page','drawer','dialog','full-screen','form-layout','document-form','analytical-report','details-summary','comparison-layout']);
  expect(catalogSections.map(section=>section.name)).toEqual(['Components','Chat','Patterns']);
  expect(filterCatalog('', 'chat').map(item=>item.id)).toContain('chat-layout');
  expect(filterCatalog('', 'components').every(item=>!['chat','patterns'].includes(item.section))).toBe(true);
@@ -1060,22 +1061,23 @@ it.each([['design-system-2','light'],['design-system-2','dark'],['synthetic-port
  vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(320);
  try{
   await act(async()=>root.render(<ForgeThemeProvider themeId={themeId} mode={mode} componentSystem="shared"><ForgeThemeBoundary><CatalogExample spec={findComponent('dashboard')} thumbnail={false}/></ForgeThemeBoundary></ForgeThemeProvider>));
-  const table=()=>host.querySelector('.catalog-dashboard-campaigns [role=tabpanel][aria-hidden=false] table');
+  const table=()=>host.querySelector('.catalog-dashboard-projects [role=tabpanel][aria-hidden=false] table');
   expect(table().querySelectorAll('tbody tr')).toHaveLength(5);
   expect(host.querySelectorAll('.catalog-dashboard-metrics:first-of-type .forge-report-document-metric').length).toBeGreaterThanOrEqual(6);
-  const tab=value=>host.querySelector(`.catalog-dashboard-campaign-tabs [role=tab][data-tab-id=${value}]`);
-  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review critical campaigns').click());
+  const tab=value=>host.querySelector(`.catalog-dashboard-project-tabs [role=tab][data-tab-id=${value}]`);
+  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review critical projects').click());
+  expect(document.activeElement).toBe(tab('critical'));
   expect(tab('critical').getAttribute('aria-selected')).toBe('true');
   expect(table().querySelectorAll('tbody tr')).toHaveLength(3);
   await act(async()=>tab('attention').click());
   expect(table().querySelectorAll('tbody tr')).toHaveLength(5);
-  await act(async()=>table().querySelector('button[aria-label="Sort by Campaign"]').click());
-  expect(table().querySelector('tbody tr').textContent).toContain('Always exploring');
+  await act(async()=>table().querySelector('button[aria-label="Sort by Project"]').click());
+  expect(table().querySelector('tbody tr').textContent).toContain('Access review');
   await act(async()=>tab('critical').click());
   await act(async()=>tab('attention').click());
-  expect(table().querySelector('tbody tr').textContent).toContain('Always exploring');
-  await act(async()=>[...table().querySelectorAll('button')].find(b=>b.textContent==='Review bid').click());
-  expect(host.querySelector('.catalog-dashboard-notice[role=status]').textContent).toContain('Always exploring: 81% of plan.');
+  expect(table().querySelector('tbody tr').textContent).toContain('Access review');
+  await act(async()=>[...table().querySelectorAll('button')].find(b=>b.textContent==='Review roles').click());
+  expect(host.querySelector('.catalog-dashboard-notice[role=status]').textContent).toContain('Access review: 81% of plan.');
   expect(host.querySelector('.catalog-dashboard-notice').textContent).toContain('no live record was opened');
  }finally{vi.restoreAllMocks();globalThis.ResizeObserver=previousResizeObserver;HTMLElement.prototype.scrollIntoView=previousScrollIntoView;}
 });
@@ -1086,7 +1088,7 @@ it('uses native Dashboard loading, empty and ghost retry states, recovering the 
  try{
   await mount(findComponent('dashboard'),{thumbnail:false,state:'Loading'});
   expect(host.querySelector('.soft-skeleton')).toBeTruthy();
-  expect([...host.querySelectorAll('button')].find(b=>b.textContent==='Review critical campaigns').disabled).toBe(true);
+  expect([...host.querySelectorAll('button')].find(b=>b.textContent==='Review critical projects').disabled).toBe(true);
   await mount(findComponent('dashboard'),{thumbnail:false,state:'Empty'});
   expect(host.querySelector('.forge-empty-state__title').textContent).toBe('No activity for this period');
   await mount(findComponent('dashboard'),{thumbnail:false,state:'Error'});
@@ -1095,6 +1097,6 @@ it('uses native Dashboard loading, empty and ghost retry states, recovering the 
   expect(retry.getAttribute('data-forge-variant')).toBe('ghost');
   await act(async()=>retry.click());
   expect(host.querySelector('.catalog-dashboard-pattern')).toBeTruthy();
-  expect(host.querySelector('.catalog-dashboard-campaigns [role=tabpanel][aria-hidden=false] tbody').children).toHaveLength(5);
+  expect(host.querySelector('.catalog-dashboard-projects [role=tabpanel][aria-hidden=false] tbody').children).toHaveLength(5);
  }finally{globalThis.ResizeObserver=previousResizeObserver;}
 });

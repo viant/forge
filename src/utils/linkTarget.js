@@ -151,7 +151,7 @@ export function resolveLinkTarget({ linkConfig = null, row = null, value = null,
             parameters: {
                 associations,
                 associationIds: associations
-                    .map((entry) => Number(entry?.id ?? entry?.adOrderId ?? entry))
+                    .map((entry) => Number(entry?.id ?? entry))
                     .filter((id) => Number.isInteger(id) && id > 0),
             },
         };
