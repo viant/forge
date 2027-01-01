@@ -4,6 +4,7 @@ import {signal, effect} from '@preact/signals-react';
 import {useSignals} from '@preact/signals-react/runtime';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {DateRangePresetInput} from './index.jsx';
+import {ForgeThemeBoundary, ForgeThemeProvider} from '../../components/ThemeBoundary.jsx';
 
 let host, root;
 beforeEach(() => {
@@ -21,9 +22,9 @@ function fixture(period = 'year', properties = {}, initial = {}) {
         // Hosts can recreate context when a bound value changes. Draft dates
         // must survive this without changing applied datasource parameters.
         const context = {signals: {windowForm: form}, revision};
-        return <DateRangePresetInput {...properties} context={context} value={current.period}
+        return <DateRangePresetInput customApplyEnabled {...properties} context={context} value={current.period}
             onChange={value => { changed(value); form.value = {...form.peek(), period: value}; }}
-            startField="start" endField="end" granularityField="grain" customApplyEnabled
+            startField="start" endField="end" granularityField="grain"
             options={[{value: 'year', label: 'Year'}, {value: 'month', label: 'Month'}, {value: 'lifetime', label: 'Lifetime'}, {value: 'custom', label: 'Custom'}]}/>;
     }
     return {form, changed, Harness};
@@ -39,6 +40,113 @@ async function date(label, value) {
 }
 async function open() { await act(async () => host.querySelector('button').click()); }
 const apply = () => [...document.querySelectorAll('button')].find(node => node.textContent === 'Apply dates');
+
+it('stages a preset and its cutoff until Apply and discards the draft when dismissed', async () => {
+    vi.useFakeTimers({toFake: ['Date']});
+    try {
+        vi.setSystemTime(new Date('2027-06-12T16:24:00Z'));
+        const {form, changed, Harness} = fixture('year', {
+            presetApplyEnabled: true, customApplyEnabled: false, timePrecision: 'hour',
+            startTimeField: 'beginAt', endTimeField: 'finishAt', resolvedEndTimeField: 'cutoff',
+        }, {beginAt: '10:30', finishAt: '18:30'});
+        await act(async () => root.render(<Harness/>));
+        const initial = form.peek();
+        const trigger = host.querySelector('button');
+        const chooseMonth = () => [...document.querySelectorAll('button')].find(node => node.textContent === 'Month').click();
+        const togglePartial = () => document.querySelector('input[type=checkbox]').click();
+        await open();
+        await act(async () => chooseMonth());
+        expect(trigger.textContent).toContain('Year:');
+        expect(input('Custom start date').value).toBe('2027-05-12');
+        expect(input('Custom end time').value).toBe('15:59');
+        await act(async () => togglePartial());
+        expect(input('Custom end time').value).toBe('23:59');
+        expect(form.peek()).toBe(initial);
+        expect(changed).not.toHaveBeenCalled();
+        await open();
+        expect(trigger.getAttribute('aria-expanded')).toBe('false');
+        await open();
+        expect(input('Custom start date').value).toBe(initial.start);
+        expect(input('Custom end time').value).toBe('15:59');
+        expect(document.querySelector('input[type=checkbox]').checked).toBe(true);
+        expect(apply().disabled).toBe(true);
+        await act(async () => chooseMonth());
+        await act(async () => togglePartial());
+        const observed = [];
+        const stop = effect(() => { observed.push(form.value); });
+        try {
+            await act(async () => apply().click());
+            expect(changed).toHaveBeenCalledExactlyOnceWith('month');
+            expect(observed).toHaveLength(2);
+            expect(observed[1]).toMatchObject({
+                period: 'month', start: '2027-05-12', end: '2027-06-11', grain: 'day',
+                cutoff: '23:59', includePartialData: false, beginAt: '10:30', finishAt: '18:30',
+            });
+            expect(trigger.textContent).toContain('Month:');
+            expect(trigger.getAttribute('aria-expanded')).toBe('false');
+        } finally {
+            stop();
+        }
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
+it('applies the current preset when the dates have not been edited', async () => {
+    const {form, changed, Harness} = fixture('month', {presetApplyEnabled: true, customApplyEnabled: true});
+    await act(async () => root.render(<Harness/>));
+    await open();
+    await act(async () => apply().click());
+    expect(form.peek().period).toBe('month');
+    expect(changed).toHaveBeenCalledExactlyOnceWith('month');
+});
+
+it('keeps overlapping picker drafts independent and applies an edited preset as custom', async () => {
+    const first = fixture('year', {presetApplyEnabled: true, item: {label: 'First range'}});
+    const second = fixture('year', {presetApplyEnabled: true, item: {label: 'Second range'}});
+    await act(async () => root.render(<><first.Harness/><second.Harness/></>));
+    const baseline = first.form.peek();
+    const [firstTrigger, secondTrigger] = host.querySelectorAll('button');
+    const panel = label => document.querySelector(`[aria-label="${label} options"]`);
+    const click = async (container, label) => act(async () => {
+        [...container.querySelectorAll('button')].find(node => node.textContent === label).click();
+    });
+    await act(async () => firstTrigger.click());
+    await click(panel('First range'), 'Month');
+    await act(async () => secondTrigger.click());
+    await click(panel('Second range'), 'Month');
+    await date('Custom start date', '2026-01-02');
+    await click(panel('Second range'), 'Apply dates');
+    expect(second.changed).toHaveBeenCalledExactlyOnceWith('month');
+    expect(first.form.peek()).toBe(baseline);
+    expect(first.changed).not.toHaveBeenCalled();
+    await click(panel('First range'), 'Apply dates');
+    expect(first.changed).toHaveBeenCalledExactlyOnceWith('custom');
+    expect(first.form.peek().start).toBe('2026-01-02');
+});
+
+it('keeps the themed listbox open on selection and discards the selection on Escape', async () => {
+    const {form, changed, Harness} = fixture('year', {presetApplyEnabled: true});
+    await act(async () => root.render(<ForgeThemeProvider themeId="design-system-2" mode="dark">
+        <ForgeThemeBoundary windowKey="preset-draft"><Harness/></ForgeThemeBoundary>
+    </ForgeThemeProvider>));
+    const initial = form.peek();
+    const trigger = host.querySelector('button');
+    const month = () => [...document.querySelectorAll('[role="option"]')].find(node => node.textContent === 'Month');
+    await open();
+    await act(async () => month().querySelector('a').click());
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(month().getAttribute('aria-selected')).toBe('true');
+    await act(async () => month().dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', keyCode: 27, bubbles: true})));
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(form.peek()).toBe(initial);
+    expect(changed).not.toHaveBeenCalled();
+    await open();
+    expect(month().getAttribute('aria-selected')).toBe('false');
+    await act(async () => month().querySelector('a').click());
+    await act(async () => apply().click());
+    expect(changed).toHaveBeenCalledExactlyOnceWith('month');
+});
 
 it('shows the most recent completed hour and refreshes the same period once on a partial-day change', async () => {
     vi.useFakeTimers({toFake: ['Date']});

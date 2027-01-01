@@ -294,6 +294,7 @@ export function DateRangePresetInput({
     minDate,
     timeZone = 'UTC',
     timeZoneSelector = '',
+    presetApplyEnabled = false,
     customApplyEnabled = false,
     customDisabledMessage = 'Custom dates are saved as a draft and do not refresh data yet.',
     range,
@@ -306,6 +307,7 @@ export function DateRangePresetInput({
     const theme = useForgeTheme();
     const themedCalendar = usesSharedDesignSystem(theme);
     const controlled = range != null && typeof onRangeChange === 'function';
+    const deferPreset = presetApplyEnabled && !controlled;
     const [open, setOpen] = React.useState(false);
     const [presetRequestError, setPresetRequestError] = React.useState('');
     const triggerRef = React.useRef(null);
@@ -336,6 +338,10 @@ export function DateRangePresetInput({
     const end = String(windowForm[endField] || '');
     const timed = hourly && !!startTimeField && !!endTimeField;
     const includePartialData = windowForm[includePartialDataField] !== false;
+    const [draftPartialData, setDraftPartialData] = React.useState(includePartialData);
+    const [presetDraft, setPresetDraft] = React.useState(null);
+    const [draftEdited, setDraftEdited] = React.useState(false);
+    const menuValue = deferPreset ? (draftEdited ? 'custom' : presetDraft?.value ?? value) : value;
     const [appliedAt, setAppliedAt] = React.useState(() => new Date());
     const resolvePreset = React.useCallback((preset, instant, partial) => resolveDateRangePreset(
         preset, instant, resolvedLifetimeStart, resolvedTimeZone, null,
@@ -348,8 +354,8 @@ export function DateRangePresetInput({
         start: preset?.start ?? start,
         end: preset?.end ?? end,
         ...(timed ? {
-            startTime: (value === 'custom' ? windowForm[startTimeField] : preset?.startTime) ?? '00:00',
-            endTime: (value === 'custom' ? windowForm[endTimeField] : preset?.endTime) ?? '23:59',
+            startTime: (preset?.startTime ?? (value === 'custom' ? windowForm[startTimeField] : undefined)) ?? '00:00',
+            endTime: (preset?.endTime ?? (value === 'custom' ? windowForm[endTimeField] : undefined)) ?? '23:59',
         } : {}),
     });
     const [customDraft, setCustomDraft] = React.useState(readDraft);
@@ -386,7 +392,21 @@ export function DateRangePresetInput({
         const patch = resolveDateRangePresetSyncPatch(current, resolved, appliedFields);
         if (patch) setAppliedFields(patch);
     }, [controlled, value, context, startField, endField, granularityField, resolvedEndTimeField, resolvePreset, applied]);
+    const stagePreset = (nextValue, partial) => {
+        const instant = new Date();
+        const resolved = resolvePreset(nextValue, instant, partial);
+        setPresetDraft({value: nextValue, instant, resolved});
+        setDraftEdited(false);
+        setCustomDraft(readDraft(resolved));
+    };
+    const partialDataPatch = () => deferPreset && draftPartialData !== includePartialData
+        ? {[includePartialDataField]: draftPartialData} : {};
     const changePartialData = (checked) => {
+        if (deferPreset) {
+            setDraftPartialData(checked);
+            if (String(menuValue).toLowerCase() !== 'custom') stagePreset(menuValue, checked);
+            return;
+        }
         if (!hourly) return setAppliedField(includePartialDataField, checked);
         const instant = new Date();
         const resolved = resolvePreset(value, instant, checked);
@@ -398,8 +418,26 @@ export function DateRangePresetInput({
             onChange?.(value);
         });
     };
+    const commitPreset = (nextValue, strict, draft = null) => {
+        const instant = draft?.instant ?? new Date();
+        const resolved = draft ? draft.resolved : resolvePreset(nextValue, instant, includePartialData);
+        if (hourly) setAppliedAt(instant);
+        const result = batch(() => {
+            if (resolved || draft) {
+                setAppliedFields({...(draft ? partialDataPatch() : {}),
+                    ...(resolved ? resolveDateRangePresetSyncPatch({}, resolved, appliedFields) : {})});
+            }
+            return (strict && onChange?.operate ? onChange.operate : onChange)?.(nextValue);
+        });
+        setOpen(false);
+        return result;
+    };
     const choosePreset = (option, strict=false) => {
         if (String(option?.value).toLowerCase() === 'custom') return;
+        if (deferPreset && !strict) {
+            stagePreset(option.value, draftPartialData);
+            return;
+        }
         if (controlled) {
             // The host owns asynchronous context, generation checks and the one
             // atomic range commit. No default timezone/signal effect runs here.
@@ -413,16 +451,7 @@ export function DateRangePresetInput({
                 return false;
             });
         }
-        const instant = new Date();
-        const resolved = resolvePreset(option?.value, instant, includePartialData);
-        if (hourly) setAppliedAt(instant);
-        const result=batch(() => {
-            if (resolved) {
-                setAppliedFields(resolveDateRangePresetSyncPatch({}, resolved, appliedFields));
-            }
-            return (strict && onChange?.operate?onChange.operate:onChange)?.(option?.value);
-        });
-        setOpen(false);return result;
+        return commitPreset(option?.value, strict);
     };
     const applyCustomDraft = (draft,strict=false) => {
         if (!customApplyEnabled || !draft.start || !draft.end || draft.start > draft.end || invalidTime(draft)) return false;
@@ -443,15 +472,39 @@ export function DateRangePresetInput({
         const startDate = new Date(`${draft.start}T00:00:00Z`),endDate = new Date(`${draft.end}T00:00:00Z`);
         const durationDays = Math.floor((endDate.getTime()-startDate.getTime())/86400000)+1;
         const result=batch(()=>{
-            setAppliedFields({[startField]:draft.start,[endField]:draft.end,[granularityField]:durationDays<=2?'hour':'day',
+            setAppliedFields({...(!strict ? partialDataPatch() : {}),[startField]:draft.start,[endField]:draft.end,[granularityField]:durationDays<=2?'hour':'day',
                 ...(resolvedEndTimeField ? {[resolvedEndTimeField]: ''} : {}),
                 ...(timed ? {[startTimeField]: draft.startTime, [endTimeField]: draft.endTime} : {})});
             return (strict && onChange?.operate?onChange.operate:onChange)?.('custom');
         });
         setOpen(false);return result;
     };
-    const applyCustom = () => applyCustomDraft(customDraft);
-    const toggleOpen=()=>{if(!open)setCustomDraft(readDraft());setOpen(previous=>!previous);};
+    const pendingPreset = deferPreset && presetDraft;
+    const applyDates = () => {
+        if (pendingPreset) return commitPreset(pendingPreset.value, false, pendingPreset);
+        if (deferPreset && !draftEdited && selected && String(selected.value).toLowerCase() !== 'custom') {
+            return commitPreset(selected.value, false);
+        }
+        return applyCustomDraft(customDraft);
+    };
+    const changeOpen = next => {
+        if (next && !open) {
+            setCustomDraft(readDraft());
+            setDraftPartialData(includePartialData);
+            setPresetDraft(null);
+            setDraftEdited(false);
+        }
+        setOpen(next);
+    };
+    const toggleOpen = () => changeOpen(!open);
+    const editDraft = (field, next) => {
+        onDraftChange?.();
+        if (deferPreset) {
+            setPresetDraft(null);
+            setDraftEdited(true);
+        }
+        setCustomDraft(previous => ({...previous, [field]: next}));
+    };
     useRegisteredControlActions({windowId:context?.identity?.windowId,dataSourceRef:context?.identity?.dataSourceRef,controlId:item?.id,scope:item?.scope || 'form',dataField:item?.dataField,bindingPath:item?.bindingPath || item?.id,type:'dateRangePreset'},()=>({
         visible:isLiveControlVisible(triggerRef.current),disabled:disabled===true,readOnly:readOnly===true,value,options,
         constraints:{customApplyEnabled,startField,endField,granularityField},
@@ -472,15 +525,11 @@ export function DateRangePresetInput({
         canClearSelection={false}
         dayPickerProps={{components:calendarComponents,classNames:{day:'rdp-day bp6-popover-dismiss'}}}
         popoverProps={anchoredPopoverProps({minimal:true,captureDismiss:true,shouldReturnFocusOnClose:false})}
-        onError={() => {onDraftChange?.();setCustomDraft(previous => ({...previous,[edge]:null}));}}
-        onChange={(next,isUserChange) => {if(isUserChange){onDraftChange?.();setCustomDraft(previous => ({...previous,[edge]:serializeDateInputValue(next,'civil')}));}}}/>;
+        onError={() => editDraft(edge, null)}
+        onChange={(next,isUserChange) => {if(isUserChange) editDraft(edge, serializeDateInputValue(next,'civil'));}}/>;
     const renderTime = edge => <InputGroup type="time" aria-label={`Custom ${edge} time`}
         value={customDraft[edge + 'Time'] || ''} disabled={disabled || readOnly}
-        onChange={event => {
-            const next = event.target.value;
-            onDraftChange?.();
-            setCustomDraft(previous => ({...previous, [edge + 'Time']: next}));
-        }}/>;
+        onChange={event => editDraft(edge + 'Time', event.target.value)}/>;
     const ApplyButton = themedCalendar ? ForgeButton : Button;
     const panel = (
                 <div
@@ -503,13 +552,13 @@ export function DateRangePresetInput({
                     {themedCalendar ? <Menu role="listbox" aria-label="Date presets">
                         {options.filter(option => String(option.value).toLowerCase() !== 'custom').map(option => <MenuItem
                             key={option.value} text={option.label} roleStructure="listoption"
-                            selected={String(option.value) === String(value)} shouldDismissPopover={false}
+                            selected={String(option.value) === String(menuValue)} shouldDismissPopover={false}
                             disabled={option.disabled === true || controlled && typeof onPresetRequest !== 'function'}
                             onClick={() => choosePreset(option)}/>)}
                     </Menu> : <div style={{display:'grid',gridTemplateColumns:'repeat(2, minmax(0, 1fr))',gap:6}}>
                         {options.filter(option => String(option.value).toLowerCase() !== 'custom').map(option => <Button
-                            key={option.value} type="button" minimal={String(option.value) !== String(value)}
-                            intent={String(option.value) === String(value) ? 'primary' : 'none'} alignText="left"
+                            key={option.value} type="button" minimal={String(option.value) !== String(menuValue)}
+                            intent={String(option.value) === String(menuValue) ? 'primary' : 'none'} alignText="left"
                             disabled={option.disabled === true || controlled && typeof onPresetRequest !== 'function'}
                             onClick={() => choosePreset(option)}>{option.label}</Button>)}
                     </div>}
@@ -524,7 +573,7 @@ export function DateRangePresetInput({
                                 aria-label="Custom start date"
                                 value={customDraft.start}
                                 max={customDraft.end || undefined}
-                                onChange={(event) => { onDraftChange?.(); setCustomDraft(previous => ({...previous, start: event.target.value})); }}
+                                onChange={event => editDraft('start', event.target.value)}
                             />}
                         </label>
                         <label style={{display: 'grid', gap: 4, fontSize: 11, color: themedCalendar ? 'var(--forge-text-secondary)' : '#596579'}}>
@@ -535,7 +584,7 @@ export function DateRangePresetInput({
                                 aria-label="Custom end date"
                                 value={customDraft.end}
                                 min={customDraft.start || undefined}
-                                onChange={(event) => { onDraftChange?.(); setCustomDraft(previous => ({...previous, end: event.target.value})); }}
+                                onChange={event => editDraft('end', event.target.value)}
                             />}
                         </label>
                         {timed && renderTime('start')}
@@ -546,14 +595,14 @@ export function DateRangePresetInput({
                         <span style={{display: 'grid', gap: 4, color: themedCalendar ? 'var(--forge-text-secondary)' : '#6c7587', fontSize: 10, lineHeight: 1.3}}>
                             {!controlled && <Checkbox
                                 className="forge-blueprint-checkbox-compat"
-                                checked={includePartialData}
+                                checked={deferPreset ? draftPartialData : includePartialData}
                                 label="Include today's partial data"
-                                disabled={hourly && !applied?.canExcludeToday}
+                                disabled={hourly && !(pendingPreset ? pendingPreset.resolved : applied)?.canExcludeToday}
                                 onChange={(event) => changePartialData(event.target.checked)}
                             />}
                             {customApplyEnabled ? null : customDisabledMessage}
                         </span>
-                        <ApplyButton type="button" {...(themedCalendar ? {variant:'primary'} : {intent:'primary'})} disabled={!customApplyEnabled || !customDraft.start || !customDraft.end || invalid} onClick={applyCustom}>
+                        <ApplyButton type="button" {...(themedCalendar ? {variant:'primary'} : {intent:'primary'})} disabled={!pendingPreset && (!customApplyEnabled || !customDraft.start || !customDraft.end || invalid)} onClick={applyDates}>
                             Apply dates
                         </ApplyButton>
                     </div>
@@ -562,7 +611,7 @@ export function DateRangePresetInput({
     return (
         <div className="forge-date-range-preset" data-readonly={readOnly && !disabled || undefined} style={{position:'relative',minWidth:0,width:'100%'}}>
             {themedCalendar ? <Popover minimal matchTargetWidth popupKind="dialog" isOpen={open} disabled={readOnly || disabled}
-                onInteraction={next => {if(next && !open)setCustomDraft(readDraft());setOpen(next);}}
+                onInteraction={changeOpen}
                 content={panel} targetProps={{onKeyDown:undefined}}>
                 <Button ref={triggerRef} type="button" className="forge-button forge-dropdown-trigger"
                     rightIcon={<SharedIcon name="lucide:chevron-down" className="bp6-icon"/>}
