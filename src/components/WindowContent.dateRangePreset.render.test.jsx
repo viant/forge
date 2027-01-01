@@ -11,8 +11,9 @@ it('preserves source-owned Lifetime dates and primes hourly presets before the f
   const properties={timePrecision:'hour',lifetimeStart:'',lifetimeStartSelector:'first',lifetimeEndSelector:'last'};
   const field={type:'dateRangePreset',scope:'windowForm',dataSourceRef:'history',dataField:'period',properties};
   const presets=compileWindowFormDatePresets({view:{content:{items:[field],containers:[
-    {table:{toolbar:{items:[{...field,field:'period'}]}}}
+    {table:{toolbar:{items:[{...field,field:'toolbarPeriod',properties:{...properties,sessionPresetKey:'toolbar-period'}}]}}}
   ]}}});
+  expect(presets.map(({field})=>field)).toEqual(['period']);
   const instant=new Date('2026-12-31T00:32:00Z');
   const selected={period:'lifetime',customDateStart:'2026-10-03',customDateEnd:'2026-11-25',granularity:'day'};
   expect(resolveInitialDateRangePresetValues(presets,selected,{first:'2025-08-01'},instant)).toBe(selected);
@@ -35,7 +36,13 @@ it('uses both supplied calendar boundaries in the root hourly initializer',()=>{
     .toMatchObject({customDateStart:'',customDateEnd:''});
 });
 
-it('fetches an eager reader once with the final preset dates and never auto-runs a command',async()=>{
+it.each([
+  ['week', 'week', '2026-10-18', {periodView:'custom',resolvedCutoff:'11:59'}],
+  ['week', 'week', '2026-10-18', {}],
+  ['year', 'month', '2026-09-25', {periodView:'custom'}],
+  ['today', 'month', '2026-09-25', {periodView:'custom'}],
+  ['unknown', 'month', '2026-09-25', {periodView:'custom'}],
+])('primes an eager reader with session period %s (resolved to %s starting %s) and prefers launch dates with %j',async(savedPeriod,expectedPeriod,expectedStart,customFields)=>{
   vi.useFakeTimers({toFake:['Date']});
   vi.setSystemTime(new Date('2026-10-25T12:00:00Z'));
   const previousAct=globalThis.IS_REACT_ACT_ENVIRONMENT;
@@ -50,6 +57,8 @@ it('fetches an eager reader once with the final preset dates and never auto-runs
     requests.push(request);
     return {data:[{entries:7}]};
   };
+  const datePresetSession={read:vi.fn(()=>savedPeriod),write:vi.fn()};
+  const services={dataConnectorTransport:transport,datePresetSession};
   const metadata={
     window:{on:[{event:'onInit',handler:'dataSource.setWindowFormData',parameters:[
       {name:'periodView',in:'const',location:'month'},
@@ -70,9 +79,10 @@ it('fetches an eager reader once with the final preset dates and never auto-runs
     },
     view:{content:{id:'root',items:[{
       id:'periodView',scope:'windowForm',type:'dateRangePreset',widget:'dateRangePreset',value:'month',
-      options:[{value:'month',label:'Month'},{value:'custom',label:'Custom'}],
+      options:[{value:'month',label:'Month'},{value:'week',label:'Week'},
+        {value:'year',label:'Year',disabled:true},{value:'unknown',label:'Unknown'},{value:'custom',label:'Custom'}],
       properties:{startField:'customDateStart',endField:'customDateEnd',granularityField:'granularity',
-        timePrecision:'hour',resolvedEndTimeField:'resolvedCutoff'},
+        timePrecision:'hour',resolvedEndTimeField:'resolvedCutoff',sessionPresetKey:'period'},
     }],containers:[
       {id:'overview',dataSourceRef:'overview',fetchData:true,table:{columns:[{id:'entries',name:'Entries'}]}},
       {id:'command',dataSourceRef:'command',fetchData:false},
@@ -80,7 +90,7 @@ it('fetches an eager reader once with the final preset dates and never auto-runs
   };
   try{
     await React.act(async()=>{
-      root.render(<SettingProvider connectorConfig={{window:{service:{uri:'/window'}}}} services={{dataConnectorTransport:transport}}>
+      root.render(<SettingProvider connectorConfig={{window:{service:{uri:'/window'}}}} services={services}>
         <WindowContent key={windowId} window={{windowId,windowKey:'project',parameters:{ProjectId:[12]}}} selectedMetadata={metadata}/>
       </SettingProvider>);
       for(let i=0;i<60;i++)await Promise.resolve();
@@ -89,11 +99,11 @@ it('fetches an eager reader once with the final preset dates and never auto-runs
     const reads=requests.filter(request=>request.dataSourceRef==='overview');
     expect(reads).toHaveLength(1);
     expect(reads[0].options?.inputParameters).toMatchObject({
-      ProjectId:[12],Period:'month',Granularity:'day',From:'2026-09-25',To:'2026-10-25',Cutoff:'11:59',
+      ProjectId:[12],Period:expectedPeriod,Granularity:'day',From:expectedStart,To:'2026-10-25',Cutoff:'11:59',
     });
     await React.act(async()=>{
-      root.render(<SettingProvider connectorConfig={{window:{service:{uri:'/window'}}}} services={{dataConnectorTransport:transport}}>
-        <WindowContent key={customWindowId} window={{windowId:customWindowId,windowKey:'project',parameters:{ProjectId:[13],periodView:'custom',customDateStart:'2026-05-01',customDateEnd:'2026-05-10',resolvedCutoff:'11:59'}}} selectedMetadata={metadata}/>
+      root.render(<SettingProvider connectorConfig={{window:{service:{uri:'/window'}}}} services={services}>
+        <WindowContent key={customWindowId} window={{windowId:customWindowId,windowKey:'project',parameters:{ProjectId:[13],customDateStart:'2026-05-01',customDateEnd:'2026-05-10',...customFields}}} selectedMetadata={metadata}/>
       </SettingProvider>);
       for(let i=0;i<60;i++)await Promise.resolve();
     });
@@ -103,6 +113,9 @@ it('fetches an eager reader once with the final preset dates and never auto-runs
       ProjectId:[13],Period:'custom',From:'2026-05-01',To:'2026-05-10',
     });
     expect(customReads[1].options?.inputParameters.Cutoff ?? '').toBe('');
+    expect(datePresetSession.read).toHaveBeenCalledWith('period');
+    expect(datePresetSession.write).not.toHaveBeenCalled();
+    expect(requests.filter(request=>request.dataSourceRef==='command')).toHaveLength(0);
   }finally{
     await React.act(async()=>root.unmount());
     host.remove();removeSignalsForKey(windowId);removeSignalsForKey(customWindowId);

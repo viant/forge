@@ -14,16 +14,16 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
-function fixture(period = 'year', properties = {}, initial = {}) {
+function fixture(period = 'year', properties = {}, initial = {}, datePresetSession) {
     const form = signal({period, ...initial}), changed = vi.fn();
     function Harness({revision = 0}) {
         useSignals();
         const current = form.value;
         // Hosts can recreate context when a bound value changes. Draft dates
         // must survive this without changing applied datasource parameters.
-        const context = {signals: {windowForm: form}, revision};
+        const context = {signals: {windowForm: form}, revision, services: {datePresetSession}};
         return <DateRangePresetInput customApplyEnabled {...properties} context={context} value={current.period}
-            onChange={value => { changed(value); form.value = {...form.peek(), period: value}; }}
+            onChange={value => { const result = changed(value); form.value = {...form.peek(), period: value}; return result; }}
             startField="start" endField="end" granularityField="grain"
             options={[{value: 'year', label: 'Year'}, {value: 'month', label: 'Month'}, {value: 'lifetime', label: 'Lifetime'}, {value: 'custom', label: 'Custom'}]}/>;
     }
@@ -45,10 +45,11 @@ it('stages a preset and its cutoff until Apply and discards the draft when dismi
     vi.useFakeTimers({toFake: ['Date']});
     try {
         vi.setSystemTime(new Date('2027-06-12T16:24:00Z'));
+        const write = vi.fn();
         const {form, changed, Harness} = fixture('year', {
             presetApplyEnabled: true, customApplyEnabled: false, timePrecision: 'hour',
-            startTimeField: 'beginAt', endTimeField: 'finishAt', resolvedEndTimeField: 'cutoff',
-        }, {beginAt: '10:30', finishAt: '18:30'});
+            startTimeField: 'beginAt', endTimeField: 'finishAt', resolvedEndTimeField: 'cutoff', sessionPresetKey: 'period',
+        }, {beginAt: '10:30', finishAt: '18:30'}, {write});
         await act(async () => root.render(<Harness/>));
         const initial = form.peek();
         const trigger = host.querySelector('button');
@@ -63,6 +64,7 @@ it('stages a preset and its cutoff until Apply and discards the draft when dismi
         expect(input('Custom end time').value).toBe('23:59');
         expect(form.peek()).toBe(initial);
         expect(changed).not.toHaveBeenCalled();
+        expect(write).not.toHaveBeenCalled();
         await open();
         expect(trigger.getAttribute('aria-expanded')).toBe('false');
         await open();
@@ -70,6 +72,7 @@ it('stages a preset and its cutoff until Apply and discards the draft when dismi
         expect(input('Custom end time').value).toBe('15:59');
         expect(document.querySelector('input[type=checkbox]').checked).toBe(true);
         expect(apply().disabled).toBe(true);
+        expect(write).not.toHaveBeenCalled();
         await act(async () => chooseMonth());
         await act(async () => togglePartial());
         const observed = [];
@@ -77,6 +80,7 @@ it('stages a preset and its cutoff until Apply and discards the draft when dismi
         try {
             await act(async () => apply().click());
             expect(changed).toHaveBeenCalledExactlyOnceWith('month');
+            expect(write).toHaveBeenCalledExactlyOnceWith('period', 'month');
             expect(observed).toHaveLength(2);
             expect(observed[1]).toMatchObject({
                 period: 'month', start: '2027-05-12', end: '2027-06-11', grain: 'day',
@@ -92,6 +96,23 @@ it('stages a preset and its cutoff until Apply and discards the draft when dismi
     }
 });
 
+it('ignores completion from a replaced picker after the next window commits', async () => {
+    const session = {write: vi.fn()};
+    const options = {presetApplyEnabled: true, sessionPresetKey: 'period'};
+    const first = fixture('year', options, {}, session);
+    const next = fixture('month', options, {}, session);
+    let finish;
+    first.changed.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    await act(async () => root.render(<first.Harness/>));
+    await open();
+    await act(async () => apply().click());
+    await act(async () => root.render(<next.Harness/>));
+    await open();
+    await act(async () => apply().click());
+    await act(async () => finish(true));
+    expect(session.write).toHaveBeenCalledExactlyOnceWith('period', 'month');
+});
+
 it('applies the current preset when the dates have not been edited', async () => {
     const {form, changed, Harness} = fixture('month', {presetApplyEnabled: true, customApplyEnabled: true});
     await act(async () => root.render(<Harness/>));
@@ -102,8 +123,9 @@ it('applies the current preset when the dates have not been edited', async () =>
 });
 
 it('keeps overlapping picker drafts independent and applies an edited preset as custom', async () => {
-    const first = fixture('year', {presetApplyEnabled: true, item: {label: 'First range'}});
-    const second = fixture('year', {presetApplyEnabled: true, item: {label: 'Second range'}});
+    const write = vi.fn();
+    const first = fixture('year', {presetApplyEnabled: true, item: {label: 'First range'}, sessionPresetKey: 'first'}, {}, {write});
+    const second = fixture('year', {presetApplyEnabled: true, item: {label: 'Second range'}}, {}, {write});
     await act(async () => root.render(<><first.Harness/><second.Harness/></>));
     const baseline = first.form.peek();
     const [firstTrigger, secondTrigger] = host.querySelectorAll('button');
@@ -120,9 +142,11 @@ it('keeps overlapping picker drafts independent and applies an edited preset as 
     expect(second.changed).toHaveBeenCalledExactlyOnceWith('month');
     expect(first.form.peek()).toBe(baseline);
     expect(first.changed).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
     await click(panel('First range'), 'Apply dates');
     expect(first.changed).toHaveBeenCalledExactlyOnceWith('custom');
     expect(first.form.peek().start).toBe('2026-01-02');
+    expect(write).toHaveBeenCalledExactlyOnceWith('first', null);
 });
 
 it('keeps the themed listbox open on selection and discards the selection on Escape', async () => {

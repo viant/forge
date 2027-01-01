@@ -12,12 +12,13 @@ const options=[{value:'yesterday',label:'Yesterday'},{value:'custom',label:'Cust
 const button=text=>[...document.querySelectorAll('button')].find(node=>node.textContent===text);
 async function date(label,value){await act(async()=>{const node=document.querySelector(`input[aria-label="${label}"]`);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,value);node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));});}
 it('controlled mode never seeds legacy signals or resolves a default timezone',async()=>{
- const form=signal({from:'old',to:'old'}),request=vi.fn().mockResolvedValue(true),range=vi.fn();
- await act(async()=>root.render(<DateRangePresetInput context={{signals:{windowForm:form}}} value="yesterday" range={{start:'2026-01-02',end:'2026-01-03'}} options={options} onRangeChange={range} onPresetRequest={request} customApplyEnabled/>));
+ const form=signal({from:'old',to:'old'}),request=vi.fn().mockResolvedValue(true),range=vi.fn(),write=vi.fn();
+ await act(async()=>root.render(<DateRangePresetInput context={{signals:{windowForm:form},services:{datePresetSession:{write}}}} sessionPresetKey="period" value="yesterday" range={{start:'2026-01-02',end:'2026-01-03'}} options={options} onRangeChange={range} onPresetRequest={request} customApplyEnabled/>));
  expect(form.peek()).toEqual({from:'old',to:'old'});expect(range).not.toHaveBeenCalled();expect(request).not.toHaveBeenCalled();
  await act(async()=>host.querySelector('button').click());
  expect(document.body.textContent).not.toContain("Include today's partial data");
  await act(async()=>button('Yesterday').click());expect(request).toHaveBeenCalledExactlyOnceWith(options[0]);expect(range).not.toHaveBeenCalled();expect(form.peek()).toEqual({from:'old',to:'old'});
+ expect(write).not.toHaveBeenCalled();
 });
 it('controlled custom dates stay local until one pair is committed and manual edits invalidate pending work',async()=>{
  const range=vi.fn(),edited=vi.fn();

@@ -272,6 +272,10 @@ function CalendarInput({popoverProps, ...props}) {
     </div>;
 }
 
+// A preference can be shared by multiple open windows. Only the latest
+// commit for that session and preference may finish an asynchronous write.
+const pendingPresetCommits = new WeakMap();
+
 export function DateRangePresetInput({
     value = '',
     onChange,
@@ -296,6 +300,7 @@ export function DateRangePresetInput({
     timeZoneSelector = '',
     presetApplyEnabled = false,
     customApplyEnabled = false,
+    sessionPresetKey,
     customDisabledMessage = 'Custom dates are saved as a draft and do not refresh data yet.',
     range,
     onRangeChange,
@@ -418,6 +423,23 @@ export function DateRangePresetInput({
             onChange?.(value);
         });
     };
+    const rememberCommit = (result, name) => {
+        const session = context?.services?.datePresetSession;
+        if (typeof session?.write !== 'function' || typeof sessionPresetKey !== 'string' || !sessionPresetKey.trim()
+            || typeof onChange !== 'function' || presetPending) return result;
+        let pending = pendingPresetCommits.get(session);
+        if (!pending) pendingPresetCommits.set(session, pending = new Map());
+        const revision = Symbol();
+        pending.set(sessionPresetKey, revision);
+        const remember = accepted => {
+            if (pending.get(sessionPresetKey) === revision) {
+                pending.delete(sessionPresetKey);
+                if (accepted !== false) session.write(sessionPresetKey, name);
+            }
+            return accepted;
+        };
+        return typeof result?.then === 'function' ? result.then(remember) : remember(result);
+    };
     const commitPreset = (nextValue, strict, draft = null) => {
         const instant = draft?.instant ?? new Date();
         const resolved = draft ? draft.resolved : resolvePreset(nextValue, instant, includePartialData);
@@ -430,6 +452,10 @@ export function DateRangePresetInput({
             return (strict && onChange?.operate ? onChange.operate : onChange)?.(nextValue);
         });
         setOpen(false);
+        if (resolved && typeof nextValue === 'string'
+            && options.some(option => option.value === nextValue && option.disabled !== true)) {
+            return rememberCommit(result, nextValue);
+        }
         return result;
     };
     const choosePreset = (option, strict=false) => {
@@ -477,7 +503,8 @@ export function DateRangePresetInput({
                 ...(timed ? {[startTimeField]: draft.startTime, [endTimeField]: draft.endTime} : {})});
             return (strict && onChange?.operate?onChange.operate:onChange)?.('custom');
         });
-        setOpen(false);return result;
+        setOpen(false);
+        return rememberCommit(result, null);
     };
     const pendingPreset = deferPreset && presetDraft;
     const applyDates = () => {

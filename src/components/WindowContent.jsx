@@ -69,9 +69,11 @@ import {applyTablePagingMetadata} from '../runtime/tablePagingMetadata.js';
 import {admittedPublishedWindowModel,publishedWindowConditionalETag} from '../runtime/publishedWindowModelCache.js';
 import {recordWindowPerfPhase} from '../runtime/windowPerfPhases.js';
 import {normalizeLifetimeStart, resolveDateRangePreset, resolveDateRangePresetSyncPatch, toolbarDateRangePresetField} from '../packs/blueprint/dateRangePreset.js';
+import {validateWidgetControlValue} from '../core/ui/controlValueValidation.js';
 import {resolveTableThemeOverrides} from './table/tableThemeOverrides.js';
 
 const EMPTY_WINDOW_METRICS = Object.freeze({});
+const EMPTY_WINDOW_PARAMETERS = Object.freeze({});
 const EMPTY_ENDPOINTS = Object.freeze({});
 
 export function reuseShallowEqualRuntimeObject(previous = null, candidate = null) {
@@ -172,8 +174,12 @@ function collectWindowFormDatePresets(items, presets, toolbar, theme) {
         presets.push({
             field: String(binding || '').trim(),
             fallbackValue: item.value,
+            sessionPresetKey: properties.sessionPresetKey,
+            options: properties.options ?? item.options,
             startField: properties.startField || 'customDateStart',
             endField: properties.endField || 'customDateEnd',
+            startTimeField: properties.startTimeField,
+            endTimeField: properties.endTimeField,
             granularityField: properties.granularityField || 'granularity',
             resolvedEndTimeField: properties.resolvedEndTimeField,
             lifetimeStart: properties.lifetimeStart ?? '2026-01-01',
@@ -207,6 +213,29 @@ export function compileWindowFormDatePresets(metadata, themeId, componentSystem)
     const presets = [];
     collectWindowFormDatePresetItems(metadata?.view?.content, presets, themeId, componentSystem);
     return presets;
+}
+
+function resolveDatePresetLaunchValues(presets, parameters, session) {
+    const values = {};
+    const launch = parameters || EMPTY_WINDOW_PARAMETERS;
+    for (const preset of presets) {
+        const {field, sessionPresetKey, options, startField, endField, granularityField,
+            startTimeField, endTimeField, resolvedEndTimeField, includePartialDataField} = preset;
+        if (!field || typeof sessionPresetKey !== 'string' || !sessionPresetKey.trim() || Object.hasOwn(launch, field)) continue;
+        if (Object.hasOwn(launch, startField) && Object.hasOwn(launch, endField)
+            && !validateWidgetControlValue({start: launch[startField], end: launch[endField]}, {item: {widget: 'dateRange', required: true}})) {
+            values[field] = 'custom';
+            continue;
+        }
+        if (typeof session?.read !== 'function' || !Array.isArray(options)
+            || [startField, endField, granularityField, startTimeField, endTimeField, resolvedEndTimeField, includePartialDataField]
+                .some(name => name && Object.hasOwn(launch, name))) continue;
+        const saved = session.read(sessionPresetKey);
+        if (typeof saved === 'string'
+            && options.some(option => option?.value === saved && option.disabled !== true)
+            && resolveDateRangePreset(saved)) values[field] = saved;
+    }
+    return values;
 }
 
 // Resolve the same deterministic preset values that the mounted control uses,
@@ -957,7 +986,7 @@ export function syncWindowRuntimeHints(windowId, metadata, windowState = null) {
 function WindowContentInner({window, metadata, services, renderLayout}) {
     useSignals();
     const log = getLogger('window');
-    const {windowKey, windowData, windowId, parameters = {}} = window;
+    const {windowKey, windowData, windowId, parameters = EMPTY_WINDOW_PARAMETERS} = window;
     const isHostedWorkspaceSurface = String(window?.presentation || '').trim().toLowerCase() === 'hosted'
         && String(window?.region || '').trim().toLowerCase() === 'chat.top';
     const shouldFillParent = windowFillsAllocatedSpace(window, isHostedWorkspaceSurface);
@@ -970,6 +999,11 @@ function WindowContentInner({window, metadata, services, renderLayout}) {
     const windowViewSignal = useMemo(() => getViewSignal(windowId), [windowId]);
     const {themeId, componentSystem} = useForgeTheme() || {};
     const datePresets = useMemo(() => compileWindowFormDatePresets(metadata, themeId, componentSystem), [metadata, themeId, componentSystem]);
+    const datePresetSession = services?.datePresetSession;
+    const datePresetLaunchValues = useMemo(
+        () => resolveDatePresetLaunchValues(datePresets, parameters, datePresetSession),
+        [datePresets, parameters, datePresetSession],
+    );
 
     const hookContext = Context(windowId, metadata, defaultDataSourceRef, services);
     // Window actions share resources for the lifetime of this mounted owner.
@@ -1008,13 +1042,15 @@ function WindowContentInner({window, metadata, services, renderLayout}) {
     const liveWindowView = useMemo(() => ({tabs: liveWindowTabs || {}, sections: liveWindowSections || {}}), [liveWindowTabs, liveWindowSections]);
     const windowFormSnapshot = useMemo(() => resolveInitialDateRangePresetValues(datePresets, {
         ...initialWindowFormSeed,
+        ...datePresetLaunchValues,
         ...liveWindowForm,
-    }, liveMetrics), [datePresets, initialWindowFormSeed, liveWindowForm, liveMetrics]);
+    }, liveMetrics), [datePresets, initialWindowFormSeed, datePresetLaunchValues, liveWindowForm, liveMetrics]);
     const preserveWindowFormFields = useMemo(() => new Set([
         ...Object.keys(parameters && typeof parameters === 'object' ? parameters : {}),
         ...Object.keys(liveWindowForm),
+        ...Object.keys(datePresetLaunchValues),
         ...Object.keys(windowFormSnapshot).filter(key => !Object.is(windowFormSnapshot[key], initialWindowFormSeed[key])),
-    ]), [parameters, liveWindowForm, windowFormSnapshot, initialWindowFormSeed]);
+    ]), [parameters, liveWindowForm, datePresetLaunchValues, windowFormSnapshot, initialWindowFormSeed]);
 
     const desiredWindowTitle = resolveBoundWindowTitle(metadata, window);
 
