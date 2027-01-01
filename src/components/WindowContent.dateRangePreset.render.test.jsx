@@ -63,13 +63,15 @@ it('fetches an eager reader once with the final preset dates and never auto-runs
         {name:'Granularity',in:'windowForm',location:'granularity'},
         {name:'From',in:'windowForm',location:'customDateStart'},
         {name:'To',in:'windowForm',location:'customDateEnd'},
+        {name:'Cutoff',in:'windowForm',location:'resolvedCutoff',required:false},
       ]},
       command:{id:'command',autoFetch:false,cardinality:'object',service:{uri:'mcp://fixture/save'}},
     },
     view:{content:{id:'root',items:[{
       id:'periodView',scope:'windowForm',type:'dateRangePreset',widget:'dateRangePreset',value:'month',
       options:[{value:'month',label:'Month'},{value:'custom',label:'Custom'}],
-      properties:{startField:'customDateStart',endField:'customDateEnd',granularityField:'granularity'},
+      properties:{startField:'customDateStart',endField:'customDateEnd',granularityField:'granularity',
+        timePrecision:'hour',resolvedEndTimeField:'resolvedCutoff'},
     }],containers:[
       {id:'overview',dataSourceRef:'overview',fetchData:true,table:{columns:[{id:'spend',name:'Spend'}]}},
       {id:'command',dataSourceRef:'command',fetchData:false},
@@ -86,11 +88,11 @@ it('fetches an eager reader once with the final preset dates and never auto-runs
     const reads=requests.filter(request=>request.dataSourceRef==='overview');
     expect(reads).toHaveLength(1);
     expect(reads[0].options?.inputParameters).toMatchObject({
-      AdvertiserId:[350],Period:'month',Granularity:'day',From:'2026-09-25',To:'2026-10-25',
+      AdvertiserId:[350],Period:'month',Granularity:'day',From:'2026-09-25',To:'2026-10-25',Cutoff:'11:59',
     });
     await React.act(async()=>{
       root.render(<SettingProvider connectorConfig={{window:{service:{uri:'/window'}}}} services={{dataConnectorTransport:transport}}>
-        <WindowContent key={customWindowId} window={{windowId:customWindowId,windowKey:'advertiser',parameters:{AdvertiserId:[351],periodView:'custom',customDateStart:'2026-05-01',customDateEnd:'2026-05-10'}}} selectedMetadata={metadata}/>
+        <WindowContent key={customWindowId} window={{windowId:customWindowId,windowKey:'advertiser',parameters:{AdvertiserId:[351],periodView:'custom',customDateStart:'2026-05-01',customDateEnd:'2026-05-10',resolvedCutoff:'11:59'}}} selectedMetadata={metadata}/>
       </SettingProvider>);
       for(let i=0;i<60;i++)await Promise.resolve();
     });
@@ -99,6 +101,7 @@ it('fetches an eager reader once with the final preset dates and never auto-runs
     expect(customReads[1].options?.inputParameters).toMatchObject({
       AdvertiserId:[351],Period:'custom',From:'2026-05-01',To:'2026-05-10',
     });
+    expect(customReads[1].options?.inputParameters.Cutoff ?? '').toBe('');
   }finally{
     await React.act(async()=>root.unmount());
     host.remove();removeSignalsForKey(windowId);removeSignalsForKey(customWindowId);

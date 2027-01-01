@@ -175,6 +175,7 @@ function collectWindowFormDatePresets(items, presets, toolbar, theme) {
             startField: properties.startField || 'customDateStart',
             endField: properties.endField || 'customDateEnd',
             granularityField: properties.granularityField || 'granularity',
+            resolvedEndTimeField: properties.resolvedEndTimeField,
             lifetimeStart: properties.lifetimeStart ?? '2026-01-01',
             lifetimeStartSelector: properties.lifetimeStartSelector || '',
             lifetimeEndSelector: properties.lifetimeEndSelector || '',
@@ -215,7 +216,12 @@ export function resolveInitialDateRangePresetValues(metadataOrPresets, current =
     let next = current;
     for (const preset of presets) {
         const value = preset.field ? next[preset.field] ?? preset.fallbackValue : preset.fallbackValue;
-        if (!value || String(value).toLowerCase() === 'custom') continue;
+        if (!value) continue;
+        const {startField, endField, granularityField, resolvedEndTimeField} = preset;
+        if (String(value).toLowerCase() === 'custom') {
+            if (resolvedEndTimeField && next[resolvedEndTimeField]) next = {...next, [resolvedEndTimeField]: ''};
+            continue;
+        }
         // The mounted control has the source's own metrics. Reconciling with
         // root metrics here would overwrite its dates after each form update.
         const hourly = preset.timePrecision === 'hour';
@@ -231,10 +237,12 @@ export function resolveInitialDateRangePresetValues(metadataOrPresets, current =
             minDate: preset.minDate,
             lifetimeEnd: preset.lifetimeEndSelector ? resolveSelector(metrics, preset.lifetimeEndSelector) : undefined,
         });
+        // For matching dates, keep the cutoff already committed by the control.
+        // An unrelated form update must not advance the selected hour.
+        const keepCutoff = resolvedEndTimeField && next[resolvedEndTimeField]
+            && next[startField] === resolved?.start && next[endField] === resolved?.end;
         const patch = resolveDateRangePresetSyncPatch(next, resolved, {
-            startField: preset.startField,
-            endField: preset.endField,
-            granularityField: preset.granularityField,
+            startField, endField, granularityField, resolvedEndTimeField: keepCutoff ? undefined : resolvedEndTimeField,
         });
         if (patch) next = {...next, ...patch};
     }

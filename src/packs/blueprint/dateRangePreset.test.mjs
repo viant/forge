@@ -65,4 +65,10 @@ assert.deepEqual(resolveDateRangePresetSyncPatch(
     {start: '2026-09-02', end: '2026-09-08', granularity: 'day'},
 ), {customDateStart: '2026-09-02', customDateEnd: '2026-09-08', granularity: 'day'}, 'a new preset must still initialize dates and its derived granularity');
 
+assert.deepEqual(resolveDateRangePresetSyncPatch(
+    {customDateStart: '2026-09-02', customDateEnd: '2026-09-08', granularity: 'hour', cutoff: '08:59'},
+    {start: '2026-09-02', end: '2026-09-08', granularity: 'day', endTime: '09:59'},
+    {resolvedEndTimeField: 'cutoff'},
+), {cutoff: '09:59'}, 'a cutoff-only update preserves manual granularity');
+
 console.log('dateRangePreset ✓ resolves presets in the resource timezone');

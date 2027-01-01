@@ -13,8 +13,8 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
-function fixture(period = 'year', properties = {}) {
-    const form = signal({period}), changed = vi.fn();
+function fixture(period = 'year', properties = {}, initial = {}) {
+    const form = signal({period, ...initial}), changed = vi.fn();
     function Harness({revision = 0}) {
         useSignals();
         const current = form.value;
@@ -85,6 +85,42 @@ it('opens with the displayed cutoff and updates the draft on partial-day changes
         await act(async () => apply().click());
         expect(form.peek()).toMatchObject({period: 'custom', end: '2027-01-01', finishAt: '02:59'});
         expect(changed).toHaveBeenCalledTimes(3);
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
+it('binds the displayed cutoff before each change and keeps Custom times independent', async () => {
+    vi.useFakeTimers({toFake: ['Date']});
+    try {
+        vi.setSystemTime(new Date('2027-03-14T08:24:00Z'));
+        const {form, changed, Harness} = fixture('month', {
+            timePrecision: 'hour', timeZone: 'America/Los_Angeles',
+            resolvedEndTimeField: 'cutoff', startTimeField: 'beginAt', endTimeField: 'finishAt',
+        }, {beginAt: '10:30', finishAt: '18:30'});
+        const committed = [];
+        changed.mockImplementation(period => committed.push({...form.peek(), period}));
+        await act(async () => root.render(<Harness/>));
+        expect(form.peek()).toMatchObject({end: '2027-03-13', cutoff: '23:59'});
+        expect(changed).not.toHaveBeenCalled();
+        vi.setSystemTime(new Date('2027-03-14T10:25:00Z'));
+        await open();
+        await act(async () => [...document.querySelectorAll('button')].find(node => node.textContent === 'Year').click());
+        await open();
+        const toggle = () => document.querySelector('input[type=checkbox]').click();
+        await act(async () => toggle());
+        await act(async () => toggle());
+        expect(committed).toMatchObject([
+            {period: 'year', end: '2027-03-14', cutoff: '01:59', beginAt: '10:30', finishAt: '18:30'},
+            {period: 'year', end: '2027-03-13', cutoff: '23:59', includePartialData: false},
+            {period: 'year', end: '2027-03-14', cutoff: '01:59', includePartialData: true},
+        ]);
+        expect(host.querySelector('button').textContent).toContain('Mar 14, 2027 01:59');
+        await date('Custom end time', '09:30');
+        expect(form.peek()).toMatchObject({cutoff: '01:59', finishAt: '18:30'});
+        await act(async () => apply().click());
+        expect(committed).toHaveLength(4);
+        expect(committed[3]).toMatchObject({period: 'custom', end: '2027-03-14', cutoff: '', finishAt: '09:30'});
     } finally {
         vi.useRealTimers();
     }

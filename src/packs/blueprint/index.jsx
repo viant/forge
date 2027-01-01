@@ -287,6 +287,7 @@ export function DateRangePresetInput({
     timePrecision,
     startTimeField,
     endTimeField,
+    resolvedEndTimeField,
     lifetimeStart = '2026-01-01',
     lifetimeStartSelector = '',
     lifetimeEndSelector = '',
@@ -372,15 +373,19 @@ export function DateRangePresetInput({
         context.signals.windowForm.value = {...previous, ...patch};
     };
     const setAppliedField = (field, nextValue) => setAppliedFields({[field]: nextValue});
+    const appliedFields = {startField, endField, granularityField, resolvedEndTimeField};
     React.useLayoutEffect(() => {
         if (controlled) return;
-        if (String(value).toLowerCase() === 'custom') return;
+        const current = context?.signals?.windowForm?.peek?.() || context?.signals?.windowForm?.value || {};
+        if (String(value).toLowerCase() === 'custom') {
+            if (resolvedEndTimeField && current[resolvedEndTimeField]) setAppliedField(resolvedEndTimeField, '');
+            return;
+        }
         const resolved = applied || resolvePreset(value, new Date(), includePartialData);
         if (!resolved) return;
-        const current = context?.signals?.windowForm?.peek?.() || context?.signals?.windowForm?.value || {};
-        const patch = resolveDateRangePresetSyncPatch(current, resolved, {startField, endField, granularityField});
+        const patch = resolveDateRangePresetSyncPatch(current, resolved, appliedFields);
         if (patch) setAppliedFields(patch);
-    }, [controlled, value, context, startField, endField, granularityField, resolvePreset, applied]);
+    }, [controlled, value, context, startField, endField, granularityField, resolvedEndTimeField, resolvePreset, applied]);
     const changePartialData = (checked) => {
         if (!hourly) return setAppliedField(includePartialDataField, checked);
         const instant = new Date();
@@ -389,8 +394,7 @@ export function DateRangePresetInput({
         setAppliedAt(instant);
         setCustomDraft(readDraft(resolved));
         batch(() => {
-            setAppliedFields({[includePartialDataField]: checked, [startField]: resolved.start,
-                [endField]: resolved.end, [granularityField]: resolved.granularity});
+            setAppliedFields({[includePartialDataField]: checked, ...resolveDateRangePresetSyncPatch({}, resolved, appliedFields)});
             onChange?.(value);
         });
     };
@@ -414,11 +418,7 @@ export function DateRangePresetInput({
         if (hourly) setAppliedAt(instant);
         const result=batch(() => {
             if (resolved) {
-                setAppliedFields({
-                    [startField]: resolved.start,
-                    [endField]: resolved.end,
-                    [granularityField]: resolved.granularity,
-                });
+                setAppliedFields(resolveDateRangePresetSyncPatch({}, resolved, appliedFields));
             }
             return (strict && onChange?.operate?onChange.operate:onChange)?.(option?.value);
         });
@@ -444,6 +444,7 @@ export function DateRangePresetInput({
         const durationDays = Math.floor((endDate.getTime()-startDate.getTime())/86400000)+1;
         const result=batch(()=>{
             setAppliedFields({[startField]:draft.start,[endField]:draft.end,[granularityField]:durationDays<=2?'hour':'day',
+                ...(resolvedEndTimeField ? {[resolvedEndTimeField]: ''} : {}),
                 ...(timed ? {[startTimeField]: draft.startTime, [endTimeField]: draft.endTime} : {})});
             return (strict && onChange?.operate?onChange.operate:onChange)?.('custom');
         });

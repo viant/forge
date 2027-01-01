@@ -12,6 +12,11 @@ Custom dates remain inclusive civil days unless both `startTimeField` and
 and their separate 24-hour `HH:mm` values together. Controlled dashboards and date-only
 controls retain their existing behavior.
 
+Set `properties.resolvedEndTimeField` to a distinct window form field to bind
+the resolved named preset's end time alongside its dates. The value uses
+`HH:mm`, with `23:59` for a full day. Applying Custom clears the preset field
+and commits any configured Custom times to their own fields.
+
 For a bounded Lifetime label, point `lifetimeStartSelector` and
 `lifetimeEndSelector` at ISO timestamps in the signed data source metrics.
 Use `lifetimeStart: ''` for an unbounded report and an optional `minDate`

@@ -177,12 +177,17 @@ export function resolveDateRangePresetSyncPatch(current = {}, resolved = null, {
     startField = 'customDateStart',
     endField = 'customDateEnd',
     granularityField = 'granularity',
+    resolvedEndTimeField,
 } = {}) {
     if (!resolved) return null;
-    if (current?.[startField] === resolved.start && current?.[endField] === resolved.end) return null;
+    const endTime = resolved.endTime ?? '23:59';
+    const cutoffPatch = resolvedEndTimeField && current?.[resolvedEndTimeField] !== endTime
+        ? {[resolvedEndTimeField]: endTime} : null;
+    if (current?.[startField] === resolved.start && current?.[endField] === resolved.end) return cutoffPatch;
     return {
         [startField]: resolved.start,
         [endField]: resolved.end,
         [granularityField]: resolved.granularity,
+        ...cutoffPatch,
     };
 }
