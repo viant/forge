@@ -14,7 +14,11 @@ export default function TableSummary({columns, rows, info, label, renderCell, fi
         (firstFrozen >= 0 && column.stickyOffset == null) || (values[index] != null && values[index] !== false)
     ));
     const labelEnd = nextTrack === -1 ? columns.length : nextTrack;
-    const status = <span role="status" aria-live="polite">{label}</span>;
+    // A stretched table cell can extend under the next pinned column.
+    const nextOffset = columns[Math.max(labelStart + 1, labelEnd)]?.stickyOffset;
+    const labelWidth = nextOffset != null ? nextOffset - columns[labelStart].stickyOffset : null;
+    const status = <span role="status" aria-live="polite"
+        style={labelWidth > 0 ? {maxInlineSize: labelWidth} : undefined}>{label}</span>;
     return <tfoot className="forge-table-summary"><tr>
         {!columns.length && <td>{status}</td>}
         {columns.map((column, index) => {

@@ -443,6 +443,18 @@
     vertical-align: middle;
 }
 
+.basic-table-wrapper .forge-table-summary td.is-sticky-left:has(> [role="status"]) {
+    padding-inline: 0;
+}
+
+.forge-table-summary td.is-sticky-left > [role="status"] {
+    padding-inline-start: var(--forge-spacing-1, 4px);
+    display: inline-block;
+    box-sizing: border-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .forge-table-summary td[data-summary-column] > [role="status"] {
     margin-inline-end: var(--forge-spacing-2, 8px);
 }

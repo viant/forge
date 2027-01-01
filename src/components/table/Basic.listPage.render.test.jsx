@@ -596,6 +596,7 @@ it.each([['design-system-2', 'light'], ['partner-review', 'dark']])(
         const heading = id => host.querySelector(`thead [data-column-id="${id}"]`);
         const footer = id => host.querySelector(`tfoot [data-summary-column="${id}"]`);
         const summaryLabel = () => host.querySelector('tfoot [role="status"]').closest('td');
+        const labelLimit = () => host.querySelector('tfoot [role="status"]').style.maxInlineSize;
         const trackCount = () => [...host.querySelectorAll('tfoot td')].reduce((count, cell) => count + cell.colSpan, 0);
         const resize = width => act(async () => {
             Object.defineProperty(host.querySelector('.basic-table-wrapper'), 'clientWidth', {value: width, configurable: true});
@@ -623,16 +624,19 @@ it.each([['design-system-2', 'light'], ['partner-review', 'dark']])(
             expect(footer('units').classList.contains('is-sticky-edge')).toBe(true);
             expect(footer('units').style.left).toBe(heading('units').style.left);
             expect(footer('units').style.left).toBe('252px');
+            expect(labelLimit()).toBe('252px');
             expect(trackCount()).toBe(columns.length);
 
             await render(columns.filter(column => column.id !== 'name'));
             expect(summaryLabel().colSpan).toBe(1);
             expect(footer('units').style.left).toBe(heading('units').style.left);
             expect(footer('units').style.left).toBe('72px');
+            expect(labelLimit()).toBe('72px');
             expect(trackCount()).toBe(columns.length - 1);
 
             await resize(1200);
             expect(summaryLabel().classList.contains('is-sticky-left')).toBe(false);
+            expect(labelLimit()).toBe('');
             expect(footer('units').style.left).toBe('');
         } finally {
             await act(async () => root.unmount());
