@@ -38,10 +38,10 @@ export default function TableEditReview({changeCount, onRevert, onApply, phase =
         const timer = setTimeout(() => setFeedbackDismissed(true), 4000);
         return () => clearTimeout(timer);
     }, [phase, settled]);
-    if (!feedback && (settled || !changeCount)) return null;
+    if (!feedback && !changeCount) return null;
     const review = <div className="forge-table-edit-review" data-forge-component="table-edit-review"
         data-edit-phase={displayedPhase} role="region" aria-label={label}>
-        {!settled && <>
+        {!feedbackVisible && <>
             <span className="forge-table-edit-review__status" {...typographyProps('body')}
                 role="status" aria-live="polite">
                 <span className="forge-table-edit-review__dot" aria-hidden="true"/>
@@ -63,5 +63,5 @@ export default function TableEditReview({changeCount, onRevert, onApply, phase =
             {applying ? 'Applying Changes' : feedbackVisible ? message : ''}
         </span>
     </div>;
-    return phase === 'succeeded' && successTarget ? createPortal(review, successTarget) : review;
+    return displayedPhase === 'succeeded' && successTarget ? createPortal(review, successTarget) : review;
 }
