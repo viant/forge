@@ -24,10 +24,11 @@ export function useTableViews({adapter: hostAdapter, context, config, active}) {
         return () => {current.dispose(); if (session.current === current) session.current = null;};
     }, [adapter, key, !!config, active]);
     const currentState = state.adapter === adapter && state.key === key ? state : null;
+    const needsAdmission = !!actions && (currentState?.error?.reason === 'window_owner_changed' || currentState?.needsAdmission === true);
     const reload = useCallback(async () => {
         const current = session.current;
         if (!current || refreshing.current) return;
-        if (!actions || currentState?.error?.reason !== 'window_owner_changed') return current.load();
+        if (!needsAdmission) return current.load();
         refreshing.current = true;
         setState(previous => ({...previous, loading: true}));
         try {
@@ -36,18 +37,22 @@ export function useTableViews({adapter: hostAdapter, context, config, active}) {
             await refreshWorkspace({windowId: context.identity.windowId, reloadMetadata: true});
         } catch (error) {
             if (session.current === current) {
-                setState(previous => ({...previous, views: [], loading: false, error}));
+                // A failed refresh leaves the old session in place. The next
+                // explicit retry must still refresh metadata before reading.
+                setState(previous => ({...previous, views: [], loading: false, error, needsAdmission: true}));
             }
         } finally {
             refreshing.current = false;
         }
-    }, [actions, context, currentState?.error]);
+    }, [context, needsAdmission]);
     return {
-        ...(currentState || {views: [], loading: !!active, error: null}),
-        canSave: typeof adapter?.list === 'function' && typeof adapter?.save === 'function' && !!key,
-        canRemove: typeof adapter?.list === 'function' && typeof adapter?.remove === 'function' && !!key,
-        save: useCallback(value => session.current?.save(value), []),
-        remove: useCallback(id => session.current?.remove(id), []),
+        views: currentState?.views ?? [],
+        loading: currentState?.loading ?? !!active,
+        error: currentState?.error ?? null,
+        canSave: !needsAdmission && typeof adapter?.list === 'function' && typeof adapter?.save === 'function' && !!key,
+        canRemove: !needsAdmission && typeof adapter?.list === 'function' && typeof adapter?.remove === 'function' && !!key,
+        save: useCallback(value => !needsAdmission && session.current?.save(value), [needsAdmission]),
+        remove: useCallback(id => !needsAdmission && session.current?.remove(id), [needsAdmission]),
         reload,
     };
 }

@@ -41,7 +41,7 @@ registerContainerRenderer('test.published-saved-views', function PublishedViews(
     </>;
 });
 
-it.each(['admitted', 'denied', 'changed', 'superseded'])('explicitly re-admits a stale saved-view read: %s', async outcome => {
+it.each(['admitted', 'denied', 'changed', 'superseded', 'transient'])('explicitly re-admits a stale saved-view read: %s', async outcome => {
     const windowId = 'published-saved-views';
     const uri = 'window://sample/records';
     const hash = 'a'.repeat(64);
@@ -67,12 +67,15 @@ it.each(['admitted', 'denied', 'changed', 'superseded'])('explicitly re-admits a
         if (++metadataGets > 1 && outcome === 'denied') {
             return Response.json({message: 'Access denied', code: 'resource_denied', scope: 'window'}, {status: 403});
         }
+        if (metadataGets === 2 && outcome === 'transient') {
+            return Response.json({message: 'Service unavailable'}, {status: 503});
+        }
         const data = metadataGets > 1 && outcome === 'changed'
             ? {...definition, resource: {...resource, authorityBinding: 'scope-b'}}
             : definition;
         if (metadataGets > 1 && outcome === 'superseded') {
             const form = getFormSignal(windowId + ':windowForm');
-            form.value = {...form.peek(), concurrentDraft: 'Keep this edit'};
+            form.value = {...form.peek(), concurrentDraft: 'Keep this edit ' + metadataGets};
         }
         return Response.json({data}, {headers});
     }));
@@ -108,6 +111,16 @@ it.each(['admitted', 'denied', 'changed', 'superseded'])('explicitly re-admits a
         expect(reads).toBe(outcome === 'admitted' ? 2 : 1);
         expect([...document.querySelectorAll('option')].some(option => option.textContent === 'Saved view'))
             .toBe(outcome === 'admitted');
+        if (outcome !== 'admitted') {
+            await click('Retry saved views');
+            expect(metadataGets).toBe(3);
+            expect(reads).toBe(outcome === 'transient' ? 2 : 1);
+            if (outcome === 'superseded') {
+                expect(getFormSignal(windowId + ':windowForm').peek().concurrentDraft).toBe('Keep this edit 3');
+            }
+            expect([...document.querySelectorAll('option')].some(option => option.textContent === 'Saved view'))
+                .toBe(outcome === 'transient');
+        }
         expect(reach()?.checked).toBe(true);
         expect(recover).not.toHaveBeenCalled();
         expect(unexpected).not.toHaveBeenCalled();
@@ -184,6 +197,23 @@ it('shows missing-provider and producer errors with a retry action', async () =>
     expect(host.querySelector('[role="alert"]').textContent).toContain('Producer unavailable');
     await act(async () => button('Retry saved views').click());
     expect(host.querySelector('[role="alert"]')).toBeNull();
+});
+
+it('keeps authored writes disabled after a failed refresh until the adapter changes', async () => {
+    const save = vi.fn();
+    const actions = {list: 'views.list', save: 'views.save'};
+    const list = vi.fn().mockRejectedValue(Object.assign(new Error('Session changed'), {reason: 'window_owner_changed'}));
+    const context = {identity: {windowId: 'stale-view-owner'}, lookupHandler: name => name === actions.list ? list : save};
+    await act(async () => root.render(<Harness context={context} actions={actions}/>));
+    await change(host.querySelector('input'), 'New selection');
+    await act(async () => button('Retry saved views').click());
+    expect(button('Add selection as preset').disabled).toBe(true);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
+    const next = {...context, lookupHandler: name => name === actions.list ? async () => [] : save};
+    await act(async () => root.render(<Harness context={next} actions={actions}/>));
+    await change(host.querySelector('input'), 'Refreshed selection');
+    expect(button('Add selection as preset').disabled).toBe(false);
 });
 
 it('uses authored context actions without a transport-specific host adapter', async () => {
