@@ -55,3 +55,15 @@ it('keeps the server scoped code and recoverable message through repeated normal
  const error=normalizeDataSourceError({status:403,code:'datasource_denied',scope:'dataset',message:'Denied'});
  expect(error.code).toBe('datasource_denied');expect(error.isUnauthorized).toBe(false);expect(formatDataSourceError(error)).toContain('Adjust the filters or retry');
 });
+
+it('keeps terminal window binding recovery distinct from denials after repeated normalization', () => {
+    const failure = {status: 403, code: 'window_binding_required', scope: 'window', message: 'opaque response detail'};
+    const diagnostic = 'The window connection is no longer current. Try again to reconnect.';
+    const normalized = normalizeDataSourceError(failure);
+
+    expect(normalized).toMatchObject({status: 403, code: failure.code, scope: failure.scope, isUnauthorized: true});
+    expect(formatDataSourceError(failure)).toBe(diagnostic);
+    expect(formatDataSourceError(normalized)).toBe(diagnostic);
+    expect(formatDataSourceError({...failure, scope: 'dataset'})).toBe('Access denied. You do not have permission to load this data.');
+    expect(formatDataSourceError({...failure, code: 'resource_denied'})).toBe('Access denied. You do not have permission to load this data.');
+});

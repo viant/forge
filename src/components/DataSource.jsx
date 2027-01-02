@@ -487,7 +487,7 @@ export default function DataSource({context, hasScheduledFetch}) {
                 return;
             }
             if (isProtectedUpstreamDenial(context, err)) {
-                denyProtectedWindow(identity.windowId, Number(err.status));
+                denyProtectedWindow(identity.windowId, Number(err.status), err);
                 return;
             }
             setError(err);
@@ -894,7 +894,7 @@ export default function DataSource({context, hasScheduledFetch}) {
                 return;
             }
             if (isProtectedUpstreamDenial(context, err)) {
-                denyProtectedWindow(identity.windowId, Number(err.status));
+                denyProtectedWindow(identity.windowId, Number(err.status), err);
                 return;
             }
             setError(err);

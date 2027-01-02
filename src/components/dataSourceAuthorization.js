@@ -1,5 +1,9 @@
 // An upstream denial after protected UI preflight invalidates prior results.
 // Ordinary unprotected datasource errors retain their existing local behavior.
+export function isWindowBindingRequired(error) {
+    return Number(error?.status) === 403 && error?.code === 'window_binding_required' && error?.scope === 'window';
+}
+
 export function isDatasetScopedDenial(error) {
  return Number(error?.status)===403 && error?.code==='datasource_denied' && error?.scope==='dataset';
 }

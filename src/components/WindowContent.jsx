@@ -1,5 +1,5 @@
 import {failWindowResult} from '../hooks/window.js';
-import {isTransientReadError as isTransientWindowMetadataError} from '../utils/dataSourceError.js';
+import {isTransientReadError as isTransientWindowMetadataError, windowBindingRequiredMessage} from '../utils/dataSourceError.js';
 import {useWorkspaceRefresh,workspaceRefreshScopeIdentity} from '../runtime/useWorkspaceRefresh.js';
 import {windowFillsAllocatedSpace, showWindowSelectionFooter} from './windowPresentationPolicy.js';
 import {beginWindowStateAdoption, windowStateAdoptionCleared, completeWindowStateAdoption, rejectWindowStateAdoption} from '../runtime/windowStateAdoption.js';
@@ -38,6 +38,7 @@ import {useSetting} from '../core';
 import {clearWindowContext, getWindowContext, setWindowContext} from '../core/context/registry.js';
 
 import DataSource from './DataSource.jsx';
+import {isWindowBindingRequired} from './dataSourceAuthorization.js';
 import MessageBus from './MessageBus.jsx';
 import WindowLayout from './WindowLayout.jsx';
 import './patterns/details/AuthoredDetailsPage.jsx';
@@ -354,6 +355,7 @@ export function formatWindowMetadataError(error) {
     if (!error) return '';
     if (error.code === 'WINDOW_AUTHORIZATION_EXPIRED' || error.code === 'PREVIEW_AUTHORIZATION_EXPIRED') return 'Permissions expired. Refresh permission checks or reopen this window.';
     if (Number(error.status) === 504) return 'Permission check timed out. Please try again.';
+    if (isWindowBindingRequired(error)) return windowBindingRequiredMessage;
     if (Number(error.status) === 403) {
         return 'Access denied. You do not have permission to open this resource.';
     }
@@ -1882,7 +1884,10 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
             const owner = typeof services.windowModelCacheScope === 'function'
                 ? resolveWindowModelCacheScope(services) : undefined;
             if (owner !== validator.owner || owner === '') {
-                throw Object.assign(new Error('The window session changed. Reopen this window.'), {code: 'request_superseded'});
+                throw Object.assign(new Error('The window session changed. Reopen this window.'), {
+                    code: 'request_superseded',
+                    reason: 'window_owner_changed',
+                });
             }
         },
         loadMetadata:async ({rebind=false}={})=>{
@@ -1962,12 +1967,13 @@ function WindowContentRuntime({window, isInTab = false, selectedMetadata = null,
         const status = Number(failure?.status || 0);
         const unauthorized = status === 401 || failure?.isUnauthorized;
         const denied = status === 403;
+        const bindingRequired = isWindowBindingRequired(failure);
         return (
             <EmptyState
                 role="alert"
                 tone="danger"
                 icon={unauthorized || denied ? 'lucide:shield-alert' : 'lucide:circle-alert'}
-                title={unauthorized ? 'Sign in required' : denied ? 'Access denied' : 'Unable to load this window'}
+                title={bindingRequired ? 'Reconnect this window' : unauthorized ? 'Sign in required' : denied ? 'Access denied' : 'Unable to load this window'}
                 description={formatWindowMetadataError(failure)}
                 actionLabel="Try again"
                 actionVariant="ghost"

@@ -1,4 +1,7 @@
-import {isDatasetScopedDenial} from '../components/dataSourceAuthorization.js';
+import {isDatasetScopedDenial, isWindowBindingRequired} from '../components/dataSourceAuthorization.js';
+
+export const windowBindingRequiredMessage = 'The window connection is no longer current. Try again to reconnect.';
+
 export function normalizeDataSourceError(error) {
     if (!error) {
         return null;
@@ -11,7 +14,7 @@ export function normalizeDataSourceError(error) {
             isUnauthorized: datasetDenial ? false : error.isUnauthorized,
             displayMessage: datasetDenial
                 ? 'This data source denied the request. Adjust the filters or retry.'
-                : resolveDisplayMessage(Number(error.status) || undefined, String(error.message || display), error.code),
+                : resolveDisplayMessage(Number(error.status) || undefined, String(error.message || display), error),
         };
     }
     const status = Number.isFinite(Number(error?.status)) ? Number(error.status) : undefined;
@@ -19,7 +22,7 @@ export function normalizeDataSourceError(error) {
     const message = resolveErrorMessage(error, status, statusText);
     const displayMessage = isDatasetScopedDenial(error)
         ? 'This data source denied the request. Adjust the filters or retry.'
-        : resolveDisplayMessage(status, message, error.code);
+        : resolveDisplayMessage(status, message, error);
     return {
         __forgeDataSourceError: true,
         status,
@@ -62,7 +65,9 @@ function resolveErrorMessage(error, status, statusText) {
     return !text || text === '[object Object]' ? 'Unable to load data. Please retry.' : text;
 }
 
-function resolveDisplayMessage(status, message, code) {
+function resolveDisplayMessage(status, message, error) {
+    const code = error?.code;
+    if (isWindowBindingRequired(error)) return windowBindingRequiredMessage;
     if (status === 401) {
         return 'Authentication required. Please sign in to continue.';
     }

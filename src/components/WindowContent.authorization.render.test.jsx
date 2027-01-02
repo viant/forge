@@ -250,33 +250,44 @@ describe('mounted protected window absolute lease', () => {
     expect(element.querySelector('[data-authorized-renderer]')).not.toBeNull();
   });
 
-  for (const scope of ['dataset','window']) {
-    it(`keeps only an exactly typed dataset denial local (${scope})`, async () => {
-      let denied=false;
-      const failure=Object.assign(new Error('denied'),{status:403,code:'datasource_denied',scope});
-      const services={applyPermission:async ({completeMetadata})=>completeMetadata,
-        dataConnectorTransport:async request => {
-          if(request.dataSourceRef!=='rows') return {data:definition(true)};
-          if(denied) throw failure;
-          return {data:[{id:1,secret:'previous-row'}]};
-        }};
-      await mount(services); await flush();
-      expect(getCollectionSignal(`${windowId}DSrows`).peek()).toEqual([{id:1,secret:'previous-row'}]);
-      denied=true;
-      await act(async () => {
-        await expect(getWindowContext(windowId).Context('rows').handlers.dataSource.fetchRecords()).rejects.toBe(failure);
-      }); await flush();
-      expect(getCollectionSignal(`${windowId}DSrows`).peek()).toEqual([]);
-      if(scope==='dataset') {
-        expect(getMetadataSignal(windowId).peek()).not.toBeNull();
-        expect(element.querySelector('[data-authorized-renderer]')).not.toBeNull();
-      } else {
-        expect(getMetadataSignal(windowId).peek()).toBeNull();
-        expect(element.querySelector('[data-authorized-renderer]')).toBeNull();
-        expect(element.textContent).toContain('Access denied');
+  it.each([
+    ['datasource_denied', 'dataset', null],
+    ['datasource_denied', 'window', 'Access denied'],
+    ['resource_denied', 'window', 'Access denied'],
+    ['window_binding_required', 'window', 'Reconnect this window'],
+    ['window_binding_required', 'dataset', 'Access denied'],
+  ])('handles terminal 403 %s in %s scope', async (code, scope, title) => {
+    let denied=false, rowReads=0;
+    const failure=Object.assign(new Error('private upstream detail'),{status:403,code,scope});
+    const services={applyPermission:async ({completeMetadata})=>completeMetadata,
+      dataConnectorTransport:async request => {
+        if(request.dataSourceRef!=='rows') return {data:definition(true)};
+        rowReads++;
+        if(denied) throw failure;
+        return {data:[{id:1,secret:'previous-row'}]};
+      }};
+    await mount(services); await flush();
+    expect(getCollectionSignal(`${windowId}DSrows`).peek()).toEqual([{id:1,secret:'previous-row'}]);
+    denied=true;
+    await act(async () => {
+      await expect(getWindowContext(windowId).Context('rows').handlers.dataSource.fetchRecords()).rejects.toBe(failure);
+    }); await flush();
+    expect(getCollectionSignal(`${windowId}DSrows`).peek()).toEqual([]);
+    expect(rowReads).toBe(2);
+    if (!title) {
+      expect(getMetadataSignal(windowId).peek()).not.toBeNull();
+      expect(element.querySelector('[data-authorized-renderer]')).not.toBeNull();
+    } else {
+      expect(getMetadataSignal(windowId).peek()).toBeNull();
+      expect(element.querySelector('[data-authorized-renderer]')).toBeNull();
+      const alert = element.querySelector('[role="alert"]');
+      expect(alert?.textContent).toContain(title);
+      expect(alert?.textContent).not.toContain('private upstream detail');
+      if (title === 'Reconnect this window') {
+        expect(alert?.textContent).toContain('The window connection is no longer current. Try again to reconnect.');
       }
-    });
-  }
+    }
+  });
 
 });
 

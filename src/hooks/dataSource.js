@@ -737,7 +737,7 @@ export function useDataSourceHandlers(identity, signals, dataSources, connector,
             if (!authorizationIsCurrent()) return false;
             if (isDataSourceLocalDenial(err, {identity})) { clearDeniedDataSourceState(identity.dataSourceId, err); return false; }
             if (identity?.protectedWindow && isWindowAuthorizationFailure(err, {identity})) {
-                denyProtectedWindow(identity.windowId, Number(err.status));
+                denyProtectedWindow(identity.windowId, Number(err.status), err);
                 return false;
             }
             setError(err);
@@ -1116,7 +1116,7 @@ const setWindowFormData = ({values = {}, parameters = {}, replace = false, bumpP
         } catch(error) {
             if(current()) {
                 if(isDataSourceLocalDenial(error, {identity})) clearDeniedDataSourceState(identity.dataSourceId,error);
-                else if(identity?.protectedWindow && isWindowAuthorizationFailure(error, {identity})) denyProtectedWindow(identity.windowId,Number(error.status));
+                else if(identity?.protectedWindow && isWindowAuthorizationFailure(error, {identity})) denyProtectedWindow(identity.windowId,Number(error.status),error);
             }
             throw error;
         }

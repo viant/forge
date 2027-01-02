@@ -6,6 +6,7 @@ import {generateIntHash} from "../../utils/hash.js";
 import { injectActions } from '../../actions/action.js';
 import {clearWindowContext} from '../context/registry.js';
 import {invalidateWindowDataSourceRequests, invalidateDataSourceRequests} from '../../components/dataSourceRequestLifecycle.js';
+import {isWindowBindingRequired} from '../../components/dataSourceAuthorization.js';
 import {snapshotWindowResourceLocator} from '../../runtime/windowResourceLocator.js';
 // Create per-key signals for metadata and data
 
@@ -452,11 +453,14 @@ export const clearDeniedDataSourceState = (sourceId,error) => {
  reset(controlSignals,{loading:false,error});
 };
 
-export const denyProtectedWindow = (windowId, status = 403) => {
+export const denyProtectedWindow = (windowId, status = 403, error) => {
     const id = String(windowId || '').trim();
     if (!id) return;
     clearProtectedWindowState(id);
-    protectedWindowDenials.value = {...protectedWindowDenials.peek(), [id]: {status: status === 401 ? 401 : 403}};
+    const denial = {status: status === 401 ? 401 : 403};
+    // Preserve only the trusted classification; never retain upstream details.
+    if (isWindowBindingRequired(error)) Object.assign(denial, {code: error.code, scope: error.scope});
+    protectedWindowDenials.value = {...protectedWindowDenials.peek(), [id]: denial};
 };
 
 export const clearProtectedWindowDenial = (windowId) => {
