@@ -5,7 +5,7 @@ import SharedDialogButton from '../Button.jsx';
 import Dialog from '../Dialog.jsx';
 import ListPageDrawer, {ListPageDrawerBody, ListPageDrawerFooter} from './ListPageDrawer.jsx';
 import UnifiedIcon from '../Icon.jsx';
-import React, { useState, useEffect } from "react";
+import React, {useMemo, useRef, useState, useEffect} from "react";
 import './SettingsDialog.css';
 import TableViewPresets from './TableViewPresets.jsx';
 import Typography, {typographyProps} from '../Typography.jsx';
@@ -28,14 +28,20 @@ const SettingsDialog = ({
     const [selectedTabId, setSelectedTabId] = useState('visibility');
     const [localDensity,setLocalDensity] = useState(density);
     const [columnQuery,setColumnQuery] = useState('');
+    const columnsSignature = useMemo(() => JSON.stringify(columns), [columns]);
+    const input = useRef(null);
 
     useEffect(() => {
-        if (isOpen && columns) {
-            setLocalColumns(columns);
-            setLocalDensity(density);
-            setColumnQuery('');
+        if (!isOpen || !columns) {
+            input.current = null;
+            return;
         }
-    }, [isOpen, columns, density]);
+        if (input.current?.columnsSignature === columnsSignature && input.current?.density === density) return;
+        input.current = {columnsSignature, density};
+        setLocalColumns(columns);
+        setLocalDensity(density);
+        setColumnQuery('');
+    }, [isOpen, columns, columnsSignature, density]);
 
     const handleTabChange = (newTabId) => {
         setSelectedTabId(newTabId);
@@ -166,7 +172,7 @@ const SettingsDialog = ({
     const Frame = drawer ? ListPageDrawer : Dialog;
     const Body = drawer ? ListPageDrawerBody : DialogBody;
     const Footer = drawer ? ListPageDrawerFooter : DialogFooter;
-    const changed=JSON.stringify(localColumns)!==JSON.stringify(columns)||localDensity!==density;
+    const changed=JSON.stringify(localColumns)!==columnsSignature||localDensity!==density;
     const defaultView=JSON.stringify(localColumns)===JSON.stringify(baseColumns);
     const allColumnsView=!defaultView&&localColumns.length>0&&localColumns.every(column=>column.nonExcludable||column.visible!==false);
     return (

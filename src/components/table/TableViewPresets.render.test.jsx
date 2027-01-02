@@ -1,8 +1,13 @@
-import React, {act, useState} from 'react';
+import React, {act, useMemo, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import TableViewPresets from './TableViewPresets.jsx';
 import {useTableViews} from './useTableViews.js';
+import SettingsDialog from './SettingsDialog.jsx';
+import WindowContent from '../WindowContent.jsx';
+import {SettingProvider} from '../../core/context/Setting.jsx';
+import {activeWindows, getFormSignal, removeSignalsForKey} from '../../core/store/signals.js';
+import {registerContainerRenderer} from '../../runtime/containerRendererRegistry.js';
 
 let host, root;
 beforeEach(() => {
@@ -12,6 +17,107 @@ beforeEach(() => {
 afterEach(async () => {await act(async () => root.unmount()); host.remove();});
 const baseColumns = [{id: 'a', name: 'Attribute', visible: true}, {id: 'b', name: 'Reach', visible: true}];
 const preferences = {version: 1, columns: [{id: 'b', visible: false}, {id: 'a', visible: true}], density: 'compact'};
+
+const publishedColumns = [
+    {id: 'a', name: 'Attribute', visible: true, nonExcludable: false},
+    {id: 'b', name: 'Reach', visible: false, nonExcludable: false},
+];
+const windowViews = {key: 'grid', actions: {list: 'views.list'}};
+registerContainerRenderer('test.published-saved-views', function PublishedViews({context}) {
+    const [open, setOpen] = useState(false);
+    const scopedContext = useMemo(() => ({
+        identity: context.identity,
+        lookupHandler: () => async ({key}) => {
+            const reader = context.Context('views').handlers.dataSource;
+            return (await reader.fetchRecords({parameters: {key}})).data;
+        },
+    }), [context]);
+    const model = useTableViews({context: scopedContext, config: windowViews, active: open});
+    const columns = useMemo(() => publishedColumns.map(column => ({...column})), [context]);
+    return <>
+        <button onClick={() => setOpen(true)}>Customize</button>
+        <SettingsDialog isOpen={open} onClose={() => setOpen(false)} presentation="drawer"
+            columns={columns} savedViews={model}/>
+    </>;
+});
+
+it.each(['admitted', 'denied', 'changed', 'superseded'])('explicitly re-admits a stale saved-view read: %s', async outcome => {
+    const windowId = 'published-saved-views';
+    const uri = 'window://sample/records';
+    const hash = 'a'.repeat(64);
+    const resource = {uri, providerIdentity: 'example-local', kind: 'published', revision: '1',
+        contentFingerprint: hash, authorityBinding: 'scope-a'};
+    const mounted = {windowId, windowKey: uri, providerIdentity: resource.providerIdentity, resourceRef: {uri, revision: '1'}};
+    const definition = {
+        resource,
+        dataSource: {views: {service: {URL: '/v1/api/datasources/views/fetch?cohort=1', method: 'POST'}, autoFetch: false}},
+        view: {content: {id: 'records', kind: 'test.published-saved-views', fetchData: false}},
+    };
+    const headers = {'X-Artifact-Hash': hash, ETag: '"' + hash + '.cohort-v2"'};
+    let owner = 'old-credential', metadataGets = 0, reads = 0;
+    const unexpected = vi.fn();
+    const recover = vi.fn(({rebind}) => rebind());
+    vi.stubGlobal('fetch', vi.fn(async (url, request) => {
+        if (String(url).includes('/datasources/views/')) {
+            reads++;
+            if (metadataGets === 1) return Response.json({code: 'window_binding_required', scope: 'window'}, {status: 403});
+            return Response.json({data: [{id: 7, name: 'Saved view', preferences}]});
+        }
+        if (request.method !== 'GET') return unexpected(url, request);
+        if (++metadataGets > 1 && outcome === 'denied') {
+            return Response.json({message: 'Access denied', code: 'resource_denied', scope: 'window'}, {status: 403});
+        }
+        const data = metadataGets > 1 && outcome === 'changed'
+            ? {...definition, resource: {...resource, authorityBinding: 'scope-b'}}
+            : definition;
+        if (metadataGets > 1 && outcome === 'superseded') {
+            const form = getFormSignal(windowId + ':windowForm');
+            form.value = {...form.peek(), concurrentDraft: 'Keep this edit'};
+        }
+        return Response.json({data}, {headers});
+    }));
+    const services = {windowModelCacheScope: () => owner, workspaceRefresh: {loadMetadata: ({load}) => load()},
+        recoverWindowBinding: recover,
+        prepareDataConnectorRequest: ({headers: current}) => ({headers: {...current, 'Mcp-Session-Id': 'active-bridge'}})};
+    const findButton = name => [...document.querySelectorAll('button')].find(item => item.textContent.trim() === name);
+    const click = async name => {
+        expect(findButton(name), name).toBeDefined();
+        await act(async () => findButton(name).click());
+    };
+    const reach = () => [...document.querySelectorAll('label')].find(item => item.textContent.trim() === 'Reach')?.querySelector('input');
+    try {
+        activeWindows.value = [mounted];
+        await act(async () => root.render(<SettingProvider endpoints={{}}
+            connectorConfig={{window: {service: {uri: '/window'}}}} services={services}>
+            <WindowContent window={mounted}/>
+        </SettingProvider>));
+        expect(metadataGets).toBe(1);
+        expect(reads).toBe(0);
+        owner = 'renewed-credential';
+        await click('Customize');
+        expect(document.body.textContent).toContain('The window session changed. Reopen this window.');
+        await click('All columns');
+        expect(reach()?.checked).toBe(true);
+        expect(metadataGets).toBe(1);
+        expect(reads).toBe(1);
+        expect(recover).not.toHaveBeenCalled();
+        const retry = findButton('Retry saved views');
+        expect(retry).toBeDefined();
+        await act(async () => { retry.click(); retry.click(); });
+        expect(metadataGets).toBe(2);
+        expect(reads).toBe(outcome === 'admitted' ? 2 : 1);
+        expect([...document.querySelectorAll('option')].some(option => option.textContent === 'Saved view'))
+            .toBe(outcome === 'admitted');
+        expect(reach()?.checked).toBe(true);
+        expect(recover).not.toHaveBeenCalled();
+        expect(unexpected).not.toHaveBeenCalled();
+    } finally {
+        await act(async () => root.render(null));
+        activeWindows.value = [];
+        removeSignalsForKey(windowId);
+        vi.unstubAllGlobals();
+    }
+});
 function Harness({adapter, context, actions, viewKey = 'grid', active = true}) {
     const model = useTableViews({adapter, context, config: {key: viewKey, actions}, active});
     const [columns, setColumns] = useState(baseColumns);

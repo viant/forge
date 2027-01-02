@@ -53,7 +53,7 @@ export default function TableViewPresets({model, columns, baseColumns, density, 
         {model.loading && <p role="status">Loading saved views…</p>}
         {model.error && <div role="alert">
             <p>{model.error.message || 'Unable to load saved views.'}</p>
-            <SharedRetryButton variant="ghost" onClick={() => model.reload()}>Retry saved views</SharedRetryButton>
+            <SharedRetryButton variant="ghost" disabled={model.loading} onClick={() => model.reload()}>Retry saved views</SharedRetryButton>
         </div>}
     </section>;
 }
