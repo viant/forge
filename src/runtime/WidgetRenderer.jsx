@@ -208,9 +208,21 @@ export function resolveWidgetPresentation({
             if(widgetKey==='file' && mapped==='onChange') {await internal?.(...args);return await invokeExternal?.(...args);}
             const arrayEdit = widgetKey === 'arrayFields' && mapped === 'onChange';
             const previous = arrayEdit ? adapter.get() : undefined;
-            const result=await invokeExternal?.(...args);
+            const pending = invokeExternal?.(...args);
+            const synchronousValue = arrayEdit ? adapter.get() : undefined;
+            const result=await pending;
             if(result===false)throw new Error('normal UI handler rejected the action');
-            if (arrayEdit && adapter.get() !== previous) return result;
+            if (arrayEdit) {
+                const current = adapter.get();
+                if (current !== previous) {
+                    // A synchronous commit or an explicit accepted receipt belongs
+                    // to this callback. A later, unclaimed change may be another edit.
+                    if (current === synchronousValue || (result?.accepted === true && typeof result.receipt?.status === 'string')) return result;
+                    throw Object.assign(new Error('The array changed during the edit. Review the current values before retrying.'), {
+                        code: 'request_superseded',
+                    });
+                }
+            }
             return await internal?.(...args);
         };
     }

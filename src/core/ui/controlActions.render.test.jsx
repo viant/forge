@@ -80,6 +80,34 @@ it('preserves an async committed array result and keeps the observer fallback an
   expect(change).toHaveBeenCalledTimes(2);
   expect(f.form.peek().rows[1]).toEqual({id: 2, label: 'Locked', locked: true});
 });
+it('rejects an uncommitted async array edit superseded by a native row change', async () => {
+  const f = fixture();
+  f.form.value = {rows: [{id: 1, label: 'Original'}, {id: 2, label: 'Remove me'}]};
+  const item = {id: 'rows', type: 'arrayFields', widget: 'arrayFields', dataField: 'rows',
+    properties: {fields: [{field: 'label', label: 'Label', type: 'text'}]}};
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const change = vi.fn(rows => {
+    if (rows[0].label !== 'Deferred edit') return;
+    started.resolve();
+    return finish.promise;
+  });
+  await act(async () => root.render(<WidgetRenderer item={item} context={f.context} events={{onChange: change}}/>));
+  let deferred;
+  await act(async () => {
+    deferred = operate('rows:1:label', 'setValue', {value: 'Deferred edit'})
+      .then(result => ({result}), error => ({error}));
+    await started.promise;
+  });
+  const remove = host.querySelector('button[aria-label="Remove row 2"]');
+  expect(remove).not.toBeNull();
+  await act(async () => remove.click());
+  expect(f.form.peek().rows).toEqual([{id: 1, label: 'Original'}]);
+  await act(async () => finish.resolve());
+  expect(await deferred).toMatchObject({error: {code: 'request_superseded'}});
+  expect(f.form.peek().rows).toEqual([{id: 1, label: 'Original'}]);
+  expect(change).toHaveBeenCalledTimes(2);
+});
 it('logs native array adapter errors without breaking an observed edit event', async () => {
   const f = fixture();
   f.form.value = {rows: []};
