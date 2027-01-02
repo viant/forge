@@ -36,6 +36,7 @@ export default defineConfig({
       'src/components/patterns/details/AuthoredDetailsPage.render.test.jsx',
       'src/components/SectionTabRail.test.js',
       'src/components/dashboard/KpiSparkline.details.render.test.jsx',
+      'src/components/dashboard/DashboardKPITable.render.test.jsx',
       'src/components/chat/DocumentChat.render.test.jsx',
       'src/components/content/List.render.test.jsx',
       'src/hooks/useUpload.render.test.jsx',

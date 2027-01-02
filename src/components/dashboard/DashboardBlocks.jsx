@@ -27,7 +27,7 @@ import DashboardTableContent from "./DashboardTableContent.jsx";
 import { buildTableRuntimeColumns, resolveTableCellVisualState } from "./tableCellVisuals.js";
 import { withFrozenIdentifierColumn } from "./tableFrozenIdentifier.js";
 import LookupSelectionInput from "../lookup/LookupSelectionInput.jsx";
-import { dashboardStatusTone, isDashboardStatusValue, titleizeDashboardKey, toneColors } from "./dashboardVisualUtils.jsx";
+import { dashboardStatusTone, isDashboardStatusValue, renderDashboardTableCell, titleizeDashboardKey, toneColors } from "./dashboardVisualUtils.jsx";
 import { DashboardErrorBoundary } from "./dashboardErrorBoundary.js";
 import {editableNumberValue} from './editableTableValue.js';
 import {evaluatePlainVisibleWhen} from '../visibleWhen.js';
@@ -321,17 +321,13 @@ export function DashboardKPITable({container, context}) {
     const normalizedColumns = usesDirectTable
         ? columns.map((column) => {
             if (typeof column === 'string') {
-                const lower = column.toLowerCase();
-                const format = lower === 'ctr' || lower === 'vtr' ? 'percent' : undefined;
-                return {key: column, label: titleizeDashboardKey(column), format};
+                return {key: column, label: titleizeDashboardKey(column)};
             }
             const key = String(column?.key || column?.field || column?.id || '').trim();
-            const lower = key.toLowerCase();
-            const inferredFormat = lower === 'ctr' || lower === 'vtr' ? 'percent' : undefined;
             return {
                 key,
                 label: column?.label || titleizeDashboardKey(key),
-                format: column?.format || inferredFormat,
+                format: column?.format,
             };
         }).filter((column) => !!column.key)
         : [];

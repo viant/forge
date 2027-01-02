@@ -15,6 +15,11 @@ assert.equal(performanceContext.Context('perf').signals.metrics.peek().summary.t
 assert.equal(Array.isArray(performanceContext.Context('byCountry').signals.collection.peek()), true);
 assert.equal(performanceContext.Context('byState').signals.collection.peek().some((row) => row.stateCode === 'CA'), true);
 
+const performanceHtml = buildDashboardDemoStandaloneHtml('performance', { generatedAt: '2026-04-07T12:00:00.000Z' });
+assert.match(performanceHtml.html, /Records Processed/);
+assert.match(performanceHtml.html, /Error Rate/);
+assert.match(performanceHtml.html, /City Detail/);
+
 const opsModel = buildDashboardDemoExportModel('operations', { generatedAt: '2026-04-07T12:00:00.000Z' });
 assert.equal(opsModel.title, 'Operations Dashboard Demo');
 assert.equal(opsModel.generatedAt, '2026-04-07T12:00:00.000Z');

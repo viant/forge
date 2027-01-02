@@ -1446,6 +1446,12 @@ field-role hints, filter definitions, interactions, visibility conditions, and
 nested groups. Unknown kinds produce structured diagnostics and are never
 silently discarded.
 
+For a direct KPI table, declare units in the column metadata. For example,
+`{key: "completionRate", label: "Completion", format: "percent"}` displays a
+numeric value already expressed in percentage points. Use `percentFraction`
+when the producer supplies a ratio. String column names use the default value
+formatter.
+
 Legacy dashboard UI commands remain available for compatibility:
 
 - discovery: `ui.dashboard.capabilities`, `ui.dashboard.listDemos`,
