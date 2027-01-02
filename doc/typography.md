@@ -12,6 +12,12 @@ Custom dates remain inclusive civil days unless both `startTimeField` and
 and their separate 24-hour `HH:mm` values together. Controlled dashboards and date-only
 controls retain their existing behavior.
 
+Set `monthToDateFirstBrowserDayUsesLastCompletedHour: true` in the hourly
+control's `properties` to use the last completed hour for `month_to_date` on
+day one in the browser calendar, even with Include Today off. The date range
+and cutoff still use the declared calendar zone. The selected preset and
+checkbox value remain available as the original request inputs.
+
 Set `properties.resolvedEndTimeField` to a distinct window form field to bind
 the resolved named preset's end time alongside its dates. The value uses
 `HH:mm`, with `23:59` for a full day. Applying Custom clears the preset field

@@ -35,6 +35,15 @@ for (const cell of renderStatus({id: 1, state: 'OTHER'}, {...column, badge}, 'OT
     assert.match(cell, /data-forge-status="neutral"/);
     assert.match(cell, />OTHER<\/span>/);
 }
+const textColumn = {...column, statusPresentation: 'text', badge: {...badge, appearance: 'status'}};
+for (const cell of renderStatus({id: 1, state: 'OTHER'}, textColumn, 'OTHER')) {
+    assert.doesNotMatch(cell, /forge-status-chip/);
+    assert.match(cell, />OTHER</);
+}
+for (const cell of renderStatus({id: 1, state: 'APPLIED'}, textColumn, 'APPLIED')) {
+    assert.match(cell, /data-forge-status="success"/);
+    assert.match(cell, />Applied<\/span>/);
+}
 for (const cell of renderStatus({id: 1}, {...column, badge}, '—')) {
     assert.doesNotMatch(cell, /forge-status-chip/);
     assert.match(cell, /—/);

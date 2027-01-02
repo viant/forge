@@ -62,7 +62,7 @@ function calendarDateInTimeZone(now, timeZone = 'UTC', withTime = false) {
 const rollingPeriods = new Set(['week', 'month', 'month_to_date', 'quarter_to_date', 'year_to_date', 'year']);
 
 export function resolveDateRangePreset(value, now = new Date(), lifetimeStart = '2026-01-01', timeZone = 'UTC', range = null, {
-    timePrecision, includePartialData = true, lifetimeEnd, minDate,
+    timePrecision, includePartialData = true, lifetimeEnd, minDate, monthToDateFirstBrowserDayUsesLastCompletedHour,
 } = {}) {
     if (range) {
         normalizeRelativeDaysRange(range); requireCalendarTimeZone(arguments[3]);
@@ -80,9 +80,11 @@ export function resolveDateRangePreset(value, now = new Date(), lifetimeStart = 
     const through = {endTime: '23:59', canExcludeToday};
     if (period === 'lifetime' && !lifetimeStart) return {...result, end: '', ...through};
     if (!canExcludeToday && period !== 'today' && period !== 'lifetime') return {...result, ...through};
+    const excludeCurrentDay = canExcludeToday && !includePartialData
+        && !(monthToDateFirstBrowserDayUsesLastCompletedHour === true && period === 'month_to_date' && now.getDate() === 1);
     // Step across the hour boundary in elapsed time so DST transitions and
     // non-integral UTC offsets keep the correct previous civil hour.
-    const cutoff = canExcludeToday && !includePartialData
+    const cutoff = excludeCurrentDay
         ? new Date(today.getTime() - 60000)
         : calendarDateInTimeZone(new Date(now.getTime() - (local.getUTCMinutes() + 1) * 60000), timeZone, true);
     if (period === 'lifetime') {

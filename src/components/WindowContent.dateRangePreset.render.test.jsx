@@ -36,6 +36,71 @@ it('uses both supplied calendar boundaries in the root hourly initializer',()=>{
     .toMatchObject({customDateStart:'',customDateEnd:''});
 });
 
+it('primes and displays the opt-in hourly month-to-date rollover without changing the selected preset',async()=>{
+  const now = new Date(2027, 5, 1, 16, 24);
+  const range = {customDateStart:'2027-06-01', customDateEnd:'2027-06-01'};
+  const form = {periodView:'month_to_date', includePartialData:false};
+  const toolbarItem = {
+    id:'periodView', type:'dateRangePreset', scope:'windowForm', dataField:'periodView',
+    options:[{value:'month_to_date', label:'Month To Date'}],
+    properties:{timePrecision:'hour', timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,
+      monthToDateFirstBrowserDayUsesLastCompletedHour:true},
+  };
+  const metadata = {
+    dataSource:{periodRows:{id:'periodRows', cardinality:'collection', service:{uri:'mcp://fixture/list'}, parameters:[
+      {name:'Period', in:'windowForm', location:'periodView'},
+      {name:'IncludeToday', in:'windowForm', location:'includePartialData'},
+      {name:'From', in:'windowForm', location:'customDateStart'},
+      {name:'To', in:'windowForm', location:'customDateEnd'},
+    ]}},
+    view:{content:{id:'root', containers:[{id:'periodRows', dataSourceRef:'periodRows', fetchData:true,
+      table:{columns:[{id:'value', name:'Value'}], toolbar:{items:[toolbarItem]}}}]}},
+  };
+  expect(resolveInitialDateRangePresetValues(metadata, form, {}, now)).toMatchObject({...form, ...range});
+
+  const requests=[];
+  const transport=async request=>{
+    requests.push(request);
+    return {data:[{value:1}]};
+  };
+  const windowId='hourly-month-start';
+  const host=document.createElement('div');
+  document.body.append(host);
+  const root=createRoot(host);
+  const previousAct=globalThis.IS_REACT_ACT_ENVIRONMENT;
+  const previousResizeObserver=globalThis.ResizeObserver;
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  globalThis.ResizeObserver=class{observe(){} disconnect(){}};
+  vi.useFakeTimers({toFake:['Date']});
+  vi.setSystemTime(now);
+  try {
+    await React.act(async()=>{
+      root.render(<SettingProvider connectorConfig={{window:{service:{uri:'/window'}}}} services={{dataConnectorTransport:transport}}>
+        <WindowContent window={{windowId,windowKey:'period-fixture',parameters:form}} selectedMetadata={metadata}/>
+      </SettingProvider>);
+      for(let i=0;i<60;i++)await Promise.resolve();
+    });
+    const reads=requests.filter(request=>request.dataSourceRef==='periodRows');
+    expect(reads).toHaveLength(1);
+    expect(reads[0].options?.inputParameters).toMatchObject({
+      Period:'month_to_date', IncludeToday:false, From:range.customDateStart, To:range.customDateEnd,
+    });
+    const trigger = host.querySelector('.forge-date-range-preset button[aria-haspopup="dialog"]');
+    expect(trigger.textContent).toContain('Jun 1, 2027 00:00 – Jun 1, 2027 15:59');
+    await React.act(async()=>trigger.click());
+    const includeToday = document.querySelector('[role="dialog"] input[type="checkbox"]');
+    expect(includeToday.checked).toBe(false);
+    expect(includeToday.disabled).toBe(false);
+  } finally {
+    await React.act(async()=>root.unmount());
+    removeSignalsForKey(windowId);
+    host.remove();
+    globalThis.IS_REACT_ACT_ENVIRONMENT=previousAct;
+    globalThis.ResizeObserver=previousResizeObserver;
+    vi.useRealTimers();
+  }
+});
+
 it.each([
   ['week', 'week', '2026-10-18', {periodView:'custom',resolvedCutoff:'11:59'}],
   ['week', 'week', '2026-10-18', {}],

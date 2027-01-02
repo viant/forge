@@ -433,6 +433,8 @@ reordering while retaining frozen and selection groups. Icon-only headers have
 accessible labels. Only the sorted header shows its directional indicator.
 Applied filter chips remove their category through the native filter handler
 and honor its query-disabled predicate.
+Set `suppressSelectAll: true` on a multi-select filter template field to hide
+the web drawer's Select all option. Users can still choose values individually.
 
 Editable cells use existing native fields and constraints. A pencil opens the
 field; row hover exposes pencils on editable cells. Unchanged historical values

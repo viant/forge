@@ -53,6 +53,37 @@ it.each([['baseline','light'],['design-system-2','dark'],['synthetic','light']])
         expect(apply.mock.calls[0][0].filter).toEqual({Few:0,Other:3});
     });
 
+it.each([['baseline', 'light', 1440], ['design-system-2', 'dark', 1440], ['synthetic', 'light', 390]])(
+    'selects individual options without Select all when the field opts in (%s %s %d)', async (theme, palette, width) => {
+        const apply = vi.fn();
+        const options = [{value: 'first', label: 'First'}, {value: 'second', label: 'Second'}];
+        const filterSets = [{name: 'quick', template: [
+            {id: 'restricted', label: 'Restricted choices', type: 'string[]', operator: 'in', options, suppressSelectAll: true},
+            {id: 'ordinary', label: 'Ordinary choices', type: 'string[]', operator: 'in', options},
+        ]}];
+        const choiceLabels = () => [...document.querySelectorAll('.forge-drawer-choice-list label')];
+        const choice = text => choiceLabels().find(label => label.textContent.trim() === text);
+        vi.stubGlobal('innerWidth', width);
+        try {
+            await act(async () => root.render(<ForgeThemeProvider themeId={theme} mode={palette} componentSystem="shared">
+                <ForgeThemeBoundary><FilterDialog isOpen presentation="drawer" context={{dataSource: {filterMode: 'server'}}}
+                    onClose={() => {}} onApplyFilters={apply} filterSets={filterSets}/></ForgeThemeBoundary>
+            </ForgeThemeProvider>));
+            await act(async () => button('Restricted choices').click());
+            expect(choiceLabels().map(label => label.textContent.trim())).toEqual(['First', 'Second']);
+            await act(async () => choice('Second').click());
+            expect(choice('Second').querySelector('input').checked).toBe(true);
+            await act(async () => document.querySelector('[aria-label="Back to filters"]').click());
+            await act(async () => button('Ordinary choices').click());
+            expect(choiceLabels().map(label => label.textContent.trim())).toEqual(['Select all', 'First', 'Second']);
+            await act(async () => choice('Select all').click());
+            await act(async () => button('Apply').click());
+            expect(apply.mock.calls[0][0].filter).toEqual({restricted: ['second'], ordinary: ['first', 'second']});
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
 it('keeps explicit drawer clear separate from Cancel, disabled queries and blank-field Apply',async()=>{
     const apply=vi.fn(), close=vi.fn();
     const set={name:'records', template:[{id:'amount',label:'Amount',type:'number'}]};

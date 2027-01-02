@@ -187,6 +187,7 @@ function collectWindowFormDatePresets(items, presets, toolbar, theme) {
             lifetimeEndSelector: properties.lifetimeEndSelector || '',
             sourceLifetime: Boolean(item.dataSourceRef && (properties.lifetimeStartSelector || properties.lifetimeEndSelector)),
             timePrecision: properties.timePrecision,
+            monthToDateFirstBrowserDayUsesLastCompletedHour: properties.monthToDateFirstBrowserDayUsesLastCompletedHour,
             minDate: properties.minDate,
             includePartialDataField: properties.includePartialDataField || 'includePartialData',
             timeZone: properties.timeZone || 'UTC',
@@ -263,6 +264,7 @@ export function resolveInitialDateRangePresetValues(metadataOrPresets, current =
         const resolved = resolveDateRangePreset(value, now, resolvedLifetimeStart, resolvedTimeZone, null, {
             timePrecision: preset.timePrecision,
             includePartialData: next[preset.includePartialDataField] !== false,
+            monthToDateFirstBrowserDayUsesLastCompletedHour: preset.monthToDateFirstBrowserDayUsesLastCompletedHour,
             minDate: preset.minDate,
             lifetimeEnd: preset.lifetimeEndSelector ? resolveSelector(metrics, preset.lifetimeEndSelector) : undefined,
         });

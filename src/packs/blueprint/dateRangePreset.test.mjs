@@ -14,6 +14,29 @@ assert.equal(completed('week', '2027-06-12T03:10Z', 'UTC', {includePartialData:f
 assert.equal(completed('month', '2027-03-14T10:25Z', 'America/Los_Angeles').endTime, '01:59');
 assert.equal(completed('month', '2027-11-07T09:25Z', 'America/Los_Angeles').endTime, '01:59');
 assert.equal(completed('month', '2027-06-12T18:50Z', 'Asia/Kathmandu').endTime, '23:59');
+
+const browserTimeZone = process.env.TZ;
+try {
+    process.env.TZ = 'UTC';
+    const rollover = {includePartialData: false, monthToDateFirstBrowserDayUsesLastCompletedHour: true};
+    const dayOne = '2027-01-01T04:50Z';
+    assert.equal(completed('month_to_date', dayOne, 'Asia/Kolkata', {includePartialData: false}).start, '');
+    assert.deepEqual(completed('month_to_date', dayOne, 'Asia/Kolkata', rollover), {
+        start:'2027-01-01', end:'2027-01-01', endTime:'09:59', canExcludeToday:true, granularity:'hour',
+    });
+    assert.deepEqual(completed('month_to_date', '2027-01-01T20:30Z', 'Asia/Kolkata', rollover), {
+        start:'2027-01-01', end:'2027-01-02', endTime:'01:59', canExcludeToday:true, granularity:'hour',
+    });
+    assert.equal(completed('month_to_date', '2027-01-01T00:24Z', 'UTC', rollover).start, '');
+    for (const [preset, instant] of [['month_to_date', '2027-01-03T04:50Z'], ['week', dayOne]]) {
+        assert.deepEqual(completed(preset, instant, 'Asia/Kolkata', rollover),
+            completed(preset, instant, 'Asia/Kolkata', {includePartialData: false}));
+    }
+} finally {
+    if (browserTimeZone === undefined) delete process.env.TZ;
+    else process.env.TZ = browserTimeZone;
+}
+
 assert.deepEqual(completed('lifetime', '2027-06-12T14:50Z', 'UTC',
     {minDate:'2021-01-01',lifetimeEnd:'2026-04-03T15:30Z'}, '2015-01-01T04:05Z'),
     {start:'2021-01-01',startTime:'00:00',end:'2026-04-03',endTime:'15:30',canExcludeToday:false,granularity:'day'});

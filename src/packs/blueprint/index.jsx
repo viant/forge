@@ -289,6 +289,7 @@ export function DateRangePresetInput({
     granularityField = 'granularity',
     includePartialDataField = 'includePartialData',
     timePrecision,
+    monthToDateFirstBrowserDayUsesLastCompletedHour,
     startTimeField,
     endTimeField,
     resolvedEndTimeField,
@@ -350,8 +351,8 @@ export function DateRangePresetInput({
     const [appliedAt, setAppliedAt] = React.useState(() => new Date());
     const resolvePreset = React.useCallback((preset, instant, partial) => resolveDateRangePreset(
         preset, instant, resolvedLifetimeStart, resolvedTimeZone, null,
-        {timePrecision: hourly ? 'hour' : undefined, includePartialData: partial, lifetimeEnd, minDate},
-    ), [resolvedLifetimeStart, resolvedTimeZone, hourly, lifetimeEnd, minDate]);
+        {timePrecision: hourly ? 'hour' : undefined, includePartialData: partial, lifetimeEnd, minDate, monthToDateFirstBrowserDayUsesLastCompletedHour},
+    ), [resolvedLifetimeStart, resolvedTimeZone, hourly, lifetimeEnd, minDate, monthToDateFirstBrowserDayUsesLastCompletedHour]);
     const applied = React.useMemo(() => hourly && value !== 'custom'
         ? resolvePreset(value, appliedAt, includePartialData) : null,
         [hourly, value, resolvePreset, appliedAt, includePartialData]);

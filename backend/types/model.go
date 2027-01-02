@@ -1591,18 +1591,20 @@ type Column struct {
 	EnforceColumnSize     bool                   `json:"enforceColumnSize,omitempty" yaml:"enforceColumnSize,omitempty"`
 	ShowFullContent       *bool                  `json:"showFullContent,omitempty" yaml:"showFullContent,omitempty"`
 	Link                  *TableLink             `json:"link,omitempty" yaml:"link,omitempty"`
-	Badge                 *TableCellBadge        `json:"badge,omitempty" yaml:"badge,omitempty"`
-	Badges                []*TableCellBadge      `json:"badges,omitempty" yaml:"badges,omitempty"`
-	Preview               *MediaPreviewOptions   `json:"preview,omitempty" yaml:"preview,omitempty"`
-	CellProperties        map[string]interface{} `json:"cellProperties,omitempty" yaml:"cellProperties,omitempty"`
-	HeadProperties        map[string]interface{} `json:"headProperties,omitempty" yaml:"headProperties,omitempty"`
-	Progress              *Progress              `json:"progress,omitempty" yaml:"progress,omitempty"`
-	On                    []*Execute             `json:"on,omitempty" yaml:"on,omitempty"`
-	ToolTip               string                 `json:"tooltip" yaml:"tooltip"`
-	VisibleWhen           map[string]interface{} `json:"visibleWhen,omitempty" yaml:"visibleWhen,omitempty"`
-	HiddenWhen            map[string]interface{} `json:"hiddenWhen,omitempty" yaml:"hiddenWhen,omitempty"`
-	DisabledWhen          map[string]interface{} `json:"disabledWhen,omitempty" yaml:"disabledWhen,omitempty"`
-	ReadOnlyWhen          map[string]interface{} `json:"readOnlyWhen,omitempty" yaml:"readOnlyWhen,omitempty"`
+	// StatusPresentation selects the web column's existing text or chip presentation.
+	StatusPresentation string                 `json:"statusPresentation,omitempty" yaml:"statusPresentation,omitempty"`
+	Badge              *TableCellBadge        `json:"badge,omitempty" yaml:"badge,omitempty"`
+	Badges             []*TableCellBadge      `json:"badges,omitempty" yaml:"badges,omitempty"`
+	Preview            *MediaPreviewOptions   `json:"preview,omitempty" yaml:"preview,omitempty"`
+	CellProperties     map[string]interface{} `json:"cellProperties,omitempty" yaml:"cellProperties,omitempty"`
+	HeadProperties     map[string]interface{} `json:"headProperties,omitempty" yaml:"headProperties,omitempty"`
+	Progress           *Progress              `json:"progress,omitempty" yaml:"progress,omitempty"`
+	On                 []*Execute             `json:"on,omitempty" yaml:"on,omitempty"`
+	ToolTip            string                 `json:"tooltip" yaml:"tooltip"`
+	VisibleWhen        map[string]interface{} `json:"visibleWhen,omitempty" yaml:"visibleWhen,omitempty"`
+	HiddenWhen         map[string]interface{} `json:"hiddenWhen,omitempty" yaml:"hiddenWhen,omitempty"`
+	DisabledWhen       map[string]interface{} `json:"disabledWhen,omitempty" yaml:"disabledWhen,omitempty"`
+	ReadOnlyWhen       map[string]interface{} `json:"readOnlyWhen,omitempty" yaml:"readOnlyWhen,omitempty"`
 }
 
 // TableExportColumn projects a visible column into a download-only field.
@@ -1649,6 +1651,8 @@ type TemplateItem struct {
 	Type        string   `json:"type,omitempty" yaml:"type,omitempty"`
 	Width       int      `json:"width,omitempty" yaml:"width,omitempty"`
 	Options     []Option `json:"options,omitzero" yaml:"options,omitempty"`
+	// SuppressSelectAll hides the bulk choice in the web multi-select filter drawer.
+	SuppressSelectAll bool `json:"suppressSelectAll,omitempty" yaml:"suppressSelectAll,omitempty"`
 	// OptionsDataSourceRef names the native source preparing these options.
 	// Nonempty authored choices take precedence. The source owns loading and retry.
 	OptionsDataSourceRef string `json:"optionsDataSourceRef,omitempty" yaml:"optionsDataSourceRef,omitempty"`

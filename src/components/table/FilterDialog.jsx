@@ -295,8 +295,22 @@ const FilterDialog = ({
                 const Choice = sharedDesignSystem ? TruncatedDrawerChoice : Checkbox;
                 const selected=Array.isArray(filterValues[field.id])?filterValues[field.id]:filterValues[field.id]?[filterValues[field.id]]:[];
                 const options=field.options.filter(option=>String(option.label??option.value).toLowerCase().includes(query.toLowerCase()));
-                const all=options.length>0&&options.every(option=>selected.includes(option.value));
-                return <div className="forge-drawer-choice-list" role="group" aria-labelledby={drawerLabelId}><div className="forge-drawer-option"><Choice label="Select all" checked={all} indeterminate={!all&&options.some(option=>selected.includes(option.value))} onChange={()=>handleInputChange(field.id,all?selected.filter(value=>!options.some(option=>option.value===value)):[...new Set([...selected,...options.map(option=>option.value)])])}/></div>{options.map(option=><div className="forge-drawer-option" key={String(option.value)}><Choice label={option.label??String(option.value)} checked={selected.includes(option.value)} onChange={()=>handleInputChange(field.id,selected.includes(option.value)?selected.filter(value=>value!==option.value):[...selected,option.value])}/></div>)}</div>;
+                const showSelectAll = field.suppressSelectAll !== true;
+                const all = showSelectAll && options.length > 0 && options.every(option => selected.includes(option.value));
+                return <div className="forge-drawer-choice-list" role="group" aria-labelledby={drawerLabelId}>
+                    {showSelectAll && <div className="forge-drawer-option">
+                        <Choice label="Select all" checked={all} indeterminate={!all && options.some(option => selected.includes(option.value))}
+                            onChange={() => handleInputChange(field.id, all
+                                ? selected.filter(value => !options.some(option => option.value === value))
+                                : [...new Set([...selected, ...options.map(option => option.value)])])}/>
+                    </div>}
+                    {options.map(({value, label}) => <div className="forge-drawer-option" key={String(value)}>
+                        <Choice label={label ?? String(value)} checked={selected.includes(value)}
+                            onChange={() => handleInputChange(field.id, selected.includes(value)
+                                ? selected.filter(previous => previous !== value)
+                                : [...selected, value])}/>
+                    </div>)}
+                </div>;
             }
             return <SelectControl data-forge-part="input" id={controlId} {...typographyProps('body')} value={filterValues[field.id]??''} onChange={event=>handleInputChange(field.id,event.target.value)}><option value="">All</option>{field.options.map(option=><option key={String(option.value)} value={option.value}>{option.label??option.value}</option>)}</SelectControl>;
         }

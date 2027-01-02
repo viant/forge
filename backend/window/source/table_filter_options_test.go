@@ -37,7 +37,15 @@ view:
         optionLabelField: branch.name
         visibleWhen: {source: authorization, field: principal.roles, contains: librarian}
 `,
-		"extension/forge/datasources/inventory.yaml": "id: inventory\nbackend: {kind: inline, rows: []}\n",
+		"extension/forge/datasources/inventory.yaml": `id: inventory
+backend: {kind: inline, rows: []}
+filterSet:
+  - name: inventory
+    default: true
+    template:
+      - {id: State, type: 'string[]', operator: in, suppressSelectAll: true}
+      - {id: Category, type: 'string[]', operator: in}
+`,
 		"extension/forge/datasources/catalog_choices.yaml": `id: catalog_choices
 cardinality: collection
 autoFetch: false
@@ -85,6 +93,20 @@ backend: {kind: inline, rows: []}
 			if producer.Selectors == nil || producer.Selectors.Data != "data" || producer.Selectors.DataInfo != "meta" ||
 				choices.Selectors == nil || choices.Selectors.Data != "rows" || choices.Selectors.DataInfo != "dataInfo" {
 				t.Fatal("changed producer or browser selectors")
+			}
+			var inventory types.DataSource
+			if err := json.Unmarshal(selected.DataSources["inventory"], &inventory); err != nil {
+				t.Fatal(err)
+			}
+			if len(inventory.FilterSet) != 1 || len(inventory.FilterSet[0].Template) != 2 {
+				t.Fatal("lost datasource filter template")
+			}
+			filters := inventory.FilterSet[0].Template
+			if !filters[0].SuppressSelectAll || filters[1].SuppressSelectAll {
+				t.Fatalf("changed Select all opt-in after source compilation and JSON round-trip: %+v", filters)
+			}
+			if strings.Count(string(selected.DataSources["inventory"]), `"suppressSelectAll"`) != 1 {
+				t.Fatal("default filter serialized the opt-in")
 			}
 			delete(window.DataSource, "catalog_choices")
 			if err := ValidatePublishedReferences(window); err == nil || !strings.Contains(err.Error(), "datasource: catalog_choices") {
