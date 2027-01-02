@@ -166,10 +166,15 @@ export function resolveWidgetPresentation({
                         try { return await extFn?.(...args); } catch (e) { console.error(e); }
                     };
                 } else {
-                mergedEvents[k] = (...args) => {
-                    try { extFn?.(...args); } catch (e) { console.error(e); }
-                    try { internalFn?.(...args); } catch (e) { console.error(e); }
-                };
+                    mergedEvents[k] = (...args) => {
+                        const arrayEdit = widgetKey === 'arrayFields' && k === 'onChange';
+                        const previous = arrayEdit ? adapter.get() : undefined;
+                        try { extFn?.(...args); } catch (e) { console.error(e); }
+                        try {
+                            // Keep an array value already committed by the authored callback.
+                            if (!arrayEdit || adapter.get() === previous) internalFn?.(...args);
+                        } catch (e) { console.error(e); }
+                    };
                 }
             } else {
                 mergedEvents[k] = extFn;
@@ -201,8 +206,11 @@ export function resolveWidgetPresentation({
         mergedEvents[mapped].operate=async(...args)=>{
             const invokeExternal=external.operate || external;
             if(widgetKey==='file' && mapped==='onChange') {await internal?.(...args);return await invokeExternal?.(...args);}
+            const arrayEdit = widgetKey === 'arrayFields' && mapped === 'onChange';
+            const previous = arrayEdit ? adapter.get() : undefined;
             const result=await invokeExternal?.(...args);
             if(result===false)throw new Error('normal UI handler rejected the action');
+            if (arrayEdit && adapter.get() !== previous) return result;
             return await internal?.(...args);
         };
     }

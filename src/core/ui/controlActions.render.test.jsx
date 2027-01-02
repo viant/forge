@@ -34,6 +34,75 @@ function fixture() {
  return {context,form,changed};
 }
 const operate=(controlId,action,extra={})=>invokeRegisteredControlAction({windowId:'operate-render',dataSourceRef:'record',controlId,...extra},action);
+it('keeps the authored array binding for registered row edits', async () => {
+  const f = fixture();
+  f.form.value = {rows: [{id: 1, label: 'Old', detail: 'Retire me'}, {id: 2, label: 'Other row', detail: 'Keep me'}]};
+  const item = {id: 'rows', type: 'arrayFields', widget: 'arrayFields', dataField: 'rows',
+    properties: {fields: [{field: 'label', label: 'Label', type: 'text'}]}};
+  const onChange = vi.fn(rows => {
+    const edited = rows[0];
+    if (edited.label === 'Rejected') return false;
+    f.form.value = {...f.form.peek(), rows: [{...edited, detail: null}, rows[1]]};
+  });
+  await act(async () => root.render(<WidgetRenderer item={item} context={f.context} events={{onChange}}/>));
+  await act(async () => { await operate('rows:1:label', 'setValue', {value: 'Applied'}); });
+  await expect(operate('rows:1:label', 'setValue', {value: 'Rejected'})).rejects.toThrow(/rejected/);
+  expect(f.form.peek().rows).toEqual([{id: 1, label: 'Applied', detail: null}, {id: 2, label: 'Other row', detail: 'Keep me'}]);
+  expect(onChange).toHaveBeenCalledTimes(2);
+});
+it('preserves an async committed array result and keeps the observer fallback and row guard', async () => {
+  const f = fixture();
+  f.form.value = {rows: [{id: 1, label: 'Old', detail: 'Clear'}, {id: 2, label: 'Locked', locked: true}]};
+  const nativeWrite = f.context.handlers.dataSource.setFormField;
+  const bindingWrite = vi.fn(nativeWrite);
+  f.context.handlers.dataSource.setFormField = bindingWrite;
+  const item = {id: 'rows', type: 'arrayFields', widget: 'arrayFields', dataField: 'rows', properties: {
+    fields: [{field: 'label', label: 'Label', type: 'text'}],
+    rowReadOnlyWhen: {source: 'row', field: 'locked', equals: true},
+  }};
+  const change = vi.fn(async rows => {
+    if (rows[0].label !== 'Normalize') return;
+    await Promise.resolve();
+    nativeWrite({item, value: [{...rows[0], detail: null}, rows[1]]});
+    return {status: 'saved', accepted: true, receipt: {status: 'confirmed'}};
+  });
+  await act(async () => root.render(<WidgetRenderer item={item} context={f.context} events={{onChange: change}}/>));
+  let result;
+  await act(async () => { result = await operate('rows:1:label', 'setValue', {value: 'Normalize'}); });
+  expect(result).toMatchObject({status: 'saved', accepted: true, receipt: {status: 'confirmed'}});
+  expect(f.form.peek().rows[0]).toEqual({id: 1, label: 'Normalize', detail: null});
+  expect(bindingWrite).toHaveBeenCalledTimes(0);
+  await act(async () => { result = await operate('rows:1:label', 'setValue', {value: 'Observe'}); });
+  expect(result.status).toBe('handler_completed');
+  expect(f.form.peek().rows[0]).toEqual({id: 1, label: 'Observe', detail: null});
+  expect(bindingWrite).toHaveBeenCalledTimes(1);
+  await expect(operate('rows:2:label', 'setValue', {value: 'Unexpected'})).rejects.toThrow(/read-only|disabled/);
+  expect(change).toHaveBeenCalledTimes(2);
+  expect(f.form.peek().rows[1]).toEqual({id: 2, label: 'Locked', locked: true});
+});
+it('logs native array adapter errors without breaking an observed edit event', async () => {
+  const f = fixture();
+  f.form.value = {rows: []};
+  const failure = new Error('adapter rejected array');
+  const write = vi.fn(() => { throw failure; });
+  f.context.handlers.dataSource.setFormField = write;
+  const item = {id: 'rows', type: 'arrayFields', widget: 'arrayFields', dataField: 'rows',
+    properties: {fields: [{field: 'label', label: 'Label', type: 'text'}]}};
+  const seen = vi.fn();
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await act(async () => root.render(<WidgetRenderer item={item} context={f.context} events={{onChange: seen}}/>));
+    const add = [...host.querySelectorAll('button')].find(button => button.textContent.trim() === 'Add row');
+    expect(add).toBeDefined();
+    await act(async () => add.click());
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledWith(failure);
+    expect(f.form.peek().rows).toEqual([]);
+  } finally {
+    logged.mockRestore();
+  }
+});
 it('normal text callback and adapter both execute, while invalid/readonly/hidden edits fail',async()=>{
  const f=fixture();const item={id:'name',type:'text',dataField:'name',label:'Name',properties:{maxLength:5},readOnlyWhen:{source:'form',field:'locked',equals:true}};
  await act(async()=>root.render(<WidgetRenderer item={item} context={f.context} events={{onChange:f.changed}}/>));
