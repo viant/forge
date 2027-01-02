@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
+import {flushSync} from 'react-dom';
 import {it,expect,vi} from 'vitest';
 import {SettingProvider} from '../../core/context/Setting.jsx';
 import WindowContent from '../WindowContent.jsx';
@@ -399,7 +400,7 @@ it.each(['light','dark'])('keeps the same drawer and backdrop while opening the 
  }finally{await f.close();}
 });
 
-it('dismisses the field chooser on explicit Cancel without writing or clearing selection',async()=>{
+it.each(['batched','immediate'])('dismisses the field chooser on explicit Cancel without writing or clearing selection (%s)',async mode=>{
  const menuItems=[{id:'bulk',label:'Edit records',appearance:'drawer',requiresSelection:true,
   menuItems:[{id:'editLabel',label:'Record label',on:[{event:'onClick',handler:'example.openField'}]}]}];
  const f=await fixture('sample-brand','dark',{menuItems,commonDefinition:true,withFieldDrawer:'cancelDrawer'});
@@ -410,7 +411,10 @@ it('dismisses the field chooser on explicit Cancel without writing or clearing s
   await f.click(f.item('Edit records'));
   await f.click(f.item('Record label'));
   await vi.waitFor(()=>expect(drawer()?.querySelector('input[aria-label="New value"]')).toBeTruthy());
-  await f.click(f.button('Cancel'));
+  if(mode==='immediate'){
+   // A discrete browser event can commit the editor's close before the next microtask.
+   await act(async()=>flushSync(()=>f.button('Cancel').click()));
+  }else await f.click(f.button('Cancel'));
   await vi.waitFor(()=>expect(drawer()).toBeNull());
   expect(f.save).not.toHaveBeenCalled();
   await f.click(f.button('Actions'));

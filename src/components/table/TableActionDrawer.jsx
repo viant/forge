@@ -52,7 +52,9 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
         message: formatDataSourceError(error) || 'Changes could not be applied.',
     })), []);
     const opener = useRef(null);
-    const activeField = useRef(null);
+    // A successful close can render the picker before the close promise resolves.
+    // Keep the choice's identity until another choice or drawer takes ownership.
+    const lastChoice = useRef(null);
     const editorClose = useRef(null);
     const titleFocus = useRef(null);
     const previousEditor = useRef(null);
@@ -73,7 +75,6 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
     const editor = openedEditor || (currentDialogs.includes(session?.editor) ? session.editor : undefined);
 
     useLayoutEffect(() => {
-        activeField.current = session?.field;
         if (openedEditor) {
             setSession(current => current === session ? {...current, editor: openedEditor} : current);
         } else if (session?.editor && !editor) {
@@ -91,6 +92,7 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
 
     const close = () => {
         opener.current = null;
+        lastChoice.current = null;
         setSession(null);
         setCloseDisabled(false);
         setSaveFeedback(null);
@@ -99,6 +101,7 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
     };
     const open = request => {
         opener.current = null;
+        lastChoice.current = null;
         setSession(request);
         setSaveFeedback(null);
         setQuery('');
@@ -107,6 +110,7 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
     const choose = (label, invoke) => {
         if (opener.current) return false;
         const field = {label, preexisting: readOpenDialogs(false)};
+        lastChoice.current = field;
         opener.current = field;
         setSaveFeedback(current => current?.phase === 'failed' ? null : current);
         setSession(current => current && {...current, field, error: false});
@@ -132,8 +136,8 @@ export default function TableActionDrawerProvider({windowId, dialogs, renderEdit
 
     const dismissEditor = async requestClose => {
         const field = session?.field;
-        if (!field || field !== activeField.current || closeDisabled) return false;
-        if (!await requestClose?.() || field !== activeField.current) return false;
+        if (!field || field !== lastChoice.current || closeDisabled) return false;
+        if (!await requestClose?.() || field !== lastChoice.current) return false;
         close();
         return true;
     };
